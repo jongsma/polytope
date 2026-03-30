@@ -135,7 +135,7 @@ def _write_midi(path, tracks_events, bpm=120, ticks_per_beat=480):
     n_tracks = len(tracks_events) + 1   # +1 for tempo track
 
     # Header
-    header = struct.pack(">4sIHHH", b"MThd", 6, 1, n_tracks, ticks_per_beat)
+    header = struct.pack(">4sHHH", b"MThd", 6, 1, n_tracks, ticks_per_beat)
 
     def make_track(events):
         data = b"".join(events) + _var_len(0) + bytes([0xFF, 0x2F, 0x00])
@@ -187,14 +187,12 @@ def build_drum_midi_events(pattern, bpm, track=None, ticks_per_beat=480):
 
 
 def build_bass_midi_events(pattern, bpm, ticks_per_beat=480):
-    """Build pitched MIDI events for bass track (channel 1)."""
+    """Build pitched MIDI events for bass track (channel 0)."""
     from sequencer import STEPS, BASS_NOTES
     step_ticks = ticks_per_beat // 4
     note_map   = {name: int(round(12*np.log2(hz/440)+69))
                   for name,hz in BASS_NOTES.items()}
-    # Program Change: GM patch 33 = Acoustic Bass (0-indexed=32)
-    prog_change = _var_len(0) + bytes([0xC1, 32])   # channel 1, patch 32
-    evts   = [prog_change]
+    evts   = []
     cursor = 0
     for repeat in range(4):
         for step in range(STEPS):
@@ -206,7 +204,7 @@ def build_bass_midi_events(pattern, bpm, ticks_per_beat=480):
                 vel       = max(1, min(127, vel))
                 delta_on  = tick - cursor
                 delta_off = step_ticks - 1
-                evts.append(_midi_note(delta_on,  midi_note, vel, channel=1, on=True))
-                evts.append(_midi_note(delta_off, midi_note, 0,   channel=1, on=False))
+                evts.append(_midi_note(delta_on,  midi_note, vel, channel=0, on=True))
+                evts.append(_midi_note(delta_off, midi_note, 0,   channel=0, on=False))
                 cursor = tick + step_ticks - 1
     return evts

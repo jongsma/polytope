@@ -106,64 +106,27 @@ def _ks_fast(freq, n, feedback=0.99, brightness=0.75, stretch=0.5):
 # ═══════════════════════════════════════════════════════════
 
 def synth_kick(
-    duration    = 0.55,
-    body_freq   = 52.0,
-    pitch_drop  = 3.8,
-    pitch_time  = 0.038,
-    body_decay  = 0.32,
-    click_tone  = 2800.0,
-    click_decay = 0.006,
-    click_level = 0.55,
-    sub_level   = 0.35,
-    drive       = 2.2,
-    asym        = 0.4,
-    tone_fold   = 0.0,
-    hp_freq     = 28.0,
-    # FM + analog layer (new)
-    fm_ratio    = 2.1,      # FM modulator ratio (inharmonic = analog feel)
-    fm_depth    = 0.35,     # FM modulation depth
-    fm_decay    = 0.018,    # FM envelope decay
-    analog_mix  = 0.35,     # blend of FM/analog layer into body
-    analog_noise= 0.08,     # subtle noise in analog layer
-    velocity    = 1.0,
+    duration=0.55, body_freq=52.0, pitch_drop=3.8, pitch_time=0.038,
+    body_decay=0.32, click_tone=2800.0, click_decay=0.006,
+    click_level=0.55, sub_level=0.35, drive=2.2, asym=0.4,
+    tone_fold=0.0, hp_freq=28.0, velocity=1.0,
 ):
-    """
-    Enhanced kick: physical membrane + FM analog oscillator.
-    The FM layer adds the warmth and movement of vintage analog drum machines.
-    analog_mix controls how much FM character blends with the waveguide body.
-    """
     n = int(SR * duration)
     t = np.arange(n, dtype=np.float32) / SR
 
-    # ── Pitch envelope
     freq = body_freq * (2**pitch_drop) * np.exp(-t/max(pitch_time,1e-4)) + body_freq
     freq = np.clip(freq, 10, 1200)
     phase = 2*np.pi * np.cumsum(freq) / SR
 
-    # ── Body oscillator (physical membrane model)
     body  = (np.sin(phase) + 0.12*np.sin(2*phase+0.3)) * _env_exp(n, body_decay)
     sub   = np.sin(2*np.pi*np.cumsum(freq*0.5)/SR) * sub_level * _env_exp(n, body_decay*1.4)
 
-    # ── Karplus-Strong membrane texture
+    # Membrane texture: short waveguide burst
     wg_n  = min(n, int(SR*0.06))
     wg    = _ks_fast(body_freq*1.7, wg_n, feedback=0.88, brightness=0.7, stretch=0.65)
     wg    = np.pad(wg, (0, n-wg_n)) * _env_exp(n, 0.035) * 0.16
 
-    # ── FM / Analog layer (NEW)
-    # Modulator: inharmonic ratio creates the "analog" warmth
-    mod_freq  = freq * fm_ratio
-    mod_phase = 2*np.pi * np.cumsum(mod_freq) / SR
-    fm_env    = np.exp(-t / max(fm_decay, 1e-4)).astype(np.float32)
-    # FM modulation applied to carrier
-    fm_mod    = np.sin(mod_phase) * fm_depth * fm_env * body_freq * 0.08
-    fm_carrier_phase = phase + fm_mod
-    fm_layer  = np.sin(fm_carrier_phase) * _env_exp(n, body_decay * 0.85)
-    # Subtle analog noise (op-amp leakage character)
-    if analog_noise > 0.001:
-        noise = _pink(n) * analog_noise * _env_exp(n, body_decay * 0.5)
-        fm_layer = fm_layer + noise
-
-    # ── Transient click
+    # Transient click
     cl_n  = min(n, int(SR*0.022))
     cl_t  = np.arange(cl_n, dtype=np.float32)/SR
     click = np.sin(2*np.pi*click_tone*cl_t) * np.exp(-cl_t/max(click_decay,1e-4))
@@ -171,95 +134,50 @@ def synth_kick(
     click  = _bp(click, 600, 7000)
     click  = np.pad(click, (0, n-cl_n)) * click_level
 
-    # ── Mix: physical body + FM analog + click
-    # analog_mix fades between pure membrane and FM-colored sound
-    body_mixed = body * (1.0 - analog_mix) + fm_layer * analog_mix
-    sig = body_mixed + sub + wg + click
-
-    # ── Character processing
+    sig = body + sub + wg + click
     if tone_fold > 0.01:
         sig = sig*(1-tone_fold) + _fold(sig, 1+tone_fold*2.5)*tone_fold
     sig = _asymm(sig, drive=drive, asym=asym)
     sig = _hp(sig, hp_freq)
     return (_norm(sig) * velocity).astype(np.float32)
 
+
+# ═══════════════════════════════════════════════════════════
+#  SNARE
+# ═══════════════════════════════════════════════════════════
+
 def synth_snare(
-    # ── Physical membrane (existing)
-    duration    = 0.32,
-    head_freq   = 195.0,    # primary membrane mode
-    head_freq2  = 312.0,    # second membrane mode
-    coupling    = 0.28,     # phase coupling between modes
-    head_decay  = 0.048,    # membrane decay
-    wire_decay  = 0.14,     # snare wire decay
-    wire_mix    = 0.58,     # wire vs membrane balance
-    wire_tone   = 5800.0,   # wire resonance freq
-    body_mode   = 0.15,     # shell body level
-    drive       = 1.6,      # distortion
-    fold_amt    = 0.2,      # wavefold on wire
-    # ── FM / Analog layer (new)
-    fm_ratio    = 1.41,     # FM modulator ratio (inharmonic)
-    fm_depth    = 0.4,      # FM modulation depth
-    fm_decay    = 0.025,    # FM envelope decay
-    analog_mix  = 0.3,      # FM layer blend into head
-    # ── Cross-modulation: AM/RM between old and new osc
-    am_depth    = 0.0,      # amplitude modulation depth (0=off)
-    rm_depth    = 0.0,      # ring modulation depth (0=off)
-    velocity    = 1.0,
+    duration=0.32, head_freq=195.0, head_freq2=312.0, coupling=0.28,
+    head_decay=0.048, wire_decay=0.14, wire_mix=0.58,
+    wire_tone=5800.0, body_mode=0.15, drive=1.6, fold_amt=0.2,
+    velocity=1.0,
 ):
-    """
-    Enhanced snare: physical membrane + FM analog layer.
-    FM adds vintage analog drum machine character.
-    AM/RM cross-modulates old and new oscillator for metallic/digital tones.
-    """
     n = int(SR * duration)
     t = np.arange(n, dtype=np.float32) / SR
 
-    # ── Original membrane oscillators ──
-    phi1  = 2*np.pi * head_freq  * t
-    phi2  = 2*np.pi * head_freq2 * t
+    phi1 = 2*np.pi*head_freq*t; phi2 = 2*np.pi*head_freq2*t
     mode1 = np.sin(phi1 + coupling*np.sin(phi2))
     mode2 = np.sin(phi2 + coupling*np.sin(phi1)) * 0.65
-    head  = (mode1 + mode2) * _env_exp(n, head_decay)
+    head  = (mode1+mode2) * _env_exp(n, head_decay) * (1-wire_mix)
 
-    # ── FM / Analog oscillator ──
-    mod_freq   = head_freq * fm_ratio
-    fm_env     = np.exp(-t / max(fm_decay, 1e-4)).astype(np.float32)
-    fm_mod     = np.sin(2*np.pi*mod_freq*t) * fm_depth * fm_env * head_freq * 0.06
-    fm_carrier = np.sin(phi1 + fm_mod) * _env_exp(n, head_decay * 1.1)
-
-    # ── AM/RM cross-modulation ──
-    # AM: amplitude of head modulates fm_carrier (classic "ring snare")
-    # RM: full ring mod = AM with no DC offset
-    if am_depth > 0.001:
-        am_env  = (1.0 + am_depth * head) / (1.0 + am_depth)
-        fm_carrier = fm_carrier * am_env
-    if rm_depth > 0.001:
-        # Ring mod: multiply both signals
-        rm_sig = head * fm_carrier * rm_depth
-        fm_carrier = fm_carrier * (1-rm_depth) + rm_sig
-
-    # ── Mix head + FM ──
-    head_mixed = head * (1.0 - analog_mix) * (1.0 - wire_mix)                + fm_carrier * analog_mix * (1.0 - wire_mix)
-
-    # ── Shell body ──
+    # Shell
     b_n  = min(n, int(SR*0.05))
     body = np.sin(2*np.pi*78*t[:b_n]) * np.exp(-t[:b_n]/0.016) * body_mode
     body = np.pad(body, (0, n-b_n))
 
-    # ── Wire: pink noise + ring resonance ──
+    # Wire: pink noise + ring
     wire_noise = _pink(n)
-    wire_noise = _bp(wire_noise,
-                     max(300, wire_tone*0.25),
-                     min(SR*0.45, wire_tone*2.8))
-    wire_ring  = np.sin(2*np.pi*wire_tone*t) * _env_exp(n, 0.007) * 0.28
-    wire       = (wire_noise + wire_ring) * _env_exp(n, wire_decay) * wire_mix
+    wire_noise = _bp(wire_noise, max(300,wire_tone*0.25), min(SR*0.45, wire_tone*2.8))
+    wire_ring  = np.sin(2*np.pi*wire_tone*t)*_env_exp(n,0.007)*0.28
+    wire = (wire_noise+wire_ring)*_env_exp(n, wire_decay)*wire_mix
+
     if fold_amt > 0.01:
         wire = wire*(1-fold_amt) + _fold(wire, 1.5)*fold_amt
 
-    sig = head_mixed + body + wire
+    sig = head + body + wire
     sig = _asymm(sig, drive=drive, asym=0.2)
     sig = _hp(sig, 55)
-    return (_norm(sig) * velocity).astype(np.float32)
+    return (_norm(sig)*velocity).astype(np.float32)
 
 
 # ═══════════════════════════════════════════════════════════

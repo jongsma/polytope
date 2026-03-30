@@ -34,7 +34,7 @@ TLABEL = {
 TRACKS = ["kick","snare","hihat","openhat","clap","bass"]
 
 LED_H  = 42   # step canvas height
-LEFT_W = 160  # track name + M + S only
+LEFT_W = 158  # width of left controls area
 
 
 def _darken(hex_col, factor=0.5):
@@ -118,52 +118,28 @@ class SeqCanvas:
         # Track name button
         self._name_btn = CanvasButton(
             left, text=TLABEL[track], fg=col,
-            bg="#1a1a1a", width=72,
+            bg="#1a1a1a", width=64,
             command=lambda: on_open_editor(track),
             font=_f(mono=True,size=9,bold=True),
         )
         self._name_btn.pack(side="left", padx=(2,2), pady=3)
 
-        # MUTE button
-        self.mute_btn = CanvasButton(
-            left, text="M", fg="#888888",
+        # FX button
+        self.fx_btn = CanvasButton(
+            left, text="FX", fg="#b855ff",
             bg="#1a1a1a", width=32,
             command=None,
         )
-        self.mute_btn.pack(side="left", padx=(0,2), pady=3)
+        self.fx_btn.pack(side="left", padx=(0,2), pady=3)
 
-        # SOLO button
-        self.solo_btn = CanvasButton(
-            left, text="S", fg="#ffc800",
-            bg="#1a1a1a", width=32,
-            command=None,
-        )
-        self.solo_btn.pack(side="left", padx=(0,2), pady=3)
-
-        # MUTE button
-        self.mute_btn = CanvasButton(
-            left, text="M", fg="#888888",
-            bg="#1a1a1a", width=24,
-            command=None,
-        )
-        self.mute_btn.pack(side="left", padx=(0,2), pady=3)
-
-        # SOLO button
-        self.solo_btn = CanvasButton(
-            left, text="S", fg="#ffc800",
-            bg="#1a1a1a", width=24,
-            command=None,
-        )
-        self.solo_btn.pack(side="left", padx=(0,2), pady=3)
+        # VEL removed — velocity visible in matrix
 
         # ── Step canvas
         self.cv = tk.Canvas(self.row, height=LED_H, bg=C_PANEL,
                             highlightthickness=0, cursor="hand2")
-        self.cv.pack(side="left", fill="x", expand=True, padx=(2,2))
+        self.cv.pack(side="left", fill="x", expand=True, padx=(2,4))
         self.cv.bind("<Button-1>",  self._click)
         self.cv.bind("<Configure>", lambda e: self._redraw())
-
-        self._fx_visible = False
         self._selected = False   # True = this is the active editor track
 
     # ── Drawing ───────────────────────────────────
@@ -256,8 +232,6 @@ class SeqCanvas:
             self._name_btn.fg = col
         self._name_btn._draw(False)
         self._redraw()
-
-
 
     def set_step(self, step):
         self._cur = step

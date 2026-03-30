@@ -26,16 +26,13 @@ CATEGORIES = {
         ("PITCH",   "#ff7722", ["body_freq","pitch_drop","pitch_time"]),
         ("BODY",    "#ff5200", ["body_decay","sub_level","hp_freq"]),
         ("CLICK",   "#ffaa44", ["click_tone","click_decay","click_level"]),
-        ("FM/ANA",  "#ff6622", ["fm_ratio","fm_depth","fm_decay","analog_mix","analog_noise"]),
         ("CHARACTER","#ff3300",["drive","asym","tone_fold"]),
     ],
     "snare": [
         ("HEAD",    "#ffcc00", ["head_freq","head_freq2","coupling"]),
         ("DECAY",   "#ddaa00", ["head_decay","wire_decay","body_mode"]),
-        ("WIRE",    "#ffee55", ["wire_tone","wire_mix","fold_amt"]),
-        ("FM/ANA",  "#ff9933", ["fm_ratio","fm_depth","fm_decay","analog_mix"]),
-        ("CROSS-MOD","#ffbb55",["am_depth","rm_depth"]),
-        ("CHARACTER","#cc8800",["drive"]),
+        ("WIRE",    "#ffee55", ["wire_tone","wire_mix"]),
+        ("CHARACTER","#cc8800",["drive","fold_amt"]),
     ],
     "hihat": [
         ("PITCH",   "#22bbff", ["base_freq","n_partials","inharmonicity"]),

@@ -72,24 +72,11 @@ class GaplessPlayer:
                 samplerate=SR,
                 channels=_CHANNELS,
                 dtype='float32',
-                blocksize=512,           # ~12ms — smaller = lower latency
-                latency='low',
+                blocksize=1024,          # ~23ms per callback
                 callback=self._callback,
                 finished_callback=self._on_finish,
             )
             self._stream.start()
-            # Drain queued pushes from before start
-            while not self._q.empty():
-                try:
-                    audio = self._q.get_nowait()
-                    if audio is not None:
-                        with self._lock:
-                            if self._buf is None:
-                                self._buf = audio.astype(np.float32)
-                                self._pos = 0
-                            else:
-                                self._next = audio.astype(np.float32)
-                except: pass
             return True
         except Exception as e:
             # sounddevice not available — use afplay fallback
@@ -146,7 +133,6 @@ class GaplessPlayer:
         Fill outdata with `frames` samples from _buf.
         When _buf is exhausted, swap in _next seamlessly.
         """
-        # status.input_underflow etc — ignore, just fill with zeros if needed
         if not self._running or self._buf is None:
             outdata[:] = 0
             return

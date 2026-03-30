@@ -33,8 +33,6 @@ DEFAULT_PARAMS = {
         "body_decay":0.32,"click_tone":2800.0,"click_decay":0.006,
         "click_level":0.55,"sub_level":0.35,"drive":2.2,
         "asym":0.4,"tone_fold":0.0,"hp_freq":28.0,
-        "fm_ratio":2.1,"fm_depth":0.35,"fm_decay":0.018,
-        "analog_mix":0.35,"analog_noise":0.08,
     },
     "snare": {
         "head_freq":195.0,"head_freq2":312.0,"coupling":0.28,
@@ -67,8 +65,6 @@ PARAM_RANGES = {
         "body_decay":(0.1,1.2),"click_tone":(800,6000),"click_decay":(0.002,0.02),
         "click_level":(0.0,1.0),"sub_level":(0.0,0.8),"drive":(0.5,6.0),
         "asym":(0.0,0.8),"tone_fold":(0.0,1.0),"hp_freq":(10,80),
-        "fm_ratio":(0.5,4.0),"fm_depth":(0.0,1.0),"fm_decay":(0.005,0.08),
-        "analog_mix":(0.0,1.0),"analog_noise":(0.0,0.3),
     },
     "snare": {
         "head_freq":(80,400),"head_freq2":(150,600),"coupling":(0.0,0.8),
@@ -101,8 +97,6 @@ PARAM_LABELS = {
     "body_decay":"Body Decay","click_tone":"Click Tone","click_decay":"Click Decay",
     "click_level":"Click Level","sub_level":"Sub Level","drive":"Drive",
     "asym":"Asymmetry","tone_fold":"Wavefold","hp_freq":"HP Freq",
-    "fm_ratio":"FM Ratio","fm_depth":"FM Depth","fm_decay":"FM Decay",
-    "analog_mix":"Analog Mix","analog_noise":"Analog Noise",
     # snare
     "head_freq":"Head Freq","head_freq2":"Head Mode 2","coupling":"Coupling",
     "head_decay":"Head Decay","wire_decay":"Wire Decay","wire_mix":"Wire Mix",
@@ -178,11 +172,6 @@ MUSICAL_RANGES = {
         "asym":         (0.1, 0.6),
         "tone_fold":    (0.0, 0.35),
         "hp_freq":      (20, 55),
-        "fm_ratio":     (1.2, 3.5),
-        "fm_depth":     (0.1, 0.7),
-        "fm_decay":     (0.008, 0.05),
-        "analog_mix":   (0.1, 0.65),
-        "analog_noise": (0.0, 0.15),
     },
     "snare": {
         "head_freq":    (120, 280),
@@ -195,12 +184,6 @@ MUSICAL_RANGES = {
         "body_mode":    (0.05, 0.3),
         "drive":        (1.0, 3.5),
         "fold_amt":     (0.0, 0.4),
-        "fm_ratio":     (1.0, 2.5),
-        "fm_depth":     (0.1, 0.7),
-        "fm_decay":     (0.008, 0.06),
-        "analog_mix":   (0.1, 0.6),
-        "am_depth":     (0.0, 0.5),
-        "rm_depth":     (0.0, 0.4),
     },
     "hihat": {
         "decay":        (0.01, 0.09),    # short — not bell-like
@@ -282,21 +265,6 @@ class Pattern:
         # Per-step FX sends (override global)
         self.rev_steps  = {t:[DEFAULT_REVERB.get(f"{t}_wet",0.12)]*STEPS for t in TRACKS}
         self.dly_steps  = {t:[0.0]*STEPS for t in TRACKS}
-        # Per-step synth parameter morphing
-        # syn_steps[track][param][step] = 0.0–1.0 (normalized, None = use global)
-        self.syn_steps  = {t:{} for t in TRACKS}
-        # Which param is mapped in S-matrix per track (max 4 rows)
-        self.syn_matrix_params = {
-            "kick":    ["analog_mix","fm_depth","fm_ratio","fm_decay",
-                        "drive","body_decay","sub_level","asym"],
-            "snare":   ["wire_mix","analog_mix","fm_depth","am_depth",
-                        "rm_depth","drive","head_decay","coupling"],
-            "hihat":   ["decay","noise_color","drive","inharmonicity"],
-            "openhat": ["decay","noise_color","drive","plate_mode"],
-            "clap":    ["spread_ms","body_decay","drive","fold_amt"],
-            "bass":    ["pitch_bend","harmonics","drive","lp_cutoff",
-                        "sub_level","ks_feedback","ks_brightness","asym"],
-        }
         # Reverb decay per track (how fast reverb send fades after trigger)
         self.rev_decay  = {t:0.4 for t in TRACKS}   # seconds
         # Choke groups: track → track that chokes it (set None to disable)
@@ -460,17 +428,7 @@ def render_pattern(pattern, bpm=120.0, track_gains=None):
             if not pattern.steps[track][step]: continue
             vel  = pattern.velocities[track][step]
             gain = track_gains.get(track,1.0) * pattern.gains.get(track,1.0)
-            pp   = dict(p[track])  # copy so we can morph per-step
-
-            # Apply per-step synth morphing (S-matrix)
-            syn_steps = getattr(pattern, 'syn_steps', {}).get(track, {})
-            if syn_steps:
-                ranges = PARAM_RANGES.get(track, {})
-                for param, step_vals in syn_steps.items():
-                    if step in step_vals and param in pp and param in ranges:
-                        lo, hi = ranges[param]
-                        norm = float(step_vals[step])
-                        pp[param] = lo + norm * (hi - lo)
+            pp   = p[track]
 
             if track == "kick":
                 audio = synths.synth_kick(
@@ -479,27 +437,14 @@ def render_pattern(pattern, bpm=120.0, track_gains=None):
                     click_tone=pp["click_tone"],click_decay=pp["click_decay"],
                     click_level=pp["click_level"],sub_level=pp["sub_level"],
                     drive=pp["drive"],asym=pp["asym"],
-                    tone_fold=pp["tone_fold"],hp_freq=pp["hp_freq"],
-                    fm_ratio=pp.get("fm_ratio",2.1),
-                    fm_depth=pp.get("fm_depth",0.35),
-                    fm_decay=pp.get("fm_decay",0.018),
-                    analog_mix=pp.get("analog_mix",0.35),
-                    analog_noise=pp.get("analog_noise",0.08),
-                    velocity=vel)
+                    tone_fold=pp["tone_fold"],hp_freq=pp["hp_freq"],velocity=vel)
             elif track == "snare":
                 audio = synths.synth_snare(
                     head_freq=pp["head_freq"],head_freq2=pp["head_freq2"],
                     coupling=pp["coupling"],head_decay=pp["head_decay"],
                     wire_decay=pp["wire_decay"],wire_mix=pp["wire_mix"],
                     wire_tone=pp["wire_tone"],body_mode=pp["body_mode"],
-                    drive=pp["drive"],fold_amt=pp["fold_amt"],
-                    fm_ratio=pp.get("fm_ratio",1.41),
-                    fm_depth=pp.get("fm_depth",0.4),
-                    fm_decay=pp.get("fm_decay",0.025),
-                    analog_mix=pp.get("analog_mix",0.3),
-                    am_depth=pp.get("am_depth",0.0),
-                    rm_depth=pp.get("rm_depth",0.0),
-                    velocity=vel)
+                    drive=pp["drive"],fold_amt=pp["fold_amt"],velocity=vel)
             elif track in ("hihat","openhat"):
                 audio = synths.synth_hihat(
                     decay=pp["decay"],base_freq=pp["base_freq"],
@@ -532,27 +477,17 @@ def render_pattern(pattern, bpm=120.0, track_gains=None):
         if not pattern.choke_on.get(choked, True): continue
         if choker not in TRACKS or choked not in TRACKS: continue
         fade_n = int(SR * 0.004)   # 4ms fade = natural choke
-
-        # Build list of choker hit offsets
-        choker_offs = sorted([step_offs[s] for s in range(STEPS)
-                               if pattern.steps[choker][s]])
-        # Build list of choked track hit offsets
-        choked_offs = sorted([step_offs[s] for s in range(STEPS)
-                               if pattern.steps[choked][s]])
-
-        for choke_off in choker_offs:
-            fade_end = min(choke_off + fade_n, work_n)
-            n_fade   = fade_end - choke_off
-            if n_fade > 0:
-                fade = np.linspace(1.0, 0.0, n_fade, dtype=np.float32)
-                track_dry[choked][choke_off:fade_end] *= fade
-
-            # Find next choked hit after this choker hit
-            next_choked = next((o for o in choked_offs if o > choke_off), work_n)
-            # Zero between fade_end and next choked hit
-            zero_end = min(next_choked, work_n)
-            if fade_end < zero_end:
-                track_dry[choked][fade_end:zero_end] = 0.0
+        for step in range(STEPS):
+            if pattern.steps[choker][step]:
+                off = step_offs[step]
+                # Fade out choked track from this point
+                fade_end = min(off+fade_n, work_n)
+                n_fade = fade_end - off
+                if n_fade > 0:
+                    fade = np.linspace(1.0, 0.0, n_fade, dtype=np.float32)
+                    track_dry[choked][off:fade_end] *= fade
+                if fade_end < work_n:
+                    track_dry[choked][fade_end:] = 0.0
 
     # ── Per-track reverb with per-step send decay envelopes
     t_arr = np.arange(work_n, dtype=np.float32) / SR
@@ -561,31 +496,33 @@ def render_pattern(pattern, bpm=120.0, track_gains=None):
         dry = track_dry[track]
         if np.max(np.abs(dry)) < 1e-8: continue
 
-        # Always add dry signal
-        mix += dry
+        ir       = track_ir[track]
+        if ir is None: continue   # no reverb for this track
+        rev_d    = getattr(pattern, 'rev_decay', {}).get(track, 0.4)
+        rev_snd  = pattern.rev_steps[track]
 
-        ir = track_ir[track]
-        if ir is None: continue   # kick/bass: no reverb, just dry
-
-        rev_d   = getattr(pattern, 'rev_decay', {}).get(track, 0.4)
-        rev_snd = pattern.rev_steps[track]
-
-        # Per-sample reverb send envelope
+        # Build per-sample reverb send envelope
+        # Each active step contributes an exponential decay from its send value
         send_env = np.zeros(work_n, dtype=np.float32)
         for step in range(STEPS):
             if not pattern.steps[track][step]: continue
             off  = step_offs[step]
             send = float(rev_snd[step])
             if send < 0.001: continue
+            # Exponential decay from this step's position
             remaining = work_n - off
             t_local   = np.arange(remaining, dtype=np.float32) / SR
             envelope  = send * np.exp(-t_local / max(rev_d, 0.01))
+            # Take max with existing envelope (overlapping sends)
             send_env[off:] = np.maximum(send_env[off:], envelope)
 
         if np.max(send_env) < 0.001: continue
-        wet_audio = fx.apply_reverb(dry, wet=1.0, ir=ir)
-        mix += wet_audio * send_env
 
+        # Apply reverb with per-sample send (modulate wet signal)
+        wet_audio = fx.apply_reverb(dry, wet=1.0, ir=ir)
+        # Modulate wet by envelope
+        mix += dry
+        mix += wet_audio * send_env
 
     # ── Rhythm delay per track (per-step sends)
     for track in TRACKS:
@@ -607,17 +544,14 @@ def render_pattern(pattern, bpm=120.0, track_gains=None):
     if peak > 1e-6:
         mix = mix / peak * 0.82
 
-    # ── Fold reverb tail back into bar with smooth crossfade
+    # ── Fold reverb tail back into bar
     if tail_n > 0 and bar_n > 0:
-        tail = mix[bar_n:bar_n+tail_n]
-        tail_peak = np.max(np.abs(tail))
-        if tail_peak > 0.001:   # only fold if meaningful reverb tail
-            fade_n = min(tail_n, bar_n, int(SR*0.12))  # 120ms crossfade
-            if fade_n > 0:
-                # Smooth raised-cosine fade (no click)
-                t     = np.linspace(0.0, np.pi, fade_n, dtype=np.float32)
-                fade  = ((np.cos(t) + 1.0) * 0.5).astype(np.float32)
-                mix[:fade_n] += tail[:fade_n] * (1.0 - fade)
+        tail   = mix[bar_n:bar_n+tail_n]
+        fade_n = min(tail_n, bar_n, int(SR*0.08))
+        if fade_n > 0:
+            fade = np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+            mix[:fade_n]            += tail[:fade_n] * fade
+            mix[bar_n-fade_n:bar_n] *= fade
 
     bar = mix[:bar_n]
     np.clip(bar, -0.98, 0.98, out=bar)

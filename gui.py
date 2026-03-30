@@ -53,9 +53,9 @@ C = {
     "led_off":"#1a1a1a","vel_col":"#ff9500",
 }
 DIR=os.path.dirname(__file__)
-TABS=["SOUND","PITCH","MIXER","REVERB","DELAY","S-MTX"]
+TABS=["SOUND","PITCH","MIXER","REVERB","DELAY"]
 TAB_COL={"SOUND":C["accent"],"PITCH":C["green"],"MIXER":C["cyan"],
-          "REVERB":C["purple"],"DELAY":C["orange"],"S-MTX":C["green"]}
+          "REVERB":C["purple"],"DELAY":C["orange"]}
 ROW_FX="fx"; ROW_VEL="vel"
 
 
@@ -75,7 +75,6 @@ class GroovyBoxApp:
 
         self.gains = {t:tk.DoubleVar(value=1.0)   for t in TRACKS}
         self.mutes = {t:tk.BooleanVar(value=False) for t in TRACKS}
-        self._solos: dict[str,bool] = {t:False for t in TRACKS}
 
         self._stop_evt=threading.Event()
         self._playing=False; self._player=None
@@ -245,9 +244,14 @@ class GroovyBoxApp:
                 on_open_editor=self._open_editor,
             )
             self._seq_rows[track]=sc
-            # Wire up callbacks
-            sc.mute_btn.command = lambda t=track: self._toggle_mute(t)
-            sc.solo_btn.command = lambda t=track: self._toggle_solo(t)
+            # Wire up callbacks for the CanvasButtons
+            sc.fx_btn.command   = lambda t=track: self._toggle_inline(t,ROW_FX)
+
+            # Inline row container
+            inline=tk.Frame(parent,bg="#101010")
+            self._inline_frames[track]=inline
+            self._build_inline_fx(inline,track)
+            self._build_inline_vel(inline,track)
 
         # Position bar
         self.step_cv=tk.Canvas(parent,height=10,bg="#090909",highlightthickness=0)
@@ -257,7 +261,7 @@ class GroovyBoxApp:
 
 
     def _build_inline_fx(self,parent,track):
-        frame=tk.Frame(parent,bg="#141414"); frame.pack(fill="both", expand=True)
+        frame=tk.Frame(parent,bg="#171717"); frame.pack_forget()
         parent._fx_frame=frame
 
         # Track name header in FX panel
@@ -335,57 +339,20 @@ class GroovyBoxApp:
 
     def _toggle_inline(self,track,row_type):
         current=self._inline_open[track]
+        inline=self._inline_frames[track]
+        if hasattr(inline,"_fx_frame"):  inline._fx_frame.pack_forget()
+        if hasattr(inline,"_vel_frame"): inline._vel_frame.pack_forget()
+        inline.pack_forget()
         sc=self._seq_rows[track]
+        sc.fx_btn.set_active(False)
         if current==row_type:
-            # Toggle off
             self._inline_open[track]=None
-            sc.hide_fx()
         else:
-            # Close all other open FX panels first
-            for t in TRACKS:
-                if self._inline_open.get(t) and t!=track:
-                    self._inline_open[t]=None
-                    self._seq_rows[t].hide_fx()
             self._inline_open[track]=row_type
+            inline.pack(fill="x",pady=(1,2))
             if row_type==ROW_FX:
-                inline=self._inline_frames[track]
-                sc.show_fx(inline)   # inline is direct child of sc.fx_panel
-
-    def _show_fx_in_row(self, track):
-        """Show FX sliders directly in the sequencer row (right side)."""
-        if not hasattr(self, '_fx_row_frames'):
-            self._fx_row_frames = {}
-        # Remove old frame if exists
-        if track in self._fx_row_frames:
-            try: self._fx_row_frames[track].destroy()
-            except: pass
-        sc  = self._seq_rows[track]
-        col = TRACK_COL[track]
-        # Create frame inside the step canvas area (overlay on right)
-        frame = tk.Frame(sc.row, bg="#171717")
-        frame.pack(side="right", padx=4, pady=2)
-        self._fx_row_frames[track] = frame
-
-        for label, key, fcol, store in [
-            ("REV", f"{track}_wet",  C["purple"], "rev"),
-            ("DLY", f"{track}_send", C["orange"],  "dly"),
-            ("VOL", track,           col,           "vol"),
-        ]:
-            if store=="rev":   val=self.pattern.reverb.get(key,0.15); lo,hi=0.0,0.5
-            elif store=="dly": val=self.pattern.delay.get(key,0.0);   lo,hi=0.0,1.0
-            else:              val=self.pattern.gains.get(key,1.0);   lo,hi=0.0,1.5
-
-            tk.Label(frame, text=label, font=_f(mono=True,size=7),
-                fg=fcol, bg="#171717", width=3).pack(side="left")
-            vl = tk.Label(frame, text=f"{val:.2f}", font=_f(mono=True,size=7),
-                fg=fcol, bg="#171717", width=4)
-            vl.pack(side="left")
-            sl = ctk.CTkSlider(frame, from_=lo, to=hi, height=12, width=80,
-                button_color=fcol, progress_color=fcol,
-                command=lambda v,s=store,k=key,l=vl,t=track:
-                    self._on_fx_change(s,t,k,v,l))
-            sl.set(val); sl.pack(side="left", padx=(0,6))
-            self._fx_sliders[f"{store}_{track}"] = sl
+                inline._fx_frame.pack(fill="x")
+                sc.fx_btn.set_active(True)
 
     def _on_fx_change(self,store,track,key,val,lbl):
         val=float(val); lbl.configure(text=f"{val:.2f}")
@@ -460,7 +427,7 @@ class GroovyBoxApp:
         tbf = ctk.CTkFrame(tabbar, fg_color="transparent")
         tbf.pack(side="right", padx=8)
         for tab in TABS:
-            btn = ctk.CTkButton(tbf, text=tab, width=58, height=26, corner_radius=3,
+            btn = ctk.CTkButton(tbf, text=tab, width=70, height=26, corner_radius=3,
                 fg_color=C["surface"], text_color=C["dim"], font=F_TRACK,
                 command=lambda t=tab: self._switch_tab(t))
             btn.pack(side="left", padx=2)
@@ -468,10 +435,11 @@ class GroovyBoxApp:
 
         # Matrix editor (fixed height)
         mat_wrap = ctk.CTkFrame(parent, fg_color=C["panel"], corner_radius=4)
-        mat_wrap.grid(row=1, column=0, sticky="ew", padx=6, pady=(4,14))
+        mat_wrap.grid(row=1, column=0, sticky="nsew", padx=6, pady=(4,2))
+        mat_wrap.grid_rowconfigure(0, weight=1)
         mat_wrap.grid_columnconfigure(0, weight=1)
         self._matrix = MatrixEditor(mat_wrap, self.pattern, on_dirty=self._dirty_set)
-        self._matrix.grid(row=0, column=0, sticky="ew", padx=4, pady=4)
+        self._matrix.grid(row=0, column=0, sticky="nsew")
 
         # Param area (scrollable, expands)
         self._ed_content = ctk.CTkFrame(parent, fg_color="transparent")
@@ -485,16 +453,15 @@ class GroovyBoxApp:
             ("_mixer_panel",  self._make_mixer_panel),
             ("_reverb_panel", self._make_reverb_panel),
             ("_delay_panel",  self._make_delay_panel),
-            ("_smtx_panel",   self._make_smtx_panel),
         ]:
             panel = ctk.CTkFrame(self._ed_content, fg_color="transparent")
             panel.grid(row=0, column=0, sticky="nsew")
-            if name in ("_mixer_panel","_reverb_panel","_delay_panel","_smtx_panel"):
+            if name in ("_mixer_panel","_reverb_panel","_delay_panel"):
                 panel.grid_rowconfigure(0, weight=1)
             elif name == "_sound_panel":
-                panel.grid_rowconfigure(0, weight=1)
+                panel.grid_rowconfigure(0, weight=1)   # KnobPanel fills row 0
             else:
-                panel.grid_rowconfigure(1, weight=1)
+                panel.grid_rowconfigure(1, weight=1)   # pitch has header row 0
             panel.grid_columnconfigure(0, weight=1)
             setattr(self, name, panel)
             builder(panel)
@@ -528,25 +495,15 @@ class GroovyBoxApp:
                                          on_dirty=self._dirty_set)
         self._delay_knobs.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
 
-
-    def _make_smtx_panel(self, panel):
-        """S-MTX tab — matrix switches to synth param mode."""
-        panel.grid_rowconfigure(0, weight=1); panel.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(panel,
-            text="S-MTX  ·  drag per step to morph synth params",
-            font=F_LABEL, text_color=C["green"]).grid(row=0, column=0)
-
     def _switch_tab(self, tab):
-        # PITCH only for bass
+        # PITCH tab only relevant for bass — auto-redirect
         if tab == "PITCH" and self.sel_track.get() != "bass":
             tab = "SOUND"
-        # Matrix mode: S-MTX tab = syn params, all other tabs = fx matrix
-        if hasattr(self,"_matrix"):
-            self._matrix._set_mode("syn" if tab == "S-MTX" else "fx")
         self.active_tab.set(tab)
         panels = {"SOUND":self._sound_panel,"PITCH":self._pitch_panel,
                   "MIXER":self._mixer_panel,"REVERB":self._reverb_panel,
-                  "DELAY":self._delay_panel,"S-MTX":self._smtx_panel}
+                  "DELAY":self._delay_panel}
+        # Dim PITCH tab when non-bass selected
         for t, btn in self._tab_btns.items():
             if t not in TABS: continue
             if t == "PITCH" and self.sel_track.get() != "bass":
@@ -559,7 +516,6 @@ class GroovyBoxApp:
             else:      panel.lower()
         if tab=="SOUND":   self._refresh_sound_editor(self.sel_track.get())
         elif tab=="PITCH": self._refresh_pitch_grid()
-
 
     def _refresh_sound_editor(self, track):
         col = TRACK_COL[track]
@@ -786,27 +742,15 @@ class GroovyBoxApp:
 
 
     def _build_sidebar(self,parent):
-        ctk.CTkFrame(parent,fg_color="transparent",height=6).pack()
-
-        save_items = [
-            ("💾  Mix WAV",     C["accent"],  "#c04000", "mix_wav"),
-            ("🥁  Stems WAV",   "#1a6666",    "#145555", "stem_wav"),
-            ("🎛   Kit WAV",    "#1a4a1a",    "#123a12", "kit_wav"),
-            ("🎵  Mix MIDI",    "#3a1a5a",    "#2a1040", "mix_midi"),
-            ("🎹  Stems MIDI",  "#4a2a1a",    "#361d0f", "stem_midi"),
-        ]
-        for text, fg, hover, action in save_items:
-            ctk.CTkButton(parent, text=text,
-                command=lambda a=action: self._save_action(a),
-                fg_color=fg, hover_color=hover, text_color="white",
-                font=F_LABEL, height=30, corner_radius=4,
-                anchor="w",
-            ).pack(fill="x", padx=10, pady=2)
-
-        ctk.CTkFrame(parent,fg_color=C["border"],height=1).pack(fill="x",padx=10,pady=4)
+        ctk.CTkFrame(parent,fg_color="transparent",height=10).pack()
+        self._save_btn=ctk.CTkButton(parent,text="💾  SAVE",
+            command=self._open_save_menu,
+            fg_color=C["accent"],hover_color="#c04000",text_color="white",
+            font=F_HEAD,height=38,corner_radius=4)
+        self._save_btn.pack(fill="x",padx=10,pady=6)
         ctk.CTkButton(parent,text="CLR",command=self._clear,
             fg_color=C["surface"],hover_color=C["border"],text_color=C["dim"],
-            font=F_MONO,height=28,corner_radius=4).pack(fill="x",padx=10,pady=2)
+            font=F_MONO,height=32,corner_radius=4).pack(fill="x",padx=10,pady=4)
 
     def _lbl(self,p,t):
         ctk.CTkLabel(p,text=t,font=F_LABEL,text_color=C["dim"]).pack(padx=12,pady=(10,0),anchor="w")
@@ -949,48 +893,11 @@ class GroovyBoxApp:
     def _on_groove(self,val): self.pattern.groove_offsets=list(GROOVE_STYLES.get(val,[0.0]*STEPS)); self._dirty_set()
     def _dirty_set(self): self._dirty=True
 
-    def _toggle_mute(self, track):
-        m = not self.mutes[track].get()
-        self.mutes[track].set(m)
-        # Update seq canvas mute button
-        sc = self._seq_rows.get(track)
-        if sc:
-            sc.mute_btn.set_active(m)
-            sc.mute_btn.fg = "#ff3300" if m else "#888888"
-            sc.mute_btn._draw(False)
-        # Update mixer mute button if exists
-        if track in self._mute_btns:
-            self._mute_btns[track].configure(
-                fg_color=C["accent"] if m else C["surface"],
-                text_color=C["text"] if m else C["dim"])
-        self._dirty_set()
-
-    def _toggle_solo(self, track):
-        """Solo: only this track plays, all others muted."""
-        any_solo = any(self._solos.values())
-        if self._solos[track]:
-            # Un-solo: restore all
-            self._solos[track] = False
-            for t in TRACKS:
-                self.mutes[t].set(False)
-                sc = self._seq_rows.get(t)
-                if sc:
-                    sc.mute_btn.set_active(False)
-                    sc.mute_btn.fg = "#888888"
-                    sc.mute_btn._draw(False)
-                    sc.solo_btn.set_active(False)
-        else:
-            # Solo this track
-            for t in TRACKS:
-                self._solos[t] = (t == track)
-                is_muted = (t != track)
-                self.mutes[t].set(is_muted)
-                sc = self._seq_rows.get(t)
-                if sc:
-                    sc.mute_btn.set_active(is_muted)
-                    sc.mute_btn.fg = "#ff3300" if is_muted else "#888888"
-                    sc.mute_btn._draw(False)
-                    sc.solo_btn.set_active(t == track)
+    def _toggle_mute(self,track):
+        m=not self.mutes[track].get(); self.mutes[track].set(m)
+        self._mute_btns[track].configure(
+            fg_color=C["accent"] if m else C["surface"],
+            text_color=C["text"] if m else C["dim"])
         self._dirty_set()
 
     def _randomize(self):
@@ -1014,11 +921,7 @@ class GroovyBoxApp:
         self._dirty_set()
 
     def _get_gains(self):
-        any_solo = any(self._solos.values())
-        return {t: (0.0 if (self.mutes[t].get() or
-                    (any_solo and not self._solos[t]))
-                    else self.gains[t].get())
-                for t in TRACKS}
+        return {t:0.0 if self.mutes[t].get() else self.gains[t].get() for t in TRACKS}
 
     # ══════════════════════════════════════════
     #  Playback
@@ -1221,47 +1124,31 @@ class GroovyBoxApp:
         self._last_save_dir = folder
         kit_renders = {}
         p = self.pattern.params
-        from sequencer import PARAM_RANGES
         for track in ["kick","snare","hihat","openhat","clap"]:
-            # Collect all unique synth param combinations across active steps
-            syn_steps = getattr(self.pattern, 'syn_steps', {}).get(track, {})
-            active_steps = [i for i in range(16) if self.pattern.steps[track][i]]
-            if not active_steps: active_steps = [0]
-            seen_combos = {}  # hash -> (pp, step)
-            for step in active_steps:
-                pp_step = dict(p[track])
-                for param, step_vals in syn_steps.items():
-                    if step in step_vals and param in pp_step:
-                        lo, hi = PARAM_RANGES.get(track, {}).get(param, (0,1))
-                        pp_step[param] = lo + float(step_vals[step]) * (hi - lo)
-                combo_key = str(sorted(pp_step.items()))
-                if combo_key not in seen_combos:
-                    seen_combos[combo_key] = (pp_step, step)
-            for combo_key, (pp, step) in seen_combos.items():
-                step_sfx = f"_s{step}" if len(seen_combos) > 1 else ""
-                if track=="kick":
-                    audio = synths.synth_kick(**pp)
-                elif track=="snare":
-                    audio = synths.synth_snare(**pp)
-                elif track in ("hihat","openhat"):
-                    audio = synths.synth_hihat(
-                        decay=pp["decay"], base_freq=pp["base_freq"],
-                        n_partials=max(1,int(pp["n_partials"])),
-                        inharmonicity=pp["inharmonicity"],
-                        plate_mode=pp["plate_mode"],
-                        noise_color=pp["noise_color"], drive=pp["drive"])
-                elif track=="clap":
-                    audio = synths.synth_clap(
-                        n_layers=max(1,int(pp["n_layers"])),
-                        spread_ms=pp["spread_ms"], layer_decay=pp["layer_decay"],
-                        body_decay=pp["body_decay"], body_freq=pp["body_freq"],
-                        drive=pp["drive"], fold_amt=pp["fold_amt"])
-                stereo = np.stack([audio,audio],axis=-1)
-                path   = os.path.join(folder, f"kit_{track}{step_sfx}_{ts}.wav")
-                try:
-                    import soundfile as sf; sf.write(path, stereo, SR, subtype="PCM_24")
-                except: write_wav_file(stereo, path)
-                kit_renders[f"{track}{step_sfx}"] = path
+            pp = p[track]
+            if track=="kick":
+                audio = synths.synth_kick(**pp)
+            elif track=="snare":
+                audio = synths.synth_snare(**pp)
+            elif track in ("hihat","openhat"):
+                audio = synths.synth_hihat(
+                    decay=pp["decay"], base_freq=pp["base_freq"],
+                    n_partials=max(1,int(pp["n_partials"])),
+                    inharmonicity=pp["inharmonicity"],
+                    plate_mode=pp["plate_mode"],
+                    noise_color=pp["noise_color"], drive=pp["drive"])
+            elif track=="clap":
+                audio = synths.synth_clap(
+                    n_layers=max(1,int(pp["n_layers"])),
+                    spread_ms=pp["spread_ms"], layer_decay=pp["layer_decay"],
+                    body_decay=pp["body_decay"], body_freq=pp["body_freq"],
+                    drive=pp["drive"], fold_amt=pp["fold_amt"])
+            stereo = np.stack([audio,audio],axis=-1)
+            path   = os.path.join(folder, f"kit_{track}_{ts}.wav")
+            try:
+                import soundfile as sf; sf.write(path, stereo, SR, subtype="PCM_24")
+            except: write_wav_file(stereo, path)
+            kit_renders[track] = path
         # Bass: one shot per unique note in pattern
         from sequencer import BASS_NOTES
         pp = p["bass"]
