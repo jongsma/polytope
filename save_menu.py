@@ -135,7 +135,7 @@ def _write_midi(path, tracks_events, bpm=120, ticks_per_beat=480):
     n_tracks = len(tracks_events) + 1   # +1 for tempo track
 
     # Header
-    header = struct.pack(">4sHHH", b"MThd", 6, 1, n_tracks, ticks_per_beat)
+    header = struct.pack(">4sIHHH", b"MThd", 6, 1, n_tracks, ticks_per_beat)
 
     def make_track(events):
         data = b"".join(events) + _var_len(0) + bytes([0xFF, 0x2F, 0x00])
