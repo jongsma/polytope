@@ -16,7 +16,7 @@
 
 - [ ] More bars then one
 
-- [ ] Drumfill funcion
+- [ ] Drumfill function
 
 - [ ] probability function step seq
 
