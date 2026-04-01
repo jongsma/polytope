@@ -14,6 +14,10 @@
 - [ ] Add type hints to function signatures for readability
 - [ ] Centralize hardcoded colors/fonts into a theme config
 
+- [ ] More bars then one
+
+- [ ] Drumfill funcion
+
 ## Low Priority
 
 - [ ] Add docstrings to core modules
