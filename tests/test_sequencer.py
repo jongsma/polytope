@@ -111,3 +111,73 @@ class TestPattern:
         p.randomize_bass_pitch()
         for note in p.bass_notes:
             assert note in BASS_NOTE_NAMES
+
+
+class TestBarSamples:
+    def test_120_bpm(self):
+        expected = int(round(SR * 2.0))
+        assert bar_samples(120.0) == expected
+
+    def test_60_bpm(self):
+        expected = int(round(SR * 4.0))
+        assert bar_samples(60.0) == expected
+
+
+class TestApplyDelay:
+    def test_zero_send_no_change(self):
+        mix = np.zeros(SR, dtype=np.float32)
+        dry = np.ones(SR, dtype=np.float32) * 0.5
+        delay_params = {"time_ratio": 0.5, "feedback": 0.35, "wet": 0.25}
+        mix_before = mix.copy()
+        _apply_delay(mix, 120.0, delay_params, dry, send=0.0)
+        np.testing.assert_array_equal(mix, mix_before)
+
+    def test_nonzero_send_adds_signal(self):
+        n = SR * 2
+        mix = np.zeros(n, dtype=np.float32)
+        dry = np.zeros(n, dtype=np.float32)
+        dry[:SR // 4] = 0.5
+        delay_params = {"time_ratio": 0.5, "feedback": 0.35, "wet": 0.25}
+        _apply_delay(mix, 120.0, delay_params, dry, send=1.0)
+        delay_samples = int(SR * 0.5 * 60.0 / 120.0)
+        assert np.max(np.abs(mix[delay_samples:])) > 0
+
+    def test_feedback_decays(self):
+        n = SR * 4
+        mix = np.zeros(n, dtype=np.float32)
+        dry = np.zeros(n, dtype=np.float32)
+        dry[:1000] = 1.0
+        delay_params = {"time_ratio": 0.5, "feedback": 0.5, "wet": 1.0}
+        _apply_delay(mix, 120.0, delay_params, dry, send=1.0)
+        quarter = n // 4
+        first_quarter = np.max(np.abs(mix[:quarter]))
+        last_quarter = np.max(np.abs(mix[3 * quarter:]))
+        assert last_quarter < first_quarter
+
+
+class TestRenderPattern:
+    def test_output_shape(self, active_pattern, bpm):
+        result = render_pattern(active_pattern, bpm=bpm)
+        expected_len = bar_samples(bpm)
+        assert result.shape == (expected_len, 2)
+
+    def test_output_dtype(self, active_pattern, bpm):
+        result = render_pattern(active_pattern, bpm=bpm)
+        assert result.dtype == np.float32
+
+    def test_stereo_channels_equal(self, active_pattern, bpm):
+        result = render_pattern(active_pattern, bpm=bpm)
+        np.testing.assert_array_equal(result[:, 0], result[:, 1])
+
+    def test_no_nan_or_inf(self, active_pattern, bpm):
+        result = render_pattern(active_pattern, bpm=bpm)
+        assert not np.any(np.isnan(result))
+        assert not np.any(np.isinf(result))
+
+    def test_output_clipped(self, active_pattern, bpm):
+        result = render_pattern(active_pattern, bpm=bpm)
+        assert np.max(np.abs(result)) <= 0.98 + 1e-5
+
+    def test_silent_pattern_near_silent(self, default_pattern, bpm):
+        result = render_pattern(default_pattern, bpm=bpm)
+        assert np.max(np.abs(result)) < 0.01
