@@ -1,16 +1,6 @@
 """gui.py — Groovy Box v9  (canvas sequencer, fast)"""
-import platform as _plat
-def _f(mono=False, size=10, bold=False):
-    """Cross-platform font tuple."""
-    s = _plat.system()
-    if mono:
-        fam = "SF Mono" if s=="Darwin" else ("Consolas" if s=="Windows" else "DejaVu Sans Mono")
-    else:
-        fam = ("SF Pro Display" if s=="Darwin" else ("Segoe UI" if s=="Windows" else "Ubuntu"))
-    w = "bold" if bold else "normal"
-    return (fam, size, w) if bold else (fam, size)
-
 import copy
+import platform as _plat
 import random
 import customtkinter as ctk
 import tkinter as tk
@@ -32,6 +22,17 @@ from knob_panel import KnobPanel, FXKnobPanel
 from piano_grid import PianoGrid
 from save_menu import SaveMenu, build_drum_midi_events, build_bass_midi_events, _write_midi
 from param_panel import ParamPanel
+
+
+def _f(mono=False, size=10, bold=False):
+    """Cross-platform font tuple."""
+    s = _plat.system()
+    if mono:
+        fam = "SF Mono" if s=="Darwin" else ("Consolas" if s=="Windows" else "DejaVu Sans Mono")
+    else:
+        fam = ("SF Pro Display" if s=="Darwin" else ("Segoe UI" if s=="Windows" else "Ubuntu"))
+    w = "bold" if bold else "normal"
+    return (fam, size, w) if bold else (fam, size)
 
 F_TITLE=F_HEAD=F_MONO=F_LABEL=F_BIG=F_TRACK=F_SMALL=None
 def _init_fonts():
