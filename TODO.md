@@ -24,6 +24,8 @@
 
 - [ ] binary app
 
+- [ ] DJ/drum FX — filter sweep, bit crusher, stutter, reverb tail fade
+
 ## Low Priority
 
 - [ ] Add docstrings to core modules
