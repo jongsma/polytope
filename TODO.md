@@ -4,7 +4,7 @@
 
 - [ ] Add pattern save/load — all work is lost when the app closes
 - [ ] Split `gui.py` (63 KB) into smaller modules (transport, editor panels, sidebar, etc.)
-- [ ] Fix thread safety — shared `pattern` state between render thread and GUI needs explicit locks
+- [x] Fix thread safety — shared `pattern` state between render thread and GUI needs explicit locks
 
 ## Medium Priority
 
