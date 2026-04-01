@@ -476,8 +476,8 @@ class GroovyBoxApp:
                 width=130,
                 button_color=col,
                 progress_color=col,
-                command=lambda v, s=store, k=key, l=vl, t=track: self._on_fx_change(
-                    s, t, k, v, l
+                command=lambda v, s=store, k=key, lbl=vl, t=track: self._on_fx_change(
+                    s, t, k, v, lbl
                 ),
             )
             sl.set(val)
@@ -1072,7 +1072,7 @@ class GroovyBoxApp:
                 height=14,
                 button_color=C["purple"],
                 progress_color=C["purple"],
-                command=lambda v, p=param, l=vl: self._on_reverb(p, v, l),
+                command=lambda v, p=param, lbl=vl: self._on_reverb(p, v, lbl),
             )
             sl.set(val)
             sl.pack(side="left", fill="x", expand=True, padx=6)
@@ -1124,7 +1124,7 @@ class GroovyBoxApp:
                 height=14,
                 button_color=C["orange"],
                 progress_color=C["orange"],
-                command=lambda v, p=param, l=vl: self._on_delay_param(p, v, l),
+                command=lambda v, p=param, lbl=vl: self._on_delay_param(p, v, lbl),
             )
             sl.set(val)
             sl.pack(side="left", fill="x", expand=True, padx=6)
@@ -1156,7 +1156,7 @@ class GroovyBoxApp:
                 height=14,
                 button_color=C["orange"],
                 progress_color=C["orange"],
-                command=lambda v, k=send_key, l=vl: self._on_delay_send(k, v, l),
+                command=lambda v, k=send_key, lbl=vl: self._on_delay_send(k, v, lbl),
             )
             sl.set(val)
             sl.pack(side="left", fill="x", expand=True, padx=4)
@@ -1662,7 +1662,7 @@ class GroovyBoxApp:
                 import soundfile as sf
 
                 sf.write(path, looped, SR, subtype="PCM_24")
-            except:
+            except Exception:
                 write_wav_file(looped, path)
             saved.append(track)
         if self._playing:
@@ -1713,7 +1713,7 @@ class GroovyBoxApp:
                 import soundfile as sf
 
                 sf.write(path, stereo, SR, subtype="PCM_24")
-            except:
+            except Exception:
                 write_wav_file(stereo, path)
             kit_renders[track] = path
         # Bass: one shot per unique note in pattern
@@ -1735,7 +1735,7 @@ class GroovyBoxApp:
                 import soundfile as sf
 
                 sf.write(path, stereo, SR, subtype="PCM_24")
-            except:
+            except Exception:
                 write_wav_file(stereo, path)
         messagebox.showinfo(
             "Kit Saved",
