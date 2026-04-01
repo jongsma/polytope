@@ -1,6 +1,7 @@
 import numpy as np
 import numpy.testing as npt
 from synths import _norm, _env_exp, _pink, _lp, _hp, _bp, _asymm, _fold, _ks_fast, SR
+from synths import synth_kick, synth_snare, synth_hihat, synth_clap, synth_bass
 
 
 class TestNorm:
@@ -151,3 +152,131 @@ class TestKsFast:
             result = _ks_fast(freq, SR // 2)
             assert not np.any(np.isnan(result)), f"NaN at freq={freq}"
             assert not np.any(np.isinf(result)), f"Inf at freq={freq}"
+
+
+class TestSynthKick:
+    def test_output_length(self):
+        result = synth_kick(duration=0.55)
+        expected_len = int(SR * 0.55)
+        assert len(result) == expected_len
+
+    def test_normalized(self):
+        result = synth_kick()
+        assert np.max(np.abs(result)) <= 1.0 + 1e-5
+
+    def test_no_nan_or_inf(self):
+        result = synth_kick()
+        assert not np.any(np.isnan(result))
+        assert not np.any(np.isinf(result))
+
+    def test_dtype_float32(self):
+        result = synth_kick()
+        assert result.dtype == np.float32
+
+    def test_velocity_scales_output(self):
+        loud = synth_kick(velocity=1.0)
+        quiet = synth_kick(velocity=0.3)
+        assert np.max(np.abs(quiet)) < np.max(np.abs(loud))
+
+    def test_different_params_different_output(self):
+        a = synth_kick(body_freq=40.0)
+        b = synth_kick(body_freq=100.0)
+        assert not np.array_equal(a, b)
+
+
+class TestSynthSnare:
+    def test_output_length(self):
+        result = synth_snare(duration=0.32)
+        assert len(result) == int(SR * 0.32)
+
+    def test_normalized(self):
+        result = synth_snare()
+        assert np.max(np.abs(result)) <= 1.0 + 1e-5
+
+    def test_no_nan_or_inf(self):
+        result = synth_snare()
+        assert not np.any(np.isnan(result))
+        assert not np.any(np.isinf(result))
+
+    def test_dtype_float32(self):
+        assert synth_snare().dtype == np.float32
+
+    def test_velocity_scales_output(self):
+        loud = synth_snare(velocity=1.0)
+        quiet = synth_snare(velocity=0.3)
+        assert np.max(np.abs(quiet)) < np.max(np.abs(loud))
+
+
+class TestSynthHihat:
+    def test_output_no_nan(self):
+        result = synth_hihat()
+        assert not np.any(np.isnan(result))
+        assert not np.any(np.isinf(result))
+
+    def test_normalized(self):
+        result = synth_hihat()
+        assert np.max(np.abs(result)) <= 1.0 + 1e-5
+
+    def test_dtype_float32(self):
+        assert synth_hihat().dtype == np.float32
+
+    def test_short_decay_shorter_output(self):
+        short = synth_hihat(decay=0.01)
+        long = synth_hihat(decay=0.15)
+        assert len(short) < len(long)
+
+    def test_velocity_scales_output(self):
+        loud = synth_hihat(velocity=1.0)
+        quiet = synth_hihat(velocity=0.3)
+        assert np.max(np.abs(quiet)) < np.max(np.abs(loud))
+
+
+class TestSynthClap:
+    def test_output_length(self):
+        result = synth_clap(duration=0.28)
+        assert len(result) == int(SR * 0.28)
+
+    def test_normalized(self):
+        result = synth_clap()
+        assert np.max(np.abs(result)) <= 1.0 + 1e-5
+
+    def test_no_nan_or_inf(self):
+        result = synth_clap()
+        assert not np.any(np.isnan(result))
+        assert not np.any(np.isinf(result))
+
+    def test_dtype_float32(self):
+        assert synth_clap().dtype == np.float32
+
+    def test_more_layers_different_output(self):
+        a = synth_clap(n_layers=2)
+        b = synth_clap(n_layers=7)
+        assert not np.array_equal(a, b)
+
+
+class TestSynthBass:
+    def test_output_length(self):
+        result = synth_bass(duration=0.55)
+        assert len(result) == int(SR * 0.55)
+
+    def test_normalized(self):
+        result = synth_bass()
+        assert np.max(np.abs(result)) <= 1.0 + 1e-5
+
+    def test_no_nan_or_inf(self):
+        result = synth_bass()
+        assert not np.any(np.isnan(result))
+        assert not np.any(np.isinf(result))
+
+    def test_dtype_float32(self):
+        assert synth_bass().dtype == np.float32
+
+    def test_different_notes_different_output(self):
+        a = synth_bass(note_hz=65.41)
+        b = synth_bass(note_hz=130.81)
+        assert not np.array_equal(a, b)
+
+    def test_velocity_scales_output(self):
+        loud = synth_bass(velocity=1.0)
+        quiet = synth_bass(velocity=0.3)
+        assert np.max(np.abs(quiet)) < np.max(np.abs(loud))
