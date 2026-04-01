@@ -3,7 +3,7 @@
 **Groovy Box** is a generative drum machine and synthesizer built entirely in Python.  
 Every sound is synthesized from scratch using **physical modelling** — no samples, no loops.
 
-![Groovy Box Screenshot](brand_logo.png)
+![Groovy Box Screenshot](images/brand_logo.png)
 
 ---
 
