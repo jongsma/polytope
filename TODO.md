@@ -8,6 +8,8 @@
 
 ## Medium Priority
 
+- [ ] Add a button to clear the Canvas
+
 - [x] Add unit tests for synthesis engines and sequencer logic
 - [ ] Add type hints to function signatures for readability
 - [ ] Centralize hardcoded colors/fonts into a theme config
