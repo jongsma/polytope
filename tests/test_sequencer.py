@@ -181,3 +181,22 @@ class TestRenderPattern:
     def test_silent_pattern_near_silent(self, default_pattern, bpm):
         result = render_pattern(default_pattern, bpm=bpm)
         assert np.max(np.abs(result)) < 0.01
+
+
+class TestPatternDeepcopy:
+    def test_deepcopy_is_independent(self):
+        """Mutations to a deepcopy must not affect the original."""
+        import copy
+        original = Pattern()
+        original.steps["kick"][0] = True
+        original.params["kick"]["body_freq"] = 52.0
+
+        snap = copy.deepcopy(original)
+
+        # Mutate the copy
+        snap.steps["kick"][0] = False
+        snap.params["kick"]["body_freq"] = 999.0
+
+        # Original is unchanged
+        assert original.steps["kick"][0] is True
+        assert original.params["kick"]["body_freq"] == 52.0

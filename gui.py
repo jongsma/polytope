@@ -958,11 +958,11 @@ class GroovyBoxApp:
         Parameter changes are picked up within 1 bar (no gap, no stop).
         """
         from audio_engine import GaplessPlayer
-        from sequencer import SR
+        from sequencer import SR, render_pattern
         import copy
 
         # ── Render thread: always keeps _next_bar fresh ──────────────────
-        # Uses a snapshot of pattern so GUI edits don't corrupt mid-render
+        # Uses a deepcopy snapshot so GUI edits don't corrupt mid-render
         self._next_bar   = None
         self._last_save_dir = None  # remember last save folder
         self._render_evt = threading.Event()
@@ -970,9 +970,11 @@ class GroovyBoxApp:
 
         def _render_worker():
             while not self._stop_evt.is_set():
-                # Snapshot pattern state (fast copy of data arrays)
+                # Snapshot pattern state before rendering
                 try:
-                    audio = self._render_now()
+                    snap = copy.deepcopy(self.pattern)
+                    audio = render_pattern(snap, bpm=self.bpm.get(),
+                                           track_gains=self._get_gains())
                     self._next_bar = audio
                     self._render_evt.set()
                 except Exception:
@@ -1225,11 +1227,11 @@ class GroovyBoxApp:
         Parameter changes are picked up within 1 bar (no gap, no stop).
         """
         from audio_engine import GaplessPlayer
-        from sequencer import SR
+        from sequencer import SR, render_pattern
         import copy
 
         # ── Render thread: always keeps _next_bar fresh ──────────────────
-        # Uses a snapshot of pattern so GUI edits don't corrupt mid-render
+        # Uses a deepcopy snapshot so GUI edits don't corrupt mid-render
         self._next_bar   = None
         self._last_save_dir = None  # remember last save folder
         self._render_evt = threading.Event()
@@ -1237,9 +1239,11 @@ class GroovyBoxApp:
 
         def _render_worker():
             while not self._stop_evt.is_set():
-                # Snapshot pattern state (fast copy of data arrays)
+                # Snapshot pattern state before rendering
                 try:
-                    audio = self._render_now()
+                    snap = copy.deepcopy(self.pattern)
+                    audio = render_pattern(snap, bpm=self.bpm.get(),
+                                           track_gains=self._get_gains())
                     self._next_bar = audio
                     self._render_evt.set()
                 except Exception:
