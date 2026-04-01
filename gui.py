@@ -10,18 +10,22 @@ def _f(mono=False, size=10, bold=False):
     w = "bold" if bold else "normal"
     return (fam, size, w) if bold else (fam, size)
 
+import copy
+import random
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog, messagebox
 import threading, numpy as np, time, os
 from datetime import datetime
 
-from sequencer import (Pattern, STEPS, TRACKS, GROOVE_STYLES,
+import synths
+from sequencer import (Pattern, STEPS, TRACKS, GROOVE_STYLES, SR,
                        PARAM_RANGES, PARAM_LABELS, BASS_NOTES, BASS_NOTE_NAMES,
                        REVERB_RANGES, REVERB_LABELS, DEFAULT_DELAY,
                        DELAY_PARAM_RANGES, DELAY_PARAM_LABELS,
                        DEFAULT_DENSITIES, EUCLIDEAN_DEFAULTS,
-                       random_pattern, euclidean_pattern)
+                       random_pattern, euclidean_pattern, render_pattern)
+from audio_engine import GaplessPlayer, write_wav_file
 from seq_canvas import SeqCanvas, TRACK_COL, TLABEL
 from matrix_editor import MatrixEditor
 from knob_panel import KnobPanel, FXKnobPanel
@@ -31,8 +35,7 @@ from param_panel import ParamPanel
 
 F_TITLE=F_HEAD=F_MONO=F_LABEL=F_BIG=F_TRACK=F_SMALL=None
 def _init_fonts():
-    import platform as _p
-    _s = _p.system()
+    _s = _plat.system()
     _mono    = "SF Mono"        if _s=="Darwin" else ("Consolas"  if _s=="Windows" else "DejaVu Sans Mono")
     _display = "SF Pro Display" if _s=="Darwin" else ("Segoe UI"  if _s=="Windows" else "Ubuntu")
     _text    = "SF Pro Text"    if _s=="Darwin" else ("Segoe UI"  if _s=="Windows" else "Ubuntu")
@@ -603,7 +606,7 @@ class GroovyBoxApp:
         """Set all ACTIVE bass steps to note + current octave."""
         oct = self._oct_var.get() if hasattr(self,'_oct_var') else "2"
         full = f"{note}{oct}"
-        from sequencer import BASS_NOTE_NAMES
+
         if full not in BASS_NOTE_NAMES: full = BASS_NOTE_NAMES[0]
         for i in range(STEPS):
             if self.pattern.steps["bass"][i]:
@@ -613,7 +616,7 @@ class GroovyBoxApp:
     def _set_octave(self, oct):
         """Shift all active bass steps to new octave."""
         if hasattr(self, '_oct_var'): self._oct_var.set(oct)
-        from sequencer import BASS_NOTE_NAMES
+
         for i in range(STEPS):
             if self.pattern.steps["bass"][i]:
                 cur = self.pattern.bass_notes[i]
@@ -623,7 +626,7 @@ class GroovyBoxApp:
 
     def _step_pitch_click(self, step):
         """Click a step: cycle to next note in chromatic scale."""
-        from sequencer import BASS_NOTE_NAMES
+
         cur = self.pattern.bass_notes[step]
         idx = (BASS_NOTE_NAMES.index(cur)+1) % len(BASS_NOTE_NAMES)
         self.pattern.bass_notes[step] = BASS_NOTE_NAMES[idx]
@@ -631,8 +634,7 @@ class GroovyBoxApp:
 
     def _fill_scale(self, scale_type):
         """Fill active bass steps with notes from a scale."""
-        import numpy as np
-        from sequencer import BASS_NOTE_NAMES, BASS_NOTES
+
         root = getattr(self,'_root_var',None)
         root = root.get() if root else "C"
         oct  = getattr(self,'_oct_var',None)
@@ -855,7 +857,7 @@ class GroovyBoxApp:
             self._seq_rows["bass"].refresh()
 
     def _rand_groove(self):
-        import random; chosen=random.choice(list(GROOVE_STYLES.keys()))
+        chosen=random.choice(list(GROOVE_STYLES.keys()))
         self.groove_v.set(chosen); self._on_groove(chosen)
 
     def _rand_reverb(self):
@@ -928,7 +930,6 @@ class GroovyBoxApp:
     # ══════════════════════════════════════════
 
     def _render_now(self):
-        from sequencer import render_pattern
         return render_pattern(self.pattern,bpm=self.bpm.get(),track_gains=self._get_gains())
 
     def _toggle_play(self):
@@ -957,9 +958,6 @@ class GroovyBoxApp:
         The loop only pushes bars — never waits for render.
         Parameter changes are picked up within 1 bar (no gap, no stop).
         """
-        from audio_engine import GaplessPlayer
-        from sequencer import SR, render_pattern
-        import copy
 
         # ── Render thread: always keeps _next_bar fresh ──────────────────
         # Uses a deepcopy snapshot so GUI edits don't corrupt mid-render
@@ -1072,7 +1070,7 @@ class GroovyBoxApp:
     # ── WAV exports ───────────────────────────────────────────
 
     def _save_mix_wav(self):
-        from audio_engine import write_wav_file
+
         ts  = datetime.now().strftime("%Y%m%d_%H%M%S")
         bpm = int(self.bpm.get())
         path = filedialog.asksaveasfilename(
@@ -1091,8 +1089,8 @@ class GroovyBoxApp:
 
     def _save_stem_wav(self):
         """Save one WAV per track (stem export)."""
-        from audio_engine import write_wav_file
-        from sequencer import render_pattern, TRACKS, SR
+
+
         ts  = datetime.now().strftime("%Y%m%d_%H%M%S")
         bpm = int(self.bpm.get())
         folder = filedialog.askdirectory(
@@ -1116,9 +1114,8 @@ class GroovyBoxApp:
 
     def _save_kit_wav(self):
         """Save one-shot WAV per drum sound (single hit at default params)."""
-        from audio_engine import write_wav_file
-        from sequencer import SR
-        import synths
+
+
         ts     = datetime.now().strftime("%Y%m%d_%H%M%S")
         folder = filedialog.askdirectory(
             title="Choose folder for kit", initialdir=self._get_save_dir())
@@ -1152,7 +1149,7 @@ class GroovyBoxApp:
             except: write_wav_file(stereo, path)
             kit_renders[track] = path
         # Bass: one shot per unique note in pattern
-        from sequencer import BASS_NOTES
+
         pp = p["bass"]
         unique_notes = list(set(
             self.pattern.bass_notes[i]
@@ -1208,133 +1205,3 @@ class GroovyBoxApp:
 
     # Legacy alias
     def _save_wav(self): self._save_mix_wav()
-
-
-    def _stop(self):
-        self._stop_evt.set(); self._playing=False
-        player=getattr(self,"_player",None)
-        if player: player.stop(); self._player=None
-        self._play_btn.configure(text="▶  PLAY",fg_color=C["green"],
-                                 hover_color="#50cc00",text_color="#090909")
-        self.root.after(80,lambda:self._draw_pos(-1))
-        self.root.after(80,lambda:[sc.set_step(-1) for sc in self._seq_rows.values()])
-        self.root.after(0,lambda:self._status.configure(text=""))
-
-    def _loop(self):
-        """
-        Gapless loop. Render runs in a separate continuous thread.
-        The loop only pushes bars — never waits for render.
-        Parameter changes are picked up within 1 bar (no gap, no stop).
-        """
-        from audio_engine import GaplessPlayer
-        from sequencer import SR, render_pattern
-        import copy
-
-        # ── Render thread: always keeps _next_bar fresh ──────────────────
-        # Uses a deepcopy snapshot so GUI edits don't corrupt mid-render
-        self._next_bar   = None
-        self._last_save_dir = None  # remember last save folder
-        self._render_evt = threading.Event()
-        self._render_evt.clear()
-
-        def _render_worker():
-            while not self._stop_evt.is_set():
-                # Snapshot pattern state before rendering
-                try:
-                    snap = copy.deepcopy(self.pattern)
-                    audio = render_pattern(snap, bpm=self.bpm.get(),
-                                           track_gains=self._get_gains())
-                    self._next_bar = audio
-                    self._render_evt.set()
-                except Exception:
-                    pass
-                # Wait until dirty again or stop
-                while not self._dirty and not self._stop_evt.is_set():
-                    time.sleep(0.02)
-                self._dirty = False
-
-        render_thread = threading.Thread(target=_render_worker, daemon=True)
-        render_thread.start()
-
-        # Wait for first render
-        self.root.after(0, lambda: self._status.configure(text="rendering…"))
-        self._render_evt.wait(timeout=5.0)
-        self.root.after(0, lambda: self._status.configure(text=""))
-
-        if self._next_bar is None:
-            player = None
-        else:
-            player = GaplessPlayer()
-            self._player = player
-            player.start()
-            # Prime with two bars so ping-pong has no cold start gap
-            player.push(self._next_bar)
-            player.push(self._next_bar)
-            self._render_evt.clear()
-            self._dirty = True   # kick next render immediately
-
-        bar_start = time.perf_counter()
-        current   = self._next_bar
-
-        while not self._stop_evt.is_set():
-            if player is None:
-                time.sleep(0.1); continue
-
-            bpm      = self.bpm.get()
-            step_dur = 60.0 / bpm / 4
-            bar_dur  = current.shape[0] / SR if current is not None else 2.0
-
-            # Animate LEDs — locked to wall clock
-            for step in range(STEPS):
-                if self._stop_evt.is_set():
-                    player.stop(); return
-                self.root.after(0,
-                    lambda s=step: [sc.set_step(s) for sc in self._seq_rows.values()])
-                self.root.after(0, lambda s=step: self._draw_pos(s))
-                nxt = bar_start + (step + 1) * step_dur
-                slp = nxt - time.perf_counter()
-                if slp > 0:
-                    time.sleep(slp)
-
-            # Use latest render if available, else repeat current bar (no gap)
-            if self._render_evt.is_set() and self._next_bar is not None:
-                current = self._next_bar
-                self._render_evt.clear()
-                self.root.after(0, lambda: self._status.configure(text=""))
-
-            # Push BEFORE advancing clock — guarantees no gap
-            player.push(current)
-            bar_start += bar_dur
-
-        player.stop()
-        self._stop_evt.set()   # signal render_worker to stop
-
-
-    def _bg_render(self):
-        # Mark kick as initially selected
-        self.root.after(100, lambda: self._seq_rows["kick"].set_selected(True))
-        self._cache[0]=self._render_now(); self._dirty=False
-
-    def _save_wav(self):
-        ts=datetime.now().strftime("%Y%m%d_%H%M%S")
-        bpm=int(self.bpm.get()); name=f"groovy_{bpm}bpm_{ts}.wav"
-        # Use last save folder, else Desktop, else home
-        if self._last_save_dir and os.path.isdir(self._last_save_dir):
-            default_dir = self._last_save_dir
-        else:
-            desktop = os.path.join(os.path.expanduser("~"),"Desktop")
-            default_dir = desktop if os.path.isdir(desktop) else os.path.expanduser("~")
-        path=filedialog.asksaveasfilename(
-            title="Opslaan als WAV",initialdir=default_dir,initialfile=name,
-            defaultextension=".wav",filetypes=[("WAV","*.wav"),("Alle","*.*")])
-        if not path: return
-        self._last_save_dir = os.path.dirname(path)  # remember for next time
-        bar=self._render_now(); looped=np.tile(bar,(4,1))
-        from audio_engine import write_wav_file
-        try:
-            import soundfile as sf; sf.write(path,looped,44100,subtype="PCM_24")
-        except Exception: write_wav_file(looped,path)
-        dur_s=looped.shape[0]/44100
-        if self._playing: self._stop()
-        messagebox.showinfo("Opgeslagen",
-            f"✓  {os.path.basename(path)}\n{dur_s:.1f}s  ·  4 bars  ·  {bpm} BPM")
