@@ -18,6 +18,12 @@
 
 - [ ] Drumfill funcion
 
+- [ ] probability function step seq
+
+- [ ] 32 & 64 steps per loop
+
+- [ ] binary app
+
 ## Low Priority
 
 - [ ] Add docstrings to core modules
