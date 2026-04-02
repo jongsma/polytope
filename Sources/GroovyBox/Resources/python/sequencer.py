@@ -786,10 +786,8 @@ def render_pattern(pattern, bpm=120.0, track_gains=None):
             step_sig[off:end_c] = track_dry[track][off:end_c]
             _apply_delay(mix, bpm, d, step_sig, send)
 
-    # ── Normalize
-    peak = np.max(np.abs(mix))
-    if peak > 1e-6:
-        mix = mix / peak * 0.82
+    # ── Soft clip with tanh (no volume pumping)
+    mix = np.tanh(mix) * 0.98
 
     # ── Fold reverb tail back into bar
     if tail_n > 0 and bar_n > 0:
@@ -807,3 +805,84 @@ def render_pattern(pattern, bpm=120.0, track_gains=None):
 
 def bar_samples(bpm):
     return int(round(SR * 60.0 / bpm / 4 * STEPS))
+
+
+def step_samples(bpm):
+    """Number of audio samples in one step (16th note)."""
+    return int(round(SR * 60.0 / bpm / 4))
+
+
+def render_step(pattern, step_index, bpm, track_gains=None):
+    """Render a single step to stereo float32 audio.
+
+    Returns shape (N, 2) where N = step_samples(bpm).
+    No reverb or delay — just dry synthesis for low-latency playback.
+    """
+    if track_gains is None:
+        track_gains = {t: 1.0 for t in TRACKS}
+
+    n = step_samples(bpm)
+    buf = np.zeros(n, dtype=np.float32)
+    p = pattern.params
+
+    for track in TRACKS:
+        if not pattern.steps[track][step_index]:
+            continue
+        vel = pattern.velocities[track][step_index]
+        gain = track_gains.get(track, 1.0) * pattern.gains.get(track, 1.0)
+        pp = p[track]
+
+        if track == "kick":
+            audio = synths.synth_kick(
+                body_freq=pp["body_freq"], pitch_drop=pp["pitch_drop"],
+                pitch_time=pp["pitch_time"], body_decay=pp["body_decay"],
+                click_tone=pp["click_tone"], click_decay=pp["click_decay"],
+                click_level=pp["click_level"], sub_level=pp["sub_level"],
+                drive=pp["drive"], asym=pp["asym"],
+                tone_fold=pp["tone_fold"], hp_freq=pp["hp_freq"],
+                velocity=vel,
+            )
+        elif track == "snare":
+            audio = synths.synth_snare(
+                head_freq=pp["head_freq"], head_freq2=pp["head_freq2"],
+                coupling=pp["coupling"], head_decay=pp["head_decay"],
+                wire_decay=pp["wire_decay"], wire_mix=pp["wire_mix"],
+                wire_tone=pp["wire_tone"], body_mode=pp["body_mode"],
+                drive=pp["drive"], fold_amt=pp["fold_amt"],
+                velocity=vel,
+            )
+        elif track in ("hihat", "openhat"):
+            audio = synths.synth_hihat(
+                decay=pp["decay"], base_freq=pp["base_freq"],
+                n_partials=max(1, int(pp["n_partials"])),
+                inharmonicity=pp["inharmonicity"],
+                plate_mode=pp["plate_mode"], noise_color=pp["noise_color"],
+                drive=pp["drive"], velocity=vel,
+            )
+        elif track == "clap":
+            audio = synths.synth_clap(
+                n_layers=max(1, int(pp["n_layers"])),
+                spread_ms=pp["spread_ms"], layer_decay=pp["layer_decay"],
+                body_decay=pp["body_decay"], body_freq=pp["body_freq"],
+                drive=pp["drive"], fold_amt=pp["fold_amt"],
+                velocity=vel,
+            )
+        elif track == "bass":
+            hz = BASS_NOTES.get(pattern.bass_notes[step_index], 65.41)
+            audio = synths.synth_bass(
+                note_hz=hz, pitch_bend=pp["pitch_bend"],
+                bend_time=pp["bend_time"], ks_feedback=pp["ks_feedback"],
+                ks_brightness=pp["ks_brightness"], sub_level=pp["sub_level"],
+                sub_decay=pp["sub_decay"], body_decay=pp["body_decay"],
+                harmonics=pp["harmonics"], drive=pp["drive"],
+                asym=pp["asym"], lp_cutoff=pp["lp_cutoff"],
+                velocity=vel,
+            )
+        else:
+            continue
+
+        sig = audio[:n] * vel * gain
+        buf[:len(sig)] += sig
+
+    buf = np.tanh(buf) * 0.98
+    return np.stack([buf, buf], axis=-1).astype(np.float32)

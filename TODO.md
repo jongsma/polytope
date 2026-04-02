@@ -2,31 +2,23 @@
 
 ## High Priority
 
-- [ ] Add pattern save/load — all work is lost when the app closes
-- [x] Split `gui.py` (63 KB) into smaller modules (transport, editor panels, sidebar, etc.)
-- [x] Fix thread safety — shared `pattern` state between render thread and GUI needs explicit locks
+- [ ] Port synthesis engine from Python to native Swift/AVAudioEngine
+- [ ] Add pattern save/load
+- [ ] Controlled randomization -- per-track randomize, density control, style presets
+- [ ] FXPanel views -- reverb and delay parameter knobs
+- [x] Step position animation -- sync currentStep to playback
 
 ## Medium Priority
 
-- [ ] Add a button to clear the Canvas
-
-- [x] Add unit tests for synthesis engines and sequencer logic
-- [ ] Add type hints to function signatures for readability
-- [x] Centralize hardcoded colors/fonts into a theme config
-
-- [ ] More bars then one
-
+- [ ] ExportMenu -- WAV/MIDI export via Python
+- [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
+- [ ] More bars (2, 4, 8)
 - [ ] Drumfill function
-
-- [ ] probability function step seq
-
-- [ ] 32 & 64 steps per loop
-
-- [ ] binary app
-
-- [ ] DJ/drum FX — filter sweep, bit crusher, stutter, reverb tail fade
+- [ ] Probability function for step sequencer
+- [ ] 32 and 64 steps per loop
 
 ## Low Priority
 
-- [ ] Add docstrings to core modules
-- [ ] Make FFT buffer size user-configurable (currently fixed at 1024)
+- [ ] iPad layout adaptation with NavigationSplitView
+- [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
+- [ ] Binary app distribution
