@@ -3,7 +3,7 @@
 ## High Priority
 
 - [ ] Add pattern save/load — all work is lost when the app closes
-- [ ] Split `gui.py` (63 KB) into smaller modules (transport, editor panels, sidebar, etc.)
+- [x] Split `gui.py` (63 KB) into smaller modules (transport, editor panels, sidebar, etc.)
 - [x] Fix thread safety — shared `pattern` state between render thread and GUI needs explicit locks
 
 ## Medium Priority
@@ -12,7 +12,7 @@
 
 - [x] Add unit tests for synthesis engines and sequencer logic
 - [ ] Add type hints to function signatures for readability
-- [ ] Centralize hardcoded colors/fonts into a theme config
+- [x] Centralize hardcoded colors/fonts into a theme config
 
 - [ ] More bars then one
 
