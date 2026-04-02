@@ -21,15 +21,41 @@ Python synthesis engine via PythonKit. Every sound is synthesized from scratch u
 
 ---
 
-## Requirements
+## Getting Started (from scratch)
 
-- macOS 14.0 or newer
-- Swift 6 / Xcode 16+
-- Python 3.13 with numpy, scipy, soundfile installed in a local venv
+If you've never worked with Swift before, follow these steps.
 
-### Python Setup
+### 1. Install Xcode
 
-The synthesis engine runs in Python via PythonKit. Set up a venv in the project root:
+Download [Xcode](https://developer.apple.com/xcode/) from the Mac App Store (free).
+It's a large download (~30 GB) -- grab a coffee.
+
+After installing, open Xcode once and accept the license agreement.
+Then open Terminal and verify the command line tools are available:
+
+```bash
+xcode-select --install   # installs CLI tools if not already present
+swift --version           # should print Swift 6.x
+```
+
+### 2. Install Python 3.13
+
+The synthesis engine currently runs in Python. Install Python 3.13 via
+[Homebrew](https://brew.sh/) or from [python.org](https://www.python.org/downloads/):
+
+```bash
+# With Homebrew:
+brew install python@3.13
+```
+
+### 3. Clone and set up the project
+
+```bash
+git clone https://codeberg.org/jongsma/groovy.swift.git
+cd groovy.swift
+```
+
+### 4. Create a Python virtual environment
 
 ```bash
 python3.13 -m venv venv
@@ -37,15 +63,38 @@ source venv/bin/activate
 pip install numpy scipy soundfile
 ```
 
----
-
-## Quick Start
+### 5. Build and run
 
 ```bash
-git clone https://codeberg.org/jongsma/groovy.swift.git
-cd groovy.swift
-swift run
+swift build    # compiles the project (first build downloads dependencies)
+swift run      # launches the app
 ```
+
+A window should appear with the sequencer grid. Click steps to toggle
+them on/off and press the play button to hear audio.
+
+### 6. Run tests (optional)
+
+```bash
+swift test
+```
+
+### Troubleshooting
+
+- **"No module named 'soundfile'"** -- make sure the venv is set up in the
+  project root (step 4) and that Python 3.13 is installed.
+- **Build errors about PythonKit** -- the first `swift build` downloads
+  PythonKit automatically. Make sure you have an internet connection.
+- **No audio** -- check that your system volume is up and that macOS hasn't
+  blocked microphone/audio access for Terminal in System Settings > Privacy.
+
+---
+
+## Requirements (summary)
+
+- macOS 14.0 or newer
+- Xcode 16+ (for Swift 6 and the build toolchain)
+- Python 3.13 with numpy, scipy, soundfile in a local venv
 
 ---
 
