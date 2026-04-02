@@ -17,8 +17,8 @@ import numpy as np
 import tkinter as tk
 
 import synths
-import theme
-from theme import C, ROW_FX, ROW_VEL
+from gui import theme
+from gui.theme import C, ROW_FX, ROW_VEL
 from sequencer import (
     Pattern,
     STEPS,
@@ -35,16 +35,16 @@ from sequencer import (
     render_pattern,
 )
 from audio_engine import GaplessPlayer, write_wav_file
-from save_menu import (
+from gui.save_menu import (
     SaveMenu,
     build_drum_midi_events,
     build_bass_midi_events,
     _write_midi,
 )
-from transport_bar import TransportBar
-from seq_grid import SeqGrid
-from editor_panel import EditorPanel
-from sidebar import Sidebar
+from gui.transport_bar import TransportBar
+from gui.seq_grid import SeqGrid
+from gui.editor_panel import EditorPanel
+from gui.sidebar import Sidebar
 
 
 class GroovyBoxApp:

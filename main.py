@@ -8,7 +8,7 @@ def main():
     import customtkinter as ctk
     ctk.set_appearance_mode("dark")
     ctk.set_default_color_theme("dark-blue")
-    from app_shell import GroovyBoxApp
+    from gui import GroovyBoxApp
     root = ctk.CTk()
     app = GroovyBoxApp(root)
     root.mainloop()

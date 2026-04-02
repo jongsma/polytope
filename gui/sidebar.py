@@ -1,7 +1,7 @@
 """sidebar.py — Save and Clear button sidebar for Groovy Box."""
 
 import customtkinter as ctk
-from theme import C, F_HEAD, F_MONO
+from gui.theme import C, F_HEAD, F_MONO
 
 
 class Sidebar:

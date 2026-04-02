@@ -6,8 +6,8 @@ import customtkinter as ctk
 import tkinter as tk
 import numpy as np
 
-import theme
-from theme import C
+from gui import theme
+from gui.theme import C
 from sequencer import GROOVE_STYLES
 
 DIR = os.path.dirname(__file__)

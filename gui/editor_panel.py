@@ -3,13 +3,13 @@
 import customtkinter as ctk
 import tkinter as tk
 
-import theme
-from theme import C, TABS, TAB_COL
+from gui import theme
+from gui.theme import C, TABS, TAB_COL
 from sequencer import TRACKS, STEPS
-from seq_canvas import TRACK_COL, TLABEL
-from matrix_editor import MatrixEditor
-from knob_panel import KnobPanel, FXKnobPanel
-from piano_grid import PianoGrid
+from gui.seq_canvas import TRACK_COL, TLABEL
+from gui.matrix_editor import MatrixEditor
+from gui.knob_panel import KnobPanel, FXKnobPanel
+from gui.piano_grid import PianoGrid
 
 
 class EditorPanel(ctk.CTkFrame):

@@ -4,9 +4,9 @@ import tkinter as tk
 import customtkinter as ctk
 import numpy as np
 
-from theme import C, _f, ROW_FX, ROW_VEL
+from gui.theme import C, _f, ROW_FX, ROW_VEL
 from sequencer import TRACKS, STEPS
-from seq_canvas import SeqCanvas, TRACK_COL, TLABEL
+from gui.seq_canvas import SeqCanvas, TRACK_COL, TLABEL
 
 
 class SeqGrid:

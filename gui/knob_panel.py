@@ -22,7 +22,7 @@ import tkinter as tk
 import numpy as np
 import math
 from sequencer import DEFAULT_PARAMS, PARAM_RANGES, PARAM_LABELS
-from param_panel import CATEGORIES   # reuse category definitions
+from gui.param_panel import CATEGORIES   # reuse category definitions
 
 TRACK_COL = {
     "kick":"#ff5200","snare":"#ffc800","hihat":"#00bfff",

@@ -1,6 +1,6 @@
 import struct
 import numpy as np
-from save_menu import _var_len, _midi_note, _write_midi, build_drum_midi_events, build_bass_midi_events
+from gui.save_menu import _var_len, _midi_note, _write_midi, build_drum_midi_events, build_bass_midi_events
 from sequencer import Pattern, STEPS, TRACKS
 
 
