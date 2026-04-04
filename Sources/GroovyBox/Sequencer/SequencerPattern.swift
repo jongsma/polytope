@@ -1,0 +1,129 @@
+import Foundation
+
+struct TrackState {
+    var name: String
+    var steps: [Bool]
+    var velocities: [Float]
+    var gain: Float
+    var muted: Bool
+    var rhythmMode: RhythmMode
+
+    init(name: String, stepCount: Int) {
+        self.name = name
+        self.steps = [Bool](repeating: false, count: stepCount)
+        self.velocities = [Float](repeating: 1.0, count: stepCount)
+        self.gain = 1.0
+        self.muted = false
+        self.rhythmMode = .manual
+    }
+}
+
+struct SequencerPattern {
+    var stepCount: Int
+    var tracks: [TrackState]
+    var bpm: Double
+    var grooveOffsets: [Double]
+    var bassNotes: [String]
+    var groove: String
+
+    init(stepCount: Int = 16) {
+        self.stepCount = stepCount
+        self.tracks = Const.tracks.map { TrackState(name: $0, stepCount: stepCount) }
+        self.bpm = 120.0
+        self.grooveOffsets = Const.grooveStyles["Swing 65%"]
+            ?? [Double](repeating: 0.0, count: stepCount)
+        self.bassNotes = [String](repeating: "C2", count: stepCount)
+        self.groove = "Swing 65%"
+    }
+
+    mutating func setStepCount(_ count: Int) {
+        let clamped = min(max(count, 1), Const.maxSteps)
+        stepCount = clamped
+        for i in 0..<tracks.count {
+            tracks[i].steps = resized(tracks[i].steps, to: clamped, default: false)
+            tracks[i].velocities = resized(tracks[i].velocities, to: clamped, default: 1.0)
+        }
+        grooveOffsets = resized(grooveOffsets, to: clamped, default: 0.0)
+        bassNotes = resized(bassNotes, to: clamped, default: "C2")
+    }
+
+    mutating func setGroove(_ name: String) {
+        groove = name
+        if let offsets = Const.grooveStyles[name] {
+            grooveOffsets = (0..<stepCount).map { offsets[$0 % offsets.count] }
+        } else {
+            grooveOffsets = [Double](repeating: 0.0, count: stepCount)
+        }
+    }
+
+    func trackIndex(for name: String) -> Int? {
+        tracks.firstIndex { $0.name == name }
+    }
+
+    private func resized<T>(_ array: [T], to count: Int, default value: T) -> [T] {
+        if array.count >= count {
+            return Array(array.prefix(count))
+        }
+        return array + [T](repeating: value, count: count - array.count)
+    }
+}
+
+struct SequencerPosition {
+    var step: Int = 0
+    var sampleInStep: Int = 0
+    var stepSamples: Int = 0
+
+    mutating func reset(bpm: Double) {
+        step = 0
+        sampleInStep = 0
+        stepSamples = Int(round(Double(Const.sampleRate) * 60.0 / bpm / 4.0))
+    }
+}
+
+struct Voice {
+    var trackIndex: Int = 0
+    var sample: [Float] = []
+    var position: Int = 0
+    var velocity: Float = 0
+    var gain: Float = 0
+    var isActive: Bool = false
+    var isFadingOut: Bool = false
+    var fadeRemaining: Int = 0
+}
+
+struct VoicePool {
+    static let maxVoices = 24
+    static let fadeSamples = 180
+
+    var voices: [Voice] = (0..<maxVoices).map { _ in Voice() }
+
+    var activeCount: Int {
+        voices.count(where: { $0.isActive })
+    }
+
+    mutating func activate(trackIndex: Int, sample: [Float], velocity: Float, gain: Float) -> Int? {
+        guard let idx = voices.firstIndex(where: { !$0.isActive }) else { return nil }
+        voices[idx].trackIndex = trackIndex
+        voices[idx].sample = sample
+        voices[idx].position = 0
+        voices[idx].velocity = velocity
+        voices[idx].gain = gain
+        voices[idx].isActive = true
+        voices[idx].isFadingOut = false
+        voices[idx].fadeRemaining = 0
+        return idx
+    }
+
+    mutating func deactivate(_ index: Int) {
+        voices[index].isActive = false
+    }
+
+    mutating func fadeOut(trackIndex: Int) {
+        for i in 0..<voices.count {
+            if voices[i].isActive && voices[i].trackIndex == trackIndex && !voices[i].isFadingOut {
+                voices[i].isFadingOut = true
+                voices[i].fadeRemaining = VoicePool.fadeSamples
+            }
+        }
+    }
+}

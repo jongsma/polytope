@@ -17,19 +17,35 @@ enum EditorTab: String, CaseIterable {
 }
 
 struct EditorPanel: View {
-    @Bindable var pattern: Pattern
+    @Bindable var patternView: PatternView
     @Binding var selectedTrack: String
+    let onParamsChanged: (String, [String: Double]) -> Void
+    var onClose: (() -> Void)?
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
 
     var body: some View {
         VStack(spacing: 0) {
-            // Drag handle
-            RoundedRectangle(cornerRadius: 2)
-                .fill(GroovyTheme.surface1)
-                .frame(width: 40, height: 4)
-                .padding(.top, 10)
-                .padding(.bottom, 10)
+            // Drag handle + close button
+            HStack {
+                Spacer()
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(GroovyTheme.surface1)
+                    .frame(width: 40, height: 4)
+                Spacer()
+                if let onClose = onClose {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(GroovyTheme.mono(14, weight: .bold))
+                            .foregroundStyle(GroovyTheme.overlay1)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, 16)
+                }
+            }
+            .padding(.top, 10)
+            .padding(.bottom, 6)
 
             // Track selector + tab selector
             HStack(spacing: 0) {
@@ -107,14 +123,18 @@ struct EditorPanel: View {
 
             // Tab content
             if showPitch && selectedTrack == "bass" {
-                BassPitchEditor(pattern: pattern)
+                BassPitchEditor(patternView: patternView)
                     .frame(height: 300)
             } else {
                 switch activeTab {
                 case .sound:
-                    SoundEditor(pattern: pattern, track: selectedTrack)
+                    SoundEditor(
+                        patternView: patternView,
+                        track: selectedTrack,
+                        onParamsChanged: onParamsChanged
+                    )
                 case .mix:
-                    MixerPanel(pattern: pattern)
+                    MixerPanel(patternView: patternView)
                 case .reverb, .delay:
                     Text("\(activeTab.rawValue) -- coming soon")
                         .font(GroovyTheme.mono(14))

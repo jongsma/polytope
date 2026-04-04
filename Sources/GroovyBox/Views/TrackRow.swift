@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TrackRow: View {
     let track: String
-    @Bindable var pattern: Pattern
+    let patternView: PatternView
     let isSelected: Bool
     let currentStep: Int
     let onSelect: () -> Void
@@ -28,13 +28,13 @@ struct TrackRow: View {
             HStack(spacing: 4) {
                 ForEach(0..<Const.steps, id: \.self) { step in
                     StepCell(
-                        isActive: pattern.steps[track]?[step] ?? false,
-                        velocity: pattern.velocities[track]?[step] ?? 0.8,
+                        isActive: patternView.isStepActive(track: track, step: step),
+                        velocity: patternView.velocity(track: track, step: step),
                         isCurrent: step == currentStep,
                         isBeat: step % 4 == 0,
                         color: trackColor
                     ) {
-                        pattern.toggleStep(track: track, step: step)
+                        patternView.toggleStep(track: track, step: step)
                     }
                 }
             }

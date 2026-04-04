@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SequencerGrid: View {
-    @Bindable var pattern: Pattern
+    let patternView: PatternView
     let selectedTrack: String
     let currentStep: Int
     let onSelectTrack: (String) -> Void
@@ -26,7 +26,7 @@ struct SequencerGrid: View {
             ForEach(Const.tracks, id: \.self) { track in
                 TrackRow(
                     track: track,
-                    pattern: pattern,
+                    patternView: patternView,
                     isSelected: track == selectedTrack,
                     currentStep: currentStep,
                     onSelect: { onSelectTrack(track) }

@@ -12,10 +12,10 @@ Python synthesis engine via PythonKit. Every sound is synthesized from scratch u
 - **6 synthesis engines** -- Kick, Snare, HiHat, Open Hat, Clap, Bass
 - **Physical modelling** -- membrane waveguides, plate resonators, Karplus-Strong strings
 - **FM + Analog layers** -- FM synthesis with AM/RM cross-modulation on kick and snare
-- **Intelligent randomization** -- musically constrained random generation
+- **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
+- **RhythmGenerator protocol** -- pluggable per-track algorithms (manual, Euclidean, etc.)
 - **Choke groups** -- open hihat choked by closed hihat
-- **Per-track reverb** -- different room character per instrument
-- **Gapless playback** -- continuous audio via AVAudioEngine
+- **Pre-rendered sample cache** -- one-shot hits rendered via Python, played lock-free
 - **Catppuccin Mocha theme** -- dark UI with per-track accent colors
 - **Native SwiftUI** -- built for macOS 14+
 
@@ -146,38 +146,87 @@ Adaptive Karplus-Strong string:
 
 ---
 
+## Architecture
+
+### Sequencer Engine
+
+The sequencer runs as an `AVAudioSourceNode` callback directly on the audio thread.
+No buffering lag -- pattern changes take effect on the very next step.
+
+```
+UI (main thread)                Audio Thread (lock-free)
+  │                                │
+  │ writes to PendingPattern       │ reads ActivePattern
+  │ sets needsSwap = true          │ swaps at step boundary
+  │                                │ triggers pre-rendered samples
+  │                                │ mixes voices, soft clips
+  │                                │
+  │ reads currentStep <────────────│ publishes step position
+```
+
+**Double-buffered pattern:** The UI writes to a pending copy. At each step boundary,
+the audio thread swaps it in. No locks, no allocations on the audio thread.
+
+**Pre-rendered samples:** One-shot hit audio per track is rendered via Python on a
+background thread and cached. The audio callback just plays these back -- no Python
+on the audio thread.
+
+### RhythmGenerator Protocol
+
+Each track can use a different rhythm algorithm. The protocol is simple:
+
+```swift
+protocol RhythmGenerator {
+    var name: String { get }
+    var stepCount: Int { get }
+    func generate() -> [Bool]
+}
+```
+
+Currently only manual mode is implemented. Planned algorithms include Euclidean
+(Bjorklund), Aksak, Polyrhythm, Phase Shifting, and more -- see `RHYTHM_ALGORITHMS.md`.
+
+---
+
 ## Project Structure
 
 ```
 groovy.swift/
-├── Package.swift                    # SPM manifest
+├── Package.swift                        # SPM manifest
 ├── Sources/GroovyBox/
-│   ├── GroovyBoxApp.swift           # @main entry point
-│   ├── ContentView.swift            # App shell, adaptive layout
-│   ├── AudioBridge.swift            # PythonKit bridge to sequencer
-│   ├── AudioEngine.swift            # Playback state, pattern manipulation
-│   ├── AudioPlayer.swift            # AVAudioEngine gapless playback
+│   ├── GroovyBoxApp.swift               # @main entry point
+│   ├── ContentView.swift                # App shell, adaptive layout
+│   ├── AudioBridge.swift                # PythonKit bridge (synth rendering only)
+│   ├── Sequencer/
+│   │   ├── SequencerEngine.swift        # Public API, owns AVAudioEngine
+│   │   ├── SequencerCallback.swift      # Lock-free audio render callback
+│   │   ├── SequencerPattern.swift       # TrackState, pattern, voice pool
+│   │   ├── PatternView.swift            # @Observable UI projection
+│   │   └── SampleCache.swift            # Pre-rendered hit management
+│   ├── RhythmGenerators/
+│   │   └── RhythmGenerator.swift        # Protocol + RhythmMode enum
 │   ├── Models/
-│   │   ├── Pattern.swift            # @Observable pattern data model
-│   │   └── Constants.swift          # Tracks, steps, groove styles
+│   │   └── Constants.swift              # Tracks, steps, groove styles
 │   ├── Views/
-│   │   ├── TransportBar.swift       # Play/stop, BPM, groove, randomize
-│   │   ├── SequencerGrid.swift      # 6-track step grid container
-│   │   ├── TrackRow.swift           # Single track: 16 step cells
-│   │   ├── EditorPanel.swift        # Tab bar + editor content
-│   │   ├── KnobView.swift          # Rotary knob control
-│   │   ├── SoundEditor.swift       # Synth parameter knobs per track
-│   │   └── MixerPanel.swift        # Track levels
+│   │   ├── TransportBar.swift           # Play/stop, BPM, groove
+│   │   ├── SequencerGrid.swift          # 6-track step grid container
+│   │   ├── TrackRow.swift               # Single track: 16 step cells
+│   │   ├── EditorPanel.swift            # Slide-up tab editor
+│   │   ├── KnobView.swift              # Rotary knob control
+│   │   ├── SoundEditor.swift           # Synth parameter knobs per track
+│   │   ├── MixerPanel.swift            # Track levels
+│   │   └── BassPitchEditor.swift       # Vertical slider pitch editor
 │   ├── Theme/
-│   │   └── GroovyTheme.swift        # Catppuccin Mocha colors
-│   └── Resources/python/            # Bundled Python synthesis modules
+│   │   └── GroovyTheme.swift            # Catppuccin Mocha colors
+│   └── Resources/python/               # Bundled Python synthesis modules
 │       ├── sequencer.py
 │       ├── synths.py
 │       ├── fx.py
 │       └── audio_engine.py
 └── Tests/GroovyBoxTests/
-    ├── PatternTests.swift
-    └── AudioEngineTests.swift
+    ├── SequencerPatternTests.swift
+    ├── SequencerEngineTests.swift
+    └── RhythmGeneratorTests.swift
 ```
 
 ---
@@ -186,11 +235,10 @@ groovy.swift/
 
 | Action | Result |
 |--------|--------|
-| Click step | Toggle gate |
-| Click track name | Select for editing |
+| Click step | Toggle gate (heard on next playhead pass) |
+| Click track name | Select for editing, opens editor panel |
 | PLAY/STOP | Toggle playback |
-| RAND | Randomize pattern + sounds |
-| BPM slider | Adjust tempo (60-200) |
+| BPM display | Shows current tempo |
 | GROOVE picker | Select swing/shuffle style |
 | Drag knob | Adjust synth parameter |
 | Double-click knob | Reset to midpoint |

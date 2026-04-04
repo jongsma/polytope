@@ -1,23 +1,29 @@
 import SwiftUI
 
 struct SoundEditor: View {
-    @Bindable var pattern: Pattern
+    @Bindable var patternView: PatternView
     let track: String
+    var onParamsChanged: ((String, [String: Double]) -> Void)?
 
     private var trackColor: Color { GroovyTheme.trackColor(track) }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            if let params = pattern.params[track] {
+            if let params = patternView.params[track] {
                 HStack(spacing: 24) {
                     ForEach(Array(params.keys.sorted()), id: \.self) { key in
                         KnobView(
                             label: key.replacingOccurrences(of: "_", with: " ").uppercased(),
                             value: Binding(
-                                get: { pattern.params[track]?[key] ?? 0 },
-                                set: { pattern.params[track]?[key] = $0 }
+                                get: { patternView.params[track]?[key] ?? 0 },
+                                set: { newValue in
+                                    patternView.params[track]?[key] = newValue
+                                    if let allParams = patternView.params[track] {
+                                        onParamsChanged?(track, allParams)
+                                    }
+                                }
                             ),
-                            range: pattern.paramRanges[track]?[key] ?? 0...1,
+                            range: patternView.paramRanges[track]?[key] ?? 0...1,
                             color: trackColor
                         )
                     }

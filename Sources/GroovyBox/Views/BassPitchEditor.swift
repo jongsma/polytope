@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct BassPitchEditor: View {
-    @Bindable var pattern: Pattern
+    @Bindable var patternView: PatternView
     @State private var selectedOctave = 2
 
     private let noteNames = ["C", "D", "E", "F", "G", "A", "B"]
@@ -77,14 +77,14 @@ struct BassPitchEditor: View {
                 // 16 slider columns
                 HStack(spacing: 4) {
                     ForEach(0..<Const.steps, id: \.self) { step in
-                        let isActive = pattern.steps["bass"]?[step] ?? false
+                        let isActive = patternView.isStepActive(track: "bass", step: step)
                         PitchSlider(
-                            noteName: pattern.bassNotes[step],
+                            noteName: patternView.bassNotes[step],
                             isActive: isActive,
                             octave: selectedOctave,
                             noteNames: noteNames,
                             onNoteChanged: { newNote in
-                                pattern.bassNotes[step] = newNote
+                                patternView.setBassNote(step: step, note: newNote)
                             }
                         )
                     }
@@ -97,12 +97,12 @@ struct BassPitchEditor: View {
 
     private func fillAllWithLastNote() {
         guard let firstActive = (0..<Const.steps).first(where: {
-            pattern.steps["bass"]?[$0] ?? false
+            patternView.isStepActive(track: "bass", step: $0)
         }) else { return }
-        let note = pattern.bassNotes[firstActive]
+        let note = patternView.bassNotes[firstActive]
         for i in 0..<Const.steps {
-            if pattern.steps["bass"]?[i] ?? false {
-                pattern.bassNotes[i] = note
+            if patternView.isStepActive(track: "bass", step: i) {
+                patternView.setBassNote(step: i, note: note)
             }
         }
     }

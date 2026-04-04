@@ -3,6 +3,7 @@ import Foundation
 enum Const {
     static let tracks = ["kick", "snare", "hihat", "openhat", "clap", "bass"]
     static let steps = 16
+    static let maxSteps = 64
     static let sampleRate = 44100
 
     static let trackLabels: [String: String] = [

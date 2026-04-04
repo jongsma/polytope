@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var engine = AudioEngine()
+    @State private var engine = SequencerEngine()
     @State private var selectedTrack = "kick"
     @State private var showEditor = false
 
@@ -12,13 +12,13 @@ struct ContentView: View {
             if engine.isReady {
                 VStack(spacing: 0) {
                     TransportBar(
-                        pattern: engine.pattern,
+                        patternView: engine.patternView,
                         isPlaying: engine.isPlaying,
                         onPlayToggle: { engine.togglePlayback() }
                     )
 
                     SequencerGrid(
-                        pattern: engine.pattern,
+                        patternView: engine.patternView,
                         selectedTrack: selectedTrack,
                         currentStep: engine.currentStep,
                         onSelectTrack: { track in
@@ -35,8 +35,12 @@ struct ContentView: View {
                             .onTapGesture { showEditor = false }
 
                         EditorPanel(
-                            pattern: engine.pattern,
-                            selectedTrack: $selectedTrack
+                            patternView: engine.patternView,
+                            selectedTrack: $selectedTrack,
+                            onParamsChanged: { track, params in
+                                engine.updateSynthParams(track: track, params: params)
+                            },
+                            onClose: { showEditor = false }
                         )
                         .transition(.move(edge: .bottom))
                     }
@@ -45,7 +49,7 @@ struct ContentView: View {
                 VStack(spacing: 12) {
                     ProgressView()
                         .controlSize(.regular)
-                    Text("Initializing Python bridge...")
+                    Text("Initializing...")
                         .font(GroovyTheme.mono(14))
                         .foregroundStyle(GroovyTheme.overlay1)
                 }
@@ -54,13 +58,6 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.25), value: showEditor)
         .onAppear {
             engine.initBridge()
-            // Start with a simple four-on-the-floor kick for testing
-            engine.pattern.steps["kick"] = [
-                true, false, false, false,
-                true, false, false, false,
-                true, false, false, false,
-                true, false, false, false
-            ]
         }
     }
 }

@@ -1,29 +1,40 @@
 # TODO
 
+## Done
+
+- [x] Native sequencer engine -- AVAudioSourceNode callback, zero-lag step response
+- [x] RhythmGenerator protocol -- pluggable per-track algorithms
+- [x] Double-buffered pattern state -- lock-free audio thread
+- [x] Pre-rendered sample cache -- Python synths rendered to one-shots
+- [x] Step position animation -- currentStep driven by audio callback
+- [x] Choke groups -- hihat chokes openhat
+
 ## High Priority
 
-- [ ] Port synthesis engine from Python to native Swift/AVAudioEngine
-- [ ] Pluggable synth engines per track -- any engine on any lane
+- [ ] Port synthesis from Python to native Swift
   - [ ] SynthEngine protocol (render, parameter list, defaults)
   - [ ] Default assignments (kick=membrane, snare=coupled membrane, etc.)
   - [ ] Allow switching engine per track (e.g. Karplus-Strong on every lane)
   - [ ] Extensible for future engines (subtractive, FM, wavetable, etc.)
+  - [ ] Remove PythonKit dependency entirely
 - [ ] Add pattern save/load
-- [ ] Modular rhythm algorithms -- pluggable RhythmGenerator protocol (see RHYTHM_ALGORITHMS.md)
+- [ ] Rhythm algorithm implementations (see RHYTHM_ALGORITHMS.md)
   - [ ] Euclidean (Bjorklund) with presets (Clave, Son, Bossa, etc.)
   - [ ] Aksak (additive grouping) with block builder UI
   - [ ] Polyrhythm (dual euclidean overlay)
   - [ ] Phase shifting (Reich-style)
   - [ ] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
 - [ ] FXPanel views -- reverb and delay parameter knobs
-- [x] Step position animation -- sync currentStep to playback
+
+- [ ] Show selected track's step row in editor panel -- edit pattern and sound together
 
 ## Medium Priority
 
-- [ ] ExportMenu -- WAV/MIDI export via Python
+- [ ] ExportMenu -- WAV/MIDI export
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
 - [ ] More bars (2, 4, 8)
-- [ ] 32 and 64 steps per loop
+- [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
+- [ ] BPM slider/tap-tempo control
 
 ## Low Priority
 

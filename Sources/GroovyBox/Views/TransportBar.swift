@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct TransportBar: View {
-    @Bindable var pattern: Pattern
+    @Bindable var patternView: PatternView
     let isPlaying: Bool
     let onPlayToggle: () -> Void
 
@@ -18,8 +18,7 @@ struct TransportBar: View {
             Menu {
                 ForEach(Array(Const.grooveStyles.keys.sorted()), id: \.self) { groove in
                     Button(groove) {
-                        pattern.groove = groove
-                        pattern.setGroove(groove)
+                        patternView.setGroove(groove)
                     }
                 }
             } label: {
@@ -27,7 +26,7 @@ struct TransportBar: View {
                     Text("GRV")
                         .font(GroovyTheme.mono(14))
                         .foregroundStyle(GroovyTheme.overlay1)
-                    Text(pattern.groove)
+                    Text(patternView.groove)
                         .font(GroovyTheme.mono(16, weight: .semibold))
                         .foregroundStyle(GroovyTheme.text)
                 }
@@ -40,7 +39,7 @@ struct TransportBar: View {
 
             // BPM display
             HStack(spacing: 8) {
-                Text("\(Int(pattern.bpm))")
+                Text("\(Int(patternView.bpm))")
                     .font(GroovyTheme.mono(36, weight: .light))
                     .foregroundStyle(GroovyTheme.hihat)
                 Text("BPM")

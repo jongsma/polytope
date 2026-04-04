@@ -3,7 +3,7 @@ import PythonKit
 
 @Observable
 final class AudioBridge: @unchecked Sendable {
-    private var sequencer: PythonObject?
+    var sequencer: PythonObject?
     private var np: PythonObject?
     private(set) var pythonReady = false
 
@@ -30,7 +30,7 @@ final class AudioBridge: @unchecked Sendable {
     }
 
     /// Execute a block on the Python thread and return the result.
-    private func onPythonThread<T>(_ work: @escaping () -> T) -> T {
+    func onPythonThread<T>(_ work: @escaping () -> T) -> T {
         var result: T!
         let sem = DispatchSemaphore(value: 0)
         CFRunLoopPerformBlock(pythonRunLoop!, CFRunLoopMode.defaultMode.rawValue) {
@@ -91,172 +91,51 @@ final class AudioBridge: @unchecked Sendable {
         pythonReady = true
     }
 
-    // MARK: - Pattern Rendering
-
-    func renderPattern(_ pattern: Pattern) -> [Float]? {
+    /// Render a one-shot hit sample for a single track.
+    /// Returns mono [Float] audio. Called from background thread only.
+    func renderHit(track: String, params: [String: Double], bassNote: String = "C2") -> [Float]? {
         onPythonThread { [self] in
             guard pythonReady, let sequencer = sequencer else { return nil }
 
-            let pyPattern = buildPyPattern(pattern, sequencer: sequencer)
+            let pyPattern = sequencer.Pattern()
 
-            var trackGains = PythonObject([:] as [String: Double])
-            for track in Const.tracks {
-                trackGains[PythonObject(track)] = PythonObject(pattern.gains[track] ?? 1.0)
-            }
-
-            let result = sequencer.render_pattern(
-                pyPattern,
-                bpm: PythonObject(pattern.bpm),
-                track_gains: trackGains
-            )
-
-            let flat = result.flatten()
-            let count = Int(flat.shape[0])!
-            var buffer = [Float](repeating: 0, count: count)
-            for i in 0..<count {
-                buffer[i] = Float(flat[PythonObject(i)])!
-            }
-            return buffer
-        }
-    }
-
-    /// Render a single step to stereo [Float]. Used for per-step playback.
-    func renderStep(_ pattern: Pattern, step: Int) -> [Float]? {
-        onPythonThread { [self] in
-            guard pythonReady, let sequencer = sequencer else { return nil }
-
-            let pyPattern = buildPyPattern(pattern, sequencer: sequencer)
-
-            let result = sequencer.render_step(
-                pyPattern,
-                step_index: PythonObject(step),
-                bpm: PythonObject(pattern.bpm)
-            )
-
-            let flat = result.flatten()
-            let count = Int(flat.shape[0])!
-            var buffer = [Float](repeating: 0, count: count)
-            for i in 0..<count {
-                buffer[i] = Float(flat[PythonObject(i)])!
-            }
-            return buffer
-        }
-    }
-
-    /// Get the number of audio samples in one step.
-    func stepSamples(bpm: Double) -> Int {
-        onPythonThread { [self] in
-            guard let sequencer = sequencer else { return 0 }
-            return Int(sequencer.step_samples(bpm: PythonObject(bpm)))!
-        }
-    }
-
-    /// Build a PythonObject Pattern from the Swift Pattern.
-    private func buildPyPattern(_ pattern: Pattern, sequencer: PythonObject) -> PythonObject {
-        let pyPattern = sequencer.Pattern()
-
-        for track in Const.tracks {
-            guard let steps = pattern.steps[track] else { continue }
-            for (i, active) in steps.enumerated() {
-                pyPattern.steps[PythonObject(track)][PythonObject(i)] = PythonObject(active)
-            }
-        }
-        for track in Const.tracks {
-            guard let vels = pattern.velocities[track] else { continue }
-            for (i, vel) in vels.enumerated() {
-                pyPattern.velocities[PythonObject(track)][PythonObject(i)] = PythonObject(vel)
-            }
-        }
-        for (i, note) in pattern.bassNotes.enumerated() {
-            pyPattern.bass_notes[PythonObject(i)] = PythonObject(note)
-        }
-        for track in Const.tracks {
-            guard let params = pattern.params[track] else { continue }
+            // Set params for this track
             for (key, value) in params {
                 pyPattern.params[PythonObject(track)][PythonObject(key)] = PythonObject(value)
             }
-        }
 
-        return pyPattern
-    }
+            // Activate step 0 at full velocity
+            pyPattern.steps[PythonObject(track)][PythonObject(0)] = PythonObject(true)
+            pyPattern.velocities[PythonObject(track)][PythonObject(0)] = PythonObject(1.0)
 
-    // MARK: - Pattern Randomization
-
-    /// Load default synth params and param ranges from Python.
-    func loadDefaults(_ pattern: Pattern) {
-        onPythonThread { [self] in
-            guard pythonReady, let sequencer = sequencer else { return }
-
-            let pyPattern = sequencer.Pattern()
-
-            // Copy default params
-            let paramDict = pyPattern.params
-            for track in Const.tracks {
-                let trackParams = paramDict[PythonObject(track)]
-                var swiftParams: [String: Double] = [:]
-                for key in trackParams.keys() {
-                    let k = String(key)!
-                    swiftParams[k] = Double(trackParams[key])!
-                }
-                pattern.params[track] = swiftParams
+            // Set bass note if bass track
+            if track == "bass" {
+                pyPattern.bass_notes[PythonObject(0)] = PythonObject(bassNote)
             }
 
-            // Copy param ranges
-            let ranges = sequencer.PARAM_RANGES
-            for track in Const.tracks {
-                let trackRanges = ranges[PythonObject(track)]
-                var swiftRanges: [String: ClosedRange<Double>] = [:]
-                for key in trackRanges.keys() {
-                    let k = String(key)!
-                    let tuple = trackRanges[key]
-                    let lo = Double(tuple[0])!
-                    let hi = Double(tuple[1])!
-                    swiftRanges[k] = lo...hi
-                }
-                pattern.paramRanges[track] = swiftRanges
-            }
-        }
-    }
-
-    func randomize(_ pattern: Pattern) {
-        onPythonThread { [self] in
-            guard pythonReady, let sequencer = sequencer else { return }
-
-            let pyPattern = sequencer.Pattern()
-            pyPattern.randomize(
-                style: PythonObject("random"),
-                groove: PythonObject(pattern.groove)
+            // Render step 0 at 120 BPM (just to get the hit audio)
+            let result = sequencer.render_step(
+                pyPattern,
+                step_index: PythonObject(0),
+                bpm: PythonObject(120.0)
             )
 
-            for track in Const.tracks {
-                for i in 0..<Const.steps {
-                    pattern.steps[track]?[i] = Bool(pyPattern.steps[PythonObject(track)][PythonObject(i)])!
-                    pattern.velocities[track]?[i] = Double(pyPattern.velocities[PythonObject(track)][PythonObject(i)])!
-                }
-            }
-            for i in 0..<Const.steps {
-                pattern.bassNotes[i] = String(pyPattern.bass_notes[PythonObject(i)])!
+            // Extract mono (left channel) from stereo result
+            let flat = result.flatten()
+            let count = Int(flat.shape[0])!
+            let frameCount = count / 2
+            var buffer = [Float](repeating: 0, count: frameCount)
+            for i in 0..<frameCount {
+                buffer[i] = Float(flat[PythonObject(i * 2)])!
             }
 
-            let paramDict = pyPattern.params
-            for track in Const.tracks {
-                let trackParams = paramDict[PythonObject(track)]
-                var swiftParams: [String: Double] = [:]
-                for key in trackParams.keys() {
-                    let k = String(key)!
-                    swiftParams[k] = Double(trackParams[key])!
-                }
-                pattern.params[track] = swiftParams
+            // Trim trailing silence
+            var lastNonZero = buffer.count - 1
+            while lastNonZero > 0 && abs(buffer[lastNonZero]) < 0.0001 {
+                lastNonZero -= 1
             }
+            return Array(buffer.prefix(lastNonZero + 1))
         }
     }
 
-    // MARK: - Utilities
-
-    func barSamples(bpm: Double) -> Int {
-        onPythonThread { [self] in
-            guard let sequencer = sequencer else { return 0 }
-            return Int(sequencer.bar_samples(bpm: PythonObject(bpm)))!
-        }
-    }
 }

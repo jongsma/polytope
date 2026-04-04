@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct MixerPanel: View {
-    @Bindable var pattern: Pattern
+    @Bindable var patternView: PatternView
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -14,14 +14,14 @@ struct MixerPanel: View {
 
                     Slider(
                         value: Binding(
-                            get: { pattern.gains[track] ?? 1.0 },
-                            set: { pattern.gains[track] = $0 }
+                            get: { Double(patternView.gain(for: track)) },
+                            set: { patternView.setGain(track: track, gain: Float($0)) }
                         ),
                         in: 0...1.5
                     )
                     .tint(GroovyTheme.trackColor(track))
 
-                    Text(String(format: "%.1f", pattern.gains[track] ?? 1.0))
+                    Text(String(format: "%.1f", patternView.gain(for: track)))
                         .font(GroovyTheme.mono(13))
                         .foregroundStyle(GroovyTheme.overlay1)
                         .frame(width: 36)
