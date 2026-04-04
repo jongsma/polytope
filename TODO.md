@@ -3,6 +3,11 @@
 ## High Priority
 
 - [ ] Port synthesis engine from Python to native Swift/AVAudioEngine
+- [ ] Pluggable synth engines per track -- any engine on any lane
+  - [ ] SynthEngine protocol (render, parameter list, defaults)
+  - [ ] Default assignments (kick=membrane, snare=coupled membrane, etc.)
+  - [ ] Allow switching engine per track (e.g. Karplus-Strong on every lane)
+  - [ ] Extensible for future engines (subtractive, FM, wavetable, etc.)
 - [ ] Add pattern save/load
 - [ ] Modular rhythm algorithms -- pluggable RhythmGenerator protocol (see RHYTHM_ALGORITHMS.md)
   - [ ] Euclidean (Bjorklund) with presets (Clave, Son, Bossa, etc.)
