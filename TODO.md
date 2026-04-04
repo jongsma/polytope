@@ -29,4 +29,6 @@
 
 - [ ] iPad layout adaptation with NavigationSplitView
 - [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
+- [ ] Rethink groove/shuffle engine
+- [ ] Revisit pre-rendered sample approach when building SynthEngine protocol
 - [ ] Binary app distribution
