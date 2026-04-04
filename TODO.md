@@ -4,7 +4,12 @@
 
 - [ ] Port synthesis engine from Python to native Swift/AVAudioEngine
 - [ ] Add pattern save/load
-- [ ] Controlled randomization -- per-track randomize, density control, style presets
+- [ ] Modular rhythm algorithms -- pluggable RhythmGenerator protocol (see RHYTHM_ALGORITHMS.md)
+  - [ ] Euclidean (Bjorklund) with presets (Clave, Son, Bossa, etc.)
+  - [ ] Aksak (additive grouping) with block builder UI
+  - [ ] Polyrhythm (dual euclidean overlay)
+  - [ ] Phase shifting (Reich-style)
+  - [ ] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
 - [ ] FXPanel views -- reverb and delay parameter knobs
 - [x] Step position animation -- sync currentStep to playback
 
@@ -13,8 +18,6 @@
 - [ ] ExportMenu -- WAV/MIDI export via Python
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
 - [ ] More bars (2, 4, 8)
-- [ ] Drumfill function
-- [ ] Probability function for step sequencer
 - [ ] 32 and 64 steps per loop
 
 ## Low Priority
