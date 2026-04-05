@@ -17,6 +17,7 @@
   - [ ] Allow switching engine per track (e.g. Karplus-Strong on every lane)
   - [ ] Extensible for future engines
   - [ ] Remove PythonKit dependency entirely
+- [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
   - [ ] FM 2-operator -- classic DX-style
