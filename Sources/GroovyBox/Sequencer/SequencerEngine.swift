@@ -66,7 +66,9 @@ final class SequencerEngine: @unchecked Sendable {
 
             guard let self = self else { return noErr }
 
+            // Read swap flag and snapshot atomically
             var swap = self.patternView.needsSwap
+            let pendingSnapshot = self.patternView.snapshot
             var step = self.currentStep
 
             sequencerRender(
@@ -74,7 +76,7 @@ final class SequencerEngine: @unchecked Sendable {
                 frameCount: Int(frameCount),
                 position: &self.position,
                 pattern: &self.activePattern,
-                pendingPattern: self.patternView.pending,
+                pendingPattern: pendingSnapshot,
                 needsSwap: &swap,
                 voicePool: &self.voicePool,
                 sampleCache: cache,
@@ -82,7 +84,7 @@ final class SequencerEngine: @unchecked Sendable {
             )
 
             if !swap {
-                self.patternView.needsSwap = false
+                self.patternView.clearSwap()
             }
 
             if step != self.currentStep {

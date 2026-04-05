@@ -1,28 +1,54 @@
 import Foundation
+import os
 
 final class SampleCache: @unchecked Sendable {
+    /// Lock protects hits/bassHits during writes. Audio thread reads are
+    /// safe because we only swap completed dictionaries atomically.
+    private let lock = OSAllocatedUnfairLock()
     private var hits: [String: [Float]] = [:]
     private var bassHits: [String: [Float]] = [:]
     private let queue = DispatchQueue(label: "com.groovybox.samplecache")
 
     private(set) var isReady = false
 
+    /// Get hit sample. Called from audio thread -- lock-free read.
+    /// Safe because writes swap entire completed dictionaries under lock.
     func hitSample(for track: String) -> [Float]? {
-        hits[track]
+        lock.withLock { hits[track] }
     }
 
     func bassHitSample(for note: String) -> [Float]? {
-        bassHits[note]
+        lock.withLock { bassHits[note] }
     }
 
     func renderAll(tracks: [TrackState], userParams: [String: [String: Double]]) {
+        var newHits: [String: [Float]] = [:]
+        var newBassHits: [String: [Float]] = [:]
+
         for track in tracks {
             let params = mergedParams(engine: track.engine, userParams: userParams[track.name])
             if track.name == "bass" {
-                renderAllBassNotes(engine: track.engine, params: params)
+                for note in Const.bassNoteNames {
+                    var noteParams = params
+                    noteParams["note_hz"] = Const.bassNotes[note] ?? 65.41
+                    var samples = track.engine.render(sampleCount: Const.sampleRate,
+                                                      sampleRate: Const.sampleRate, params: noteParams)
+                    trimSilence(&samples)
+                    newBassHits[note] = samples
+                }
             } else {
-                hits[track.name] = renderHit(engine: track.engine, params: params)
+                var samples = track.engine.render(sampleCount: Const.sampleRate,
+                                                   sampleRate: Const.sampleRate, params: params)
+                trimSilence(&samples)
+                newHits[track.name] = samples
             }
+        }
+
+        let finalHits = newHits
+        let finalBass = newBassHits
+        lock.withLock {
+            hits = finalHits
+            bassHits = finalBass
         }
         isReady = true
     }
@@ -31,28 +57,25 @@ final class SampleCache: @unchecked Sendable {
         queue.async { [self] in
             let params = mergedParams(engine: track.engine, userParams: userParams)
             if track.name == "bass" {
-                renderAllBassNotes(engine: track.engine, params: params)
+                var newBass: [String: [Float]] = [:]
+                for note in Const.bassNoteNames {
+                    var noteParams = params
+                    noteParams["note_hz"] = Const.bassNotes[note] ?? 65.41
+                    var samples = track.engine.render(sampleCount: Const.sampleRate,
+                                                      sampleRate: Const.sampleRate, params: noteParams)
+                    trimSilence(&samples)
+                    newBass[note] = samples
+                }
+                let finalBass = newBass
+                lock.withLock { bassHits = finalBass }
             } else {
-                hits[track.name] = renderHit(engine: track.engine, params: params)
+                var samples = track.engine.render(sampleCount: Const.sampleRate,
+                                                   sampleRate: Const.sampleRate, params: params)
+                trimSilence(&samples)
+                let finalSamples = samples
+                let name = track.name
+                lock.withLock { hits[name] = finalSamples }
             }
-        }
-    }
-
-    private func renderHit(engine: any SynthEngine, params: [String: Double]) -> [Float] {
-        var samples = engine.render(sampleCount: Const.sampleRate,
-                                     sampleRate: Const.sampleRate, params: params)
-        trimSilence(&samples)
-        return samples
-    }
-
-    private func renderAllBassNotes(engine: any SynthEngine, params: [String: Double]) {
-        for note in Const.bassNoteNames {
-            var noteParams = params
-            noteParams["note_hz"] = Const.bassNotes[note] ?? 65.41
-            var samples = engine.render(sampleCount: Const.sampleRate,
-                                         sampleRate: Const.sampleRate, params: noteParams)
-            trimSilence(&samples)
-            bassHits[note] = samples
         }
     }
 

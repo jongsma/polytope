@@ -1,12 +1,17 @@
 import Foundation
 import SwiftUI
+import os
 
 @Observable
 final class PatternView: @unchecked Sendable {
     private(set) var pending: SequencerPattern
 
-    /// Atomic flag: set by UI, cleared by audio thread after swap
-    var needsSwap = false
+    /// Thread-safe swap flag. Set by UI thread, read/cleared by audio thread.
+    private let _needsSwap = OSAllocatedUnfairLock(initialState: false)
+
+    /// Snapshot of pending for the audio thread to read.
+    /// Updated under lock when needsSwap is set.
+    private let _snapshot = OSAllocatedUnfairLock(initialState: SequencerPattern())
 
     // Synth params and ranges (for UI knobs, not used by audio thread)
     var params: [String: [String: Double]] = [:]
@@ -14,6 +19,30 @@ final class PatternView: @unchecked Sendable {
 
     init(_ pattern: SequencerPattern = SequencerPattern()) {
         self.pending = pattern
+        _snapshot.withLock { $0 = pattern }
+    }
+
+    /// Check if a swap is pending (audio thread calls this).
+    var needsSwap: Bool {
+        get { _needsSwap.withLock { $0 } }
+        set {
+            _needsSwap.withLock { $0 = newValue }
+            if newValue {
+                // Snapshot the current pending state for the audio thread
+                let snap = pending
+                _snapshot.withLock { $0 = snap }
+            }
+        }
+    }
+
+    /// Get thread-safe snapshot of pending pattern (audio thread calls this).
+    var snapshot: SequencerPattern {
+        _snapshot.withLock { $0 }
+    }
+
+    /// Clear the swap flag (audio thread calls this after swapping).
+    func clearSwap() {
+        _needsSwap.withLock { $0 = false }
     }
 
     // MARK: - Read accessors for UI binding
@@ -116,7 +145,7 @@ final class PatternView: @unchecked Sendable {
         needsSwap = true
     }
 
-    // MARK: - Gains dict for UI compatibility
+    // MARK: - Engine defaults
 
     func loadDefaultsFromEngines() {
         for track in pending.tracks {
