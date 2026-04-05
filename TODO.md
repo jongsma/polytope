@@ -26,7 +26,17 @@
   - [ ] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
 - [ ] FXPanel views -- reverb and delay parameter knobs
 
-- [ ] Show selected track's step row in editor panel -- edit pattern and sound together
+- [ ] Editor panel redesign -- slide-up panel as unified track editor
+  - [ ] Show selected track's step row at top -- edit pattern and sound together
+  - [ ] Rhythm algorithm controls -- per-track generator selector + params
+    - [ ] Dynamic UI that swaps controls based on selected RhythmMode
+    - [ ] Manual: step grid only (current behavior)
+    - [ ] Euclidean: k/n sliders + preset picker
+    - [ ] Aksak: block builder (tap 2/3 to add groups)
+    - [ ] Drunk: density slider + reroll button
+    - [ ] etc. -- each algorithm defines its own control layout
+  - [ ] Synth engine selector -- switch engine per track
+  - [ ] Knobs update dynamically based on selected engine's parameters
 
 ## Medium Priority
 
