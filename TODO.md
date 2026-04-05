@@ -15,8 +15,18 @@
   - [ ] SynthEngine protocol (render, parameter list, defaults)
   - [ ] Default assignments (kick=membrane, snare=coupled membrane, etc.)
   - [ ] Allow switching engine per track (e.g. Karplus-Strong on every lane)
-  - [ ] Extensible for future engines (subtractive, FM, wavetable, etc.)
+  - [ ] Extensible for future engines
   - [ ] Remove PythonKit dependency entirely
+- [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
+  - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
+  - [ ] FM 2-operator -- classic DX-style
+  - [ ] Subtractive -- analog-style (sawtooth/square + resonant filter)
+  - [ ] Phase Distortion -- Casio CZ-style
+  - [ ] Pulsar -- periodic burst synthesis (Curtis Roads)
+  - [ ] VOSIM -- vocal formant pulses
+  - [ ] Stochastic -- probability distribution synthesis (Xenakis-inspired)
+  - [ ] Scanned -- mass-spring network
+  - [ ] FM 4-operator -- extend 2-op with serial/parallel algorithms
 - [ ] Add pattern save/load
 - [ ] Rhythm algorithm implementations (see RHYTHM_ALGORITHMS.md)
   - [ ] Euclidean (Bjorklund) with presets (Clave, Son, Bossa, etc.)
