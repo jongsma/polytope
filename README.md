@@ -1,148 +1,62 @@
-# groovy.swift -- Random Drum Machine
+# groovy.swift -- Drum Machine & Synthesizer
 
 **groovy.swift** is a native macOS drum machine and synthesizer built with SwiftUI.
-A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box), bridging to the
-Python synthesis engine via PythonKit. Every sound is synthesized from scratch using
-**physical modelling** -- no samples, no loops.
+Every sound is synthesized from scratch -- no samples, no loops, no external dependencies.
+
+A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneFreak Digital.
 
 ---
 
 ## Features
 
-- **6 synthesis engines** -- Kick, Snare, HiHat, Open Hat, Clap, Bass
-- **Physical modelling** -- membrane waveguides, plate resonators, Karplus-Strong strings
-- **FM + Analog layers** -- FM synthesis with AM/RM cross-modulation on kick and snare
+- **5 synthesis engines** -- PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong
+- **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
-- **RhythmGenerator protocol** -- pluggable per-track algorithms (manual, Euclidean, etc.)
-- **Choke groups** -- open hihat choked by closed hihat
-- **Pre-rendered sample cache** -- one-shot hits rendered via Python, played lock-free
+- **RhythmGenerator protocol** -- pluggable per-track rhythm algorithms
+- **Choke groups** -- hihat chokes openhat
+- **Lock-free audio thread** -- double-buffered pattern state, no allocations
+- **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Catppuccin Mocha theme** -- dark UI with per-track accent colors
-- **Native SwiftUI** -- built for macOS 14+
+- **No external dependencies** -- pure Swift, no Python, no PythonKit
 
 ---
 
-## Getting Started (from scratch)
-
-If you've never worked with Swift before, follow these steps.
+## Getting Started
 
 ### 1. Install Xcode
 
 Download [Xcode](https://developer.apple.com/xcode/) from the Mac App Store (free).
-It's a large download (~30 GB) -- grab a coffee.
-
-After installing, open Xcode once and accept the license agreement.
-Then open Terminal and verify the command line tools are available:
+After installing, open it once to accept the license, then verify in Terminal:
 
 ```bash
 xcode-select --install   # installs CLI tools if not already present
 swift --version           # should print Swift 6.x
 ```
 
-### 2. Install Python 3.13
-
-The synthesis engine currently runs in Python. Install Python 3.13 via
-[Homebrew](https://brew.sh/) or from [python.org](https://www.python.org/downloads/):
-
-```bash
-# With Homebrew:
-brew install python@3.13
-```
-
-### 3. Clone and set up the project
+### 2. Clone, build, and run
 
 ```bash
 git clone https://codeberg.org/jongsma/groovy.swift.git
 cd groovy.swift
-```
-
-### 4. Create a Python virtual environment
-
-```bash
-python3.13 -m venv venv
-source venv/bin/activate
-pip install numpy scipy soundfile
-```
-
-### 5. Build and run
-
-```bash
-swift build    # compiles the project (first build downloads dependencies)
+swift build    # first build takes a moment
 swift run      # launches the app
 ```
 
-A window should appear with the sequencer grid. Click steps to toggle
-them on/off and press the play button to hear audio.
+A window appears with the sequencer grid. Click steps to toggle them
+on/off and press the play button to hear audio.
 
-### 6. Run tests (optional)
+### 3. Run tests (optional)
 
 ```bash
 swift test
 ```
 
-### Troubleshooting
-
-- **"No module named 'soundfile'"** -- make sure the venv is set up in the
-  project root (step 4) and that Python 3.13 is installed.
-- **Build errors about PythonKit** -- the first `swift build` downloads
-  PythonKit automatically. Make sure you have an internet connection.
-- **No audio** -- check that your system volume is up and that macOS hasn't
-  blocked microphone/audio access for Terminal in System Settings > Privacy.
-
----
-
-## Requirements (summary)
+### Requirements
 
 - macOS 14.0 or newer
-- Xcode 16+ (for Swift 6 and the build toolchain)
-- Python 3.13 with numpy, scipy, soundfile in a local venv
+- Xcode 16+ (for Swift 6)
 
----
-
-## Interface Overview
-
-```
-+-- Transport Bar -----------------------------------------------+
-|  GROOVY BOX  [> PLAY] [RAND]  BPM ----  GROOVE v              |
-+-- Sequencer Grid ----------------------------------------------+
-|  KICK   # . . # . . # . . . # . . # . .                       |
-|  SNARE  . . # . . . # . . . # . . . # .                       |
-|  HIHAT  # # . # # # . # # # . # # # . #                       |
-|  OPEN   . . . . # . . . . . . . # . . .                       |
-|  CLAP   . . # . . . . . . . # . . . . .                       |
-|  BASS   # . . # . . . # . . . . # . . .                       |
-+-- Editor Panel ------------------------------------------------+
-|  [SOUND] [PITCH] [MIXER] [REVERB] [DELAY]                      |
-|  +-- Synth knobs / Track levels ----------------------------+  |
-+----------------------------------------------------------------+
-```
-
----
-
-## Synthesis Engines
-
-### Kick
-Physical membrane waveguide + FM analog layer:
-- Exponential pitch sweep -> Karplus-Strong membrane texture
-- FM modulator (inharmonic ratio) adds analog warmth
-
-### Snare
-Coupled membrane oscillators + wire noise + FM/AM/RM:
-- Two phase-coupled sine modes simulate top/bottom membrane
-- Pink noise bandpass filter simulates snare wire
-
-### HiHat / Open Hat
-Inharmonic plate resonator + noise carrier:
-- Bessel function zero-crossing ratios (circular plate modes)
-- Choke group: closed hat instantly cuts open hat
-
-### Clap
-Multi-layer transient model:
-- 3-8 micro-transient layers offset in time
-- Simulates multiple hands and air pocket compression
-
-### Bass
-Adaptive Karplus-Strong string:
-- KS waveguide for notes > 80 Hz, additive synthesis for sub-bass
+That's it. No Python, no venv, no pip install.
 
 ---
 
@@ -155,25 +69,41 @@ No buffering lag -- pattern changes take effect on the very next step.
 
 ```
 UI (main thread)                Audio Thread (lock-free)
-  │                                │
-  │ writes to PendingPattern       │ reads ActivePattern
-  │ sets needsSwap = true          │ swaps at step boundary
-  │                                │ triggers pre-rendered samples
-  │                                │ mixes voices, soft clips
-  │                                │
-  │ reads currentStep <────────────│ publishes step position
+  |                                |
+  | writes to PendingPattern       | reads ActivePattern
+  | sets needsSwap = true          | swaps at step boundary
+  |                                | triggers pre-rendered samples
+  |                                | mixes voices, soft clips
+  |                                |
+  | reads currentStep <------------| publishes step position
 ```
 
 **Double-buffered pattern:** The UI writes to a pending copy. At each step boundary,
 the audio thread swaps it in. No locks, no allocations on the audio thread.
 
-**Pre-rendered samples:** One-shot hit audio per track is rendered via Python on a
-background thread and cached. The audio callback just plays these back -- no Python
-on the audio thread.
+**Pre-rendered samples:** One-shot hit audio per track is rendered by Swift synth
+engines and cached. The audio callback plays these back from the voice pool.
+
+### SynthEngine Protocol
+
+Each track holds a pluggable synth engine:
+
+```swift
+protocol SynthEngine: Sendable {
+    var name: String { get }
+    var subtitle: String { get }
+    var defaultParams: [String: Double] { get }
+    var paramRanges: [String: ClosedRange<Double>] { get }
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
+}
+```
+
+Default engines: PitchSweepDrum (kick), DualOscNoise (snare), MetallicPartials
+(hihat/openhat), LayeredTransient (clap), KarplusStrongEngine (bass).
 
 ### RhythmGenerator Protocol
 
-Each track can use a different rhythm algorithm. The protocol is simple:
+Each track can use a different rhythm algorithm:
 
 ```swift
 protocol RhythmGenerator {
@@ -183,8 +113,23 @@ protocol RhythmGenerator {
 }
 ```
 
-Currently only manual mode is implemented. Planned algorithms include Euclidean
-(Bjorklund), Aksak, Polyrhythm, Phase Shifting, and more -- see `RHYTHM_ALGORITHMS.md`.
+Currently only manual mode. Planned: Euclidean, Aksak, Polyrhythm, Phase Shifting,
+and more -- see `RHYTHM_ALGORITHMS.md`.
+
+---
+
+## Synthesis Engines
+
+| Engine | Subtitle | Technique |
+|--------|----------|-----------|
+| PitchSweepDrum | Analog kick | Pitch-dropping sine + KS membrane + click + sub |
+| DualOscNoise | Snare wire | Coupled sine modes + bandpass pink noise |
+| MetallicPartials | Cymbal | Inharmonic partials at Bessel ratios + noise |
+| LayeredTransient | Hand clap | Staggered noise bursts + body resonance |
+| KarplusStrong | Plucked string | KS delay line + sub osc + pitch bend |
+
+See `SYNTH_ENGINES.md` for full signal chains and parameter tables.
+See `NEW_SYNTH_ENGINES.md` for planned engines (FM, Subtractive, Modal, etc.).
 
 ---
 
@@ -192,38 +137,49 @@ Currently only manual mode is implemented. Planned algorithms include Euclidean
 
 ```
 groovy.swift/
-├── Package.swift                        # SPM manifest
+├── Package.swift
 ├── Sources/GroovyBox/
-│   ├── GroovyBoxApp.swift               # @main entry point
-│   ├── ContentView.swift                # App shell, adaptive layout
-│   ├── AudioBridge.swift                # PythonKit bridge (synth rendering only)
-│   ├── Sequencer/
-│   │   ├── SequencerEngine.swift        # Public API, owns AVAudioEngine
-│   │   ├── SequencerCallback.swift      # Lock-free audio render callback
-│   │   ├── SequencerPattern.swift       # TrackState, pattern, voice pool
+│   ├── GroovyBoxApp.swift
+│   ├── ContentView.swift
+│   ├── DSP/                             # Shared DSP primitives
+│   │   ├── DSPFilters.swift             # Biquad LP/HP/BP
+│   │   ├── DSPEnvelope.swift            # Exponential decay
+│   │   ├── DSPNoise.swift               # White + pink noise
+│   │   ├── DSPSaturation.swift          # Asymmetric sat, wave-fold, clip
+│   │   ├── DSPKarplus.swift             # Karplus-Strong synthesis
+│   │   └── DSPUtils.swift               # Normalize, mix, ramp
+│   ├── SynthEngines/                    # Pluggable synth engines
+│   │   ├── SynthEngine.swift            # Protocol + registry
+│   │   ├── PitchSweepDrum.swift
+│   │   ├── DualOscNoise.swift
+│   │   ├── MetallicPartials.swift
+│   │   ├── LayeredTransient.swift
+│   │   └── KarplusStrongEngine.swift
+│   ├── Sequencer/                       # Audio-thread sequencer
+│   │   ├── SequencerEngine.swift        # Public API, AVAudioEngine
+│   │   ├── SequencerCallback.swift      # Lock-free render callback
+│   │   ├── SequencerPattern.swift       # TrackState, pattern, voices
 │   │   ├── PatternView.swift            # @Observable UI projection
-│   │   └── SampleCache.swift            # Pre-rendered hit management
+│   │   └── SampleCache.swift            # Pre-rendered hits
 │   ├── RhythmGenerators/
-│   │   └── RhythmGenerator.swift        # Protocol + RhythmMode enum
+│   │   └── RhythmGenerator.swift
 │   ├── Models/
-│   │   └── Constants.swift              # Tracks, steps, groove styles
+│   │   └── Constants.swift
 │   ├── Views/
-│   │   ├── TransportBar.swift           # Play/stop, BPM, groove
-│   │   ├── SequencerGrid.swift          # 6-track step grid container
-│   │   ├── TrackRow.swift               # Single track: 16 step cells
-│   │   ├── EditorPanel.swift            # Slide-up tab editor
-│   │   ├── KnobView.swift              # Rotary knob control
-│   │   ├── SoundEditor.swift           # Synth parameter knobs per track
-│   │   ├── MixerPanel.swift            # Track levels
-│   │   └── BassPitchEditor.swift       # Vertical slider pitch editor
-│   ├── Theme/
-│   │   └── GroovyTheme.swift            # Catppuccin Mocha colors
-│   └── Resources/python/               # Bundled Python synthesis modules
-│       ├── sequencer.py
-│       ├── synths.py
-│       ├── fx.py
-│       └── audio_engine.py
+│   │   ├── TransportBar.swift
+│   │   ├── BPMControl.swift
+│   │   ├── SequencerGrid.swift
+│   │   ├── TrackRow.swift
+│   │   ├── EditorPanel.swift
+│   │   ├── KnobView.swift
+│   │   ├── SoundEditor.swift
+│   │   ├── MixerPanel.swift
+│   │   └── BassPitchEditor.swift
+│   └── Theme/
+│       └── GroovyTheme.swift
 └── Tests/GroovyBoxTests/
+    ├── DSPTests.swift
+    ├── SynthEngineTests.swift
     ├── SequencerPatternTests.swift
     ├── SequencerEngineTests.swift
     └── RhythmGeneratorTests.swift
@@ -238,7 +194,9 @@ groovy.swift/
 | Click step | Toggle gate (heard on next playhead pass) |
 | Click track name | Select for editing, opens editor panel |
 | PLAY/STOP | Toggle playback |
-| BPM display | Shows current tempo |
+| Drag BPM number | Change tempo up/down |
+| Click BPM number | Type a specific tempo |
+| Volume slider | Master output volume |
 | GROOVE picker | Select swing/shuffle style |
 | Drag knob | Adjust synth parameter |
 | Double-click knob | Reset to midpoint |

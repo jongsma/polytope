@@ -8,7 +8,8 @@ Thanks for your interest in contributing. This document covers setup, workflow, 
 
 - macOS 14.0 or newer
 - Xcode 16+ (Swift 6)
-- Python 3.13 (for synth engine, until fully ported to Swift)
+
+No external dependencies. No Python, no pip, no venv.
 
 ---
 
@@ -17,13 +18,6 @@ Thanks for your interest in contributing. This document covers setup, workflow, 
 ```bash
 git clone https://codeberg.org/jongsma/groovy.swift.git
 cd groovy.swift
-
-# Python venv for synth rendering
-python3.13 -m venv venv
-source venv/bin/activate
-pip install numpy scipy soundfile
-
-# Build and test
 swift build
 swift test
 ```
@@ -74,7 +68,8 @@ Sources/GroovyBox/
   Models/            -- constants
   Views/             -- SwiftUI views
   Theme/             -- colors and fonts
-  Resources/python/  -- Python synth engines (temporary)
+  DSP/              -- shared DSP primitives (filters, noise, saturation)
+  SynthEngines/      -- pluggable synthesis engines
 Tests/GroovyBoxTests/
 ```
 
@@ -102,15 +97,13 @@ Pattern changes go through a double-buffer swap at step boundaries.
 
 See `RHYTHM_ALGORITHMS.md` for algorithm specs.
 
-### Adding a New Synth Engine (future)
+### Adding a New Synth Engine
 
-When the `SynthEngine` protocol is built:
-
-1. Create a struct conforming to `SynthEngine`
-2. Implement `render()` returning `[Float]`
-3. Define parameters with ranges and defaults
-4. Register in the engine registry
-5. Add tests
+1. Create a struct conforming to `SynthEngine` in `SynthEngines/`
+2. Implement `render(sampleCount:sampleRate:params:)` returning `[Float]`
+3. Define `defaultParams` and `paramRanges`
+4. Add to `SynthEngines.all` and optionally `SynthEngines.defaultEngines`
+5. Add tests verifying non-silent output and correct sample count
 
 See `SYNTH_ENGINES.md` for current engine specs.
 
