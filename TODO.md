@@ -20,7 +20,6 @@
   - [ ] Phase shifting (Reich-style)
   - [ ] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
 - [ ] FXPanel views -- reverb and delay parameter knobs
-- [ ] Rethink knob interaction -- current drag behavior feels unintuitive
 - [x] BPM control -- drag up/down or click to type
 
 - [ ] Editor panel redesign -- slide-up panel as unified track editor
@@ -34,6 +33,20 @@
     - [ ] etc. -- each algorithm defines its own control layout
   - [ ] Synth engine selector -- switch engine per track
   - [ ] Knobs update dynamically based on selected engine's parameters
+
+## Performance Optimisations
+
+- [ ] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
+- [ ] Add in-place DSP variants (inout [Float]) to avoid temp array creation
+- [ ] Use vDSP/Accelerate for voice mixing and saturation loops
+- [ ] Fast tanh approximation for audio thread soft clipping
+- [ ] Voice.sample should reference SampleCache instead of copying the array
+- [ ] Async renderAll() on startup -- don't block main thread
+- [ ] Debounce knob drag -- throttle SampleCache.invalidate to ~5Hz instead of 50Hz
+- [ ] Throttle currentStep UI updates to ~20Hz instead of ~86Hz
+- [ ] Pre-convert groove offsets to sample counts during pattern swap
+- [ ] Use track index instead of string comparison in audio callback
+- [ ] Extract magic numbers in DSP/engine code to named constants
 
 ## Medium Priority
 
@@ -68,3 +81,6 @@
 - [x] Pre-rendered sample cache
 - [x] Step position animation -- currentStep driven by audio callback
 - [x] Choke groups -- hihat chokes openhat
+- [x] Thread-safe pattern swap, sample cache, and needsSwap flag
+- [x] Knob drag sensitivity fix -- captures start value, consistent feel
+- [x] Master volume control
