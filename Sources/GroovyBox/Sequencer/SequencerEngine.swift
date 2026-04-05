@@ -1,6 +1,5 @@
 import AVFoundation
 import Foundation
-import PythonKit
 
 @Observable
 final class SequencerEngine: @unchecked Sendable {
@@ -24,9 +23,9 @@ final class SequencerEngine: @unchecked Sendable {
     let patternView: PatternView
     var isPlaying = false
     var currentStep = -1
-
-    // Bridge for Python synth rendering
-    private var bridge: AudioBridge?
+    var masterVolume: Float = 0.8 {
+        didSet { audioEngine.mainMixerNode.outputVolume = masterVolume }
+    }
 
     var isReady: Bool { sampleCache?.isReady ?? false }
 
@@ -34,13 +33,11 @@ final class SequencerEngine: @unchecked Sendable {
         self.patternView = PatternView()
     }
 
-    /// Initialize Python bridge, load defaults, pre-render all samples.
+    /// Initialize synth engines, load defaults, pre-render all samples.
     func initBridge() {
-        guard bridge == nil else { return }
-        bridge = AudioBridge()
-        bridge?.loadDefaultsForPatternView(patternView)
-        let cache = SampleCache(bridge: bridge!)
-        cache.renderAll(defaults: patternView.params)
+        patternView.loadDefaultsFromEngines()
+        let cache = SampleCache()
+        cache.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
         sampleCache = cache
     }
 
@@ -152,43 +149,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// Called when synth params change (from knob UI).
     func updateSynthParams(track: String, params: [String: Double]) {
         patternView.params[track] = params
-        sampleCache?.invalidate(track: track, newParams: params)
-    }
-}
-
-// MARK: - AudioBridge Extension
-
-extension AudioBridge {
-    func loadDefaultsForPatternView(_ patternView: PatternView) {
-        onPythonThread { [self] in
-            guard pythonReady, let sequencer = sequencer else { return }
-
-            let pyPattern = sequencer.Pattern()
-
-            let paramDict = pyPattern.params
-            for track in Const.tracks {
-                let trackParams = paramDict[PythonObject(track)]
-                var swiftParams: [String: Double] = [:]
-                for key in trackParams.keys() {
-                    let k = String(key)!
-                    swiftParams[k] = Double(trackParams[key])!
-                }
-                patternView.params[track] = swiftParams
-            }
-
-            let ranges = sequencer.PARAM_RANGES
-            for track in Const.tracks {
-                let trackRanges = ranges[PythonObject(track)]
-                var swiftRanges: [String: ClosedRange<Double>] = [:]
-                for key in trackRanges.keys() {
-                    let k = String(key)!
-                    let tuple = trackRanges[key]
-                    let lo = Double(tuple[0])!
-                    let hi = Double(tuple[1])!
-                    swiftRanges[k] = lo...hi
-                }
-                patternView.paramRanges[track] = swiftRanges
-            }
-        }
+        guard let idx = patternView.pending.trackIndex(for: track) else { return }
+        sampleCache?.invalidate(track: patternView.pending.tracks[idx], userParams: params)
     }
 }

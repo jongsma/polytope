@@ -1,63 +1,74 @@
 import Foundation
 
 final class SampleCache: @unchecked Sendable {
-    private let bridge: AudioBridge
     private var hits: [String: [Float]] = [:]
-    private var bassHits: [String: [Float]] = [:]  // keyed by note name (e.g. "C2")
-    private var params: [String: [String: Double]] = [:]
+    private var bassHits: [String: [Float]] = [:]
     private let queue = DispatchQueue(label: "com.groovybox.samplecache")
 
     private(set) var isReady = false
 
-    init(bridge: AudioBridge) {
-        self.bridge = bridge
-    }
-
-    /// Get the current hit sample for a track. For bass, use bassHitSample instead.
     func hitSample(for track: String) -> [Float]? {
         hits[track]
     }
 
-    /// Get a bass hit sample for a specific note.
     func bassHitSample(for note: String) -> [Float]? {
         bassHits[note]
     }
 
-    /// Render all tracks with default params. Called once at startup.
-    func renderAll(defaults: [String: [String: Double]]) {
-        for track in Const.tracks {
-            let trackParams = defaults[track] ?? [:]
-            params[track] = trackParams
-            if track == "bass" {
-                renderAllBassNotes(params: trackParams)
+    func renderAll(tracks: [TrackState], userParams: [String: [String: Double]]) {
+        for track in tracks {
+            let params = mergedParams(engine: track.engine, userParams: userParams[track.name])
+            if track.name == "bass" {
+                renderAllBassNotes(engine: track.engine, params: params)
             } else {
-                if let sample = bridge.renderHit(track: track, params: trackParams) {
-                    hits[track] = sample
-                }
+                hits[track.name] = renderHit(engine: track.engine, params: params)
             }
         }
         isReady = true
     }
 
-    /// Re-render a single track when its params change.
-    func invalidate(track: String, newParams: [String: Double]) {
-        params[track] = newParams
+    func invalidate(track: TrackState, userParams: [String: Double]) {
         queue.async { [self] in
-            if track == "bass" {
-                renderAllBassNotes(params: newParams)
+            let params = mergedParams(engine: track.engine, userParams: userParams)
+            if track.name == "bass" {
+                renderAllBassNotes(engine: track.engine, params: params)
             } else {
-                if let sample = bridge.renderHit(track: track, params: newParams) {
-                    hits[track] = sample
-                }
+                hits[track.name] = renderHit(engine: track.engine, params: params)
             }
         }
     }
 
-    private func renderAllBassNotes(params: [String: Double]) {
+    private func renderHit(engine: any SynthEngine, params: [String: Double]) -> [Float] {
+        var samples = engine.render(sampleCount: Const.sampleRate,
+                                     sampleRate: Const.sampleRate, params: params)
+        trimSilence(&samples)
+        return samples
+    }
+
+    private func renderAllBassNotes(engine: any SynthEngine, params: [String: Double]) {
         for note in Const.bassNoteNames {
-            if let sample = bridge.renderHit(track: "bass", params: params, bassNote: note) {
-                bassHits[note] = sample
-            }
+            var noteParams = params
+            noteParams["note_hz"] = Const.bassNotes[note] ?? 65.41
+            var samples = engine.render(sampleCount: Const.sampleRate,
+                                         sampleRate: Const.sampleRate, params: noteParams)
+            trimSilence(&samples)
+            bassHits[note] = samples
         }
+    }
+
+    private func mergedParams(engine: any SynthEngine, userParams: [String: Double]?) -> [String: Double] {
+        var params = engine.defaultParams
+        if let overrides = userParams {
+            for (k, v) in overrides { params[k] = v }
+        }
+        return params
+    }
+
+    private func trimSilence(_ samples: inout [Float]) {
+        var lastNonZero = samples.count - 1
+        while lastNonZero > 0 && abs(samples[lastNonZero]) < 0.0001 {
+            lastNonZero -= 1
+        }
+        samples = Array(samples.prefix(lastNonZero + 1))
     }
 }

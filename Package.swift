@@ -4,15 +4,10 @@ import PackageDescription
 let package = Package(
     name: "GroovyBox",
     platforms: [.macOS(.v14)],
-    dependencies: [
-        .package(url: "https://github.com/pvieito/PythonKit.git", branch: "master"),
-    ],
     targets: [
         .executableTarget(
             name: "GroovyBox",
-            dependencies: ["PythonKit"],
-            path: "Sources/GroovyBox",
-            exclude: ["Resources"]
+            path: "Sources/GroovyBox"
         ),
         .testTarget(
             name: "GroovyBoxTests",

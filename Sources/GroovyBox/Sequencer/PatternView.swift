@@ -118,6 +118,13 @@ final class PatternView: @unchecked Sendable {
 
     // MARK: - Gains dict for UI compatibility
 
+    func loadDefaultsFromEngines() {
+        for track in pending.tracks {
+            params[track.name] = track.engine.defaultParams
+            paramRanges[track.name] = track.engine.paramRanges
+        }
+    }
+
     var gains: [String: Double] {
         get {
             Dictionary(uniqueKeysWithValues: pending.tracks.map { ($0.name, Double($0.gain)) })

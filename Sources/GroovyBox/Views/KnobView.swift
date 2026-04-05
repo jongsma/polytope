@@ -6,6 +6,8 @@ struct KnobView: View {
     let range: ClosedRange<Double>
     let color: Color
 
+    @State private var dragStartValue: Double?
+
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
@@ -32,13 +34,19 @@ struct KnobView: View {
             }
             .frame(width: 56, height: 56)
             .gesture(
-                DragGesture(minimumDistance: 0)
+                DragGesture(minimumDistance: 2)
                     .onChanged { drag in
-                        let delta = -drag.translation.height / 150
+                        if dragStartValue == nil {
+                            dragStartValue = value
+                        }
                         let span = range.upperBound - range.lowerBound
+                        let delta = -drag.translation.height / 200 * span
                         value = min(range.upperBound,
                                     max(range.lowerBound,
-                                        value + delta * span))
+                                        (dragStartValue ?? value) + delta))
+                    }
+                    .onEnded { _ in
+                        dragStartValue = nil
                     }
             )
             .onTapGesture(count: 2) {

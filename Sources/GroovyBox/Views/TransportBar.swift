@@ -4,6 +4,7 @@ struct TransportBar: View {
     @Bindable var patternView: PatternView
     let isPlaying: Bool
     let onPlayToggle: () -> Void
+    @Binding var masterVolume: Float
 
     var body: some View {
         HStack(spacing: 16) {
@@ -37,17 +38,23 @@ struct TransportBar: View {
             }
             .menuStyle(.borderlessButton)
 
-            // BPM display
+            // BPM control: drag up/down or click to type
+            BPMControl(bpm: Binding(
+                get: { patternView.bpm },
+                set: { patternView.bpm = $0 }
+            ))
+
+            // Volume
             HStack(spacing: 8) {
-                Text("\(Int(patternView.bpm))")
-                    .font(GroovyTheme.mono(36, weight: .light))
-                    .foregroundStyle(GroovyTheme.hihat)
-                Text("BPM")
-                    .font(GroovyTheme.mono(12))
+                Image(systemName: "speaker.fill")
+                    .font(.system(size: 12))
                     .foregroundStyle(GroovyTheme.overlay1)
+                Slider(value: $masterVolume, in: 0...1)
+                    .frame(width: 80)
+                    .tint(GroovyTheme.overlay1)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
             .background(GroovyTheme.mantle)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 

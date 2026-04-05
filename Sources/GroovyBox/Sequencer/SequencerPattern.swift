@@ -7,6 +7,7 @@ struct TrackState {
     var gain: Float
     var muted: Bool
     var rhythmMode: RhythmMode
+    var engine: any SynthEngine
 
     init(name: String, stepCount: Int) {
         self.name = name
@@ -15,6 +16,7 @@ struct TrackState {
         self.gain = 1.0
         self.muted = false
         self.rhythmMode = .manual
+        self.engine = SynthEngines.defaultEngines[name] ?? PitchSweepDrum()
     }
 }
 

@@ -14,7 +14,11 @@ struct ContentView: View {
                     TransportBar(
                         patternView: engine.patternView,
                         isPlaying: engine.isPlaying,
-                        onPlayToggle: { engine.togglePlayback() }
+                        onPlayToggle: { engine.togglePlayback() },
+                        masterVolume: Binding(
+                            get: { engine.masterVolume },
+                            set: { engine.masterVolume = $0 }
+                        )
                     )
 
                     SequencerGrid(

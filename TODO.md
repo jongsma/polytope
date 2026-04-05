@@ -1,22 +1,6 @@
 # TODO
 
-## Done
-
-- [x] Native sequencer engine -- AVAudioSourceNode callback, zero-lag step response
-- [x] RhythmGenerator protocol -- pluggable per-track algorithms
-- [x] Double-buffered pattern state -- lock-free audio thread
-- [x] Pre-rendered sample cache -- Python synths rendered to one-shots
-- [x] Step position animation -- currentStep driven by audio callback
-- [x] Choke groups -- hihat chokes openhat
-
 ## High Priority
-
-- [ ] Port synthesis from Python to native Swift
-  - [ ] SynthEngine protocol (render, parameter list, defaults)
-  - [ ] Default assignments (kick=membrane, snare=coupled membrane, etc.)
-  - [ ] Allow switching engine per track (e.g. Karplus-Strong on every lane)
-  - [ ] Extensible for future engines
-  - [ ] Remove PythonKit dependency entirely
 - [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
@@ -36,6 +20,8 @@
   - [ ] Phase shifting (Reich-style)
   - [ ] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
 - [ ] FXPanel views -- reverb and delay parameter knobs
+- [ ] Rethink knob interaction -- current drag behavior feels unintuitive
+- [x] BPM control -- drag up/down or click to type
 
 - [ ] Editor panel redesign -- slide-up panel as unified track editor
   - [ ] Show selected track's step row at top -- edit pattern and sound together
@@ -55,12 +41,30 @@
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
 - [ ] More bars (2, 4, 8)
 - [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
-- [ ] BPM slider/tap-tempo control
+- [ ] Tap-tempo control
 
 ## Low Priority
 
 - [ ] iPad layout adaptation with NavigationSplitView
 - [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
 - [ ] Rethink groove/shuffle engine
-- [ ] Revisit pre-rendered sample approach when building SynthEngine protocol
+- [ ] Revisit pre-rendered sample approach (now that SynthEngine protocol exists)
 - [ ] Binary app distribution
+
+---
+
+## Done
+
+- [x] Native Swift synth engines -- PythonKit removed entirely
+  - [x] SynthEngine protocol (render, parameter list, defaults)
+  - [x] DSP primitives (biquad filters, envelopes, noise, saturation, Karplus-Strong)
+  - [x] 5 engines: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong
+  - [x] Default engine assignments per track
+  - [x] SampleCache renders via Swift directly
+  - [x] Zero Python dependency
+- [x] Native sequencer engine -- AVAudioSourceNode callback, zero-lag step response
+- [x] RhythmGenerator protocol -- pluggable per-track algorithms
+- [x] Double-buffered pattern state -- lock-free audio thread
+- [x] Pre-rendered sample cache
+- [x] Step position animation -- currentStep driven by audio callback
+- [x] Choke groups -- hihat chokes openhat
