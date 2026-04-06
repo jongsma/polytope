@@ -23,3 +23,4 @@ venv/
 .idea/
 *.sublime-workspace
 .superpowers/
+.worktrees/
