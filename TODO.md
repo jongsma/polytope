@@ -89,6 +89,7 @@
 - [ ] Keyboard shortcuts -- Cmd+Space for play/stop, arrow keys for track navigation
 - [ ] Focus management -- proper keyboard navigation through grid and editor
 - [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
+- [ ] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content
 
 ## v1.0 -- Platform
 
