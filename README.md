@@ -9,13 +9,16 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 
 ## Features
 
+- **8 rhythm algorithms** -- Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk Drummer, Fibonacci, Cellular Automaton
+- **Per-voice panning** -- multi-stem generators (Polyrhythm, Phase) pan stems left/right
 - **5 synthesis engines** -- PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
-- **RhythmGenerator protocol** -- pluggable per-track rhythm algorithms
+- **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
 - **Choke groups** -- hihat chokes openhat
 - **Lock-free audio thread** -- double-buffered pattern state, no allocations
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
+- **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
 - **Catppuccin Mocha theme** -- dark UI with per-track accent colors
 - **No external dependencies** -- pure Swift, no Python, no PythonKit
 
@@ -73,7 +76,8 @@ UI (main thread)                Audio Thread (lock-free)
   | writes to PendingPattern       | reads ActivePattern
   | sets needsSwap = true          | swaps at step boundary
   |                                | triggers pre-rendered samples
-  |                                | mixes voices, soft clips
+  |                                | mixes voices with per-voice pan
+  |                                | soft clips output
   |                                |
   | reads currentStep <------------| publishes step position
 ```
@@ -113,8 +117,21 @@ protocol RhythmGenerator {
 }
 ```
 
-Currently only manual mode. Planned: Euclidean, Aksak, Polyrhythm, Phase Shifting,
-and more -- see `RHYTHM_ALGORITHMS.md`.
+Available algorithms:
+
+| Algorithm | Display Name | Parameters |
+|-----------|-------------|------------|
+| EuclideanGenerator | Euclidean (Bjorklund) | k (beats), n (steps) + presets |
+| AksakGenerator | Aksak | groups of 2s and 3s + presets |
+| PolyrhythmGenerator | Polyrhythm | dual k/n euclidean overlay |
+| PhaseGenerator | Phase (Reich) | source pattern + offset |
+| GolombGenerator | Golomb | order 4-8 |
+| DrunkGenerator | Drunk Drummer | density 0-1 (stochastic) |
+| FibonacciGenerator | Fibonacci | fixed positions: 0,1,2,3,5,8,13 |
+| CellularGenerator | Cellular Automaton | Wolfram rule 0-255 + presets |
+
+Multi-stem generators (Polyrhythm, Phase) produce two sub-track patterns with
+per-voice panning. The combined OR of both stems drives the main step grid.
 
 ---
 
@@ -161,8 +178,16 @@ groovy.swift/
 │   │   ├── SequencerPattern.swift       # TrackState, pattern, voices
 │   │   ├── PatternView.swift            # @Observable UI projection
 │   │   └── SampleCache.swift            # Pre-rendered hits
-│   ├── RhythmGenerators/
-│   │   └── RhythmGenerator.swift
+│   ├── RhythmGenerators/                # Pluggable rhythm algorithms
+│   │   ├── RhythmGenerator.swift        # Protocol + RhythmMode enum
+│   │   ├── EuclideanGenerator.swift
+│   │   ├── AksakGenerator.swift
+│   │   ├── PolyrhythmGenerator.swift
+│   │   ├── PhaseGenerator.swift
+│   │   ├── GolombGenerator.swift
+│   │   ├── DrunkGenerator.swift
+│   │   ├── FibonacciGenerator.swift
+│   │   └── CellularGenerator.swift
 │   ├── Models/
 │   │   └── Constants.swift
 │   ├── Views/
@@ -171,6 +196,15 @@ groovy.swift/
 │   │   ├── SequencerGrid.swift
 │   │   ├── TrackRow.swift
 │   │   ├── EditorPanel.swift
+│   │   ├── AlgorithmPicker.swift
+│   │   ├── AlgorithmControls/
+│   │   │   ├── EuclideanControls.swift
+│   │   │   ├── AksakControls.swift
+│   │   │   ├── PolyrhythmControls.swift
+│   │   │   ├── PhaseControls.swift
+│   │   │   ├── GolombControls.swift
+│   │   │   ├── DrunkControls.swift
+│   │   │   └── CellularControls.swift
 │   │   ├── KnobView.swift
 │   │   ├── SoundEditor.swift
 │   │   ├── MixerPanel.swift
@@ -191,14 +225,15 @@ groovy.swift/
 
 | Action | Result |
 |--------|--------|
-| Click step | Toggle gate (heard on next playhead pass) |
+| Click step | Toggle gate (manual mode only) |
 | Click track name | Select for editing, opens editor panel |
+| Algorithm picker | Switch rhythm algorithm for selected track |
 | PLAY/STOP | Toggle playback |
 | Drag BPM number | Change tempo up/down |
 | Click BPM number | Type a specific tempo |
 | Volume slider | Master output volume |
 | GROOVE picker | Select swing/shuffle style |
-| Drag knob | Adjust synth parameter |
+| Drag knob | Adjust synth or algorithm parameter |
 | Double-click knob | Reset to midpoint |
 
 ---

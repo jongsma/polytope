@@ -23,6 +23,11 @@ struct EditorPanel: View {
     var onClose: (() -> Void)?
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
+    @State private var showAlgorithm = false
+
+    private var currentAlgorithmName: String {
+        patternView.rhythmMode(for: selectedTrack).name
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,9 +43,11 @@ struct EditorPanel: View {
                         Image(systemName: "xmark")
                             .font(GroovyTheme.mono(14, weight: .bold))
                             .foregroundStyle(GroovyTheme.overlay1)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Close editor")
                     .padding(.trailing, 16)
                 }
             }
@@ -79,6 +86,7 @@ struct EditorPanel: View {
                     if selectedTrack == "bass" {
                         Button {
                             showPitch.toggle()
+                            showAlgorithm = false
                         } label: {
                             Text("PITCH")
                                 .font(GroovyTheme.mono(12, weight: .bold))
@@ -93,15 +101,37 @@ struct EditorPanel: View {
                         .buttonStyle(.plain)
                     }
 
+                    // Algorithm tab (dynamic name)
+                    if currentAlgorithmName != "Manual" {
+                        Button {
+                            showAlgorithm.toggle()
+                            showPitch = false
+                        } label: {
+                            Text(currentAlgorithmName.uppercased())
+                                .font(GroovyTheme.mono(12, weight: .bold))
+                                .foregroundStyle(showAlgorithm ? GroovyTheme.base : GroovyTheme.surface1)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .fill(showAlgorithm
+                                              ? GroovyTheme.trackColor(selectedTrack)
+                                              : Color.clear)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     ForEach(EditorTab.allCases, id: \.self) { tab in
                         Button {
                             activeTab = tab
                             showPitch = false
+                            showAlgorithm = false
                         } label: {
                             Text(tab.rawValue)
                                 .font(GroovyTheme.mono(12, weight: .bold))
                                 .foregroundStyle(
-                                    activeTab == tab && !showPitch
+                                    activeTab == tab && !showPitch && !showAlgorithm
                                     ? GroovyTheme.base
                                     : GroovyTheme.surface1
                                 )
@@ -109,7 +139,7 @@ struct EditorPanel: View {
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6)
-                                        .fill(activeTab == tab && !showPitch
+                                        .fill(activeTab == tab && !showPitch && !showAlgorithm
                                               ? GroovyTheme.trackColor(selectedTrack)
                                               : Color.clear)
                                 )
@@ -121,10 +151,26 @@ struct EditorPanel: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
 
+            // Algorithm picker (always visible)
+            AlgorithmPicker(
+                selectedTrack: selectedTrack,
+                patternView: patternView,
+                trackColor: GroovyTheme.trackColor(selectedTrack)
+            )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 8)
+
+            // Step rows for selected track
+            editorStepRows
+                .padding(.horizontal, 24)
+                .padding(.bottom, 8)
+
             // Tab content
             if showPitch && selectedTrack == "bass" {
                 BassPitchEditor(patternView: patternView)
                     .frame(height: 300)
+            } else if showAlgorithm {
+                algorithmControlsView
             } else {
                 switch activeTab {
                 case .sound:
@@ -146,6 +192,96 @@ struct EditorPanel: View {
         }
         .background(GroovyTheme.mantle)
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private var algorithmControlsView: some View {
+        let color = GroovyTheme.trackColor(selectedTrack)
+        switch patternView.rhythmMode(for: selectedTrack) {
+        case .manual:
+            EmptyView()
+        case .euclidean:
+            EuclideanControls(track: selectedTrack, patternView: patternView, color: color)
+        case .aksak:
+            AksakControls(track: selectedTrack, patternView: patternView, color: color)
+        case .polyrhythm:
+            PolyrhythmControls(track: selectedTrack, patternView: patternView, color: color)
+        case .phase:
+            PhaseControls(track: selectedTrack, patternView: patternView, color: color)
+        case .golomb:
+            GolombControls(track: selectedTrack, patternView: patternView, color: color)
+        case .drunk:
+            DrunkControls(track: selectedTrack, patternView: patternView, color: color)
+        case .fibonacci:
+            Text("Beats at Fibonacci positions: 0, 1, 2, 3, 5, 8, 13")
+                .font(GroovyTheme.mono(13))
+                .foregroundStyle(GroovyTheme.overlay1)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+        case .cellular:
+            CellularControls(track: selectedTrack, patternView: patternView, color: color)
+        }
+    }
+
+    @ViewBuilder
+    private var editorStepRows: some View {
+        let color = GroovyTheme.trackColor(selectedTrack)
+        let mode = patternView.rhythmMode(for: selectedTrack)
+        let isManual = { if case .manual = mode { return true } else { return false } }()
+
+        VStack(spacing: 4) {
+            if mode.isMultiStem, let stemA = patternView.stemA(for: selectedTrack),
+               let stemB = patternView.stemB(for: selectedTrack) {
+                // Multi-stem: show SOURCE, SHIFTED/STEM B, RESULT
+                let sourceLabel: String = {
+                    if case .phase = mode { return "SOURCE" } else { return "STEM A" }
+                }()
+                let shiftedLabel: String = {
+                    if case .phase(let gen) = mode { return "+\(gen.offset) SHIFT" } else { return "STEM B" }
+                }()
+
+                editorStepRow(label: sourceLabel, steps: stemA, color: color,
+                              opacity: 1.0, editable: false)
+                editorStepRow(label: shiftedLabel, steps: stemB, color: color,
+                              opacity: 0.5, editable: false)
+                editorStepRow(label: "RESULT", steps: patternView.steps(for: selectedTrack),
+                              color: color, opacity: 0.6, editable: false)
+            } else {
+                // Single-stem: one row, editable in manual mode
+                editorStepRow(
+                    label: shortLabel(selectedTrack),
+                    steps: patternView.steps(for: selectedTrack),
+                    color: color, opacity: 1.0, editable: isManual
+                )
+            }
+        }
+    }
+
+    private func editorStepRow(label: String, steps: [Bool], color: Color,
+                               opacity: Double, editable: Bool) -> some View {
+        HStack(spacing: 4) {
+            Text(label)
+                .font(GroovyTheme.mono(9, weight: .bold))
+                .foregroundStyle(GroovyTheme.overlay1.opacity(opacity))
+                .frame(width: 56, alignment: .trailing)
+
+            ForEach(0..<min(steps.count, Const.steps), id: \.self) { step in
+                let isOn = steps[step]
+                Button {
+                    if editable {
+                        patternView.toggleStep(track: selectedTrack, step: step)
+                    }
+                } label: {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(isOn
+                              ? color.opacity(0.4 * opacity + 0.6 * opacity)
+                              : GroovyTheme.padInactive.opacity(0.5 + 0.5 * opacity))
+                        .frame(height: 20)
+                }
+                .buttonStyle(.plain)
+                .disabled(!editable)
+            }
+        }
     }
 
     private func shortLabel(_ track: String) -> String {

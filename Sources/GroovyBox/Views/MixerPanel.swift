@@ -20,6 +20,8 @@ struct MixerPanel: View {
                         in: 0...1.5
                     )
                     .tint(GroovyTheme.trackColor(track))
+                    .accessibilityLabel("\(Const.trackLabels[track] ?? track) volume")
+                    .accessibilityValue(String(format: "%.0f%%", patternView.gain(for: track) / 1.5 * 100))
 
                     Text(String(format: "%.1f", patternView.gain(for: track)))
                         .font(GroovyTheme.mono(13))

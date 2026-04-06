@@ -145,6 +145,102 @@ final class PatternView: @unchecked Sendable {
         needsSwap = true
     }
 
+    // MARK: - Algorithm switching
+
+    func rhythmMode(for track: String) -> RhythmMode {
+        guard let idx = pending.trackIndex(for: track) else { return .manual }
+        return pending.tracks[idx].rhythmMode
+    }
+
+    func setRhythmMode(track: String, mode: RhythmMode) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+
+        let oldMode = pending.tracks[idx].rhythmMode
+
+        // Save manual steps when leaving manual mode
+        if case .manual = oldMode {
+            pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+        }
+
+        pending.tracks[idx].rhythmMode = mode
+
+        // Restore manual steps when switching to manual
+        if case .manual = mode {
+            pending.tracks[idx].steps = pending.tracks[idx].manualSteps
+            pending.tracks[idx].stemA = nil
+            pending.tracks[idx].stemB = nil
+            needsSwap = true
+            return
+        }
+
+        regenerateSteps(trackIndex: idx)
+    }
+
+    func regenerateSteps(track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        regenerateSteps(trackIndex: idx)
+    }
+
+    private func regenerateSteps(trackIndex idx: Int) {
+        let mode = pending.tracks[idx].rhythmMode
+
+        if let multiResult = mode.multiStemResult() {
+            let len = pending.stepCount
+            pending.tracks[idx].steps = padded(multiResult.combined, to: len)
+            pending.tracks[idx].stemA = padded(multiResult.stemA, to: len)
+            pending.tracks[idx].stemB = padded(multiResult.stemB, to: len)
+        } else {
+            var result = mode.generate()
+            if case .fibonacci = mode {
+                result = FibonacciGenerator(totalSteps: pending.stepCount).generate()
+            }
+            if !result.isEmpty {
+                pending.tracks[idx].steps = padded(result, to: pending.stepCount)
+            }
+            pending.tracks[idx].stemA = nil
+            pending.tracks[idx].stemB = nil
+        }
+
+        needsSwap = true
+    }
+
+    func setPanSpread(track: String, spread: Float) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].panSpread = max(0, min(1, spread))
+        needsSwap = true
+    }
+
+    func setTimbreDrift(track: String, drift: Float) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].timbreDrift = max(0, min(1, drift))
+        needsSwap = true
+    }
+
+    func panSpread(for track: String) -> Float {
+        guard let idx = pending.trackIndex(for: track) else { return 0.6 }
+        return pending.tracks[idx].panSpread
+    }
+
+    func timbreDrift(for track: String) -> Float {
+        guard let idx = pending.trackIndex(for: track) else { return 0.15 }
+        return pending.tracks[idx].timbreDrift
+    }
+
+    func stemA(for track: String) -> [Bool]? {
+        guard let idx = pending.trackIndex(for: track) else { return nil }
+        return pending.tracks[idx].stemA
+    }
+
+    func stemB(for track: String) -> [Bool]? {
+        guard let idx = pending.trackIndex(for: track) else { return nil }
+        return pending.tracks[idx].stemB
+    }
+
+    private func padded(_ arr: [Bool], to count: Int) -> [Bool] {
+        if arr.count >= count { return Array(arr.prefix(count)) }
+        return arr + [Bool](repeating: false, count: count - arr.count)
+    }
+
     // MARK: - Engine defaults
 
     func loadDefaultsFromEngines() {

@@ -49,9 +49,12 @@ struct TransportBar: View {
                 Image(systemName: "speaker.fill")
                     .font(.system(size: 12))
                     .foregroundStyle(GroovyTheme.overlay1)
+                    .accessibilityHidden(true)
                 Slider(value: $masterVolume, in: 0...1)
                     .frame(width: 80)
                     .tint(GroovyTheme.overlay1)
+                    .accessibilityLabel("Master volume")
+                    .accessibilityValue("\(Int(masterVolume * 100))%")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -70,6 +73,7 @@ struct TransportBar: View {
                     }
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(isPlaying ? "Stop" : "Play")
 
             // Randomize removed -- see TODO for controlled randomization plans
         }

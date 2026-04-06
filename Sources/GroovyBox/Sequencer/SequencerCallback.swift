@@ -75,16 +75,43 @@ func sequencerRender(
                 let grooveOffset = pattern.grooveOffsets[position.step]
                 let offsetSamples = Int(grooveOffset * Double(position.stepSamples))
 
-                // Activate voice
-                if let voiceIdx = voicePool.activate(
-                    trackIndex: trackIdx,
-                    sample: sample,
-                    velocity: track.velocities[position.step],
-                    gain: track.gain
-                ) {
-                    // Apply groove offset: negative position = delayed start
-                    if offsetSamples > 0 {
-                        voicePool.voices[voiceIdx].position = -offsetSamples
+                // Multi-stem: trigger separate voices for each stem with panning
+                if let stemA = track.stemA, let stemB = track.stemB {
+                    let aActive = position.step < stemA.count && stemA[position.step]
+                    let bActive = position.step < stemB.count && stemB[position.step]
+
+                    if aActive {
+                        if let voiceIdx = voicePool.activate(
+                            trackIndex: trackIdx, sample: sample,
+                            velocity: track.velocities[position.step],
+                            gain: track.gain, pan: -track.panSpread
+                        ) {
+                            if offsetSamples > 0 {
+                                voicePool.voices[voiceIdx].position = -offsetSamples
+                            }
+                        }
+                    }
+                    if bActive {
+                        if let voiceIdx = voicePool.activate(
+                            trackIndex: trackIdx, sample: sample,
+                            velocity: track.velocities[position.step],
+                            gain: track.gain, pan: track.panSpread
+                        ) {
+                            if offsetSamples > 0 {
+                                voicePool.voices[voiceIdx].position = -offsetSamples
+                            }
+                        }
+                    }
+                } else {
+                    // Single-stem: center panned
+                    if let voiceIdx = voicePool.activate(
+                        trackIndex: trackIdx, sample: sample,
+                        velocity: track.velocities[position.step],
+                        gain: track.gain
+                    ) {
+                        if offsetSamples > 0 {
+                            voicePool.voices[voiceIdx].position = -offsetSamples
+                        }
                     }
                 }
             }
@@ -125,8 +152,9 @@ func sequencerRender(
                 }
             }
 
-            left += s
-            right += s
+            let voicePan = voicePool.voices[i].pan
+            left += s * min(1.0, 1.0 - voicePan)
+            right += s * min(1.0, 1.0 + voicePan)
             voicePool.voices[i].position += 1
         }
 

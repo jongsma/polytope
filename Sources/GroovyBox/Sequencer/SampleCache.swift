@@ -8,6 +8,9 @@ final class SampleCache: @unchecked Sendable {
     private var hits: [String: [Float]] = [:]
     private var bassHits: [String: [Float]] = [:]
     private let queue = DispatchQueue(label: "com.groovybox.samplecache")
+    /// Per-track generation counter. Incremented on each invalidate call;
+    /// queued work skips rendering if the generation has advanced.
+    private var generation: [String: Int] = [:]
 
     private(set) var isReady = false
 
@@ -54,11 +57,25 @@ final class SampleCache: @unchecked Sendable {
     }
 
     func invalidate(track: TrackState, userParams: [String: Double]) {
+        let name = track.name
+        let gen: Int = lock.withLock {
+            generation[name, default: 0] += 1
+            return generation[name]!
+        }
+
         queue.async { [self] in
+            // Skip if a newer invalidation has been queued
+            let current = lock.withLock { generation[name, default: 0] }
+            guard gen == current else { return }
+
             let params = mergedParams(engine: track.engine, userParams: userParams)
-            if track.name == "bass" {
+            if name == "bass" {
                 var newBass: [String: [Float]] = [:]
                 for note in Const.bassNoteNames {
+                    // Check again between expensive renders
+                    let still = lock.withLock { generation[name, default: 0] }
+                    guard gen == still else { return }
+
                     var noteParams = params
                     noteParams["note_hz"] = Const.bassNotes[note] ?? 65.41
                     var samples = track.engine.render(sampleCount: Const.sampleRate,
@@ -73,7 +90,6 @@ final class SampleCache: @unchecked Sendable {
                                                    sampleRate: Const.sampleRate, params: params)
                 trimSilence(&samples)
                 let finalSamples = samples
-                let name = track.name
                 lock.withLock { hits[name] = finalSamples }
             }
         }

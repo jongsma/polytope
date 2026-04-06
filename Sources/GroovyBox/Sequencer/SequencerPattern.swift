@@ -8,6 +8,11 @@ struct TrackState {
     var muted: Bool
     var rhythmMode: RhythmMode
     var engine: any SynthEngine
+    var manualSteps: [Bool]
+    var panSpread: Float
+    var timbreDrift: Float
+    var stemA: [Bool]?
+    var stemB: [Bool]?
 
     init(name: String, stepCount: Int) {
         self.name = name
@@ -17,6 +22,11 @@ struct TrackState {
         self.muted = false
         self.rhythmMode = .manual
         self.engine = SynthEngines.defaultEngines[name] ?? PitchSweepDrum()
+        self.manualSteps = [Bool](repeating: false, count: stepCount)
+        self.panSpread = 0.6
+        self.timbreDrift = 0.15
+        self.stemA = nil
+        self.stemB = nil
     }
 }
 
@@ -88,6 +98,7 @@ struct Voice {
     var position: Int = 0
     var velocity: Float = 0
     var gain: Float = 0
+    var pan: Float = 0
     var isActive: Bool = false
     var isFadingOut: Bool = false
     var fadeRemaining: Int = 0
@@ -103,13 +114,14 @@ struct VoicePool {
         voices.count(where: { $0.isActive })
     }
 
-    mutating func activate(trackIndex: Int, sample: [Float], velocity: Float, gain: Float) -> Int? {
+    mutating func activate(trackIndex: Int, sample: [Float], velocity: Float, gain: Float, pan: Float = 0) -> Int? {
         guard let idx = voices.firstIndex(where: { !$0.isActive }) else { return nil }
         voices[idx].trackIndex = trackIndex
         voices[idx].sample = sample
         voices[idx].position = 0
         voices[idx].velocity = velocity
         voices[idx].gain = gain
+        voices[idx].pan = pan
         voices[idx].isActive = true
         voices[idx].isFadingOut = false
         voices[idx].fadeRemaining = 0

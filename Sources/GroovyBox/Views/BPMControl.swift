@@ -54,5 +54,15 @@ struct BPMControl: View {
         .padding(.vertical, 6)
         .background(GroovyTheme.mantle)
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Tempo")
+        .accessibilityValue("\(Int(bpm)) BPM")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: bpm = min(bpmRange.upperBound, bpm + 1)
+            case .decrement: bpm = max(bpmRange.lowerBound, bpm - 1)
+            @unknown default: break
+            }
+        }
     }
 }

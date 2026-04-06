@@ -64,11 +64,12 @@ Keep the first line under 70 characters. Add detail in the body if needed.
 ```
 Sources/GroovyBox/
   Sequencer/         -- audio engine (lock-free callback, pattern state)
-  RhythmGenerators/  -- pluggable rhythm algorithms
+  RhythmGenerators/  -- pluggable rhythm algorithms (8 generators + protocol)
   Models/            -- constants
   Views/             -- SwiftUI views
+    AlgorithmControls/ -- per-algorithm parameter views
   Theme/             -- colors and fonts
-  DSP/              -- shared DSP primitives (filters, noise, saturation)
+  DSP/               -- shared DSP primitives (filters, noise, saturation)
   SynthEngines/      -- pluggable synthesis engines
 Tests/GroovyBoxTests/
 ```
@@ -90,12 +91,16 @@ Pattern changes go through a double-buffer swap at step boundaries.
 
 ### Adding a New Rhythm Algorithm
 
-1. Create a struct conforming to `RhythmGenerator` in `RhythmGenerators/`
-2. Add a case to `RhythmMode` enum
-3. Wire it into the UI (track selector in EditorPanel)
-4. Add tests -- Euclidean patterns in particular are easy to test against known sequences
+1. Create a struct conforming to `RhythmGenerator` (and `Equatable`) in `RhythmGenerators/`
+2. Add a case to `RhythmMode` enum in `RhythmGenerator.swift`
+3. Add the `name`, `generate()`, and `==` cases to `RhythmMode`
+4. For multi-stem generators, implement `generateMultiStem() -> MultiStemResult` and add to `multiStemResult()`
+5. Create a controls view in `Views/AlgorithmControls/` (knobs, sliders, presets)
+6. Add the controls view to `EditorPanel.algorithmControlsView`
+7. Add an option to `AlgorithmPicker.options`
+8. Add tests -- compare output against known patterns
 
-See `RHYTHM_ALGORITHMS.md` for algorithm specs.
+See the existing generators (e.g. `EuclideanGenerator.swift`) for the pattern.
 
 ### Adding a New Synth Engine
 

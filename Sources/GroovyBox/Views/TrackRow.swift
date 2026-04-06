@@ -10,31 +10,58 @@ struct TrackRow: View {
     private var trackColor: Color { GroovyTheme.trackColor(track) }
     private var label: String { Const.trackLabels[track] ?? track.uppercased() }
 
+    private var algorithmBadge: String? {
+        let mode = patternView.rhythmMode(for: track)
+        if case .manual = mode { return nil }
+        return mode.name
+    }
+
+    private var stemASteps: [Bool]? { patternView.stemA(for: track) }
+    private var stemBSteps: [Bool]? { patternView.stemB(for: track) }
+
     var body: some View {
         HStack(spacing: 8) {
             Button(action: onSelect) {
-                Text(label)
-                    .font(GroovyTheme.mono(14, weight: .bold))
-                    .foregroundStyle(isSelected ? GroovyTheme.base : trackColor)
-                    .frame(width: 68)
-                    .frame(maxHeight: .infinity)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(isSelected ? trackColor : Color.clear)
-                    )
+                VStack(spacing: 2) {
+                    Text(label)
+                        .font(GroovyTheme.mono(14, weight: .bold))
+                        .foregroundStyle(isSelected ? GroovyTheme.base : trackColor)
+                    if let badge = algorithmBadge {
+                        Text(badge)
+                            .font(GroovyTheme.mono(8, weight: .semibold))
+                            .foregroundStyle(isSelected ? GroovyTheme.base.opacity(0.7) : GroovyTheme.overlay0)
+                    }
+                }
+                .frame(width: 68)
+                .frame(maxHeight: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isSelected ? trackColor : Color.clear)
+                )
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 4) {
                 ForEach(0..<Const.steps, id: \.self) { step in
-                    StepCell(
-                        isActive: patternView.isStepActive(track: track, step: step),
-                        velocity: patternView.velocity(track: track, step: step),
+                    let isActive = patternView.isStepActive(track: track, step: step)
+                    let velocity = patternView.velocity(track: track, step: step)
+                    let stemAOn = stemASteps.map { step < $0.count && $0[step] } ?? false
+                    let stemBOn = stemBSteps.map { step < $0.count && $0[step] } ?? false
+                    let isMultiStem = stemASteps != nil
+
+                    MultiStepCell(
+                        isActive: isActive,
+                        velocity: velocity,
                         isCurrent: step == currentStep,
                         isBeat: step % 4 == 0,
-                        color: trackColor
+                        color: trackColor,
+                        isMultiStem: isMultiStem,
+                        stemAOn: stemAOn,
+                        stemBOn: stemBOn
                     ) {
-                        patternView.toggleStep(track: track, step: step)
+                        if case .manual = patternView.rhythmMode(for: track) {
+                            patternView.toggleStep(track: track, step: step)
+                        }
                     }
                 }
             }
@@ -43,12 +70,15 @@ struct TrackRow: View {
     }
 }
 
-struct StepCell: View {
+struct MultiStepCell: View {
     let isActive: Bool
     let velocity: Double
     let isCurrent: Bool
     let isBeat: Bool
     let color: Color
+    let isMultiStem: Bool
+    let stemAOn: Bool
+    let stemBOn: Bool
     let onToggle: () -> Void
 
     var body: some View {
@@ -57,19 +87,42 @@ struct StepCell: View {
                 .fill(fillColor)
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(
-                            isCurrent ? GroovyTheme.text.opacity(0.5) : Color.clear,
-                            lineWidth: 2.5
-                        )
+                        .strokeBorder(borderColor, lineWidth: borderWidth)
                 )
         }
         .buttonStyle(.plain)
     }
 
     private var fillColor: Color {
-        if isActive {
-            return color.opacity(0.4 + velocity * 0.6)
+        if !isActive {
+            return isBeat ? GroovyTheme.padBeat : GroovyTheme.padInactive
         }
-        return isBeat ? GroovyTheme.padBeat : GroovyTheme.padInactive
+        if isMultiStem {
+            if stemAOn && stemBOn {
+                return color.opacity(0.5 + velocity * 0.5)
+            } else if stemBOn {
+                return color.opacity(0.25 + velocity * 0.3)
+            }
+        }
+        return color.opacity(0.4 + velocity * 0.6)
+    }
+
+    private var borderColor: Color {
+        if isCurrent {
+            return GroovyTheme.text.opacity(0.5)
+        }
+        if isMultiStem && isActive && stemAOn && stemBOn {
+            return Color.white.opacity(0.3)
+        }
+        if isMultiStem && isActive && stemBOn && !stemAOn {
+            return color.opacity(0.5)
+        }
+        return Color.clear
+    }
+
+    private var borderWidth: CGFloat {
+        if isCurrent { return 2.5 }
+        if isMultiStem && isActive { return 1.5 }
+        return 0
     }
 }

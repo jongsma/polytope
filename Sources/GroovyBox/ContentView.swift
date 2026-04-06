@@ -4,6 +4,7 @@ struct ContentView: View {
     @State private var engine = SequencerEngine()
     @State private var selectedTrack = "kick"
     @State private var showEditor = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -20,33 +21,34 @@ struct ContentView: View {
                             set: { engine.masterVolume = $0 }
                         )
                     )
+                    .zIndex(1)
 
-                    SequencerGrid(
-                        patternView: engine.patternView,
-                        selectedTrack: selectedTrack,
-                        currentStep: engine.currentStep,
-                        onSelectTrack: { track in
-                            selectedTrack = track
-                            showEditor = true
-                        }
-                    )
-                }
-
-                if showEditor {
-                    VStack(spacing: 0) {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .onTapGesture { showEditor = false }
-
-                        EditorPanel(
+                    ZStack(alignment: .bottom) {
+                        SequencerGrid(
                             patternView: engine.patternView,
-                            selectedTrack: $selectedTrack,
-                            onParamsChanged: { track, params in
-                                engine.updateSynthParams(track: track, params: params)
-                            },
-                            onClose: { showEditor = false }
+                            selectedTrack: selectedTrack,
+                            currentStep: engine.currentStep,
+                            onSelectTrack: { track in
+                                selectedTrack = track
+                                showEditor = true
+                            }
                         )
-                        .transition(.move(edge: .bottom))
+
+                        if showEditor {
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture { showEditor = false }
+
+                            EditorPanel(
+                                patternView: engine.patternView,
+                                selectedTrack: $selectedTrack,
+                                onParamsChanged: { track, params in
+                                    engine.updateSynthParams(track: track, params: params)
+                                },
+                                onClose: { showEditor = false }
+                            )
+                            .transition(.move(edge: .bottom))
+                        }
                     }
                 }
             } else {
@@ -59,7 +61,7 @@ struct ContentView: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: showEditor)
+        .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
         .onAppear {
             engine.initBridge()
         }

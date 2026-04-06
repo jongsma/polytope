@@ -2,23 +2,31 @@
 
 ## v0.2 -- Rhythm Algorithms + Editor Redesign
 
-- [ ] Rhythm algorithm implementations (see RHYTHM_ALGORITHMS.md)
-  - [ ] Euclidean (Bjorklund) with presets (Clave, Son, Bossa, etc.)
-  - [ ] Aksak (additive grouping) with block builder UI
-  - [ ] Polyrhythm (dual euclidean overlay)
-  - [ ] Phase shifting (Reich-style)
-  - [ ] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
-- [ ] Editor panel redesign -- slide-up panel as unified track editor
-  - [ ] Show selected track's step row at top -- edit pattern and sound together
-  - [ ] Rhythm algorithm controls -- per-track generator selector + params
-    - [ ] Dynamic UI that swaps controls based on selected RhythmMode
-    - [ ] Manual: step grid only (current behavior)
-    - [ ] Euclidean: k/n sliders + preset picker
-    - [ ] Aksak: block builder (tap 2/3 to add groups)
-    - [ ] Drunk: density slider + reroll button
-    - [ ] etc. -- each algorithm defines its own control layout
-  - [ ] Synth engine selector -- switch engine per track
-  - [ ] Knobs update dynamically based on selected engine's parameters
+- [x] Rhythm algorithm implementations
+  - [x] Euclidean (Bjorklund) with presets (Clave, Son, Bossa, etc.)
+  - [x] Aksak (additive grouping) with block builder UI
+  - [x] Polyrhythm (dual euclidean overlay)
+  - [x] Phase shifting (Reich-style)
+  - [x] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
+- [x] Per-voice panning -- multi-stem generators pan stems left/right
+- [x] Editor panel redesign -- slide-up panel as unified track editor
+  - [x] Show selected track's step row at top -- edit pattern and sound together
+  - [x] Multi-stem sub-rows (SOURCE/SHIFT/RESULT for Phase, STEM A/B/RESULT for Poly)
+  - [x] Rhythm algorithm controls -- per-track generator selector + params
+    - [x] Dynamic UI that swaps controls based on selected RhythmMode
+    - [x] AlgorithmPicker for switching between 9 modes
+    - [x] Euclidean: k/n sliders + preset picker
+    - [x] Aksak: block builder (tap 2/3 to add groups) + presets
+    - [x] Drunk: density slider + reroll button
+    - [x] Phase: offset + pan spread + timbre drift knobs
+    - [x] Polyrhythm: dual k/n + pan spread + timbre drift
+    - [x] Golomb: order slider
+    - [x] Cellular: rule slider + preset buttons
+  - [x] Algorithm badge on track row labels
+  - [x] Multi-stem merged grid view (source/secondary/overlap differentiation)
+- [x] Accessibility -- VoiceOver labels, adjustable actions, Reduce Motion
+- [ ] Synth engine selector -- switch engine per track
+- [ ] Knobs update dynamically based on selected engine's parameters
 - [ ] Add pattern save/load
 
 ## v0.3 -- New Synth Engines
@@ -50,7 +58,6 @@
 - [ ] Fast tanh approximation for audio thread soft clipping
 - [ ] Voice.sample should reference SampleCache instead of copying the array
 - [ ] Async renderAll() on startup -- don't block main thread
-- [ ] Debounce knob drag -- throttle SampleCache.invalidate to ~5Hz instead of 50Hz
 - [ ] Throttle currentStep UI updates to ~20Hz instead of ~86Hz
 - [ ] Pre-convert groove offsets to sample counts during pattern swap
 - [ ] Use track index instead of string comparison in audio callback
@@ -60,6 +67,23 @@
 - [ ] Tap-tempo control
 - [ ] Rethink groove/shuffle engine
 - [ ] Revisit pre-rendered sample approach (now that SynthEngine protocol exists)
+- [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice
+- [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
+
+## v0.6 -- Apple HIG Native UI
+
+- [ ] Native UI refresh -- adopt Apple design language while keeping Catppuccin personality
+  - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
+  - [ ] Use `.controlGroup` and `.bordered` button styles instead of fully custom shapes
+  - [ ] Adopt `.inspector` or `.sheet` for editor panel instead of custom overlay
+  - [ ] Use `.toolbar` for transport controls (play, BPM, volume) in the window toolbar
+  - [ ] Evaluate NavigationSplitView for track list + editor layout
+- [ ] Dynamic Type support -- create semantic font size tiers that scale
+  - [ ] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
+  - [ ] Use `@ScaledMetric` for padding and spacing values
+- [ ] Keyboard shortcuts -- Cmd+Space for play/stop, arrow keys for track navigation
+- [ ] Focus management -- proper keyboard navigation through grid and editor
+- [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
 
 ## v1.0 -- Platform
 
