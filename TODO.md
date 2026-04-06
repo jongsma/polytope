@@ -25,6 +25,7 @@
   - [x] Algorithm badge on track row labels
   - [x] Multi-stem merged grid view (source/secondary/overlap differentiation)
 - [x] Accessibility -- VoiceOver labels, adjustable actions, Reduce Motion
+- [ ] Pattern rotation offset -- shift any generated pattern to start on offbeat
 - [ ] Add pattern save/load
 
 ## v0.3 -- New Synth Engines
