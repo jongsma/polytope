@@ -183,19 +183,20 @@ final class PatternView: @unchecked Sendable {
 
     private func regenerateSteps(trackIndex idx: Int) {
         let mode = pending.tracks[idx].rhythmMode
+        let offset = pending.tracks[idx].patternOffset
 
         if let multiResult = mode.multiStemResult() {
             let len = pending.stepCount
-            pending.tracks[idx].steps = padded(multiResult.combined, to: len)
-            pending.tracks[idx].stemA = padded(multiResult.stemA, to: len)
-            pending.tracks[idx].stemB = padded(multiResult.stemB, to: len)
+            pending.tracks[idx].steps = rotated(padded(multiResult.combined, to: len), by: offset)
+            pending.tracks[idx].stemA = rotated(padded(multiResult.stemA, to: len), by: offset)
+            pending.tracks[idx].stemB = rotated(padded(multiResult.stemB, to: len), by: offset)
         } else {
             var result = mode.generate()
             if case .fibonacci = mode {
                 result = FibonacciGenerator(totalSteps: pending.stepCount).generate()
             }
             if !result.isEmpty {
-                pending.tracks[idx].steps = padded(result, to: pending.stepCount)
+                pending.tracks[idx].steps = rotated(padded(result, to: pending.stepCount), by: offset)
             }
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
@@ -239,6 +240,66 @@ final class PatternView: @unchecked Sendable {
     private func padded(_ arr: [Bool], to count: Int) -> [Bool] {
         if arr.count >= count { return Array(arr.prefix(count)) }
         return arr + [Bool](repeating: false, count: count - arr.count)
+    }
+
+    private func rotated(_ arr: [Bool], by amount: Int) -> [Bool] {
+        guard !arr.isEmpty, amount != 0 else { return arr }
+        let n = arr.count
+        let s = ((amount % n) + n) % n
+        if s == 0 { return arr }
+        return Array(arr.suffix(s) + arr.prefix(n - s))
+    }
+
+    func setPatternOffset(track: String, offset: Int) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].patternOffset = max(0, min(pending.stepCount - 1, offset))
+        if case .manual = pending.tracks[idx].rhythmMode { return }
+        regenerateSteps(trackIndex: idx)
+    }
+
+    func patternOffset(for track: String) -> Int {
+        guard let idx = pending.trackIndex(for: track) else { return 0 }
+        return pending.tracks[idx].patternOffset
+    }
+
+    // MARK: - Preset loading
+
+    func loadPreset(_ preset: GroovyPreset) {
+        pending.bpm = preset.bpm
+        pending.setGroove(preset.groove)
+        pending.setStepCount(preset.stepCount)
+        pending.bassNotes = preset.bassNotes
+
+        for trackPreset in preset.tracks {
+            guard let idx = pending.trackIndex(for: trackPreset.name) else { continue }
+            pending.tracks[idx].steps = trackPreset.steps
+            pending.tracks[idx].velocities = trackPreset.velocities
+            pending.tracks[idx].gain = trackPreset.gain
+            pending.tracks[idx].muted = trackPreset.muted
+            pending.tracks[idx].patternOffset = trackPreset.patternOffset
+            pending.tracks[idx].panSpread = trackPreset.panSpread
+            pending.tracks[idx].timbreDrift = trackPreset.timbreDrift
+            pending.tracks[idx].manualSteps = trackPreset.steps
+
+            let mode = trackPreset.rhythmMode.toRhythmMode()
+            pending.tracks[idx].rhythmMode = mode
+
+            // Restore stems for multi-stem modes
+            if let multiResult = mode.multiStemResult() {
+                let len = pending.stepCount
+                let offset = trackPreset.patternOffset
+                pending.tracks[idx].stemA = rotated(padded(multiResult.stemA, to: len), by: offset)
+                pending.tracks[idx].stemB = rotated(padded(multiResult.stemB, to: len), by: offset)
+            } else {
+                pending.tracks[idx].stemA = nil
+                pending.tracks[idx].stemB = nil
+            }
+
+            // Restore synth params
+            params[trackPreset.name] = trackPreset.synthParams
+        }
+
+        needsSwap = true
     }
 
     // MARK: - Engine defaults

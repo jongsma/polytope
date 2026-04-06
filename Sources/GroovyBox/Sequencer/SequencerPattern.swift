@@ -13,6 +13,7 @@ struct TrackState {
     var timbreDrift: Float
     var stemA: [Bool]?
     var stemB: [Bool]?
+    var patternOffset: Int
 
     init(name: String, stepCount: Int) {
         self.name = name
@@ -27,6 +28,7 @@ struct TrackState {
         self.timbreDrift = 0.15
         self.stemA = nil
         self.stemB = nil
+        self.patternOffset = 0
     }
 }
 

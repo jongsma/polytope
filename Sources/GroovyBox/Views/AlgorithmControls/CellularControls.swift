@@ -6,10 +6,14 @@ struct CellularControls: View {
     let color: Color
 
     @State private var rule: Double = 90
+    @State private var rotate: Double = 0
 
     var body: some View {
         VStack(spacing: 12) {
-            KnobView(label: "RULE \(Int(rule))", value: $rule, range: 0...255, color: color)
+            HStack(spacing: 24) {
+                KnobView(label: "RULE \(Int(rule))", value: $rule, range: 0...255, color: color)
+                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            }
 
             HStack(spacing: 6) {
                 ForEach(CellularGenerator.presets, id: \.1) { name, ruleNum in
@@ -31,6 +35,7 @@ struct CellularControls: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .onChange(of: rule) { applyGenerator() }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
         .onAppear { loadFromMode() }
     }
 
@@ -43,5 +48,6 @@ struct CellularControls: View {
         if case .cellular(let gen) = patternView.rhythmMode(for: track) {
             rule = Double(gen.rule)
         }
+        rotate = Double(patternView.patternOffset(for: track))
     }
 }

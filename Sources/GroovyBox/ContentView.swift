@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @State private var engine = SequencerEngine()
@@ -19,7 +21,9 @@ struct ContentView: View {
                         masterVolume: Binding(
                             get: { engine.masterVolume },
                             set: { engine.masterVolume = $0 }
-                        )
+                        ),
+                        onSave: { savePreset() },
+                        onOpen: { openPreset() }
                     )
                     .zIndex(1)
 
@@ -64,6 +68,40 @@ struct ContentView: View {
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
         .onAppear {
             engine.initBridge()
+        }
+    }
+
+    private func savePreset() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "groovy")!]
+        panel.nameFieldStringValue = "pattern.groovy"
+        panel.title = "Save Preset"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let preset = GroovyPreset.from(patternView: engine.patternView)
+            let data = try preset.encode()
+            try data.write(to: url)
+        } catch {
+            print("Failed to save preset: \(error)")
+        }
+    }
+
+    private func openPreset() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.init(filenameExtension: "groovy")!]
+        panel.title = "Open Preset"
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let preset = try GroovyPreset.decode(from: data)
+            engine.patternView.loadPreset(preset)
+            engine.reRenderAllSamples()
+        } catch {
+            print("Failed to open preset: \(error)")
         }
     }
 }

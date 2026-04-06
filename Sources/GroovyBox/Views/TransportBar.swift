@@ -5,6 +5,8 @@ struct TransportBar: View {
     let isPlaying: Bool
     let onPlayToggle: () -> Void
     @Binding var masterVolume: Float
+    var onSave: (() -> Void)?
+    var onOpen: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 16) {
@@ -14,6 +16,37 @@ struct TransportBar: View {
                 .tracking(3)
 
             Spacer()
+
+            // Save/Open
+            HStack(spacing: 4) {
+                Button {
+                    onSave?()
+                } label: {
+                    Text("SAVE")
+                        .font(GroovyTheme.mono(12, weight: .bold))
+                        .foregroundStyle(GroovyTheme.overlay1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(GroovyTheme.mantle)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Save preset")
+
+                Button {
+                    onOpen?()
+                } label: {
+                    Text("OPEN")
+                        .font(GroovyTheme.mono(12, weight: .bold))
+                        .foregroundStyle(GroovyTheme.overlay1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(GroovyTheme.mantle)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open preset")
+            }
 
             // Groove selector
             Menu {

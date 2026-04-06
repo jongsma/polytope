@@ -1,0 +1,164 @@
+import Testing
+import Foundation
+@testable import GroovyBox
+
+@Suite("Preset Tests")
+struct PresetTests {
+
+    @Test("RhythmModeCodable round-trips manual")
+    func codableManual() throws {
+        let original = RhythmModeCodable(from: .manual)
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
+        #expect(decoded.toRhythmMode() == .manual)
+    }
+
+    @Test("RhythmModeCodable round-trips euclidean")
+    func codableEuclidean() throws {
+        let original = RhythmModeCodable(from: .euclidean(EuclideanGenerator(k: 3, n: 8)))
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
+        #expect(decoded.toRhythmMode() == .euclidean(EuclideanGenerator(k: 3, n: 8)))
+    }
+
+    @Test("RhythmModeCodable round-trips aksak")
+    func codableAksak() throws {
+        let original = RhythmModeCodable(from: .aksak(AksakGenerator(groups: [3, 2, 2], totalSteps: 16)))
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
+        if case .aksak(let gen) = decoded.toRhythmMode() {
+            #expect(gen.groups == [3, 2, 2])
+        } else {
+            Issue.record("Expected aksak")
+        }
+    }
+
+    @Test("RhythmModeCodable round-trips polyrhythm")
+    func codablePolyrhythm() throws {
+        let original = RhythmModeCodable(from: .polyrhythm(PolyrhythmGenerator(k1: 3, n1: 8, k2: 4, n2: 8)))
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
+        if case .polyrhythm(let gen) = decoded.toRhythmMode() {
+            #expect(gen.k1 == 3)
+            #expect(gen.n1 == 8)
+            #expect(gen.k2 == 4)
+            #expect(gen.n2 == 8)
+        } else {
+            Issue.record("Expected polyrhythm")
+        }
+    }
+
+    @Test("RhythmModeCodable round-trips phase")
+    func codablePhase() throws {
+        let source: [Bool] = [true, false, true, false]
+        let original = RhythmModeCodable(from: .phase(PhaseGenerator(source: source, offset: 2)))
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
+        if case .phase(let gen) = decoded.toRhythmMode() {
+            #expect(gen.source == source)
+            #expect(gen.offset == 2)
+        } else {
+            Issue.record("Expected phase")
+        }
+    }
+
+    @Test("RhythmModeCodable round-trips fibonacci")
+    func codableFibonacci() throws {
+        let original = RhythmModeCodable(from: .fibonacci)
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
+        #expect(decoded.toRhythmMode() == .fibonacci)
+    }
+
+    @Test("GroovyPreset round-trips full session")
+    func presetRoundTrip() throws {
+        let preset = GroovyPreset(
+            bpm: 135.0,
+            groove: "Shuffle",
+            stepCount: 16,
+            bassNotes: [String](repeating: "D2", count: 16),
+            tracks: [
+                TrackPreset(
+                    name: "kick",
+                    steps: [true, false, false, false, true, false, false, false,
+                            true, false, false, false, true, false, false, false],
+                    velocities: [Float](repeating: 1.0, count: 16),
+                    gain: 0.8,
+                    muted: false,
+                    patternOffset: 2,
+                    panSpread: 0.6,
+                    timbreDrift: 0.15,
+                    rhythmMode: RhythmModeCodable(from: .euclidean(EuclideanGenerator(k: 4, n: 16))),
+                    synthParams: ["decay": 0.5, "pitch": 60.0]
+                )
+            ]
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(preset)
+        let decoded = try JSONDecoder().decode(GroovyPreset.self, from: data)
+
+        #expect(decoded.bpm == 135.0)
+        #expect(decoded.groove == "Shuffle")
+        #expect(decoded.tracks.count == 1)
+        #expect(decoded.tracks[0].name == "kick")
+        #expect(decoded.tracks[0].patternOffset == 2)
+        #expect(decoded.tracks[0].gain == 0.8)
+    }
+
+    @Test("Full preset with all rhythm modes encodes and decodes")
+    func allModesRoundTrip() throws {
+        let modes: [(String, RhythmMode)] = [
+            ("manual", .manual),
+            ("euclidean", .euclidean(EuclideanGenerator(k: 5, n: 16))),
+            ("aksak", .aksak(AksakGenerator(groups: [2, 3, 2], totalSteps: 16))),
+            ("polyrhythm", .polyrhythm(PolyrhythmGenerator(k1: 3, n1: 8, k2: 5, n2: 8))),
+            ("phase", .phase(PhaseGenerator(source: [true, false, true, false], offset: 1))),
+            ("golomb", .golomb(GolombGenerator(order: 6, totalSteps: 16))),
+            ("drunk", .drunk(DrunkGenerator(density: 0.7, totalSteps: 16))),
+            ("fibonacci", .fibonacci),
+            ("cellular", .cellular(CellularGenerator(rule: 110, totalSteps: 16))),
+        ]
+
+        for (name, mode) in modes {
+            let codable = RhythmModeCodable(from: mode)
+            let data = try JSONEncoder().encode(codable)
+            let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
+            let restored = decoded.toRhythmMode()
+            #expect(restored == mode, "Round-trip failed for \(name)")
+        }
+    }
+
+    @Test("GroovyPreset JSON is human-readable")
+    func presetIsReadable() throws {
+        let preset = GroovyPreset(
+            bpm: 120.0,
+            groove: "Straight",
+            stepCount: 16,
+            bassNotes: [String](repeating: "C2", count: 16),
+            tracks: [
+                TrackPreset(
+                    name: "kick",
+                    steps: [true, false, false, false],
+                    velocities: [1.0, 1.0, 1.0, 1.0],
+                    gain: 1.0,
+                    muted: false,
+                    patternOffset: 0,
+                    panSpread: 0.6,
+                    timbreDrift: 0.15,
+                    rhythmMode: RhythmModeCodable(from: .manual),
+                    synthParams: [:]
+                )
+            ]
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        let data = try encoder.encode(preset)
+        let json = String(data: data, encoding: .utf8)!
+        #expect(json.contains("\"bpm\""))
+        #expect(json.contains("\"kick\""))
+        #expect(json.contains("\"version\""))
+    }
+}

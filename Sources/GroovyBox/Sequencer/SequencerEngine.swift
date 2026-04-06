@@ -154,4 +154,9 @@ final class SequencerEngine: @unchecked Sendable {
         guard let idx = patternView.pending.trackIndex(for: track) else { return }
         sampleCache?.invalidate(track: patternView.pending.tracks[idx], userParams: params)
     }
+
+    /// Re-render all samples after loading a preset.
+    func reRenderAllSamples() {
+        sampleCache?.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
+    }
 }

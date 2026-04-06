@@ -8,6 +8,7 @@ struct PhaseControls: View {
     @State private var offset: Double = 0
     @State private var panSpread: Double = 0.6
     @State private var timbreDrift: Double = 0.15
+    @State private var rotate: Double = 0
 
     var body: some View {
         HStack(spacing: 24) {
@@ -15,6 +16,7 @@ struct PhaseControls: View {
                      range: 0...Double(patternView.stepCount - 1), color: color)
             KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
             KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
@@ -25,6 +27,7 @@ struct PhaseControls: View {
         .onChange(of: timbreDrift) {
             patternView.setTimbreDrift(track: track, drift: Float(timbreDrift))
         }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
         .onAppear { loadFromMode() }
     }
 
@@ -47,5 +50,6 @@ struct PhaseControls: View {
         }
         panSpread = Double(patternView.panSpread(for: track))
         timbreDrift = Double(patternView.timbreDrift(for: track))
+        rotate = Double(patternView.patternOffset(for: track))
     }
 }

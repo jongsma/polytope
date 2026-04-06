@@ -213,11 +213,7 @@ struct EditorPanel: View {
         case .drunk:
             DrunkControls(track: selectedTrack, patternView: patternView, color: color)
         case .fibonacci:
-            Text("Beats at Fibonacci positions: 0, 1, 2, 3, 5, 8, 13")
-                .font(GroovyTheme.mono(13))
-                .foregroundStyle(GroovyTheme.overlay1)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
+            FibonacciControls(track: selectedTrack, patternView: patternView, color: color)
         case .cellular:
             CellularControls(track: selectedTrack, patternView: patternView, color: color)
         }
