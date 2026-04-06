@@ -43,6 +43,7 @@
   - [ ] Stochastic -- probability distribution synthesis (Xenakis-inspired)
   - [ ] Scanned -- mass-spring network
   - [ ] FM 4-operator -- extend 2-op with serial/parallel algorithms
+  - [ ] Quindar -- Apollo-era comm tones (2525 Hz intro / 2475 Hz outro, ~250ms sine burst)
 
 ## v0.4 -- Effects + Export
 
