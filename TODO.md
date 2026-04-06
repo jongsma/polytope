@@ -34,6 +34,7 @@
 - [ ] Knobs update dynamically based on selected engine's parameters
 - [ ] DualOscNoise wire_tone fix -- bandpass too wide and ring decays too fast, parameter barely audible
 - [ ] PitchSweepDrum asym fix -- effect masked by high drive + normalize, needs stronger asymmetry curve
+- [ ] LayeredTransient (clap) rework -- sound quality and output level too low, needs punchier transients
 - [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
