@@ -32,6 +32,7 @@
 
 - [ ] Synth engine selector -- switch engine per track from editor UI
 - [ ] Knobs update dynamically based on selected engine's parameters
+- [ ] DualOscNoise wire_tone fix -- bandpass too wide and ring decays too fast, parameter barely audible
 - [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
