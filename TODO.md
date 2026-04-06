@@ -25,12 +25,12 @@
   - [x] Algorithm badge on track row labels
   - [x] Multi-stem merged grid view (source/secondary/overlap differentiation)
 - [x] Accessibility -- VoiceOver labels, adjustable actions, Reduce Motion
-- [ ] Synth engine selector -- switch engine per track
-- [ ] Knobs update dynamically based on selected engine's parameters
 - [ ] Add pattern save/load
 
 ## v0.3 -- New Synth Engines
 
+- [ ] Synth engine selector -- switch engine per track from editor UI
+- [ ] Knobs update dynamically based on selected engine's parameters
 - [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
