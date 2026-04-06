@@ -14,6 +14,8 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **5 synthesis engines** -- PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
+- **Pattern rotation** -- shift any generated pattern to start on the offbeat
+- **Preset save/load** -- full session export/import as `.groovy` JSON files
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
 - **Choke groups** -- hihat chokes openhat
 - **Lock-free audio thread** -- double-buffered pattern state, no allocations
@@ -130,8 +132,10 @@ Available algorithms:
 | FibonacciGenerator | Fibonacci | fixed positions: 0,1,2,3,5,8,13 |
 | CellularGenerator | Cellular Automaton | Wolfram rule 0-255 + presets |
 
-Multi-stem generators (Polyrhythm, Phase) produce two sub-track patterns with
-per-voice panning. The combined OR of both stems drives the main step grid.
+All algorithms support a rotation offset to shift the generated pattern to start
+on the offbeat. Multi-stem generators (Polyrhythm, Phase) produce two sub-track
+patterns with per-voice panning. The combined OR of both stems drives the main
+step grid.
 
 ---
 
@@ -189,7 +193,8 @@ groovy.swift/
 │   │   ├── FibonacciGenerator.swift
 │   │   └── CellularGenerator.swift
 │   ├── Models/
-│   │   └── Constants.swift
+│   │   ├── Constants.swift
+│   │   └── GroovyPreset.swift          # Codable preset format
 │   ├── Views/
 │   │   ├── TransportBar.swift
 │   │   ├── BPMControl.swift
@@ -204,6 +209,7 @@ groovy.swift/
 │   │   │   ├── PhaseControls.swift
 │   │   │   ├── GolombControls.swift
 │   │   │   ├── DrunkControls.swift
+│   │   │   ├── FibonacciControls.swift
 │   │   │   └── CellularControls.swift
 │   │   ├── KnobView.swift
 │   │   ├── SoundEditor.swift
@@ -216,7 +222,9 @@ groovy.swift/
     ├── SynthEngineTests.swift
     ├── SequencerPatternTests.swift
     ├── SequencerEngineTests.swift
-    └── RhythmGeneratorTests.swift
+    ├── RhythmGeneratorTests.swift
+    ├── RotationTests.swift
+    └── PresetTests.swift
 ```
 
 ---
@@ -235,6 +243,8 @@ groovy.swift/
 | GROOVE picker | Select swing/shuffle style |
 | Drag knob | Adjust synth or algorithm parameter |
 | Double-click knob | Reset to midpoint |
+| SAVE | Save current session as .groovy preset file |
+| OPEN | Load a .groovy preset file |
 
 ---
 

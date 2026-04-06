@@ -94,6 +94,17 @@
 
 ---
 
+## Done (v0.2.0)
+
+- [x] 8 rhythm generators -- Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk, Fibonacci, Cellular
+- [x] Per-voice panning -- multi-stem generators pan stems left/right
+- [x] Editor panel redesign -- algorithm picker, per-algorithm controls, step sub-rows
+- [x] Pattern rotation offset -- ROTATE knob on all algorithm views
+- [x] Preset save/load -- .groovy JSON files via SAVE/OPEN buttons
+- [x] Accessibility -- VoiceOver labels, adjustable actions, Reduce Motion
+- [x] Sample cache stale render skipping -- eliminates knob lag
+- [x] Transport controls work while editor is open
+
 ## Done (v0.1.0)
 
 - [x] Native Swift synth engines -- PythonKit removed entirely

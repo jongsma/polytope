@@ -68,8 +68,8 @@ Different result each time -- use the REROLL button to regenerate.
 Places beats at Fibonacci sequence positions: 0, 1, 2, 3, 5, 8, 13.
 No parameters -- the mathematical structure is fixed.
 
-- **UI:** Description text only
-- **File:** `FibonacciGenerator.swift`
+- **UI:** Description text + rotate knob
+- **File:** `FibonacciGenerator.swift`, `AlgorithmControls/FibonacciControls.swift`
 
 ### Cellular Automaton
 
@@ -80,6 +80,13 @@ Different rules produce wildly different patterns.
 - **Presets:** Rule 30 (chaotic), 90 (fractal), 110 (complex), 150 (symmetric), 182 (dense)
 - **UI:** Rule knob + preset buttons
 - **File:** `CellularGenerator.swift`, `AlgorithmControls/CellularControls.swift`
+
+## Pattern Rotation
+
+All algorithms support a rotation offset (`patternOffset` on TrackState) that
+shifts the generated pattern right by N steps. Applied after generation in
+`PatternView.regenerateSteps`. Each algorithm control view has a ROTATE knob.
+Manual mode is unaffected.
 
 ## Multi-Stem Architecture
 
