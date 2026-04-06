@@ -39,10 +39,6 @@ struct ContentView: View {
                         )
 
                         if showEditor {
-                            Color.clear
-                                .contentShape(Rectangle())
-                                .onTapGesture { showEditor = false }
-
                             EditorPanel(
                                 patternView: engine.patternView,
                                 selectedTrack: $selectedTrack,
