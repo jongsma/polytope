@@ -7,7 +7,7 @@ struct MixerPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Const.tracks, id: \.self) { track in
                 HStack(spacing: 12) {
-                    Text(Const.trackLabels[track] ?? track)
+                    Text(patternView.displayName(for: track))
                         .font(GroovyTheme.mono(14, weight: .bold))
                         .foregroundStyle(GroovyTheme.trackColor(track))
                         .frame(width: 60, alignment: .leading)
@@ -20,7 +20,7 @@ struct MixerPanel: View {
                         in: 0...1.5
                     )
                     .tint(GroovyTheme.trackColor(track))
-                    .accessibilityLabel("\(Const.trackLabels[track] ?? track) volume")
+                    .accessibilityLabel("\(patternView.displayName(for: track)) volume")
                     .accessibilityValue(String(format: "%.0f%%", patternView.gain(for: track) / 1.5 * 100))
 
                     Text(String(format: "%.1f", patternView.gain(for: track)))
