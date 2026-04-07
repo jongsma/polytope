@@ -14,7 +14,7 @@ struct PitchSweepDrum: SynthEngine {
     let paramRanges: [String: ClosedRange<Double>] = [
         "body_freq": 30...120, "pitch_drop": 1...5, "pitch_time": 0.01...0.15,
         "body_decay": 0.05...0.5, "click_tone": 800...6000, "click_decay": 0.002...0.02,
-        "click_level": 0...1, "sub_level": 0...0.8, "drive": 0.5...12,
+        "click_level": 0...1, "sub_level": 0...0.8, "drive": 0.5...11,
         "asym": 0...1, "tone_fold": 0...1, "hp_freq": 10...80
     ]
 
