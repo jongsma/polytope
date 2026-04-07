@@ -8,6 +8,7 @@ struct SoundEditor: View {
 
     @State private var editingName = false
     @State private var nameText = ""
+    @FocusState private var nameFieldFocused: Bool
 
     private var trackColor: Color { GroovyTheme.trackColor(track) }
 
@@ -21,20 +22,31 @@ struct SoundEditor: View {
                         .font(GroovyTheme.mono(14, weight: .bold))
                         .foregroundStyle(trackColor)
                         .frame(width: 100)
-                        .textFieldStyle(.plain)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($nameFieldFocused)
                         .onSubmit {
                             patternView.setDisplayName(track: track, name: nameText)
                             editingName = false
                         }
-                        .onExitCommand { editingName = false }
+                        .onExitCommand {
+                            editingName = false
+                        }
+                        .onAppear {
+                            nameFieldFocused = true
+                        }
                 } else {
                     Button {
                         nameText = patternView.displayName(for: track)
                         editingName = true
                     } label: {
-                        Text(patternView.displayName(for: track))
-                            .font(GroovyTheme.mono(14, weight: .bold))
-                            .foregroundStyle(trackColor)
+                        HStack(spacing: 4) {
+                            Text(patternView.displayName(for: track))
+                                .font(GroovyTheme.mono(14, weight: .bold))
+                                .foregroundStyle(trackColor)
+                            Image(systemName: "pencil")
+                                .font(.system(size: 10))
+                                .foregroundStyle(GroovyTheme.overlay0)
+                        }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Rename track")
