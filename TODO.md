@@ -68,6 +68,7 @@
 - [ ] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content
 - [ ] Custom per-track colors -- user-selectable accent color per lane
 - [ ] Pitch editor visibility -- show for tonal engines on any track, hide for percussion engines on bass
+- [ ] Engine picker should indicate tonal vs percussion (icon or label)
 
 ## v1.0 -- Platform
 
