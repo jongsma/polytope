@@ -59,8 +59,11 @@ struct TrackRow: View {
                         stemAOn: stemAOn,
                         stemBOn: stemBOn
                     ) {
-                        if case .manual = patternView.rhythmMode(for: track) {
+                        let mode = patternView.rhythmMode(for: track)
+                        if case .manual = mode {
                             patternView.toggleStep(track: track, step: step)
+                        } else if case .phase = mode {
+                            patternView.togglePhaseSource(track: track, step: step)
                         }
                     }
                 }

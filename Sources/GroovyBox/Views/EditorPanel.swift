@@ -238,8 +238,9 @@ struct EditorPanel: View {
                     if case .phase(let gen) = mode { return "+\(gen.offset) SHIFT" } else { return "STEM B" }
                 }()
 
+                let sourceEditable = { if case .phase = mode { return true } else { return false } }()
                 editorStepRow(label: sourceLabel, steps: stemA, color: color,
-                              opacity: 1.0, editable: false)
+                              opacity: 1.0, editable: sourceEditable)
                 editorStepRow(label: shiftedLabel, steps: stemB, color: color,
                               opacity: 0.5, editable: false)
                 editorStepRow(label: "RESULT", steps: patternView.steps(for: selectedTrack),
@@ -267,7 +268,12 @@ struct EditorPanel: View {
                 let isOn = steps[step]
                 Button {
                     if editable {
-                        patternView.toggleStep(track: selectedTrack, step: step)
+                        let mode = patternView.rhythmMode(for: selectedTrack)
+                        if case .phase = mode {
+                            patternView.togglePhaseSource(track: selectedTrack, step: step)
+                        } else {
+                            patternView.toggleStep(track: selectedTrack, step: step)
+                        }
                     }
                 } label: {
                     RoundedRectangle(cornerRadius: 4)
