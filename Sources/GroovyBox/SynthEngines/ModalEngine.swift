@@ -12,10 +12,10 @@ struct ModalEngine: SynthEngine {
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "strike_freq": 200...8000, "strike_decay": 0.002...0.03, "strike_level": 0...1,
+        "strike_freq": 200...8000, "strike_decay": 0.002...0.1, "strike_level": 0...1,
         "body_freq": 40...2000, "body_decay": 0.03...1.0, "body_modes": 2...8,
         "body_spread": 1.0...3.0, "body_inharm": 0...0.1,
-        "drive": 0.5...11, "hp_freq": 20...200
+        "drive": 0.5...11, "hp_freq": 20...800
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
