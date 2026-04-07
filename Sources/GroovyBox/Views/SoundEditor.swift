@@ -111,7 +111,7 @@ struct SoundEditor: View {
     /// Decay and time params get exponential curve for fine control at short values.
     private func curveForParam(_ key: String) -> Double {
         if key.contains("decay") || key.contains("time") {
-            return 3.0
+            return 2.0
         }
         return 1.0
     }
