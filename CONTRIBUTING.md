@@ -126,7 +126,7 @@ Write tests for:
 - Rhythm algorithm output (compare against known patterns)
 - Engine API (state changes, not audio output)
 
-Audio output testing is manual -- run `swift run` and listen.
+Audio output testing is manual -- run `swift run` and listen. If the output sounds like Vogon poetry, something has gone terribly wrong.
 
 ---
 

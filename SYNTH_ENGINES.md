@@ -1,6 +1,6 @@
-# Synthesis Engines -- Current Python Implementation
+# Synthesis Engines
 
-Reference document for porting `synths.py` (297 lines) to native Swift.
+The answer to life, the universe, and everything may be 42, but the answer to a good kick drum is 52 Hz with a pitch drop of 3.8.
 
 ---
 

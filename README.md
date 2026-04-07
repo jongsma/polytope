@@ -61,7 +61,7 @@ swift test
 - macOS 14.0 or newer
 - Xcode 16+ (for Swift 6)
 
-That's it. No Python, no venv, no pip install.
+That's it. No Python, no venv, no pip install. Don't Panic.
 
 ---
 
