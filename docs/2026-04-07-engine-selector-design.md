@@ -113,9 +113,6 @@ if let engine = SynthEngines.all.first(where: { $0.name == trackPreset.engineNam
 pending.tracks[idx].displayName = trackPreset.displayName
 ```
 
-### Backward Compatibility
-
-Old presets without `engineName` or `displayName` fields: use Codable defaults. `engineName` defaults to the track's current engine name. `displayName` defaults to nil.
 
 ---
 
