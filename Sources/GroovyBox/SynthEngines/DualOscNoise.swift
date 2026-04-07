@@ -7,13 +7,13 @@ struct DualOscNoise: SynthEngine {
     let defaultParams: [String: Double] = [
         "head_freq": 195, "head_freq2": 312, "coupling": 0.28,
         "head_decay": 0.048, "head_ring": 0.5, "wire_decay": 0.14, "wire_mix": 0.58,
-        "wire_tone": 5800, "body_mode": 0.15, "drive": 1.6, "fold_amt": 0.2
+        "wire_tone": 5800, "wire_ring": 0.5, "body_mode": 0.15, "drive": 1.6, "fold_amt": 0.2
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "head_freq": 80...400, "head_freq2": 150...600, "coupling": 0...0.8,
         "head_decay": 0.01...0.2, "head_ring": 0...1, "wire_decay": 0.04...0.5, "wire_mix": 0.1...0.9,
-        "wire_tone": 2000...12000, "body_mode": 0...1, "drive": 0.5...5, "fold_amt": 0...0.8
+        "wire_tone": 2000...12000, "wire_ring": 0...1, "body_mode": 0...1, "drive": 0.5...5, "fold_amt": 0...0.8
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
@@ -64,13 +64,14 @@ struct DualOscNoise: SynthEngine {
         wireNoise = bp.process(wireNoise)
 
         // Wire ring -- tonal sine that tracks wireTone
+        let wireRing = Float(params["wire_ring"] ?? 0.5)
         let wireEnv = expDecayEnvelope(sampleCount: n, decay: wireDecay, sampleRate: sampleRate)
         let ringDecay = wireDecay * 0.4
         let ringEnv = expDecayEnvelope(sampleCount: n, decay: ringDecay, sampleRate: sampleRate)
         var wire = [Float](repeating: 0, count: n)
         for i in 0..<n {
             let t = Float(i) / sr
-            let ring = sin(2 * Float.pi * wireTone * t) * ringEnv[i] * 0.45
+            let ring = sin(2 * Float.pi * wireTone * t) * ringEnv[i] * wireRing
             wire[i] = (wireNoise[i] + ring) * wireEnv[i] * wireMix
         }
 
