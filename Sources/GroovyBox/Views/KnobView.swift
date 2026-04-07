@@ -5,6 +5,8 @@ struct KnobView: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     let color: Color
+    /// Curve exponent: 1.0 = linear, >1 = more resolution at low end (good for decay/time params)
+    var curve: Double = 1.0
 
     @State private var dragStartValue: Double?
 
@@ -37,13 +39,11 @@ struct KnobView: View {
                 DragGesture(minimumDistance: 2)
                     .onChanged { drag in
                         if dragStartValue == nil {
-                            dragStartValue = value
+                            dragStartValue = normalizedValue
                         }
-                        let span = range.upperBound - range.lowerBound
-                        let delta = -drag.translation.height / 200 * span
-                        value = min(range.upperBound,
-                                    max(range.lowerBound,
-                                        (dragStartValue ?? value) + delta))
+                        let delta = -drag.translation.height / 200
+                        let newNorm = min(1, max(0, (dragStartValue ?? normalizedValue) + delta))
+                        value = denormalize(newNorm)
                     }
                     .onEnded { _ in
                         dragStartValue = nil
@@ -62,18 +62,29 @@ struct KnobView: View {
         .accessibilityLabel(label)
         .accessibilityValue(String(format: "%.0f%%", normalizedValue * 100))
         .accessibilityAdjustableAction { direction in
-            let step = (range.upperBound - range.lowerBound) / 20
+            let normStep = 1.0 / 20.0
+            let norm = normalizedValue
             switch direction {
-            case .increment: value = min(range.upperBound, value + step)
-            case .decrement: value = max(range.lowerBound, value - step)
+            case .increment: value = denormalize(min(1, norm + normStep))
+            case .decrement: value = denormalize(max(0, norm - normStep))
             @unknown default: break
             }
         }
     }
 
+    /// Normalize value to 0-1, applying curve (inverse power)
     private var normalizedValue: Double {
         let span = range.upperBound - range.lowerBound
         guard span > 0 else { return 0 }
-        return (value - range.lowerBound) / span
+        let linear = (value - range.lowerBound) / span
+        guard curve != 1.0 else { return linear }
+        return pow(linear, 1.0 / curve)
+    }
+
+    /// Convert normalized 0-1 back to value, applying curve (power)
+    private func denormalize(_ norm: Double) -> Double {
+        let span = range.upperBound - range.lowerBound
+        let shaped = curve != 1.0 ? pow(norm, curve) : norm
+        return range.lowerBound + shaped * span
     }
 }

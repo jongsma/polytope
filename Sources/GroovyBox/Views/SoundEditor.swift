@@ -34,7 +34,8 @@ struct SoundEditor: View {
                                     }
                                 ),
                                 range: patternView.paramRanges[track]?[key] ?? 0...1,
-                                color: trackColor
+                                color: trackColor,
+                                curve: curveForParam(key)
                             )
                         }
                     }
@@ -105,5 +106,13 @@ struct SoundEditor: View {
             return suffix.replacingOccurrences(of: "_", with: " ").uppercased()
         }
         return key.uppercased()
+    }
+
+    /// Decay and time params get exponential curve for fine control at short values.
+    private func curveForParam(_ key: String) -> Double {
+        if key.contains("decay") || key.contains("time") {
+            return 3.0
+        }
+        return 1.0
     }
 }
