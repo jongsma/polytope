@@ -6,13 +6,13 @@ struct DualOscNoise: SynthEngine {
 
     let defaultParams: [String: Double] = [
         "head_freq": 195, "head_freq2": 312, "coupling": 0.28,
-        "head_decay": 0.048, "wire_decay": 0.14, "wire_mix": 0.58,
+        "head_decay": 0.048, "head_ring": 0.5, "wire_decay": 0.14, "wire_mix": 0.58,
         "wire_tone": 5800, "body_mode": 0.15, "drive": 1.6, "fold_amt": 0.2
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "head_freq": 80...400, "head_freq2": 150...600, "coupling": 0...0.8,
-        "head_decay": 0.01...0.2, "wire_decay": 0.04...0.5, "wire_mix": 0.1...0.9,
+        "head_decay": 0.01...0.2, "head_ring": 0...1, "wire_decay": 0.04...0.5, "wire_mix": 0.1...0.9,
         "wire_tone": 2000...12000, "body_mode": 0...1, "drive": 0.5...5, "fold_amt": 0...0.8
     ]
 
@@ -31,7 +31,10 @@ struct DualOscNoise: SynthEngine {
         let drive = Float(params["drive"] ?? 1.6)
         let foldAmt = Float(params["fold_amt"] ?? 0.2)
 
-        let headEnv = expDecayEnvelope(sampleCount: n, decay: headDecay, sampleRate: sampleRate)
+        let headRing = Float(params["head_ring"] ?? 0.5)
+        // Ring scales between tight (0.005s) and full head_decay
+        let effectiveHeadDecay = 0.005 + (headDecay - 0.005) * headRing
+        let headEnv = expDecayEnvelope(sampleCount: n, decay: effectiveHeadDecay, sampleRate: sampleRate)
 
         // Coupled head modes
         var head = [Float](repeating: 0, count: n)
