@@ -52,20 +52,19 @@ struct DualOscNoise: SynthEngine {
             body[i] = sin(2 * Float.pi * 78 * t) * exp(-t / 0.016) * bodyMode
         }
 
-        // Wire noise
+        // Wire noise -- bandpass centered on wireTone with controlled width
         var wireNoise = pinkNoise(sampleCount: n)
-        let bpLo = max(300, wireTone * 0.25)
-        let bpHi = min(sr * 0.45, wireTone * 2.8)
-        var bp = BiquadFilter.bandpass(center: (bpLo + bpHi) / 2, bandwidth: bpHi - bpLo, sampleRate: sr)
+        var bp = BiquadFilter.bandpass(center: wireTone, bandwidth: wireTone * 0.8, sampleRate: sr)
         wireNoise = bp.process(wireNoise)
 
-        // Wire ring
+        // Wire ring -- tonal sine that tracks wireTone
         let wireEnv = expDecayEnvelope(sampleCount: n, decay: wireDecay, sampleRate: sampleRate)
-        let ringEnv = expDecayEnvelope(sampleCount: n, decay: 0.007, sampleRate: sampleRate)
+        let ringDecay = wireDecay * 0.4
+        let ringEnv = expDecayEnvelope(sampleCount: n, decay: ringDecay, sampleRate: sampleRate)
         var wire = [Float](repeating: 0, count: n)
         for i in 0..<n {
             let t = Float(i) / sr
-            let ring = sin(2 * Float.pi * wireTone * t) * ringEnv[i] * 0.28
+            let ring = sin(2 * Float.pi * wireTone * t) * ringEnv[i] * 0.45
             wire[i] = (wireNoise[i] + ring) * wireEnv[i] * wireMix
         }
 
