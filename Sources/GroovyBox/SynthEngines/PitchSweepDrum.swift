@@ -98,8 +98,21 @@ struct PitchSweepDrum: SynthEngine {
             }
         }
 
+        // Asymmetric shaping -- bias waveform before saturation
+        // This produces audible harmonic differences unlike post-sat asymmetry
+        if asym > 0.01 {
+            for i in 0..<n {
+                let x = sig[i]
+                if x >= 0 {
+                    sig[i] = x * (1 + asym * 1.5)
+                } else {
+                    sig[i] = x * (1 - asym * 0.6)
+                }
+            }
+        }
+
         // Saturation + highpass
-        asymmetricSaturation(&sig, drive: drive, asymmetry: asym)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         sig = hp.process(sig)
         normalize(&sig)

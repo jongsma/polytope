@@ -5,7 +5,7 @@
 - [ ] Synth engine selector -- switch engine per track from editor UI
 - [ ] Knobs update dynamically based on selected engine's parameters
 - [x] DualOscNoise wire_tone fix -- tighter bandpass, longer ring decay
-- [ ] PitchSweepDrum asym fix -- effect masked by high drive + normalize, needs stronger asymmetry curve
+- [x] PitchSweepDrum asym fix -- pre-saturation waveshaping bias
 - [x] LayeredTransient (clap) rework -- four-stage signal chain (smack/body/tone/air)
 - [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
