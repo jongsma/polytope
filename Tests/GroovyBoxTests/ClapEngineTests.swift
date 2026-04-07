@@ -6,10 +6,10 @@ struct ClapEngineTests {
 
     let engine = LayeredTransient()
 
-    @Test("Clap engine has 11 parameters")
+    @Test("Clap engine has 13 parameters")
     func paramCount() {
-        #expect(engine.defaultParams.count == 11)
-        #expect(engine.paramRanges.count == 11)
+        #expect(engine.defaultParams.count == 13)
+        #expect(engine.paramRanges.count == 13)
     }
 
     @Test("Clap engine has four-stage parameter names")
@@ -22,7 +22,9 @@ struct ClapEngineTests {
         #expect(keys.contains("tone_freq"))
         #expect(keys.contains("tone_decay"))
         #expect(keys.contains("tone_level"))
+        #expect(keys.contains("air_start"))
         #expect(keys.contains("air_decay"))
+        #expect(keys.contains("air_color"))
         #expect(keys.contains("air_level"))
         #expect(keys.contains("drive"))
         #expect(keys.contains("fold_amt"))
