@@ -79,18 +79,19 @@ struct LayeredTransient: SynthEngine {
             }
         }
 
-        // -- Stage 3: Tone (15-60ms) --
+        // -- Stage 3: Tone (0-60ms) --
         if toneLevel > 0.001 {
-            let toneStart = min(Int(sr * 0.015), n)
-            let toneN = min(Int(sr * 0.06), n - toneStart)
+            let toneN = min(Int(sr * 0.06), n)
             if toneN > 0 {
                 var toneNoise = pinkNoise(sampleCount: toneN)
-                let toneBW = toneFreq * 0.5
+                let toneBW = toneFreq * 1.2
                 var toneBP = BiquadFilter.bandpass(center: toneFreq, bandwidth: toneBW, sampleRate: sr)
+                toneNoise = toneBP.process(toneNoise)
+                // Run through filter twice for sharper resonance
                 toneNoise = toneBP.process(toneNoise)
                 let toneEnv = expDecayEnvelope(sampleCount: toneN, decay: toneDecay, sampleRate: sampleRate)
                 for i in 0..<toneN {
-                    sig[toneStart + i] += toneNoise[i] * toneEnv[i] * toneLevel
+                    sig[i] += toneNoise[i] * toneEnv[i] * toneLevel * 2.5
                 }
             }
         }
