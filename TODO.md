@@ -26,6 +26,8 @@
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
 - [ ] ExportMenu -- WAV/MIDI export
 - [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
+- [ ] Master bus rework -- replace tanh soft clip with proper limiter + compressor
+- [ ] Warmth/color -- tape saturation or analog emulation on master bus
 
 ## v0.5 -- Performance + Polish
 
