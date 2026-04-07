@@ -109,5 +109,12 @@ final class SampleCache: @unchecked Sendable {
             lastNonZero -= 1
         }
         samples = Array(samples.prefix(lastNonZero + 1))
+
+        // Fade out the last 64 samples to prevent clicks from truncation
+        let fadeLen = min(64, samples.count)
+        for i in 0..<fadeLen {
+            let idx = samples.count - fadeLen + i
+            samples[idx] *= Float(fadeLen - i) / Float(fadeLen)
+        }
     }
 }
