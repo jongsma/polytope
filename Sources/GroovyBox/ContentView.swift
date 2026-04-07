@@ -27,33 +27,29 @@ struct ContentView: View {
                     )
                     .zIndex(1)
 
-                    ZStack(alignment: .bottom) {
-                        ScrollView(.vertical, showsIndicators: false) {
-                            SequencerGrid(
-                                patternView: engine.patternView,
-                                selectedTrack: selectedTrack,
-                                currentStep: engine.currentStep,
-                                onSelectTrack: { track in
-                                    selectedTrack = track
-                                    showEditor = true
-                                }
-                            )
+                    SequencerGrid(
+                        patternView: engine.patternView,
+                        selectedTrack: selectedTrack,
+                        currentStep: engine.currentStep,
+                        onSelectTrack: { track in
+                            selectedTrack = track
+                            showEditor = true
                         }
+                    )
 
-                        if showEditor {
-                            EditorPanel(
-                                patternView: engine.patternView,
-                                selectedTrack: $selectedTrack,
-                                onParamsChanged: { track, params in
-                                    engine.updateSynthParams(track: track, params: params)
-                                },
-                                onEngineChanged: { track, newEngine in
-                                    engine.setEngine(track: track, engine: newEngine)
-                                },
-                                onClose: { showEditor = false }
-                            )
-                            .transition(.move(edge: .bottom))
-                        }
+                    if showEditor {
+                        EditorPanel(
+                            patternView: engine.patternView,
+                            selectedTrack: $selectedTrack,
+                            onParamsChanged: { track, params in
+                                engine.updateSynthParams(track: track, params: params)
+                            },
+                            onEngineChanged: { track, newEngine in
+                                engine.setEngine(track: track, engine: newEngine)
+                            },
+                            onClose: { showEditor = false }
+                        )
+                        .transition(.move(edge: .bottom))
                     }
                 }
             } else {
