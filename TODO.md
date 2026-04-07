@@ -10,7 +10,7 @@
 - [x] LayeredTransient (clap) rework -- four-stage signal chain (smack/body/tone/air)
 - [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
-  - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
+  - [x] Modal -- struck object resonance (lowest complexity, good for percussion)
   - [ ] FM 2-operator -- classic DX-style
   - [ ] Subtractive -- analog-style (sawtooth/square + resonant filter)
   - [ ] Phase Distortion -- Casio CZ-style
@@ -19,7 +19,7 @@
   - [ ] Stochastic -- probability distribution synthesis (Xenakis-inspired)
   - [ ] Scanned -- mass-spring network
   - [ ] FM 4-operator -- extend 2-op with serial/parallel algorithms
-  - [ ] Quindar -- Apollo-era comm tones (2525 Hz intro / 2475 Hz outro, ~250ms sine burst)
+  - [x] Quindar -- Apollo-era comm tones (2525 Hz intro / 2475 Hz outro, ~250ms sine burst)
 
 ## v0.4 -- Effects + Export
 

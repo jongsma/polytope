@@ -15,7 +15,9 @@ enum SynthEngines {
         DualOscNoise(),
         MetallicPartials(),
         LayeredTransient(),
-        KarplusStrongEngine()
+        KarplusStrongEngine(),
+        ModalEngine(),
+        QuindarTone()
     ]
 
     static let defaultEngines: [String: any SynthEngine] = [

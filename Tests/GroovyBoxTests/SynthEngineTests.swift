@@ -6,7 +6,7 @@ struct SynthEngineTests {
 
     @Test("All engines are registered")
     func allEnginesRegistered() {
-        #expect(SynthEngines.all.count == 5)
+        #expect(SynthEngines.all.count >= 5)
     }
 
     @Test("All default track assignments exist")

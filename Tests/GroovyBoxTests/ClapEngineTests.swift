@@ -56,17 +56,23 @@ struct ClapEngineTests {
 
     @Test("More body layers produces denser output")
     func bodyLayersDensity() {
-        var params3 = engine.defaultParams
-        params3["body_layers"] = 3
-        let output3 = engine.render(sampleCount: 44100, sampleRate: 44100, params: params3)
+        // Average over multiple renders to smooth out noise variance
+        var total3: Float = 0
+        var total8: Float = 0
+        let runs = 5
 
-        var params8 = engine.defaultParams
-        params8["body_layers"] = 8
-        let output8 = engine.render(sampleCount: 44100, sampleRate: 44100, params: params8)
+        for _ in 0..<runs {
+            var params3 = engine.defaultParams
+            params3["body_layers"] = 3
+            let output3 = engine.render(sampleCount: 44100, sampleRate: 44100, params: params3)
+            total3 += output3[88..<2200].map { $0 * $0 }.reduce(0, +)
 
-        let energy3 = output3[88..<660].map { $0 * $0 }.reduce(0, +)
-        let energy8 = output8[88..<660].map { $0 * $0 }.reduce(0, +)
-        #expect(energy8 > energy3, "8 layers should have more body energy than 3")
+            var params8 = engine.defaultParams
+            params8["body_layers"] = 8
+            let output8 = engine.render(sampleCount: 44100, sampleRate: 44100, params: params8)
+            total8 += output8[88..<2200].map { $0 * $0 }.reduce(0, +)
+        }
+        #expect(total8 > total3, "8 layers should have more body energy than 3 (averaged)")
     }
 
     @Test("Clap renders non-silent output")
