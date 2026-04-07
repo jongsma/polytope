@@ -17,6 +17,7 @@ enum SynthEngines {
         LayeredTransient(),
         KarplusStrongEngine(),
         ModalEngine(),
+        FM2OpEngine(),
         QuindarTone()
     ]
 

@@ -1,0 +1,101 @@
+import Foundation
+
+struct FM2OpEngine: SynthEngine {
+    let name = "FM2Op"
+    let subtitle = "2-op FM synth"
+
+    let defaultParams: [String: Double] = [
+        "fm_algo": 1, "fm_pitch": 220, "fm_attack": 0.003, "fm_drive": 1.5, "fm_hp": 30,
+        "op1_freq": 1.0, "op1_wave": 0, "op1_level": 1.0, "op1_decay": 0.3,
+        "op2_freq": 2.0, "op2_wave": 0, "op2_level": 0.8, "op2_decay": 0.2, "op2_feedback": 0
+    ]
+
+    let paramRanges: [String: ClosedRange<Double>] = [
+        "fm_algo": 1...4, "fm_pitch": 40...2000, "fm_attack": 0.001...0.05, "fm_drive": 0.5...11, "fm_hp": 20...400,
+        "op1_freq": 0.5...16, "op1_wave": 0...3, "op1_level": 0...1, "op1_decay": 0.01...2,
+        "op2_freq": 0.5...16, "op2_wave": 0...3, "op2_level": 0...1, "op2_decay": 0.01...2, "op2_feedback": 0...1
+    ]
+
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        let sr = Float(sampleRate)
+        let n = sampleCount
+
+        let algo = max(1, min(4, Int(params["fm_algo"] ?? 1)))
+        let pitch = Float(params["fm_pitch"] ?? 220)
+        let attack = Float(max(params["fm_attack"] ?? 0.003, 0.0001))
+        let drive = Float(params["fm_drive"] ?? 1.5)
+        let hpFreq = Float(params["fm_hp"] ?? 30)
+
+        let op1Freq = Float(params["op1_freq"] ?? 1.0)
+        let op1Wave = max(0, min(3, Int(params["op1_wave"] ?? 0)))
+        let op1Level = Float(params["op1_level"] ?? 1.0)
+        let op1Decay = Float(max(params["op1_decay"] ?? 0.3, 0.0001))
+
+        let op2Freq = Float(params["op2_freq"] ?? 2.0)
+        let op2Wave = max(0, min(3, Int(params["op2_wave"] ?? 0)))
+        let op2Level = Float(params["op2_level"] ?? 0.8)
+        let op2Decay = Float(max(params["op2_decay"] ?? 0.2, 0.0001))
+        let op2Feedback = Float(params["op2_feedback"] ?? 0)
+
+        let op1EnvDecay = expDecayEnvelope(sampleCount: n, decay: op1Decay, sampleRate: sampleRate)
+        let op2EnvDecay = expDecayEnvelope(sampleCount: n, decay: op2Decay, sampleRate: sampleRate)
+
+        let freq1 = pitch * op1Freq
+        let freq2 = pitch * op2Freq
+        let twoPi = Float.pi * 2
+
+        var sig = [Float](repeating: 0, count: n)
+        var op2Phase: Float = 0
+        var op1Phase: Float = 0
+        var op2Prev: Float = 0
+
+        for i in 0..<n {
+            let t = Float(i) / sr
+            let attackEnv: Float = min(t / attack, 1.0)
+            let env1 = attackEnv * op1EnvDecay[i]
+            let env2 = attackEnv * op2EnvDecay[i]
+
+            // Op2 with optional self-feedback
+            let fb: Float = (algo == 2 || algo == 4) ? op2Prev * op2Feedback * twoPi : 0
+            let op2Out = fmWaveform(op2Phase + fb, op2Wave) * env2
+            op2Prev = op2Out
+
+            // Routing
+            switch algo {
+            case 1, 2:
+                // Serial: Op2 modulates Op1
+                let mod = op2Out * op2Level * twoPi
+                sig[i] = fmWaveform(op1Phase + mod, op1Wave) * env1 * op1Level
+            case 3, 4:
+                // Parallel: both are carriers
+                let out1 = fmWaveform(op1Phase, op1Wave) * env1 * op1Level
+                let out2 = op2Out * op2Level
+                sig[i] = out1 + out2
+            default:
+                sig[i] = fmWaveform(op1Phase, op1Wave) * env1 * op1Level
+            }
+
+            op1Phase += twoPi * freq1 / sr
+            op2Phase += twoPi * freq2 / sr
+        }
+
+        // Output chain
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
+        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
+        sig = hp.process(sig)
+        normalize(&sig)
+
+        return sig
+    }
+
+    /// TX81Z waveform subset: sine, half sine, abs sine, squared sine
+    private func fmWaveform(_ phase: Float, _ wave: Int) -> Float {
+        let s = sin(phase)
+        switch wave {
+        case 1: return max(0, s)
+        case 2: return abs(s)
+        case 3: return s * s
+        default: return s
+        }
+    }
+}
