@@ -111,7 +111,9 @@ struct LayeredTransient: SynthEngine {
         // Room tail with controllable color and resonant ring
         if airLevel > 0.001 {
             let airStart = min(Int(sr * airStartMs / 1000), n)
-            let airN = min(Int(sr * 0.3), n - airStart)
+            // Extend air buffer to 5x decay time so envelope reaches near-zero naturally
+            let airDuration = max(0.3, airDecay * 5)
+            let airN = min(Int(sr * airDuration), n - airStart)
             if airN > 0 {
                 // Blend white and pink noise based on air_color
                 // 0 = dark (all pink), 1 = bright (all white)
