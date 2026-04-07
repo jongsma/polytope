@@ -40,7 +40,7 @@ final class SampleCache: @unchecked Sendable {
                     newBassHits[note] = samples
                 }
             } else {
-                var samples = track.engine.render(sampleCount: Const.sampleRate,
+                var samples = track.engine.render(sampleCount: Const.sampleRate / 2,
                                                    sampleRate: Const.sampleRate, params: params)
                 trimSilence(&samples)
                 newHits[track.name] = samples
@@ -86,7 +86,7 @@ final class SampleCache: @unchecked Sendable {
                 let finalBass = newBass
                 lock.withLock { bassHits = finalBass }
             } else {
-                var samples = track.engine.render(sampleCount: Const.sampleRate,
+                var samples = track.engine.render(sampleCount: Const.sampleRate / 2,
                                                    sampleRate: Const.sampleRate, params: params)
                 trimSilence(&samples)
                 let finalSamples = samples
