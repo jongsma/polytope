@@ -7,6 +7,10 @@ struct GroovyBoxApp: App {
         // Without this, launching via `swift run` leaves keyboard focus in the terminal.
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
+
+        // Ignore SIGQUIT from the terminal -- prevents crash report when closing
+        // an app launched via `swift run`. The terminal sends SIGQUIT on exit.
+        signal(SIGQUIT, SIG_IGN)
     }
 
     var body: some Scene {
