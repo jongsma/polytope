@@ -337,6 +337,11 @@ final class PatternView: @unchecked Sendable {
         return pending.tracks[idx].engine.name
     }
 
+    func discreteParams(for track: String) -> [String: [String]] {
+        guard let idx = pending.trackIndex(for: track) else { return [:] }
+        return pending.tracks[idx].engine.discreteParams
+    }
+
     // MARK: - Track rename
 
     func setDisplayName(track: String, name: String) {

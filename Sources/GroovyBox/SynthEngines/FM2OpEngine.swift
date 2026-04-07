@@ -10,6 +10,12 @@ struct FM2OpEngine: SynthEngine {
         "op2_freq": 2.0, "op2_wave": 0, "op2_level": 0.8, "op2_decay": 0.2, "op2_feedback": 0
     ]
 
+    let discreteParams: [String: [String]] = [
+        "fm_algo": ["1: Serial", "2: Serial+FB", "3: Parallel", "4: Parallel+FB"],
+        "op1_wave": ["Sine", "Half Sine", "Abs Sine", "Squared"],
+        "op2_wave": ["Sine", "Half Sine", "Abs Sine", "Squared"]
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "fm_algo": 1...4, "fm_pitch": 40...2000, "fm_attack": 0.001...0.05, "fm_drive": 0.5...11, "fm_hp": 20...400,
         "op1_freq": 0.5...16, "op1_wave": 0...3, "op1_level": 0...1, "op1_decay": 0.01...2,

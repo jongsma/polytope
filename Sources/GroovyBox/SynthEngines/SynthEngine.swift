@@ -5,8 +5,15 @@ protocol SynthEngine: Sendable {
     var subtitle: String { get }
     var defaultParams: [String: Double] { get }
     var paramRanges: [String: ClosedRange<Double>] { get }
+    /// Params with discrete labeled choices, rendered as menus instead of knobs.
+    /// Key = param name, Value = ordered labels (index 0 = first value in range).
+    var discreteParams: [String: [String]] { get }
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
+}
+
+extension SynthEngine {
+    var discreteParams: [String: [String]] { [:] }
 }
 
 enum SynthEngines {

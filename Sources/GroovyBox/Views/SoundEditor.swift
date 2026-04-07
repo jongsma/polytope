@@ -100,22 +100,27 @@ struct SoundEditor: View {
                                     .fixedSize()
                                     .frame(width: 14)
 
+                                let discrete = patternView.discreteParams(for: track)
                                 ForEach(group.keys, id: \.self) { key in
-                                    KnobView(
-                                        label: displayLabel(key),
-                                        value: Binding(
-                                            get: { patternView.params[track]?[key] ?? 0 },
-                                            set: { newValue in
-                                                patternView.params[track]?[key] = newValue
-                                                if let allParams = patternView.params[track] {
-                                                    onParamsChanged?(track, allParams)
+                                    if let labels = discrete[key] {
+                                        discreteParamMenu(key: key, labels: labels)
+                                    } else {
+                                        KnobView(
+                                            label: displayLabel(key),
+                                            value: Binding(
+                                                get: { patternView.params[track]?[key] ?? 0 },
+                                                set: { newValue in
+                                                    patternView.params[track]?[key] = newValue
+                                                    if let allParams = patternView.params[track] {
+                                                        onParamsChanged?(track, allParams)
+                                                    }
                                                 }
-                                            }
-                                        ),
-                                        range: patternView.paramRanges[track]?[key] ?? 0...1,
-                                        color: trackColor,
-                                        curve: curveForParam(key)
-                                    )
+                                            ),
+                                            range: patternView.paramRanges[track]?[key] ?? 0...1,
+                                            color: trackColor,
+                                            curve: curveForParam(key)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -196,6 +201,48 @@ struct SoundEditor: View {
             return suffix.replacingOccurrences(of: "_", with: " ").uppercased()
         }
         return key.uppercased()
+    }
+
+    private func discreteParamMenu(key: String, labels: [String]) -> some View {
+        let range = patternView.paramRanges[track]?[key] ?? 0...1
+        let minVal = Int(range.lowerBound)
+        let currentVal = Int(patternView.params[track]?[key] ?? range.lowerBound)
+        let selectedIdx = currentVal - minVal
+        let selectedLabel = selectedIdx >= 0 && selectedIdx < labels.count ? labels[selectedIdx] : "\(currentVal)"
+
+        return VStack(spacing: 6) {
+            Menu {
+                ForEach(Array(labels.enumerated()), id: \.offset) { idx, label in
+                    Button {
+                        patternView.params[track]?[key] = Double(minVal + idx)
+                        if let allParams = patternView.params[track] {
+                            onParamsChanged?(track, allParams)
+                        }
+                    } label: {
+                        if idx == selectedIdx {
+                            Label(label, systemImage: "checkmark")
+                        } else {
+                            Text(label)
+                        }
+                    }
+                }
+            } label: {
+                Text(selectedLabel)
+                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .foregroundStyle(GroovyTheme.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(GroovyTheme.surface0)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            Text(displayLabel(key))
+                .font(GroovyTheme.mono(11, weight: .semibold))
+                .foregroundStyle(GroovyTheme.overlay1)
+                .lineLimit(1)
+        }
     }
 
     private func curveForParam(_ key: String) -> Double {
