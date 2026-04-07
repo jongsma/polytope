@@ -88,27 +88,31 @@ Reference document for porting `synths.py` (297 lines) to native Swift.
 
 ---
 
-### Clap -- Multi-Layer Transient
+### Clap -- Four-Stage Layered Transient
 
-**Technique:** Multiple noise bursts staggered in time simulate the sound of several hands clapping. Body resonance adds low-frequency weight. The number of layers and their spread creates the character.
+**Technique:** Four distinct synthesis stages model the anatomy of a hand clap: initial smack transient, staggered body hits (808-style multi-hit texture), tonal color, and airy room tail. Defaults to a punchy 808 clap; body_spread dials from tight electronic to loose acoustic.
 
 **Signal chain:**
-1. N noise bursts (n_layers), each offset by spread_ms milliseconds
-2. Each layer has its own exponential decay (layer_decay)
-3. Body resonance: bandpass filtered sine burst at body_freq
-4. Mix layers + body
-5. Drive + wave-folding
+1. Smack: white noise burst, bandpass at 1.5 kHz, ~2ms decay
+2. Body: N staggered noise layers (pink+white), bandpass ~1 kHz, spread over body_spread ms
+3. Tone: pink noise through narrow resonant bandpass at tone_freq
+4. Air: highpassed white noise tail (2 kHz cutoff) with long decay
+5. Wave fold + asymmetric saturation + highpass at 120 Hz
 
-**Parameters (7):**
+**Parameters (11):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| n_layers | 3-8 | 5 | Number of micro-transients |
-| spread_ms | 5-25 | 12 | Time between layers (ms) |
-| layer_decay | 0.003-0.02 | 0.009 | Per-layer decay time |
-| body_decay | 0.03-0.2 | 0.09 | Body resonance decay |
-| body_freq | 500-2000 | 1100 | Body resonance frequency |
-| drive | 0.5-4 | 1.8 | Saturation drive |
-| fold_amt | 0-0.8 | 0.15 | Wave-folding amount |
+| smack_level | 0-1 | 0.8 | Initial transient crack level |
+| body_layers | 3-8 | 4 | Number of staggered hits |
+| body_spread | 1-25 | 8 | Time spread between layers (ms) |
+| body_level | 0-1 | 0.7 | Body hits level |
+| tone_freq | 800-3000 | 1200 | Tonal color frequency |
+| tone_decay | 0.01-0.12 | 0.04 | Tone decay time |
+| tone_level | 0-1 | 0.5 | Tonal color level |
+| air_decay | 0.03-0.25 | 0.09 | Room tail decay |
+| air_level | 0-1 | 0.3 | Room tail level |
+| drive | 0.5-4 | 2.0 | Saturation drive |
+| fold_amt | 0-0.8 | 0.1 | Wave-folding amount |
 
 ---
 

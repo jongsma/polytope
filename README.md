@@ -146,7 +146,7 @@ step grid.
 | PitchSweepDrum | Analog kick | Pitch-dropping sine + KS membrane + click + sub |
 | DualOscNoise | Snare wire | Coupled sine modes + bandpass pink noise |
 | MetallicPartials | Cymbal | Inharmonic partials at Bessel ratios + noise |
-| LayeredTransient | Hand clap | Staggered noise bursts + body resonance |
+| LayeredTransient | Hand clap | Four-stage: smack + body layers + tone + air tail |
 | KarplusStrong | Plucked string | KS delay line + sub osc + pitch bend |
 
 See `SYNTH_ENGINES.md` for full signal chains and parameter tables.

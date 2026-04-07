@@ -130,6 +130,35 @@ struct PresetTests {
         }
     }
 
+    @Test("Preset with old clap params loads without crash")
+    func oldClapParamsLoad() throws {
+        let json = """
+        {
+            "version": 1,
+            "bpm": 120,
+            "groove": "Straight",
+            "stepCount": 16,
+            "bassNotes": ["C2","C2","C2","C2","C2","C2","C2","C2","C2","C2","C2","C2","C2","C2","C2","C2"],
+            "tracks": [{
+                "name": "clap",
+                "steps": [false,false,false,false,true,false,false,false,false,false,false,false,true,false,false,false],
+                "velocities": [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+                "gain": 1.0,
+                "muted": false,
+                "patternOffset": 0,
+                "panSpread": 0.6,
+                "timbreDrift": 0.15,
+                "rhythmMode": {"type": "manual"},
+                "synthParams": {"n_layers": 5, "spread_ms": 12, "layer_decay": 0.009, "body_decay": 0.09}
+            }]
+        }
+        """
+        let data = json.data(using: .utf8)!
+        let preset = try GroovyPreset.decode(from: data)
+        #expect(preset.tracks[0].name == "clap")
+        #expect(preset.tracks[0].synthParams["n_layers"] == 5)
+    }
+
     @Test("GroovyPreset JSON is human-readable")
     func presetIsReadable() throws {
         let preset = GroovyPreset(

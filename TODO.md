@@ -1,40 +1,12 @@
 # TODO
 
-## v0.2 -- Rhythm Algorithms + Editor Redesign
-
-- [x] Rhythm algorithm implementations
-  - [x] Euclidean (Bjorklund) with presets (Clave, Son, Bossa, etc.)
-  - [x] Aksak (additive grouping) with block builder UI
-  - [x] Polyrhythm (dual euclidean overlay)
-  - [x] Phase shifting (Reich-style)
-  - [x] Eccentric: Golomb ruler, Drunk drummer, Fibonacci, Cellular automaton
-- [x] Per-voice panning -- multi-stem generators pan stems left/right
-- [x] Editor panel redesign -- slide-up panel as unified track editor
-  - [x] Show selected track's step row at top -- edit pattern and sound together
-  - [x] Multi-stem sub-rows (SOURCE/SHIFT/RESULT for Phase, STEM A/B/RESULT for Poly)
-  - [x] Rhythm algorithm controls -- per-track generator selector + params
-    - [x] Dynamic UI that swaps controls based on selected RhythmMode
-    - [x] AlgorithmPicker for switching between 9 modes
-    - [x] Euclidean: k/n sliders + preset picker
-    - [x] Aksak: block builder (tap 2/3 to add groups) + presets
-    - [x] Drunk: density slider + reroll button
-    - [x] Phase: offset + pan spread + timbre drift knobs
-    - [x] Polyrhythm: dual k/n + pan spread + timbre drift
-    - [x] Golomb: order slider
-    - [x] Cellular: rule slider + preset buttons
-  - [x] Algorithm badge on track row labels
-  - [x] Multi-stem merged grid view (source/secondary/overlap differentiation)
-- [x] Accessibility -- VoiceOver labels, adjustable actions, Reduce Motion
-- [x] Pattern rotation offset -- shift any generated pattern to start on offbeat
-- [x] Preset save/load -- .groovy files via SAVE/OPEN buttons
-
 ## v0.3 -- New Synth Engines
 
 - [ ] Synth engine selector -- switch engine per track from editor UI
 - [ ] Knobs update dynamically based on selected engine's parameters
 - [ ] DualOscNoise wire_tone fix -- bandpass too wide and ring decays too fast, parameter barely audible
 - [ ] PitchSweepDrum asym fix -- effect masked by high drive + normalize, needs stronger asymmetry curve
-- [ ] LayeredTransient (clap) rework -- sound quality and output level too low, needs punchier transients
+- [x] LayeredTransient (clap) rework -- four-stage signal chain (smack/body/tone/air)
 - [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [ ] Modal -- struck object resonance (lowest complexity, good for percussion)
