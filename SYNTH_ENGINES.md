@@ -147,9 +147,51 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 ---
 
-## Shared DSP Primitives
+### Modal -- Struck Object Resonance
 
-These would need to be reimplemented in Swift (likely using Accelerate/vDSP):
+**Technique:** Additive synthesis with tunable sinusoidal modes. A noise burst strike excites a bank of decaying sine oscillators whose frequencies follow a controllable harmonic/inharmonic series. Produces bells, woodblocks, metallic percussion, and pitched tones depending on parameters.
+
+**Signal chain:**
+1. Strike: white noise burst bandpass filtered at strike_freq
+2. Body: sum of N sinusoidal modes at frequencies body_freq * n^body_spread + inharm * n^2
+3. Higher modes decay faster (decay / (1 + n * 0.3)) and are quieter (1/n)
+4. Asymmetric saturation + highpass
+
+**Parameters (10):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| strike_freq | 200-8000 | 440 | Strike noise center frequency |
+| strike_decay | 0.002-0.03 | 0.008 | Strike envelope decay |
+| strike_level | 0-1 | 0.7 | Strike mix level |
+| body_freq | 40-2000 | 220 | Fundamental frequency |
+| body_decay | 0.03-1.0 | 0.15 | Body resonance decay |
+| body_modes | 2-8 | 4 | Number of resonant modes |
+| body_spread | 1.0-3.0 | 1.4 | Frequency spread exponent (1=harmonic, >1=metallic) |
+| body_inharm | 0-0.1 | 0.02 | Inharmonicity factor |
+| drive | 0.5-11 | 1.5 | Saturation drive |
+| hp_freq | 20-200 | 40 | Highpass cutoff |
+
+---
+
+### Quindar -- Apollo Comm Tone
+
+**Technique:** Pure sine wave burst with sharp linear attack/release. Recreates the iconic NASA ground-to-capsule communication tones from the Apollo program. The 2525 Hz "intro" tone marked the start of transmission, the 2475 Hz "outro" tone marked the end.
+
+**Signal chain:**
+1. Sine oscillator at tone_freq
+2. Linear attack ramp (tone_attack duration)
+3. Linear release ramp (same duration, at end of tone)
+
+**Parameters (3):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| tone_freq | 2475-2525 | 2525 | Tone frequency (2525=intro, 2475=outro) |
+| tone_duration | 0.05-0.5 | 0.25 | Tone length in seconds |
+| tone_attack | 0.001-0.01 | 0.002 | Attack/release ramp time |
+
+---
+
+## Shared DSP Primitives
 
 | Function | What it does | scipy dependency? |
 |----------|-------------|-------------------|

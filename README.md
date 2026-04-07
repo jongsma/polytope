@@ -150,9 +150,21 @@ step grid.
 | MetallicPartials | Cymbal | Inharmonic partials at Bessel ratios + noise |
 | LayeredTransient | Hand clap | Four-stage: smack + body layers + tone + air tail |
 | KarplusStrong | Plucked string | KS delay line + sub osc + pitch bend |
+| Modal | Struck resonance | Tunable sinusoidal modes with inharmonicity + strike noise |
+| QuindarTone | Apollo comm tone | Pure sine burst at 2525/2475 Hz |
 
 See `SYNTH_ENGINES.md` for full signal chains and parameter tables.
-See `NEW_SYNTH_ENGINES.md` for planned engines (FM, Subtractive, Modal, etc.).
+See `NEW_SYNTH_ENGINES.md` for planned engines (FM, Subtractive, etc.).
+
+### About the Quindar Tone
+
+During the Apollo program, NASA used two short tones to mark the beginning and
+end of ground-to-capsule transmissions. The 2525 Hz "intro" tone signaled the
+start, and the 2475 Hz "outro" tone signaled the end. Named after the Quindar
+company that built the equipment, these tones became one of the most
+recognizable sounds of the space age. Our QuindarTone engine recreates them --
+not because a drum machine needs comm tones, but because some sounds are too
+iconic not to synthesize.
 
 ---
 
@@ -177,7 +189,9 @@ groovy.swift/
 │   │   ├── DualOscNoise.swift
 │   │   ├── MetallicPartials.swift
 │   │   ├── LayeredTransient.swift
-│   │   └── KarplusStrongEngine.swift
+│   │   ├── KarplusStrongEngine.swift
+│   │   ├── ModalEngine.swift
+│   │   └── QuindarTone.swift
 │   ├── Sequencer/                       # Audio-thread sequencer
 │   │   ├── SequencerEngine.swift        # Public API, AVAudioEngine
 │   │   ├── SequencerCallback.swift      # Lock-free render callback
