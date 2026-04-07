@@ -86,48 +86,64 @@ struct SoundEditor: View {
             }
             .padding(.horizontal, 24)
 
-            // Parameter knobs
-            ScrollView(.horizontal, showsIndicators: false) {
-                if let params = patternView.params[track] {
-                    HStack(spacing: 12) {
-                        let grouped = groupedParams(params)
-                        ForEach(Array(grouped.enumerated()), id: \.offset) { _, group in
-                            Text(group.label)
-                                .font(GroovyTheme.mono(10, weight: .bold))
-                                .foregroundStyle(trackColor.opacity(0.6))
-                                .rotationEffect(.degrees(-90))
-                                .fixedSize()
-                                .frame(width: 14)
+            // Parameter knobs + level
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    if let params = patternView.params[track] {
+                        HStack(spacing: 12) {
+                            let grouped = groupedParams(params)
+                            ForEach(Array(grouped.enumerated()), id: \.offset) { _, group in
+                                Text(group.label)
+                                    .font(GroovyTheme.mono(10, weight: .bold))
+                                    .foregroundStyle(trackColor.opacity(0.6))
+                                    .rotationEffect(.degrees(-90))
+                                    .fixedSize()
+                                    .frame(width: 14)
 
-                            ForEach(group.keys, id: \.self) { key in
-                                KnobView(
-                                    label: displayLabel(key),
-                                    value: Binding(
-                                        get: { patternView.params[track]?[key] ?? 0 },
-                                        set: { newValue in
-                                            patternView.params[track]?[key] = newValue
-                                            if let allParams = patternView.params[track] {
-                                                onParamsChanged?(track, allParams)
+                                ForEach(group.keys, id: \.self) { key in
+                                    KnobView(
+                                        label: displayLabel(key),
+                                        value: Binding(
+                                            get: { patternView.params[track]?[key] ?? 0 },
+                                            set: { newValue in
+                                                patternView.params[track]?[key] = newValue
+                                                if let allParams = patternView.params[track] {
+                                                    onParamsChanged?(track, allParams)
+                                                }
                                             }
-                                        }
-                                    ),
-                                    range: patternView.paramRanges[track]?[key] ?? 0...1,
-                                    color: trackColor,
-                                    curve: curveForParam(key)
-                                )
+                                        ),
+                                        range: patternView.paramRanges[track]?[key] ?? 0...1,
+                                        color: trackColor,
+                                        curve: curveForParam(key)
+                                    )
+                                }
                             }
                         }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 16)
+                    } else {
+                        Text("No parameters")
+                            .font(GroovyTheme.mono(14))
+                            .foregroundStyle(GroovyTheme.overlay1)
+                            .frame(maxWidth: .infinity)
+                            .padding()
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 16)
-                    .frame(maxWidth: .infinity)
-                } else {
-                    Text("No parameters")
-                        .font(GroovyTheme.mono(14))
-                        .foregroundStyle(GroovyTheme.overlay1)
-                        .frame(maxWidth: .infinity)
-                        .padding()
                 }
+
+                // Level knob -- always visible, pinned right
+                Divider()
+                    .frame(height: 50)
+                    .padding(.horizontal, 8)
+                KnobView(
+                    label: "LEVEL",
+                    value: Binding(
+                        get: { Double(patternView.gain(for: track)) },
+                        set: { patternView.setGain(track: track, gain: Float($0)) }
+                    ),
+                    range: 0...1.5,
+                    color: trackColor
+                )
+                .padding(.trailing, 24)
             }
         }
     }
