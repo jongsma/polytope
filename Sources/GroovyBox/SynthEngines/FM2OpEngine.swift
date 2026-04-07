@@ -85,6 +85,9 @@ struct FM2OpEngine: SynthEngine {
         sig = hp.process(sig)
         normalize(&sig)
 
+        // Bring output level in line with other engines
+        for i in 0..<n { sig[i] *= 0.45 }
+
         return sig
     }
 
