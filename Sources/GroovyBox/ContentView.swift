@@ -28,15 +28,17 @@ struct ContentView: View {
                     .zIndex(1)
 
                     ZStack(alignment: .bottom) {
-                        SequencerGrid(
-                            patternView: engine.patternView,
-                            selectedTrack: selectedTrack,
-                            currentStep: engine.currentStep,
-                            onSelectTrack: { track in
-                                selectedTrack = track
-                                showEditor = true
-                            }
-                        )
+                        ScrollView(.vertical, showsIndicators: false) {
+                            SequencerGrid(
+                                patternView: engine.patternView,
+                                selectedTrack: selectedTrack,
+                                currentStep: engine.currentStep,
+                                onSelectTrack: { track in
+                                    selectedTrack = track
+                                    showEditor = true
+                                }
+                            )
+                        }
 
                         if showEditor {
                             EditorPanel(
