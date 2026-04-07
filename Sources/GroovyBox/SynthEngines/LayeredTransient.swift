@@ -14,7 +14,7 @@ struct LayeredTransient: SynthEngine {
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "smack_level": 0...1,
-        "body_layers": 3...8, "body_spread": 1...40, "body_level": 0...1,
+        "body_layers": 3...8, "body_spread": 1...80, "body_level": 0...1,
         "tone_freq": 800...3000, "tone_decay": 0.01...0.12, "tone_level": 0...1,
         "air_start": 5...80, "air_decay": 0.03...0.35, "air_color": 0...1, "air_level": 0...1,
         "drive": 0.5...4, "fold_amt": 0...0.8
@@ -60,8 +60,8 @@ struct LayeredTransient: SynthEngine {
         // -- Stage 2: Body (after smack, spread over body_spread ms) --
         // Staggered noise bursts -- the multi-hit clap character
         if bodyLevel > 0.001 {
-            let layerDuration = min(Int(sr * 0.035), n)
-            let layerDecay: Float = 0.012
+            let layerDuration = min(Int(sr * 0.05), n)
+            let layerDecay: Float = 0.018
 
             for layer in 0..<bodyLayers {
                 let offset = Int(sr * bodySpread * Float(layer) / Float(max(bodyLayers - 1, 1)) / 1000)
@@ -73,19 +73,19 @@ struct LayeredTransient: SynthEngine {
                 let white = whiteNoise(sampleCount: layerN)
                 var layerSig = [Float](repeating: 0, count: layerN)
                 for i in 0..<layerN {
-                    layerSig[i] = pink[i] * 0.65 + white[i] * 0.35
+                    layerSig[i] = pink[i] * 0.7 + white[i] * 0.3
                 }
 
-                // Each layer varies more in bandpass center (15% per layer)
-                let bpCenter: Float = 1000 * (1 + Float(layer) * 0.15)
-                var bp = BiquadFilter.bandpass(center: bpCenter, bandwidth: 2000, sampleRate: sr)
+                // Start lower for warmth, each layer shifts up for spread
+                let bpCenter: Float = 600 + Float(layer) * 120
+                var bp = BiquadFilter.bandpass(center: bpCenter, bandwidth: 2500, sampleRate: sr)
                 layerSig = bp.process(layerSig)
 
                 let env = expDecayEnvelope(sampleCount: layerN, decay: layerDecay, sampleRate: sampleRate)
-                // Later layers slightly louder for building energy
-                let layerGain: Float = 1.0 + Float(layer) * 0.08
+                // Later layers build in energy
+                let layerGain: Float = 1.0 + Float(layer) * 0.12
                 for i in 0..<layerN {
-                    sig[startSample + i] += layerSig[i] * env[i] * bodyLevel * layerGain
+                    sig[startSample + i] += layerSig[i] * env[i] * bodyLevel * layerGain * 2.0
                 }
             }
         }
