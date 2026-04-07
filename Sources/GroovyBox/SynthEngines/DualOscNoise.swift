@@ -13,7 +13,7 @@ struct DualOscNoise: SynthEngine {
     let paramRanges: [String: ClosedRange<Double>] = [
         "head_freq": 80...400, "head_freq2": 150...600, "coupling": 0...0.8,
         "head_decay": 0.01...0.2, "wire_decay": 0.04...0.5, "wire_mix": 0.1...0.9,
-        "wire_tone": 2000...12000, "body_mode": 0...0.5, "drive": 0.5...5, "fold_amt": 0...0.8
+        "wire_tone": 2000...12000, "body_mode": 0...1, "drive": 0.5...5, "fold_amt": 0...0.8
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
@@ -44,12 +44,15 @@ struct DualOscNoise: SynthEngine {
             head[i] = (mode1 + mode2) * headEnv[i] * (1 - wireMix)
         }
 
-        // Shell body
-        let bN = min(n, Int(sr * 0.05))
+        // Shell body -- low thump that gives the snare weight
+        let bN = min(n, Int(sr * 0.12))
         var body = [Float](repeating: 0, count: n)
         for i in 0..<bN {
             let t = Float(i) / sr
-            body[i] = sin(2 * Float.pi * 78 * t) * exp(-t / 0.016) * bodyMode
+            // Two harmonics for fuller body resonance
+            let fund = sin(2 * Float.pi * 120 * t)
+            let harm = sin(2 * Float.pi * 190 * t) * 0.4
+            body[i] = (fund + harm) * exp(-t / 0.035) * bodyMode * 2.0
         }
 
         // Wire noise -- bandpass centered on wireTone with controlled width
