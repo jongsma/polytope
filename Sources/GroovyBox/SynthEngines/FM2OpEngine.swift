@@ -27,7 +27,8 @@ struct FM2OpEngine: SynthEngine {
         let n = sampleCount
 
         let algo = max(1, min(4, Int(params["fm_algo"] ?? 1)))
-        let pitch = Float(params["fm_pitch"] ?? 220)
+        // note_hz is set by the bass track for per-step pitches
+        let pitch = Float(params["note_hz"] ?? params["fm_pitch"] ?? 220)
         let attack = Float(max(params["fm_attack"] ?? 0.003, 0.0001))
         let drive = Float(params["fm_drive"] ?? 1.5)
         let hpFreq = Float(params["fm_hp"] ?? 30)

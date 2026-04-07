@@ -25,7 +25,8 @@ struct ModalEngine: SynthEngine {
         let strikeFreq = Float(params["strike_freq"] ?? 440)
         let strikeDecay = Float(max(params["strike_decay"] ?? 0.008, 0.0001))
         let strikeLevel = Float(params["strike_level"] ?? 0.7)
-        let bodyFreq = Float(params["body_freq"] ?? 220)
+        // note_hz is set by the bass track for per-step pitches
+        let bodyFreq = Float(params["note_hz"] ?? params["body_freq"] ?? 220)
         let bodyDecay = Float(max(params["body_decay"] ?? 0.15, 0.0001))
         let bodyModes = max(2, min(Int(params["body_modes"] ?? 4), 8))
         let bodySpread = Float(params["body_spread"] ?? 1.4)
