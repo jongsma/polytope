@@ -8,7 +8,7 @@ struct TrackRow: View {
     let onSelect: () -> Void
 
     private var trackColor: Color { GroovyTheme.trackColor(track) }
-    private var label: String { Const.trackLabels[track] ?? track.uppercased() }
+    private var label: String { patternView.displayName(for: track) }
 
     private var algorithmBadge: String? {
         let mode = patternView.rhythmMode(for: track)

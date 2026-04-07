@@ -295,11 +295,49 @@ final class PatternView: @unchecked Sendable {
                 pending.tracks[idx].stemB = nil
             }
 
-            // Restore synth params
-            params[trackPreset.name] = trackPreset.synthParams
+            // Restore engine
+            if let engine = SynthEngines.all.first(where: { $0.name == trackPreset.engineName }) {
+                pending.tracks[idx].engine = engine
+                params[trackPreset.name] = trackPreset.synthParams.isEmpty
+                    ? engine.defaultParams : trackPreset.synthParams
+                paramRanges[trackPreset.name] = engine.paramRanges
+            } else {
+                params[trackPreset.name] = trackPreset.synthParams
+            }
+
+            // Restore display name
+            pending.tracks[idx].displayName = trackPreset.displayName
         }
 
         needsSwap = true
+    }
+
+    // MARK: - Engine switching
+
+    func setEngine(track: String, engine: any SynthEngine) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].engine = engine
+        params[track] = engine.defaultParams
+        paramRanges[track] = engine.paramRanges
+        needsSwap = true
+    }
+
+    func engineName(for track: String) -> String {
+        guard let idx = pending.trackIndex(for: track) else { return "" }
+        return pending.tracks[idx].engine.name
+    }
+
+    // MARK: - Track rename
+
+    func setDisplayName(track: String, name: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        pending.tracks[idx].displayName = trimmed.isEmpty ? nil : trimmed
+    }
+
+    func displayName(for track: String) -> String {
+        guard let idx = pending.trackIndex(for: track) else { return track.uppercased() }
+        return pending.tracks[idx].label
     }
 
     // MARK: - Engine defaults

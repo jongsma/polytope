@@ -2,8 +2,9 @@
 
 ## v0.3 -- New Synth Engines
 
-- [ ] Synth engine selector -- switch engine per track from editor UI
-- [ ] Knobs update dynamically based on selected engine's parameters
+- [x] Synth engine selector -- switch engine per track from editor UI
+- [x] Knobs update dynamically based on selected engine's parameters
+- [x] Track rename -- editable display name per track
 - [x] DualOscNoise wire_tone fix -- tighter bandpass, longer ring decay
 - [x] PitchSweepDrum asym fix -- pre-saturation waveshaping bias
 - [x] LayeredTransient (clap) rework -- four-stage signal chain (smack/body/tone/air)

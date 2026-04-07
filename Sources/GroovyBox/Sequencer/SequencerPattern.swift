@@ -14,6 +14,12 @@ struct TrackState {
     var stemA: [Bool]?
     var stemB: [Bool]?
     var patternOffset: Int
+    var displayName: String?
+
+    var label: String {
+        if let dn = displayName, !dn.isEmpty { return dn }
+        return Const.trackLabels[name] ?? name.uppercased()
+    }
 
     init(name: String, stepCount: Int) {
         self.name = name
@@ -29,6 +35,7 @@ struct TrackState {
         self.stemA = nil
         self.stemB = nil
         self.patternOffset = 0
+        self.displayName = nil
     }
 }
 

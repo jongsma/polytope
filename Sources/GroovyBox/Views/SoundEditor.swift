@@ -4,51 +4,118 @@ struct SoundEditor: View {
     @Bindable var patternView: PatternView
     let track: String
     var onParamsChanged: ((String, [String: Double]) -> Void)?
+    var onEngineChanged: ((String, any SynthEngine) -> Void)?
+
+    @State private var editingName = false
+    @State private var nameText = ""
 
     private var trackColor: Color { GroovyTheme.trackColor(track) }
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            if let params = patternView.params[track] {
-                HStack(spacing: 12) {
-                    let grouped = groupedParams(params)
-                    ForEach(Array(grouped.enumerated()), id: \.offset) { _, group in
-                        // Stage header
-                        Text(group.label)
-                            .font(GroovyTheme.mono(10, weight: .bold))
-                            .foregroundStyle(trackColor.opacity(0.6))
-                            .rotationEffect(.degrees(-90))
-                            .fixedSize()
-                            .frame(width: 14)
+        VStack(spacing: 12) {
+            // Engine picker + track name
+            HStack(spacing: 16) {
+                // Track name field
+                if editingName {
+                    TextField("Name", text: $nameText)
+                        .font(GroovyTheme.mono(14, weight: .bold))
+                        .foregroundStyle(trackColor)
+                        .frame(width: 100)
+                        .textFieldStyle(.plain)
+                        .onSubmit {
+                            patternView.setDisplayName(track: track, name: nameText)
+                            editingName = false
+                        }
+                        .onExitCommand { editingName = false }
+                } else {
+                    Button {
+                        nameText = patternView.displayName(for: track)
+                        editingName = true
+                    } label: {
+                        Text(patternView.displayName(for: track))
+                            .font(GroovyTheme.mono(14, weight: .bold))
+                            .foregroundStyle(trackColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Rename track")
+                }
 
-                        ForEach(group.keys, id: \.self) { key in
-                            KnobView(
-                                label: displayLabel(key),
-                                value: Binding(
-                                    get: { patternView.params[track]?[key] ?? 0 },
-                                    set: { newValue in
-                                        patternView.params[track]?[key] = newValue
-                                        if let allParams = patternView.params[track] {
-                                            onParamsChanged?(track, allParams)
-                                        }
-                                    }
-                                ),
-                                range: patternView.paramRanges[track]?[key] ?? 0...1,
-                                color: trackColor,
-                                curve: curveForParam(key)
-                            )
+                // Engine picker
+                Menu {
+                    ForEach(Array(SynthEngines.all.enumerated()), id: \.offset) { _, engine in
+                        Button {
+                            onEngineChanged?(track, engine)
+                        } label: {
+                            HStack {
+                                Text(engine.name)
+                                Text("-- \(engine.subtitle)")
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(patternView.engineName(for: track))
+                            .font(GroovyTheme.mono(12, weight: .semibold))
+                            .foregroundStyle(GroovyTheme.text)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10))
+                            .foregroundStyle(GroovyTheme.overlay1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(GroovyTheme.surface0)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity)
-            } else {
-                Text("Tap RAND to generate sounds")
-                    .font(GroovyTheme.mono(14))
-                    .foregroundStyle(GroovyTheme.overlay1)
+                .menuStyle(.borderlessButton)
+                .accessibilityLabel("Select synth engine")
+
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+
+            // Parameter knobs
+            ScrollView(.horizontal, showsIndicators: false) {
+                if let params = patternView.params[track] {
+                    HStack(spacing: 12) {
+                        let grouped = groupedParams(params)
+                        ForEach(Array(grouped.enumerated()), id: \.offset) { _, group in
+                            Text(group.label)
+                                .font(GroovyTheme.mono(10, weight: .bold))
+                                .foregroundStyle(trackColor.opacity(0.6))
+                                .rotationEffect(.degrees(-90))
+                                .fixedSize()
+                                .frame(width: 14)
+
+                            ForEach(group.keys, id: \.self) { key in
+                                KnobView(
+                                    label: displayLabel(key),
+                                    value: Binding(
+                                        get: { patternView.params[track]?[key] ?? 0 },
+                                        set: { newValue in
+                                            patternView.params[track]?[key] = newValue
+                                            if let allParams = patternView.params[track] {
+                                                onParamsChanged?(track, allParams)
+                                            }
+                                        }
+                                    ),
+                                    range: patternView.paramRanges[track]?[key] ?? 0...1,
+                                    color: trackColor,
+                                    curve: curveForParam(key)
+                                )
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
                     .frame(maxWidth: .infinity)
-                    .padding()
+                } else {
+                    Text("No parameters")
+                        .font(GroovyTheme.mono(14))
+                        .foregroundStyle(GroovyTheme.overlay1)
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                }
             }
         }
     }
@@ -58,25 +125,19 @@ struct SoundEditor: View {
         let keys: [String]
     }
 
-    /// Stage ordering: signal flow from attack to tail, output last.
-    /// Prefixes not in this list sort alphabetically after the known ones.
     private static let stageOrder = ["smack", "head", "body", "wire", "tone", "air",
                                      "click", "sub", "pitch", "ks", "lp",
                                      "drive", "fold", "asym", "hp"]
 
     private func groupedParams(_ params: [String: Double]) -> [ParamGroup] {
-        // Group keys by prefix
         var buckets: [String: [String]] = [:]
         for key in params.keys {
             let prefix = stagePrefix(key)
             buckets[prefix, default: []].append(key)
         }
-        // Sort keys within each bucket
         for prefix in buckets.keys {
             buckets[prefix]?.sort()
         }
-        // Order buckets by stage order, then alphabetically for unknown prefixes
-        let knownSet = Set(Self.stageOrder)
         let ordered = buckets.keys.sorted { a, b in
             let idxA = Self.stageOrder.firstIndex(of: a)
             let idxB = Self.stageOrder.firstIndex(of: b)
@@ -108,7 +169,6 @@ struct SoundEditor: View {
         return key.uppercased()
     }
 
-    /// Decay and time params get exponential curve for fine control at short values.
     private func curveForParam(_ key: String) -> Double {
         if key.contains("decay") || key.contains("time") {
             return 2.0

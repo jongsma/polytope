@@ -20,6 +20,42 @@ struct TrackPreset: Codable {
     var timbreDrift: Float
     var rhythmMode: RhythmModeCodable
     var synthParams: [String: Double]
+    var engineName: String
+    var displayName: String?
+
+    init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
+         patternOffset: Int, panSpread: Float, timbreDrift: Float,
+         rhythmMode: RhythmModeCodable, synthParams: [String: Double],
+         engineName: String, displayName: String? = nil) {
+        self.name = name
+        self.steps = steps
+        self.velocities = velocities
+        self.gain = gain
+        self.muted = muted
+        self.patternOffset = patternOffset
+        self.panSpread = panSpread
+        self.timbreDrift = timbreDrift
+        self.rhythmMode = rhythmMode
+        self.synthParams = synthParams
+        self.engineName = engineName
+        self.displayName = displayName
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        steps = try c.decode([Bool].self, forKey: .steps)
+        velocities = try c.decode([Float].self, forKey: .velocities)
+        gain = try c.decode(Float.self, forKey: .gain)
+        muted = try c.decode(Bool.self, forKey: .muted)
+        patternOffset = try c.decode(Int.self, forKey: .patternOffset)
+        panSpread = try c.decode(Float.self, forKey: .panSpread)
+        timbreDrift = try c.decode(Float.self, forKey: .timbreDrift)
+        rhythmMode = try c.decode(RhythmModeCodable.self, forKey: .rhythmMode)
+        synthParams = try c.decode([String: Double].self, forKey: .synthParams)
+        engineName = try c.decodeIfPresent(String.self, forKey: .engineName) ?? ""
+        displayName = try c.decodeIfPresent(String.self, forKey: .displayName)
+    }
 }
 
 struct RhythmModeCodable: Codable, Equatable {
@@ -106,7 +142,9 @@ extension GroovyPreset {
                     panSpread: track.panSpread,
                     timbreDrift: track.timbreDrift,
                     rhythmMode: RhythmModeCodable(from: track.rhythmMode),
-                    synthParams: patternView.params[track.name] ?? [:]
+                    synthParams: patternView.params[track.name] ?? [:],
+                    engineName: track.engine.name,
+                    displayName: track.displayName
                 )
             }
         )

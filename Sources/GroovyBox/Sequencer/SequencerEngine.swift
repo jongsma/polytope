@@ -159,4 +159,12 @@ final class SequencerEngine: @unchecked Sendable {
     func reRenderAllSamples() {
         sampleCache?.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
     }
+
+    /// Switch synth engine for a track and re-render its sample.
+    func setEngine(track: String, engine: any SynthEngine) {
+        patternView.setEngine(track: track, engine: engine)
+        guard let idx = patternView.pending.trackIndex(for: track) else { return }
+        sampleCache?.invalidate(track: patternView.pending.tracks[idx],
+                                userParams: patternView.params[track] ?? [:])
+    }
 }

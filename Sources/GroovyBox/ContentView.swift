@@ -45,6 +45,9 @@ struct ContentView: View {
                                 onParamsChanged: { track, params in
                                     engine.updateSynthParams(track: track, params: params)
                                 },
+                                onEngineChanged: { track, newEngine in
+                                    engine.setEngine(track: track, engine: newEngine)
+                                },
                                 onClose: { showEditor = false }
                             )
                             .transition(.move(edge: .bottom))

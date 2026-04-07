@@ -89,7 +89,9 @@ struct PresetTests {
                     panSpread: 0.6,
                     timbreDrift: 0.15,
                     rhythmMode: RhythmModeCodable(from: .euclidean(EuclideanGenerator(k: 4, n: 16))),
-                    synthParams: ["decay": 0.5, "pitch": 60.0]
+                    synthParams: ["decay": 0.5, "pitch": 60.0],
+                    engineName: "PitchSweepDrum",
+                    displayName: nil
                 )
             ]
         )
@@ -177,7 +179,9 @@ struct PresetTests {
                     panSpread: 0.6,
                     timbreDrift: 0.15,
                     rhythmMode: RhythmModeCodable(from: .manual),
-                    synthParams: [:]
+                    synthParams: [:],
+                    engineName: "PitchSweepDrum",
+                    displayName: nil
                 )
             ]
         )
@@ -189,5 +193,36 @@ struct PresetTests {
         #expect(json.contains("\"bpm\""))
         #expect(json.contains("\"kick\""))
         #expect(json.contains("\"version\""))
+    }
+
+    @Test("TrackPreset includes engineName and displayName")
+    func presetEngineAndName() throws {
+        let preset = GroovyPreset(
+            bpm: 120,
+            groove: "Straight",
+            stepCount: 16,
+            bassNotes: [String](repeating: "C2", count: 16),
+            tracks: [
+                TrackPreset(
+                    name: "kick",
+                    steps: [Bool](repeating: false, count: 16),
+                    velocities: [Float](repeating: 1.0, count: 16),
+                    gain: 1.0,
+                    muted: false,
+                    patternOffset: 0,
+                    panSpread: 0.6,
+                    timbreDrift: 0.15,
+                    rhythmMode: RhythmModeCodable(from: .manual),
+                    synthParams: [:],
+                    engineName: "DualOscNoise",
+                    displayName: "TOM"
+                )
+            ]
+        )
+
+        let data = try preset.encode()
+        let decoded = try GroovyPreset.decode(from: data)
+        #expect(decoded.tracks[0].engineName == "DualOscNoise")
+        #expect(decoded.tracks[0].displayName == "TOM")
     }
 }

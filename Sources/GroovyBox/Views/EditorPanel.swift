@@ -20,6 +20,7 @@ struct EditorPanel: View {
     @Bindable var patternView: PatternView
     @Binding var selectedTrack: String
     let onParamsChanged: (String, [String: Double]) -> Void
+    var onEngineChanged: ((String, any SynthEngine) -> Void)?
     var onClose: (() -> Void)?
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
@@ -58,7 +59,7 @@ struct EditorPanel: View {
             HStack(spacing: 0) {
                 HStack(spacing: 6) {
                     ForEach(Const.tracks, id: \.self) { track in
-                        let label = shortLabel(track)
+                        let label = patternView.displayName(for: track)
                         let color = GroovyTheme.trackColor(track)
                         let isActive = track == selectedTrack
 
@@ -177,7 +178,8 @@ struct EditorPanel: View {
                     SoundEditor(
                         patternView: patternView,
                         track: selectedTrack,
-                        onParamsChanged: onParamsChanged
+                        onParamsChanged: onParamsChanged,
+                        onEngineChanged: onEngineChanged
                     )
                 case .mix:
                     MixerPanel(patternView: patternView)
