@@ -143,7 +143,7 @@ step grid.
 
 | Engine | Subtitle | Technique |
 |--------|----------|-----------|
-| PitchSweepDrum | Analog kick | Pitch-dropping sine + KS membrane + click + sub |
+| PitchSweepDrum | Analog kick | Pitch-dropping sine + KS membrane + click + sub. Drive goes to 11. |
 | DualOscNoise | Snare wire | Coupled sine modes + bandpass pink noise |
 | MetallicPartials | Cymbal | Inharmonic partials at Bessel ratios + noise |
 | LayeredTransient | Hand clap | Four-stage: smack + body layers + tone + air tail |

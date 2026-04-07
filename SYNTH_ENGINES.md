@@ -29,8 +29,8 @@ Reference document for porting `synths.py` (297 lines) to native Swift.
 | click_decay | 0.002-0.02 | 0.006 | Click envelope decay |
 | click_level | 0-1 | 0.55 | Click mix level |
 | sub_level | 0-0.8 | 0.35 | Sub oscillator level |
-| drive | 0.5-6 | 2.2 | Saturation drive |
-| asym | 0-0.8 | 0.4 | Asymmetric distortion |
+| drive | 0.5-11 | 2.2 | Saturation drive. This one goes to eleven. |
+| asym | 0-1 | 0.4 | Asymmetric waveshaping (pre-saturation bias) |
 | tone_fold | 0-1 | 0.0 | Wave-folding amount |
 | hp_freq | 10-80 | 20 | High-pass filter cutoff |
 
