@@ -57,28 +57,39 @@ struct SoundEditor: View {
         let keys: [String]
     }
 
-    private func groupedParams(_ params: [String: Double]) -> [ParamGroup] {
-        let sortedKeys = params.keys.sorted()
-        var groups: [ParamGroup] = []
-        var currentPrefix = ""
-        var currentKeys: [String] = []
+    /// Stage ordering: signal flow from attack to tail, output last.
+    /// Prefixes not in this list sort alphabetically after the known ones.
+    private static let stageOrder = ["smack", "head", "body", "wire", "tone", "air",
+                                     "click", "sub", "pitch", "ks", "lp",
+                                     "drive", "fold", "asym", "hp"]
 
-        for key in sortedKeys {
+    private func groupedParams(_ params: [String: Double]) -> [ParamGroup] {
+        // Group keys by prefix
+        var buckets: [String: [String]] = [:]
+        for key in params.keys {
             let prefix = stagePrefix(key)
-            if prefix != currentPrefix {
-                if !currentKeys.isEmpty {
-                    groups.append(ParamGroup(label: currentPrefix.uppercased(), keys: currentKeys))
-                }
-                currentPrefix = prefix
-                currentKeys = [key]
-            } else {
-                currentKeys.append(key)
+            buckets[prefix, default: []].append(key)
+        }
+        // Sort keys within each bucket
+        for prefix in buckets.keys {
+            buckets[prefix]?.sort()
+        }
+        // Order buckets by stage order, then alphabetically for unknown prefixes
+        let knownSet = Set(Self.stageOrder)
+        let ordered = buckets.keys.sorted { a, b in
+            let idxA = Self.stageOrder.firstIndex(of: a)
+            let idxB = Self.stageOrder.firstIndex(of: b)
+            switch (idxA, idxB) {
+            case (.some(let ia), .some(let ib)): return ia < ib
+            case (.some, .none): return true
+            case (.none, .some): return false
+            case (.none, .none): return a < b
             }
         }
-        if !currentKeys.isEmpty {
-            groups.append(ParamGroup(label: currentPrefix.uppercased(), keys: currentKeys))
+        return ordered.compactMap { prefix in
+            guard let keys = buckets[prefix] else { return nil }
+            return ParamGroup(label: prefix.uppercased(), keys: keys)
         }
-        return groups
     }
 
     private func stagePrefix(_ key: String) -> String {
