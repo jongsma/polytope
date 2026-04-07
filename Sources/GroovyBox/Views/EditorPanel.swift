@@ -103,25 +103,23 @@ struct EditorPanel: View {
                     }
 
                     // Algorithm tab (dynamic name)
-                    if currentAlgorithmName != "Manual" {
-                        Button {
-                            showAlgorithm.toggle()
-                            showPitch = false
-                        } label: {
-                            Text(currentAlgorithmName.uppercased())
-                                .font(GroovyTheme.mono(12, weight: .bold))
-                                .foregroundStyle(showAlgorithm ? GroovyTheme.base : GroovyTheme.surface1)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .fill(showAlgorithm
-                                              ? GroovyTheme.trackColor(selectedTrack)
-                                              : Color.clear)
-                                )
-                        }
-                        .buttonStyle(.plain)
+                    Button {
+                        showAlgorithm.toggle()
+                        showPitch = false
+                    } label: {
+                        Text(currentAlgorithmName.uppercased())
+                            .font(GroovyTheme.mono(12, weight: .bold))
+                            .foregroundStyle(showAlgorithm ? GroovyTheme.base : GroovyTheme.surface1)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(showAlgorithm
+                                          ? GroovyTheme.trackColor(selectedTrack)
+                                          : Color.clear)
+                            )
                     }
+                    .buttonStyle(.plain)
 
                     ForEach(EditorTab.allCases, id: \.self) { tab in
                         Button {
@@ -201,7 +199,7 @@ struct EditorPanel: View {
         let color = GroovyTheme.trackColor(selectedTrack)
         switch patternView.rhythmMode(for: selectedTrack) {
         case .manual:
-            EmptyView()
+            ManualControls(track: selectedTrack, patternView: patternView, color: color)
         case .euclidean:
             EuclideanControls(track: selectedTrack, patternView: patternView, color: color)
         case .aksak:

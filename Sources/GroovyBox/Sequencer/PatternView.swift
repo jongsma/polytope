@@ -96,6 +96,10 @@ final class PatternView: @unchecked Sendable {
     func toggleStep(track: String, step: Int) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].steps[step].toggle()
+        // Keep manualSteps in sync so switching away and back preserves the pattern
+        if case .manual = pending.tracks[idx].rhythmMode {
+            pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+        }
         needsSwap = true
     }
 
@@ -258,6 +262,14 @@ final class PatternView: @unchecked Sendable {
         let s = ((amount % n) + n) % n
         if s == 0 { return arr }
         return Array(arr.suffix(s) + arr.prefix(n - s))
+    }
+
+    func rotateManualSteps(track: String, offset: Int) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        let baseSteps = pending.tracks[idx].manualSteps
+        pending.tracks[idx].steps = rotated(baseSteps, by: offset)
+        pending.tracks[idx].patternOffset = offset
+        needsSwap = true
     }
 
     func setPatternOffset(track: String, offset: Int) {
