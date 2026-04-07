@@ -4,7 +4,9 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 ---
 
-## Engines by Track
+## Percussion Engines
+
+These engines produce unpitched sounds and do not respond to per-step pitch.
 
 ### Kick -- Membrane Waveguide
 
@@ -115,6 +117,10 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 | fold_amt | 0-0.8 | 0.1 | Wave-folding amount |
 
 ---
+
+## Tonal Engines
+
+These engines respond to per-step pitch via `note_hz`. On the bass track, each step plays the note set in the pitch editor. They can be used on any track.
 
 ### Bass -- Adaptive Karplus-Strong
 

@@ -143,18 +143,30 @@ step grid.
 
 ## Synthesis Engines
 
+### Percussion Engines
+
+These engines produce unpitched sounds. They can be assigned to any track.
+
 | Engine | Subtitle | Technique |
 |--------|----------|-----------|
 | PitchSweepDrum | Analog kick | Pitch-dropping sine + KS membrane + click + sub. Drive goes to 11. |
 | DualOscNoise | Snare wire | Coupled sine modes + bandpass pink noise |
 | MetallicPartials | Cymbal | Inharmonic partials at Bessel ratios + noise |
 | LayeredTransient | Hand clap | Four-stage: smack + body layers + tone + air tail |
-| KarplusStrong | Plucked string | KS delay line + sub osc + pitch bend |
-| Modal | Struck resonance | Tunable sinusoidal modes with inharmonicity + strike noise |
 | QuindarTone | Apollo comm tone | Pure sine burst at 2525/2475 Hz |
 
+### Tonal Engines
+
+These engines respond to per-step pitch (`note_hz`). On the bass track, each step can have a different note via the pitch editor.
+
+| Engine | Subtitle | Technique |
+|--------|----------|-----------|
+| KarplusStrong | Plucked string | KS delay line + sub osc + pitch bend |
+| Modal | Struck resonance | Tunable sinusoidal modes with inharmonicity + strike noise |
+| FM2Op | 2-op FM synth | 4 algorithms, TX81Z waveforms, serial/parallel routing |
+
 See `SYNTH_ENGINES.md` for full signal chains and parameter tables.
-See `NEW_SYNTH_ENGINES.md` for planned engines (FM, Subtractive, etc.).
+See `NEW_SYNTH_ENGINES.md` for planned engines (Subtractive, Phase Distortion, etc.).
 
 ### About the Quindar Tone
 

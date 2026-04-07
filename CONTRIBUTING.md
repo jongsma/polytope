@@ -107,9 +107,12 @@ See the existing generators (e.g. `EuclideanGenerator.swift`) for the pattern.
 1. Create a struct conforming to `SynthEngine` in `SynthEngines/`
 2. Implement `render(sampleCount:sampleRate:params:)` returning `[Float]`
 3. Define `defaultParams` and `paramRanges`
-4. Add to `SynthEngines.all` and optionally `SynthEngines.defaultEngines`
-5. Add tests verifying non-silent output and correct sample count
+4. For tonal engines: read `params["note_hz"]` for pitch (set by bass track per-step)
+5. For discrete params (algorithm/waveform selectors): add `discreteParams` with labels
+6. Add to `SynthEngines.all` and optionally `SynthEngines.defaultEngines`
+7. Add tests verifying non-silent output and correct sample count
 
+Engines are either **percussion** (unpitched) or **tonal** (respond to `note_hz`).
 See `SYNTH_ENGINES.md` for current engine specs.
 
 ---
