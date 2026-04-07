@@ -5,11 +5,17 @@ struct QuindarTone: SynthEngine {
     let subtitle = "Apollo comm tone"
 
     let defaultParams: [String: Double] = [
-        "tone_freq": 2525, "tone_duration": 0.25, "tone_attack": 0.002
+        "tone_freq": 2525, "tone_duration": 0.25, "tone_level": 0.35,
+        "noise_level": 0.15, "noise_color": 0.4,
+        "bw_lf_cut": 300, "bw_hf_cut": 3400,
+        "distort": 0.1, "hum_level": 0.05, "hum_freq": 60
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "tone_freq": 2475...2525, "tone_duration": 0.05...0.5, "tone_attack": 0.001...0.01
+        "tone_freq": 2475...2525, "tone_duration": 0.05...0.5, "tone_level": 0...1,
+        "noise_level": 0...0.6, "noise_color": 0...1,
+        "bw_lf_cut": 100...1000, "bw_hf_cut": 1500...8000,
+        "distort": 0...1, "hum_level": 0...0.3, "hum_freq": 50...60
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
@@ -18,19 +24,64 @@ struct QuindarTone: SynthEngine {
 
         let freq = Float(params["tone_freq"] ?? 2525)
         let duration = Float(params["tone_duration"] ?? 0.25)
-        let attack = Float(max(params["tone_attack"] ?? 0.002, 0.0001))
+        let toneLevel = Float(params["tone_level"] ?? 0.35)
+        let noiseLevel = Float(params["noise_level"] ?? 0.15)
+        let noiseColor = Float(params["noise_color"] ?? 0.4)
+        let lfCut = Float(params["bw_lf_cut"] ?? 300)
+        let hfCut = Float(params["bw_hf_cut"] ?? 3400)
+        let distort = Float(params["distort"] ?? 0.1)
+        let humLevel = Float(params["hum_level"] ?? 0.05)
+        let humFreq = Float(params["hum_freq"] ?? 60)
 
         let toneN = min(Int(sr * duration), n)
+        let attack: Float = 0.002
         var sig = [Float](repeating: 0, count: n)
 
+        // -- Quindar tone: pure sine with attack/release ramp --
         for i in 0..<toneN {
             let t = Float(i) / sr
-            // Sharp attack, sharp release
             let attackEnv: Float = min(t / attack, 1.0)
             let releaseStart = duration - attack
             let releaseEnv: Float = t > releaseStart ? max(1.0 - (t - releaseStart) / attack, 0) : 1.0
-            sig[i] = sin(2 * Float.pi * freq * t) * attackEnv * releaseEnv * 0.9
+            sig[i] = sin(2 * Float.pi * freq * t) * attackEnv * releaseEnv * toneLevel
         }
+
+        // -- Coloured noise while tone is active --
+        if noiseLevel > 0.001 {
+            let white = whiteNoise(sampleCount: toneN)
+            let pink = pinkNoise(sampleCount: toneN)
+            // color: 0 = dark (pink), 1 = bright (white)
+            for i in 0..<toneN {
+                let t = Float(i) / sr
+                let env: Float = min(t / attack, 1.0)
+                let noise = white[i] * noiseColor + pink[i] * (1 - noiseColor)
+                sig[i] += noise * env * noiseLevel
+            }
+        }
+
+        // -- Mains hum: low sine that bleeds through --
+        if humLevel > 0.001 {
+            for i in 0..<toneN {
+                let t = Float(i) / sr
+                sig[i] += sin(2 * Float.pi * humFreq * t) * humLevel
+            }
+        }
+
+        // -- Distortion: vintage transistor character --
+        if distort > 0.01 {
+            let drive = 1.0 + distort * 4.0
+            for i in 0..<n {
+                sig[i] = tanh(sig[i] * drive) / tanh(drive)
+            }
+        }
+
+        // -- Bandwidth reduction: LF and HF cut to simulate comms channel --
+        var hp = BiquadFilter.highpass(cutoff: lfCut, sampleRate: sr)
+        sig = hp.process(sig)
+        var lp = BiquadFilter.lowpass(cutoff: hfCut, sampleRate: sr)
+        sig = lp.process(sig)
+
+        normalize(&sig)
 
         return sig
     }
