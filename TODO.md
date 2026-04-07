@@ -65,6 +65,7 @@
 - [ ] Focus management -- proper keyboard navigation through grid and editor
 - [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
 - [ ] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content
+- [ ] Custom per-track colors -- user-selectable accent color per lane
 
 ## v1.0 -- Platform
 
