@@ -249,6 +249,9 @@ struct SoundEditor: View {
         if key.contains("decay") || key.contains("time") {
             return 2.0
         }
+        if key.contains("pitch") || key.contains("freq") {
+            return 2.0
+        }
         return 1.0
     }
 }
