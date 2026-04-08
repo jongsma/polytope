@@ -8,17 +8,17 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 These engines produce unpitched sounds and do not respond to per-step pitch.
 
-### Kick -- Membrane Waveguide
+### Kick -- Pitch Sweep Drum
 
-**Technique:** Pitch-dropping sine wave + Karplus-Strong membrane texture + transient click + sub oscillator. FM modulator adds analog warmth.
+**Technique:** Pitch-dropping sine wave with sub oscillator, Karplus-Strong membrane texture, and transient click. Pre-saturation asymmetric waveshaping for analog character.
 
 **Signal chain:**
-1. Sine oscillator with exponential pitch sweep (body_freq -> body_freq * pitch_drop)
+1. Sine oscillator with exponential pitch sweep (body_freq * pitch_drop -> body_freq)
 2. Short Karplus-Strong burst for membrane texture
 3. High-frequency click transient (bandpass filtered noise)
 4. Sub-bass sine oscillator
-5. Asymmetric saturation + drive
-6. High-pass filter to remove DC offset
+5. Pre-saturation asymmetric waveshaping + tanh saturation
+6. High-pass filter
 
 **Parameters (12):**
 | Parameter | Range | Default | Description |
@@ -26,7 +26,7 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | body_freq | 30-120 | 52 | Fundamental frequency |
 | pitch_drop | 1-5 | 3.8 | Pitch sweep multiplier |
 | pitch_time | 0.01-0.15 | 0.038 | Sweep duration (seconds) |
-| body_decay | 0.1-1.2 | 0.32 | Body envelope decay |
+| body_decay | 0.05-0.5 | 0.32 | Body envelope decay |
 | click_tone | 800-6000 | 2800 | Click center frequency |
 | click_decay | 0.002-0.02 | 0.006 | Click envelope decay |
 | click_level | 0-1 | 0.55 | Click mix level |
@@ -34,59 +34,61 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | drive | 0.5-11 | 2.2 | Saturation drive. This one goes to eleven. |
 | asym | 0-1 | 0.4 | Asymmetric waveshaping (pre-saturation bias) |
 | tone_fold | 0-1 | 0.0 | Wave-folding amount |
-| hp_freq | 10-80 | 20 | High-pass filter cutoff |
+| hp_freq | 10-80 | 28 | High-pass filter cutoff |
 
 ---
 
-### Snare -- Coupled Membrane Oscillators
+### Snare -- Dual Oscillator Noise
 
-**Technique:** Two phase-coupled sine modes simulate top and bottom drum heads. Pink noise bandpass filter simulates snare wire rattle. Shell body resonance adds low-end thump.
+**Technique:** Two phase-coupled sine modes simulate top and bottom drum heads. Pink noise bandpass filter simulates snare wire rattle with controllable ring. Shell body resonance adds low-end thump.
 
 **Signal chain:**
-1. Two sine oscillators at head_freq and head_freq2, phase-coupled
-2. Shell body mode (low sine burst)
-3. Pink noise -> bandpass filter at wire_tone -> envelope
-4. Mix heads + wire + body
-5. Drive + wave-folding distortion
+1. Two sine oscillators at head_freq and head_freq2, phase-coupled via FM
+2. Head ring control scales decay from tight percussive to sustained tonal
+3. Shell body mode (two-harmonic sine burst at 120/190 Hz)
+4. Pink noise through bandpass at wire_tone with tonal wire ring
+5. Mix heads + wire + body
+6. Drive + wave-folding distortion
 
-**Parameters (10):**
+**Parameters (12):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
 | head_freq | 80-400 | 195 | Top head frequency |
 | head_freq2 | 150-600 | 312 | Bottom head frequency |
 | coupling | 0-0.8 | 0.28 | Phase coupling between heads |
 | head_decay | 0.01-0.2 | 0.048 | Head envelope decay |
+| head_ring | 0-1 | 0.5 | Head tonal ring (0=tight, 1=full ring) |
 | wire_decay | 0.04-0.5 | 0.14 | Wire noise decay |
 | wire_mix | 0.1-0.9 | 0.58 | Wire level in mix |
 | wire_tone | 2000-12000 | 5800 | Wire bandpass center |
-| body_mode | 0-0.5 | 0.15 | Shell body level |
+| wire_ring | 0-1 | 0.5 | Wire tonal ring (0=noise, 1=pitched) |
+| body_mode | 0-1 | 0.15 | Shell body level |
 | drive | 0.5-5 | 1.6 | Saturation drive |
 | fold_amt | 0-0.8 | 0.2 | Wave-folding amount |
 
 ---
 
-### HiHat / Open Hat -- Inharmonic Plate Resonator
+### HiHat / Open Hat -- Metallic Partials
 
-**Technique:** Inharmonic partial series based on Bessel function zero-crossing ratios (simulating circular plate vibration modes). Mixed with pink noise carrier. HiHat and OpenHat use the same engine -- only decay differs.
+**Technique:** Inharmonic partial series based on Bessel function zero-crossing ratios (simulating circular plate vibration modes). Mixed with pink noise carrier.
 
 **Signal chain:**
 1. N sine partials at inharmonic frequency ratios from base_freq
 2. Each partial has independent decay envelope
-3. Pink noise -> bandpass filter (noise_color controls bandwidth)
+3. Pink noise carrier (noise_color controls brightness)
 4. Plate mode resonance (optional)
 5. Drive distortion
-6. Exponential amplitude envelope (short for hihat, long for openhat)
 
-**Parameters (7, shared by both):**
-| Parameter | Range (hihat) | Range (openhat) | Default | Description |
-|-----------|---------------|-----------------|---------|-------------|
-| decay | 0.008-0.18 | 0.05-1.2 | 0.038/0.25 | Amplitude envelope |
-| base_freq | 1500-8000 | 1500-8000 | 7000 | Fundamental frequency |
-| n_partials | 3-10 | 3-10 | 5 | Number of partials |
-| inharmonicity | 0-0.8 | 0-0.8 | 0.55 | Partial spacing randomness |
-| plate_mode | 0-1 | 0-1 | 0.08 | Plate resonance amount |
-| noise_color | 0-1 | 0-1 | 0.72 | Pink noise brightness |
-| drive | 0.5-4 | 0.5-4 | 1.6 | Saturation drive |
+**Parameters (7):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| decay | 0.008-1.2 | 0.038 | Amplitude envelope decay |
+| base_freq | 1500-8000 | 7000 | Fundamental frequency |
+| n_partials | 3-10 | 5 | Number of partials |
+| inharmonicity | 0-0.8 | 0.55 | Partial spacing randomness |
+| plate_mode | 0-1 | 0.08 | Plate resonance amount |
+| noise_color | 0-1 | 0.72 | Pink noise brightness |
+| drive | 0.5-4 | 1.6 | Saturation drive |
 
 ---
 
@@ -95,26 +97,55 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 **Technique:** Four distinct synthesis stages model the anatomy of a hand clap: initial smack transient, staggered body hits (808-style multi-hit texture), tonal color, and airy room tail. Defaults to a punchy 808 clap; body_spread dials from tight electronic to loose acoustic.
 
 **Signal chain:**
-1. Smack: white noise burst, bandpass at 1.5 kHz, ~2ms decay
-2. Body: N staggered noise layers (pink+white), bandpass ~1 kHz, spread over body_spread ms
-3. Tone: pink noise through narrow resonant bandpass at tone_freq
-4. Air: highpassed white noise tail (2 kHz cutoff) with long decay
+1. Smack: white noise burst + click sine, bandpass at 2 kHz, ~5ms
+2. Body: N staggered noise layers (pink+white), bandpass 600-1560 Hz per layer, spread over body_spread ms
+3. Tone: pink noise through double-filtered resonant bandpass at tone_freq
+4. Air: coloured noise (pink/white blend) + resonant ring at 3.2 kHz, crossfade onset
 5. Wave fold + asymmetric saturation + highpass at 120 Hz
 
-**Parameters (11):**
+**Parameters (13):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
 | smack_level | 0-1 | 0.8 | Initial transient crack level |
 | body_layers | 3-8 | 4 | Number of staggered hits |
-| body_spread | 1-25 | 8 | Time spread between layers (ms) |
+| body_spread | 1-80 | 8 | Time spread between layers (ms) |
 | body_level | 0-1 | 0.7 | Body hits level |
 | tone_freq | 800-3000 | 1200 | Tonal color frequency |
 | tone_decay | 0.01-0.12 | 0.04 | Tone decay time |
 | tone_level | 0-1 | 0.5 | Tonal color level |
-| air_decay | 0.03-0.25 | 0.09 | Room tail decay |
+| air_start | 5-80 | 30 | Air tail onset (ms) |
+| air_decay | 0.03-0.35 | 0.09 | Room tail decay |
+| air_color | 0-1 | 0.6 | Noise color (0=dark pink, 1=bright white) |
 | air_level | 0-1 | 0.3 | Room tail level |
 | drive | 0.5-4 | 2.0 | Saturation drive |
 | fold_amt | 0-0.8 | 0.1 | Wave-folding amount |
+
+---
+
+### Quindar -- Apollo Comm Tone
+
+**Technique:** Pure sine wave burst with bandwidth reduction, coloured noise, mains hum, and vintage transistor distortion. Recreates NASA ground-to-capsule communication tones. Inspired by the AJH Synth Lunar Module.
+
+**Signal chain:**
+1. Sine oscillator at tone_freq with linear attack/release ramp
+2. Coloured noise (pink/white blend) while tone is active
+3. Mains hum bleed (50/60 Hz)
+4. Vintage transistor distortion (tanh waveshaping)
+5. Bandwidth reduction: highpass (LF cut) + lowpass (HF cut)
+
+**Parameters (10):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| tone_freq | 2475-2525 | 2525 | Tone frequency (2525=intro, 2475=outro) |
+| tone_duration | 0.05-0.5 | 0.25 | Tone length in seconds |
+| tone_level | 0-1 | 0.35 | Tone output level |
+| noise_level | 0-0.6 | 0.15 | Noise addition amount |
+| noise_color | 0-1 | 0.4 | Noise character (0=dark pink, 1=bright white) |
+| bw_lf_cut | 100-1000 | 300 | Bandwidth LF cutoff (highpass) |
+| bw_hf_cut | 1500-8000 | 3400 | Bandwidth HF cutoff (lowpass) |
+| distort | 0-1 | 0.1 | Vintage transistor distortion |
+| hum_level | 0-0.3 | 0.05 | Mains hum bleed level |
+| hum_freq | 50-60 | 60 | Mains frequency (50=EU, 60=US) |
 
 ---
 
@@ -122,13 +153,13 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 
 These engines respond to per-step pitch via `note_hz`. On the bass track, each step plays the note set in the pitch editor. They can be used on any track.
 
-### Bass -- Adaptive Karplus-Strong
+### KarplusStrong -- Plucked String
 
-**Technique:** Karplus-Strong waveguide for notes above 80 Hz, switching to additive synthesis for sub-bass frequencies. Pitch bend on attack. Sub oscillator adds fundamental weight.
+**Technique:** Karplus-Strong delay line for notes above 80 Hz, switching to additive synthesis for sub-bass frequencies. Pitch bend on attack. Sub oscillator adds fundamental weight.
 
 **Signal chain:**
 1. Karplus-Strong string (IIR feedback loop with brightness filter)
-   - Below 80 Hz: switches to additive synthesis (faster, avoids long delay lines)
+   - Below 80 Hz: switches to additive synthesis (avoids long delay lines)
 2. Pitch bend on attack (exponential sweep over bend_time)
 3. Sub-bass sine oscillator
 4. Harmonic partials (odd harmonics)
@@ -155,7 +186,7 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 
 ### Modal -- Struck Object Resonance
 
-**Technique:** Additive synthesis with tunable sinusoidal modes. A noise burst strike excites a bank of decaying sine oscillators whose frequencies follow a controllable harmonic/inharmonic series. Produces bells, woodblocks, metallic percussion, and pitched tones depending on parameters.
+**Technique:** Additive synthesis with tunable sinusoidal modes. A noise burst strike excites a bank of decaying sine oscillators whose frequencies follow a controllable harmonic/inharmonic series. Produces bells, woodblocks, metallic percussion, and pitched tones.
 
 **Signal chain:**
 1. Strike: white noise burst bandpass filtered at strike_freq
@@ -166,8 +197,8 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 **Parameters (10):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| strike_freq | 200-8000 | 440 | Strike noise center frequency |
-| strike_decay | 0.002-0.03 | 0.008 | Strike envelope decay |
+| strike_freq | 100-12000 | 440 | Strike noise center frequency |
+| strike_decay | 0.001-0.2 | 0.008 | Strike envelope decay |
 | strike_level | 0-1 | 0.7 | Strike mix level |
 | body_freq | 40-2000 | 220 | Fundamental frequency |
 | body_decay | 0.03-1.0 | 0.15 | Body resonance decay |
@@ -175,51 +206,101 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | body_spread | 1.0-3.0 | 1.4 | Frequency spread exponent (1=harmonic, >1=metallic) |
 | body_inharm | 0-0.1 | 0.02 | Inharmonicity factor |
 | drive | 0.5-11 | 1.5 | Saturation drive |
-| hp_freq | 20-200 | 40 | Highpass cutoff |
+| hp_freq | 20-800 | 40 | Highpass cutoff |
 
 ---
 
-### Quindar -- Apollo Comm Tone
+### FM2Op -- 2-Operator FM Synthesis
 
-**Technique:** Pure sine wave burst with sharp linear attack/release. Recreates the iconic NASA ground-to-capsule communication tones from the Apollo program. The 2525 Hz "intro" tone marked the start of transmission, the 2475 Hz "outro" tone marked the end.
+**Technique:** Classic Yamaha-style FM with 4 routing algorithms and TX81Z waveform subset. Two operators with independent frequency ratios, waveforms, and envelopes. Self-feedback on Op2 for richer harmonics.
 
-**Signal chain:**
-1. Sine oscillator at tone_freq
-2. Linear attack ramp (tone_attack duration)
-3. Linear release ramp (same duration, at end of tone)
+**Algorithms:**
+| # | Routing | Description |
+|---|---------|-------------|
+| 1 | Op2 -> Op1 | Serial FM -- classic modulator/carrier |
+| 2 | Op2(fb) -> Op1 | Serial + Op2 self-feedback |
+| 3 | Op1 + Op2 | Parallel -- additive |
+| 4 | Op1 + Op2(fb) | Parallel + Op2 feedback |
 
-**Parameters (3):**
+**Waveforms (per operator):**
+| # | Waveform | Character |
+|---|----------|-----------|
+| 0 | Sine | Pure, clean FM |
+| 1 | Half sine | Brighter, odd harmonics |
+| 2 | Abs sine | Octave up, even harmonics |
+| 3 | Squared sine | Softer, mellower |
+
+**Parameters (14):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| tone_freq | 2475-2525 | 2525 | Tone frequency (2525=intro, 2475=outro) |
-| tone_duration | 0.05-0.5 | 0.25 | Tone length in seconds |
-| tone_attack | 0.001-0.01 | 0.002 | Attack/release ramp time |
+| fm_algo | 1-4 | 1 | Algorithm number |
+| fm_pitch | 40-2000 | 220 | Base pitch in Hz |
+| fm_attack | 0.001-0.05 | 0.003 | Attack ramp time |
+| fm_drive | 0.5-11 | 1.5 | Output saturation drive |
+| fm_hp | 20-400 | 30 | Highpass filter cutoff |
+| op1_freq | 0.5-16 | 1.0 | Op1 frequency ratio |
+| op1_wave | 0-3 | 0 | Op1 waveform |
+| op1_level | 0-1 | 1.0 | Op1 output level |
+| op1_decay | 0.01-2 | 0.3 | Op1 amplitude decay |
+| op2_freq | 0.5-16 | 2.0 | Op2 frequency ratio |
+| op2_wave | 0-3 | 0 | Op2 waveform |
+| op2_level | 0-1 | 0.8 | Op2 output / mod depth |
+| op2_decay | 0.01-2 | 0.2 | Op2 amplitude decay |
+| op2_feedback | 0-1 | 0 | Op2 self-feedback |
+
+---
+
+### Waveguide -- Bidirectional Delay Line
+
+**Technique:** Two coupled delay lines (forward/backward) forming a resonant loop with scattering junctions. Configurable exciter, junction filtering, and nonlinear feedback produce sounds from plucked strings to blown pipes to distorted feedback textures.
+
+**Signal chain:**
+1. Exciter injected into forward delay line at configurable position
+2. Forward line -> Junction B (single-pole lowpass + damping)
+3. Backward line -> Junction A (scattering + tanh nonlinearity)
+4. Re-inject into forward line (loop)
+5. Body resonance bandpass at pitch + wet/dry mix
+6. Saturation + highpass
+
+**Exciter types:**
+| # | Type | Character |
+|---|------|-----------|
+| 0 | Noise Burst | Plucked/struck, broadband |
+| 1 | Impulse | Sharp click, metallic |
+| 2 | Filtered Noise | Breathy, blown, pipe-like |
+| 3 | Sine Burst | Tonal strike, bell-like |
+
+**Parameters (13):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| wg_pitch | 20-4000 | 220 | Base pitch in Hz |
+| wg_excite | 0-3 | 0 | Exciter type |
+| wg_attack | 0.0005-0.1 | 0.005 | Exciter duration |
+| wg_brightness | 0.05-1 | 0.7 | Junction B lowpass (1=bright) |
+| wg_damping | 0.8-0.9999 | 0.98 | Loop feedback / sustain |
+| wg_scatter | 0-1 | 0.1 | Junction A scattering |
+| wg_nonlin | 0-1 | 0 | Feedback nonlinearity |
+| wg_detune | 0-0.1 | 0 | Forward/backward length asymmetry |
+| wg_position | 0.01-0.99 | 0.5 | Exciter injection point |
+| wg_body | 0-1 | 0.2 | Body resonance mix |
+| wg_drive | 0.5-11 | 1.5 | Output saturation |
+| wg_hp | 10-800 | 30 | Highpass cutoff |
+| wg_mix | 0-1 | 0.8 | Wet/dry mix |
 
 ---
 
 ## Shared DSP Primitives
 
-| Function | What it does | scipy dependency? |
-|----------|-------------|-------------------|
-| `_lp(sig, cutoff, order)` | Butterworth lowpass filter | Yes (butter, sosfilt) |
-| `_hp(sig, cutoff, order)` | Butterworth highpass filter | Yes (butter, sosfilt) |
-| `_bp(sig, lo, hi, order)` | Butterworth bandpass filter | Yes (butter, sosfilt) |
-| `_pink(n)` | Pink noise generator (Paul Kellet IIR) | No |
-| `_env_exp(n, decay)` | Exponential decay envelope | No |
-| `_asymm(sig, drive, asym)` | Asymmetric saturation | No |
-| `_fold(sig, drive)` | Soft wave-folding distortion | No |
-| `_ks_fast(freq, n, fb, bright)` | Karplus-Strong string synthesis | No (uses scipy.signal.lfilter) |
-| `_norm(sig)` | Normalize to +/-1 | No |
+All DSP is implemented in native Swift in the `DSP/` directory.
 
-### Porting Strategy Notes
-
-**Easy to port (no scipy):** pink noise, envelopes, saturation, wave-folding, normalization. These are simple math operations that map directly to Swift.
-
-**Medium (scipy.signal.lfilter):** Karplus-Strong uses lfilter for IIR feedback. This can be reimplemented as a simple delay line with a one-pole lowpass.
-
-**Hardest (scipy.signal.butter + sosfilt):** Butterworth filter design requires computing filter coefficients from cutoff frequency and order, then applying them as cascaded second-order sections. Options:
-1. Use `vDSP.Biquad` from Accelerate framework (Apple's built-in DSP)
-2. Hand-roll biquad coefficient calculation (well-documented formulas)
-3. Use Audio Unit EQ nodes in AVAudioEngine
-
-**Recommendation:** Start with `vDSP.Biquad` for filters and simple array math for everything else. Avoid pulling in external DSP libraries -- Accelerate has everything needed.
+| Function | File | Description |
+|----------|------|-------------|
+| `BiquadFilter.lowpass/highpass/bandpass` | DSPFilters.swift | Biquad IIR filters with configurable cutoff/Q |
+| `expDecayEnvelope` | DSPEnvelope.swift | Exponential decay envelope |
+| `whiteNoise` / `pinkNoise` | DSPNoise.swift | Noise generators (Paul Kellet IIR for pink) |
+| `asymmetricSaturation` | DSPSaturation.swift | Asymmetric tanh waveshaping |
+| `waveFold` | DSPSaturation.swift | Soft wave-folding distortion |
+| `softClip` | DSPSaturation.swift | Tanh soft clipper |
+| `karplusStrong` | DSPKarplus.swift | KS delay line synthesis |
+| `normalize` | DSPUtils.swift | Normalize to peak +/-1 |
+| `addInPlace` | DSPUtils.swift | Mix buffer into target at offset |
