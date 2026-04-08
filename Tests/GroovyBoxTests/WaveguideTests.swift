@@ -17,7 +17,7 @@ struct WaveguideTests {
         let keys = Set(engine.defaultParams.keys)
         #expect(keys.contains("wg_pitch"))
         #expect(keys.contains("wg_excite"))
-        #expect(keys.contains("wg_attack"))
+        #expect(keys.contains("wg_excite_time"))
         #expect(keys.contains("wg_brightness"))
         #expect(keys.contains("wg_damping"))
         #expect(keys.contains("wg_scatter"))
