@@ -14,7 +14,7 @@
   - [x] FM 2-operator -- classic DX-style, 4 algorithms, TX81Z waveforms
   - [ ] Phase Distortion -- Casio CZ-style
   - [ ] Pulsar -- periodic burst synthesis (Curtis Roads)
-  - [ ] VOSIM -- vocal formant pulses
+  - [x] VOSIM -- vocal formant pulses
   - [ ] Stochastic -- probability distribution synthesis (Xenakis-inspired)
   - [ ] Scanned -- mass-spring network
   - [ ] FM 4-operator -- extend 2-op with serial/parallel algorithms
