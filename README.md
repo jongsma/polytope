@@ -1,4 +1,4 @@
-# groovy.swift -- Drum Machine & Synthesizer
+# groovy.swift - Drum Machine & Synthesizer
 
 **groovy.swift** is a native macOS drum machine and synthesizer built with SwiftUI.
 Every sound is synthesized from scratch -- no samples, no loops, no external dependencies.
@@ -179,7 +179,7 @@ Shuttle missions before being phased out, then made a comeback when SpaceX
 re-introduced them for Dragon Crew Capsule communications and NASA adopted
 them again for the Orion capsule on Artemis missions. Our QuindarTone engine
 recreates them -- not because a drum machine needs comm tones, but because
-some sounds are too iconic not to synthesize.
+some sounds are too iconic not to synthesize. If you know who to call, you might find it.
 
 ---
 
