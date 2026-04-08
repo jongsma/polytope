@@ -8,7 +8,7 @@
 - [x] DualOscNoise wire_tone fix -- tighter bandpass, longer ring decay
 - [x] PitchSweepDrum asym fix -- pre-saturation waveshaping bias
 - [x] LayeredTransient (clap) rework -- four-stage signal chain (smack/body/tone/air)
-- [ ] Waveguide engine -- true bidirectional delay line with scattering junctions
+- [x] Waveguide engine -- bidirectional delay line with scattering junctions
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [x] Modal -- struck object resonance (lowest complexity, good for percussion)
   - [x] FM 2-operator -- classic DX-style, 4 algorithms, TX81Z waveforms
