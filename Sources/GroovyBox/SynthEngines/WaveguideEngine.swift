@@ -90,11 +90,13 @@ struct WaveguideEngine: SynthEngine {
             let kept = bwdOut * (1 - scatter)
             var feedback = kept
             if nonlin > 0.001 {
-                // Very gentle: most of the range is subtle warmth, only the last bit gets aggressive
-                let nlDrive = 1 + nonlin * nonlin * nonlin * 2
-                feedback = tanh(feedback * nlDrive)
-                feedback *= 1.0 / max(1.0, nlDrive * 0.4)
+                // Wet/dry blend: clean signal mixed with shaped signal
+                // prevents the compounding distortion of full feedback nonlinearity
+                let shaped = tanh(feedback * 2)
+                feedback = feedback * (1 - nonlin) + shaped * nonlin
             }
+            // Limiter in the loop -- prevents runaway amplitude
+            feedback = max(-0.95, min(0.95, feedback))
             fwdLine[fwdIdx] = feedback
 
             // Output
