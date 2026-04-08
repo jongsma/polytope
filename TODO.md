@@ -48,6 +48,7 @@
 - [ ] Revisit pre-rendered sample approach (now that SynthEngine protocol exists)
 - [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
+- [ ] Modulation system -- LFOs, Sample & Hold, envelope followers to modulate synth params (especially waveguide!)
 - [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
 
 ## v0.6 -- Apple HIG Native UI
