@@ -28,10 +28,16 @@ func karplusStrong(
     var readPos = 0
     var prev: Float = 0
 
+    // Biquad lowpass in the loop -- proper frequency-dependent damping
+    let lpCutoff = brightness * sr * 0.45  // brightness 1.0 = wide open, 0.3 = dark
+    var loopFilter = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr, q: 0.5)
+
     for i in 0..<maxRender {
         let current = delayLine[readPos]
-        let filtered = brightness * current + (1 - brightness) * prev
-        prev = filtered
+        // Single-pole averaging + biquad for smoother roll-off
+        let averaged = brightness * current + (1 - brightness) * prev
+        prev = averaged
+        let filtered = loopFilter.processSample(averaged)
         output[i] = current
         delayLine[readPos] = filtered * feedback
         readPos = (readPos + 1) % delay
