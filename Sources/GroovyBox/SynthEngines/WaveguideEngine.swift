@@ -89,7 +89,9 @@ struct WaveguideEngine: SynthEngine {
             let bwdOut = bwdLine[(bwdIdx + bwdLen - 1) % bwdLen]
 
             // Junction A: scatter + nonlinearity, re-inject into forward line
-            let kept = bwdOut * (1 - scatter)
+            // Cubic curve: most of the knob range is subtle, only the top gets lossy
+            let scatterAmount = scatter * scatter * scatter * 0.3  // max 30% loss per loop
+            let kept = bwdOut * (1 - scatterAmount)
             var feedback = kept
             if nonlin > 0.001 {
                 // Wet/dry blend: mostly clean, just a hint of shaped signal
