@@ -25,8 +25,7 @@ enum SynthEngines {
         KarplusStrongEngine(),
         ModalEngine(),
         FM2OpEngine(),
-        WaveguideEngine(),
-        QuindarTone()
+        WaveguideEngine()
     ]
 
     static let defaultEngines: [String: any SynthEngine] = [

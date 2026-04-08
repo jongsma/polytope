@@ -360,6 +360,15 @@ final class PatternView: @unchecked Sendable {
         guard let idx = pending.trackIndex(for: track) else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         pending.tracks[idx].displayName = trimmed.isEmpty ? nil : trimmed
+
+        // Easter egg: naming a track CAPCOM activates the Quindar tone engine
+        if trimmed.uppercased() == "CAPCOM" {
+            let quindar = QuindarTone()
+            pending.tracks[idx].engine = quindar
+            params[track] = quindar.defaultParams
+            paramRanges[track] = quindar.paramRanges
+            needsSwap = true
+        }
     }
 
     func displayName(for track: String) -> String {
