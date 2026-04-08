@@ -90,11 +90,10 @@ struct WaveguideEngine: SynthEngine {
             let kept = bwdOut * (1 - scatter)
             var feedback = kept
             if nonlin > 0.001 {
-                // Gentle curve: nonlin 0-0.3 is subtle, 0.3-0.7 is warm, 0.7-1.0 is aggressive
-                let nlDrive = 1 + nonlin * nonlin * 3
+                // Very gentle: most of the range is subtle warmth, only the last bit gets aggressive
+                let nlDrive = 1 + nonlin * nonlin * nonlin * 2
                 feedback = tanh(feedback * nlDrive)
-                // Compensate gain to prevent runaway feedback
-                feedback *= 1.0 / max(1.0, nlDrive * 0.5)
+                feedback *= 1.0 / max(1.0, nlDrive * 0.4)
             }
             fwdLine[fwdIdx] = feedback
 
