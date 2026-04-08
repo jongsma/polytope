@@ -5,14 +5,14 @@ struct WaveguideEngine: SynthEngine {
     let subtitle = "Bidirectional delay"
 
     let defaultParams: [String: Double] = [
-        "wg_pitch": 220, "wg_excite": 0, "wg_attack": 0.005,
+        "wg_pitch": 220, "wg_excite": 0, "wg_excite_time": 0.005,
         "wg_brightness": 0.7, "wg_damping": 0.98, "wg_scatter": 0.1,
         "wg_nonlin": 0, "wg_detune": 0, "wg_position": 0.5,
         "wg_body": 0.2, "wg_drive": 1.5, "wg_hp": 30, "wg_mix": 0.8
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "wg_pitch": 20...4000, "wg_excite": 0...3, "wg_attack": 0.0005...0.1,
+        "wg_pitch": 20...4000, "wg_excite": 0...3, "wg_excite_time": 0.0005...0.1,
         "wg_brightness": 0.05...1, "wg_damping": 0.8...0.9999, "wg_scatter": 0...1,
         "wg_nonlin": 0...1, "wg_detune": 0...0.1, "wg_position": 0.01...0.99,
         "wg_body": 0...1, "wg_drive": 0.5...11, "wg_hp": 10...800, "wg_mix": 0...1
@@ -28,7 +28,7 @@ struct WaveguideEngine: SynthEngine {
 
         let pitch = Float(params["note_hz"] ?? params["wg_pitch"] ?? 220)
         let exciteType = max(0, min(3, Int(params["wg_excite"] ?? 0)))
-        let attack = Float(max(params["wg_attack"] ?? 0.005, 0.0001))
+        let attack = Float(max(params["wg_excite_time"] ?? 0.005, 0.0001))
         let brightness = Float(params["wg_brightness"] ?? 0.7)
         let damping = Float(params["wg_damping"] ?? 0.98)
         let scatter = Float(params["wg_scatter"] ?? 0.1)
