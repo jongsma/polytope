@@ -25,6 +25,7 @@ enum SynthEngines {
         KarplusStrongEngine(),
         ModalEngine(),
         FM2OpEngine(),
+        WaveguideEngine(),
         QuindarTone()
     ]
 
