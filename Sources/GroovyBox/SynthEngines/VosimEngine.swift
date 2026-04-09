@@ -8,14 +8,14 @@ struct VosimEngine: SynthEngine {
         "vo_pitch": 120, "vo_formant1": 800, "vo_formant2": 1200,
         "vo_f2_level": 0.4, "vo_pulses": 4, "vo_pulse_decay": 0.7,
         "vo_brightness": 0.5, "vo_body_decay": 0.25, "vo_noise": 0.05,
-        "vo_drive": 1.5, "vo_hp": 40, "vo_mix": 0.9
+        "vo_drive": 1.5, "vo_hp": 40, "vo_density": 0.9
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "vo_pitch": 20...1000, "vo_formant1": 200...5000, "vo_formant2": 150...8000,
         "vo_f2_level": 0...1, "vo_pulses": 1...16, "vo_pulse_decay": 0.1...1,
         "vo_brightness": 0...1, "vo_body_decay": 0.05...1, "vo_noise": 0...0.5,
-        "vo_drive": 0.5...11, "vo_hp": 20...400, "vo_mix": 0...1
+        "vo_drive": 0.5...11, "vo_hp": 20...400, "vo_density": 0...1
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
@@ -33,7 +33,7 @@ struct VosimEngine: SynthEngine {
         let noiseMix = Float(params["vo_noise"] ?? 0.05)
         let drive = Float(params["vo_drive"] ?? 1.5)
         let hpFreq = Float(params["vo_hp"] ?? 40)
-        let silenceMix = Float(params["vo_mix"] ?? 0.9)
+        let silenceMix = Float(params["vo_density"] ?? 0.9)
 
         let pitchPeriod = Int(sr / max(pitch, 20))
         let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
