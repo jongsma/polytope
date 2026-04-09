@@ -85,7 +85,7 @@ struct VosimEngine: SynthEngine {
                 let gapStart = sampleIdx + burstLen
                 let gapEnd = sampleIdx + pitchPeriod
                 let fillLevel = (1 - silenceMix) * 0.3
-                for g in gapStart..<gapEnd where g < n {
+                for g in gapStart..<max(gapStart, gapEnd) where g < n {
                     let t = Float(g - gapStart) / sr
                     sig[g] += sin(2 * Float.pi * formant1 * t) * fillLevel * bodyEnv[g]
                 }
