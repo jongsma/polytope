@@ -13,7 +13,7 @@
   - [x] Modal -- struck object resonance (lowest complexity, good for percussion)
   - [x] FM 2-operator -- classic DX-style, 4 algorithms, TX81Z waveforms
   - [ ] Phase Distortion -- Casio CZ-style
-  - [ ] Pulsar -- periodic burst synthesis (Curtis Roads)
+  - [x] Pulsar -- periodic burst synthesis (Curtis Roads)
   - [x] VOSIM -- vocal formant pulses
   - [ ] Stochastic -- probability distribution synthesis (Xenakis-inspired)
   - [ ] Scanned -- mass-spring network
