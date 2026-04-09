@@ -13,7 +13,7 @@ struct VosimEngine: SynthEngine {
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "vo_pitch": 20...1000, "vo_formant1": 200...5000, "vo_formant2": 150...8000,
-        "vo_f2_level": 0...1, "vo_pulses": 1...8, "vo_pulse_decay": 0.3...1,
+        "vo_f2_level": 0...1, "vo_pulses": 1...16, "vo_pulse_decay": 0.1...1,
         "vo_brightness": 0...1, "vo_body_decay": 0.05...1, "vo_noise": 0...0.5,
         "vo_drive": 0.5...11, "vo_hp": 20...400, "vo_mix": 0...1
     ]
@@ -26,7 +26,7 @@ struct VosimEngine: SynthEngine {
         let formant1 = Float(params["vo_formant1"] ?? 800)
         let formant2 = Float(params["vo_formant2"] ?? 1200)
         let f2Level = Float(params["vo_f2_level"] ?? 0.4)
-        let numPulses = max(1, min(8, Int(params["vo_pulses"] ?? 4)))
+        let numPulses = max(1, min(16, Int(params["vo_pulses"] ?? 4)))
         let pulseDecay = Float(params["vo_pulse_decay"] ?? 0.7)
         let brightness = Float(params["vo_brightness"] ?? 0.5)
         let bodyDecay = Float(max(params["vo_body_decay"] ?? 0.25, 0.0001))
@@ -48,14 +48,17 @@ struct VosimEngine: SynthEngine {
                 let level: Float = formantPass == 0 ? 1.0 : f2Level
                 if level < 0.001 { continue }
 
-                // Full cycle duration for the formant -- each pulse is one complete sin^2 cycle
-                let pulseSamples = max(1, Int(sr / formant))
+                // Pulse duration based on formant, but total burst clamped to pitch period
+                let basePulseSamples = max(1, Int(sr / formant))
+                // If all pulses would exceed pitch period, shrink each pulse to fit
+                let maxBurst = pitchPeriod
+                let pulseSamples = min(basePulseSamples, max(1, maxBurst / max(numPulses, 1)))
 
                 var pulseOffset = 0
                 for p in 0..<numPulses {
-                    // Decay: first pulse is loudest, each subsequent pulse quieter
-                    // Use pow with wider range so the difference is dramatic
-                    let decayFactor = pow(pulseDecay, Float(p) * 1.5)
+                    if pulseOffset + pulseSamples > maxBurst { break }
+
+                    let decayFactor = pow(pulseDecay, Float(p) * 2.0)
                     let pulseAmp = decayFactor * level
 
                     for s in 0..<pulseSamples {
@@ -88,7 +91,8 @@ struct VosimEngine: SynthEngine {
             // At mix=1: silence between bursts (classic VOSIM)
             // At mix=0: fill gap with low-level continuation of the formant
             if silenceMix < 0.99 {
-                let burstLen = Int(sr / formant1) * numPulses
+                let bps = min(Int(sr / formant1), max(1, pitchPeriod / max(numPulses, 1)))
+                let burstLen = bps * numPulses
                 let gapStart = sampleIdx + burstLen
                 let gapEnd = sampleIdx + pitchPeriod
                 let fillLevel = (1 - silenceMix) * 0.3
