@@ -48,12 +48,18 @@ struct VosimEngine: SynthEngine {
                 let level: Float = formantPass == 0 ? 1.0 : f2Level
                 if level < 0.001 { continue }
 
-                let pulseSamples = max(1, Int(sr / (formant * 2)))  // half-cycle duration
+                // Full cycle duration for the formant -- each pulse is one complete sin^2 cycle
+                let pulseSamples = max(1, Int(sr / formant))
 
+                var pulseOffset = 0
                 for p in 0..<numPulses {
-                    let pulseAmp = pow(pulseDecay, Float(p)) * level
+                    // Decay: first pulse is loudest, each subsequent pulse quieter
+                    // Use pow with wider range so the difference is dramatic
+                    let decayFactor = pow(pulseDecay, Float(p) * 1.5)
+                    let pulseAmp = decayFactor * level
+
                     for s in 0..<pulseSamples {
-                        let idx = sampleIdx + p * pulseSamples + s
+                        let idx = sampleIdx + pulseOffset + s
                         if idx >= n { break }
 
                         let phase = Float.pi * Float(s) / Float(pulseSamples)
@@ -73,6 +79,7 @@ struct VosimEngine: SynthEngine {
                             sig[idx] += Float.random(in: -1...1) * noiseMix * pulseAmp * bodyEnv[idx]
                         }
                     }
+                    pulseOffset += pulseSamples
                 }
             }
 
@@ -81,7 +88,7 @@ struct VosimEngine: SynthEngine {
             // At mix=1: silence between bursts (classic VOSIM)
             // At mix=0: fill gap with low-level continuation of the formant
             if silenceMix < 0.99 {
-                let burstLen = Int(sr / (formant1 * 2)) * numPulses
+                let burstLen = Int(sr / formant1) * numPulses
                 let gapStart = sampleIdx + burstLen
                 let gapEnd = sampleIdx + pitchPeriod
                 let fillLevel = (1 - silenceMix) * 0.3
