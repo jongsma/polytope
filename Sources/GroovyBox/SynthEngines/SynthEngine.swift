@@ -27,7 +27,8 @@ enum SynthEngines {
         FM2OpEngine(),
         WaveguideEngine(),
         VosimEngine(),
-        PulsarEngine()
+        PulsarEngine(),
+        StochasticEngine()
     ]
 
     static let defaultEngines: [String: any SynthEngine] = [
