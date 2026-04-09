@@ -74,6 +74,7 @@
 
 - [ ] iPad layout adaptation with NavigationSplitView
 - [ ] Binary app distribution
+- [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
 
 ---
 
