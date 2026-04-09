@@ -76,13 +76,21 @@ struct VosimEngine: SynthEngine {
                 }
             }
 
-            // Advance by pitch period
-            // silenceMix controls how much of the period is silence vs continuous
-            // At mix=1: full period (normal VOSIM with silence gap)
-            // At mix=0: burst length only (continuous, no gap)
-            let burstLen = Int(sr / (formant1 * 2)) * numPulses
-            let period = Int(Float(burstLen) + Float(pitchPeriod - burstLen) * silenceMix)
-            sampleIdx += max(period, 1)
+            // Always advance by pitch period to maintain pitch tracking.
+            // silenceMix controls the gap character:
+            // At mix=1: silence between bursts (classic VOSIM)
+            // At mix=0: fill gap with low-level continuation of the formant
+            if silenceMix < 0.99 {
+                let burstLen = Int(sr / (formant1 * 2)) * numPulses
+                let gapStart = sampleIdx + burstLen
+                let gapEnd = sampleIdx + pitchPeriod
+                let fillLevel = (1 - silenceMix) * 0.3
+                for g in gapStart..<gapEnd where g < n {
+                    let t = Float(g - gapStart) / sr
+                    sig[g] += sin(2 * Float.pi * formant1 * t) * fillLevel * bodyEnv[g]
+                }
+            }
+            sampleIdx += max(pitchPeriod, 1)
         }
 
         // Output chain
