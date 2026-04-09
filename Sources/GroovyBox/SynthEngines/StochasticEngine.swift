@@ -140,20 +140,18 @@ struct StochasticEngine: SynthEngine {
             }
         }
 
-        // Wave fold -- multiple passes for extreme mangling
+        // Output chain: saturation first, then fold on top
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
+
+        // Wave fold after saturation -- creates gnarly harmonics on the saturated signal
         if fold > 0.01 {
-            let passes = fold > 0.5 ? 2 : 1
-            for _ in 0..<passes {
-                var folded = sig
-                waveFold(&folded, drive: 1 + fold * 6)
-                for i in 0..<n {
-                    sig[i] = sig[i] * (1 - fold) + folded[i] * fold
-                }
+            var folded = sig
+            waveFold(&folded, drive: 1 + fold * 4)
+            for i in 0..<n {
+                sig[i] = sig[i] * (1 - fold) + folded[i] * fold
             }
         }
 
-        // Output chain
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         sig = hp.process(sig)
         normalize(&sig)
