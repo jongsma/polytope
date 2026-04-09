@@ -140,12 +140,15 @@ struct StochasticEngine: SynthEngine {
             }
         }
 
-        // Wave fold
+        // Wave fold -- multiple passes for extreme mangling
         if fold > 0.01 {
-            var folded = sig
-            waveFold(&folded, drive: 1 + fold * 3)
-            for i in 0..<n {
-                sig[i] = sig[i] * (1 - fold) + folded[i] * fold
+            let passes = fold > 0.5 ? 2 : 1
+            for _ in 0..<passes {
+                var folded = sig
+                waveFold(&folded, drive: 1 + fold * 6)
+                for i in 0..<n {
+                    sig[i] = sig[i] * (1 - fold) + folded[i] * fold
+                }
             }
         }
 
