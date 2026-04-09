@@ -11,7 +11,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 
 - **8 rhythm algorithms** -- Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk Drummer, Fibonacci, Cellular Automaton
 - **Per-voice panning** -- multi-stem generators (Polyrhythm, Phase) pan stems left/right
-- **5 synthesis engines** -- PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong
+- **11 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat
@@ -153,7 +153,7 @@ These engines produce unpitched sounds. They can be assigned to any track.
 | DualOscNoise | Snare wire | Coupled sine modes + bandpass pink noise |
 | MetallicPartials | Cymbal | Inharmonic partials at Bessel ratios + noise |
 | LayeredTransient | Hand clap | Four-stage: smack + body layers + tone + air tail |
-| QuindarTone | Apollo comm tone | Pure sine burst at 2525/2475 Hz |
+| Stochastic | Xenakis probability | 4 distributions, 6 interpolation modes, bit crush, wave fold |
 
 ### Tonal Engines
 
@@ -164,9 +164,11 @@ These engines respond to per-step pitch (`note_hz`). On the bass track, each ste
 | KarplusStrong | Plucked string | KS delay line + sub osc + pitch bend |
 | Modal | Struck resonance | Tunable sinusoidal modes with inharmonicity + strike noise |
 | FM2Op | 2-op FM synth | 4 algorithms, TX81Z waveforms, serial/parallel routing |
+| Waveguide | Bidirectional delay | Coupled delay lines, scattering junctions, tape degradation |
+| VOSIM | Vocal formant | Squared-sine pulse trains, dual formants, vowel synthesis |
+| Pulsar | Periodic burst | Windowed pulsarets, duty cycle, formant mix, masking LFO |
 
 See `SYNTH_ENGINES.md` for full signal chains and parameter tables.
-See `NEW_SYNTH_ENGINES.md` for planned engines (Subtractive, Phase Distortion, etc.).
 
 ### About the Quindar Tone
 
@@ -206,7 +208,12 @@ groovy.swift/
 │   │   ├── LayeredTransient.swift
 │   │   ├── KarplusStrongEngine.swift
 │   │   ├── ModalEngine.swift
-│   │   └── QuindarTone.swift
+│   │   ├── FM2OpEngine.swift
+│   │   ├── WaveguideEngine.swift
+│   │   ├── VosimEngine.swift
+│   │   ├── PulsarEngine.swift
+│   │   ├── StochasticEngine.swift
+│   │   └── QuindarTone.swift            # Easter egg (CAPCOM)
 │   ├── Sequencer/                       # Audio-thread sequencer
 │   │   ├── SequencerEngine.swift        # Public API, AVAudioEngine
 │   │   ├── SequencerCallback.swift      # Lock-free render callback
@@ -241,7 +248,8 @@ groovy.swift/
 │   │   │   ├── GolombControls.swift
 │   │   │   ├── DrunkControls.swift
 │   │   │   ├── FibonacciControls.swift
-│   │   │   └── CellularControls.swift
+│   │   │   ├── CellularControls.swift
+│   │   │   └── ManualControls.swift
 │   │   ├── KnobView.swift
 │   │   ├── SoundEditor.swift
 │   │   ├── MixerPanel.swift
@@ -255,7 +263,14 @@ groovy.swift/
     ├── SequencerEngineTests.swift
     ├── RhythmGeneratorTests.swift
     ├── RotationTests.swift
-    └── PresetTests.swift
+    ├── PresetTests.swift
+    ├── EngineSelectorTests.swift
+    ├── ClapEngineTests.swift
+    ├── FM2OpTests.swift
+    ├── WaveguideTests.swift
+    ├── VosimTests.swift
+    ├── PulsarTests.swift
+    └── StochasticTests.swift
 ```
 
 ---

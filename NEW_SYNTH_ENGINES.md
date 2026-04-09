@@ -1,17 +1,17 @@
-# New Synthesis Engines -- Swift Implementation Spec
+# New Synthesis Engines -- Implementation Reference
 
-Reference document for implementing additional synthesis engines in Swift.
-Companion to `SYNTH_ENGINES.md`. All engines should follow the same interface
-pattern as existing engines: `func render(n: Int, sr: Double, params: [String: Double]) -> [Double]`
+Original design reference for planned synthesis engines. Engines marked with
+[DONE] have been implemented -- see `SYNTH_ENGINES.md` for their current specs.
+Remaining engines are available for implementation.
 
-All existing DSP primitives (`_lp`, `_hp`, `_bp`, `_pink`, `_env_exp`, `_asymm`, `_fold`, `_norm`)
-are assumed available. New primitives are described in the final section.
+All engines conform to the `SynthEngine` protocol:
+`func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]`
 
 ---
 
 ## Engines
 
-### 1. FM -- 2-Operator / 4-Operator Frequency Modulation
+### 1. [DONE] FM -- 2-Operator Frequency Modulation (4-Op planned)
 
 **Technique:** Classic FM synthesis (Chowning/Yamaha DX-style). A modulator oscillator
 drives the frequency of a carrier oscillator. The modulation index controls the richness
@@ -66,7 +66,7 @@ adds two pairs that can be configured in two algorithms: serial (mod chain) or p
 
 ---
 
-### 2. Subtractive -- Classic Analog-Style
+### 2. [REMOVED] Subtractive -- Classic Analog-Style (too conventional)
 
 **Technique:** Traditional subtractive synthesis. A harmonically rich oscillator (sawtooth,
 square, or mixed) is fed through a resonant lowpass filter with its own envelope. A second
@@ -167,7 +167,7 @@ pd_map(p, amount):
 
 ---
 
-### 4. Modal -- Struck Object Resonance
+### 4. [DONE] Modal -- Struck Object Resonance
 
 **Technique:** Models the resonant modes of a physical object (bell, bar, bowl, plate).
 Each mode is a damped sine oscillator at a specific frequency ratio from the fundamental.
@@ -212,7 +212,7 @@ Modal frequencies use real measured ratios from physical acoustics.
 
 ---
 
-### 5. Pulsar -- Periodic Burst Synthesis
+### 5. [DONE] Pulsar -- Periodic Burst Synthesis
 
 **Technique:** Developed by Curtis Roads. Generates a stream of micro-events (pulsars)
 at a controllable rate. Each pulsar is a short burst of a waveform (pulsaret) multiplied
@@ -311,7 +311,7 @@ for i in 0..<n_masses:
 
 ---
 
-### 7. VOSIM -- Vocal Formant Pulse
+### 7. [DONE] VOSIM -- Vocal Formant Pulse
 
 **Technique:** Voice Simulation, developed by Werner Kaegi (1978). Models the vocal
 tract using double-sine pulses. A pulse train at the glottal frequency contains pairs
@@ -366,7 +366,7 @@ where N controls how many sine-squared cycles fit per glottal period.
 
 ---
 
-### 8. Stochastic -- Statistical Waveform Synthesis
+### 8. [DONE] Stochastic -- Statistical Waveform Synthesis
 
 **Technique:** Inspired by Iannis Xenakis. Audio samples are drawn from probability
 distributions rather than deterministic functions. Different distributions produce

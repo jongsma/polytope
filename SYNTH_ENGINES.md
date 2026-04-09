@@ -275,7 +275,7 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 |-----------|-------|---------|-------------|
 | wg_pitch | 20-4000 | 220 | Base pitch in Hz |
 | wg_excite | 0-3 | 0 | Exciter type |
-| wg_attack | 0.0005-0.1 | 0.005 | Exciter duration |
+| wg_excite_time | 0.0005-0.1 | 0.005 | Exciter duration |
 | wg_brightness | 0.05-1 | 0.7 | Junction B lowpass (1=bright) |
 | wg_damping | 0.8-0.9999 | 0.98 | Loop feedback / sustain |
 | wg_scatter | 0-1 | 0.1 | Junction A scattering |
@@ -286,6 +286,124 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | wg_drive | 0.5-11 | 1.5 | Output saturation |
 | wg_hp | 10-800 | 30 | Highpass cutoff |
 | wg_mix | 0-1 | 0.8 | Wet/dry mix |
+
+---
+
+### VOSIM -- Vocal Formant Pulses
+
+**Technique:** Werner Kaegi's Voice Simulation method. A train of squared-sine pulses at a formant frequency repeats at the fundamental pitch rate. The gap between bursts creates the pitch. Two formants allow vowel-like sounds (ah, ee, oo, eh).
+
+**Signal chain:**
+1. Per pitch period: burst of N sin^2 pulses at formant1 frequency
+2. Parallel burst at formant2 frequency (scaled by f2_level)
+3. Pulses decay in amplitude across the burst
+4. Brightness raises pulse shape to a power for sharper harmonics
+5. Gap fill at low density settings
+6. Saturation + highpass
+
+**Parameters (12):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| vo_pitch | 20-1000 | 120 | Fundamental pitch |
+| vo_formant1 | 200-5000 | 800 | First formant frequency |
+| vo_formant2 | 150-8000 | 1200 | Second formant frequency |
+| vo_f2_level | 0-1 | 0.4 | Second formant mix |
+| vo_pulses | 1-16 | 4 | Pulses per burst |
+| vo_pulse_decay | 0.1-1 | 0.7 | Amplitude decay across pulses |
+| vo_brightness | 0-1 | 0.5 | Pulse shaping power |
+| vo_body_decay | 0.05-1 | 0.25 | Overall amplitude decay |
+| vo_noise | 0-0.5 | 0.05 | Breathy noise level |
+| vo_drive | 0.5-11 | 1.5 | Output saturation |
+| vo_hp | 20-400 | 40 | Highpass cutoff |
+| vo_density | 0-1 | 0.9 | Burst/silence ratio |
+
+---
+
+### Pulsar -- Periodic Burst Synthesis
+
+**Technique:** Curtis Roads' Pulsar synthesis. A short windowed waveform (pulsaret) repeats at the fundamental frequency, occupying only a fraction of each period (duty cycle). As duty shrinks, the harmonic spectrum explodes. The pulsaret shape and formant control define the timbre.
+
+**Signal chain:**
+1. Per pitch period: render pulsaret of period * duty samples
+2. Pulsaret = windowed oscillator (sine/gaussian/triangle/square window)
+3. Internal oscillator blends between pitch-locked and formant frequency
+4. Masking LFO modulates duty cycle for timbral tremolo
+5. Brightness lowpass + saturation + highpass
+
+**Pulsaret shapes:**
+| # | Shape | Character |
+|---|-------|-----------|
+| 0 | Windowed Sine | Smooth, vocal-like |
+| 1 | Gaussian | Soft, round |
+| 2 | Triangle | Brighter, edgy |
+| 3 | Square | Harsh, maximum harmonics |
+
+**Parameters (13):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| pu_pitch | 20-2000 | 150 | Fundamental frequency |
+| pu_duty | 0.05-1 | 0.4 | Duty cycle |
+| pu_shape | 0-3 | 0 | Pulsaret window shape |
+| pu_formant | 200-8000 | 1000 | Internal oscillator frequency |
+| pu_formant_mix | 0-1 | 0.5 | Pitch-locked vs formant blend |
+| pu_masking | 0-1 | 0 | Duty cycle LFO modulation depth |
+| pu_mask_rate | 0.5-20 | 3 | Masking LFO rate (Hz) |
+| pu_body_decay | 0.05-1 | 0.3 | Overall amplitude decay |
+| pu_brightness | 0-1 | 0.6 | Post-filter brightness |
+| pu_noise | 0-0.5 | 0.03 | Noise in pulsaret |
+| pu_drive | 0.5-11 | 1.5 | Output saturation |
+| pu_hp | 20-400 | 30 | Highpass cutoff |
+| pu_width | 0.5-2 | 1.0 | Pulsaret window width multiplier |
+
+---
+
+## Percussion Engines (continued)
+
+### Stochastic -- Xenakis Probability Synthesis
+
+**Technique:** Iannis Xenakis-inspired synthesis where each sample is drawn from a probability distribution. Control points are generated at a configurable density and interpolated. The result ranges from smooth noise to harsh digital crackle depending on distribution, interpolation, and processing.
+
+**Signal chain:**
+1. Generate control points from probability distribution at density rate
+2. Interpolate between points (6 modes)
+3. Bit crush (optional)
+4. Resonant bandpass (optional)
+5. Saturation + wave fold + soft compression + highpass
+
+**Distributions:**
+| # | Distribution | Character |
+|---|-------------|-----------|
+| 0 | Uniform | Flat, even -- wind, hiss |
+| 1 | Gaussian | Bell curve -- natural, organic |
+| 2 | Cauchy | Heavy tails -- crackle, spikes |
+| 3 | Logistic | Gritty, textured |
+
+**Interpolation modes:**
+| # | Mode | Character |
+|---|------|-----------|
+| 0 | None | Sample-and-hold -- digital, harsh |
+| 1 | Linear | Angular, gritty |
+| 2 | Cubic | Smooth, flowing |
+| 3 | Sinusoidal | Wobbly, liquid |
+| 4 | Exponential | Percussive, spiky |
+| 5 | Drunk | Chaotic, unpredictable |
+
+**Parameters (13):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| st_density | 20-12000 | 2000 | Control points per second |
+| st_dist | 0-3 | 1 | Probability distribution |
+| st_interp | 0-5 | 1 | Interpolation mode |
+| st_walk | 0-1 | 0.3 | Random walk constraint |
+| st_step | 0.1-2 | 0.6 | Maximum step size |
+| st_resonance | 0-1 | 0 | Bandpass resonance amount |
+| st_res_freq | 100-8000 | 1000 | Resonance center frequency |
+| st_body_decay | 0.02-1 | 0.15 | Amplitude envelope decay |
+| st_chaos | 0-1 | 0.3 | Distribution mutation rate |
+| st_crush | 0-1 | 0 | Bit reduction |
+| st_drive | 0.5-11 | 1.5 | Output saturation |
+| st_hp | 20-800 | 40 | Highpass cutoff |
+| st_fold | 0-1 | 0 | Wave-folding amount |
 
 ---
 
