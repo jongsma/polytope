@@ -70,6 +70,7 @@
 - [ ] Pitch editor visibility -- show for tonal engines on any track, hide for percussion engines on bass
 - [ ] Engine picker should indicate tonal vs percussion (icon or label)
 - [ ] Track rename click target too small -- should be the whole button area, not just the text
+- [ ] Pitch editor UX -- click to enable step + set note, double-click to disable. Align with step grid above
 
 ## v1.0 -- Platform
 
