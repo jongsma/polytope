@@ -77,4 +77,11 @@ struct BiquadFilter {
     mutating func reset() {
         x1 = 0; x2 = 0; y1 = 0; y2 = 0
     }
+
+    /// Update coefficients from another filter without resetting internal state.
+    /// Prevents crackle when sweeping filter parameters in real-time.
+    mutating func updateCoefficients(from other: BiquadFilter) {
+        b0 = other.b0; b1 = other.b1; b2 = other.b2
+        a1 = other.a1; a2 = other.a2
+    }
 }

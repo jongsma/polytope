@@ -178,11 +178,32 @@ final class SequencerEngine: @unchecked Sendable {
 
     func setTrackFX(index: Int, state: FXState) {
         guard index < trackFX.count else { return }
-        trackFX[index] = state
+        var newState = state
+        // Preserve filter memory to prevent crackle when sweeping
+        newState.filter.updateCoefficients(from: state.filter)
+        trackFX[index].filterOn = newState.filterOn
+        trackFX[index].filterType = newState.filterType
+        trackFX[index].filterFreq = newState.filterFreq
+        trackFX[index].filterRes = newState.filterRes
+        trackFX[index].filter.updateCoefficients(from: newState.filter)
+        trackFX[index].crushOn = newState.crushOn
+        trackFX[index].crushRate = newState.crushRate
+        trackFX[index].crushBits = newState.crushBits
+        trackFX[index].stutterOn = newState.stutterOn
+        trackFX[index].stutterLen = newState.stutterLen
     }
 
     func setMasterFX(state: FXState) {
-        masterFX = state
+        masterFX.filterOn = state.filterOn
+        masterFX.filterType = state.filterType
+        masterFX.filterFreq = state.filterFreq
+        masterFX.filterRes = state.filterRes
+        masterFX.filter.updateCoefficients(from: state.filter)
+        masterFX.crushOn = state.crushOn
+        masterFX.crushRate = state.crushRate
+        masterFX.crushBits = state.crushBits
+        masterFX.stutterOn = state.stutterOn
+        masterFX.stutterLen = state.stutterLen
     }
 
     /// Switch synth engine for a track and re-render its sample.
