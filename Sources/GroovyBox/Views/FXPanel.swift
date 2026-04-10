@@ -8,6 +8,7 @@ struct FXPanel: View {
     let onMasterFXChanged: (FXState) -> Void
 
     @State private var showMaster = false
+    @State private var masterBypass = false
 
     // Track FX state (local copy, pushed via callback)
     @State private var filterOn = false
@@ -51,6 +52,25 @@ struct FXPanel: View {
                 .buttonStyle(.plain)
 
                 Spacer()
+
+                // Master bypass -- kills all master FX at once
+                Button {
+                    masterBypass.toggle()
+                    if masterBypass {
+                        var empty = FXState()
+                        onMasterFXChanged(empty)
+                    } else {
+                        pushState()
+                    }
+                } label: {
+                    Text("BYPASS")
+                        .font(GroovyTheme.mono(11, weight: .bold))
+                        .foregroundStyle(masterBypass ? GroovyTheme.destructive : GroovyTheme.overlay0)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(masterBypass ? GroovyTheme.surface0 : Color.clear))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 24)
 
@@ -75,7 +95,43 @@ struct FXPanel: View {
                         HStack(spacing: 12) {
                             KnobView(label: "FREQ", value: $filterFreq, range: 20...20000, color: color, curve: 2.0)
                             KnobView(label: "RES", value: $filterRes, range: 0.5...20, color: color)
-                            KnobView(label: "TYPE", value: $filterType, range: 0...2, color: color)
+
+                            VStack(spacing: 6) {
+                                Menu {
+                                    Button { filterType = 0; pushState() } label: {
+                                        HStack {
+                                            Text("Lowpass")
+                                            if Int(filterType) == 0 { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                    Button { filterType = 1; pushState() } label: {
+                                        HStack {
+                                            Text("Highpass")
+                                            if Int(filterType) == 1 { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                    Button { filterType = 2; pushState() } label: {
+                                        HStack {
+                                            Text("Bandpass")
+                                            if Int(filterType) == 2 { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                } label: {
+                                    Text(["LP", "HP", "BP"][Int(filterType)])
+                                        .font(GroovyTheme.mono(11, weight: .semibold))
+                                        .foregroundStyle(GroovyTheme.text)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(GroovyTheme.surface0)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                }
+                                .menuStyle(.borderlessButton)
+                                .fixedSize()
+
+                                Text("TYPE")
+                                    .font(GroovyTheme.mono(11, weight: .semibold))
+                                    .foregroundStyle(GroovyTheme.overlay1)
+                            }
                         }
                     }
 
