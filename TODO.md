@@ -16,7 +16,7 @@
   - [x] Pulsar -- periodic burst synthesis (Curtis Roads)
   - [x] VOSIM -- vocal formant pulses
   - [x] Stochastic -- probability distribution synthesis (Xenakis-inspired)
-  - [ ] Scanned -- mass-spring network
+  - [x] Scanned -- mass-spring network, 8 initial shapes, nonlinear springs
   - [ ] FM 4-operator -- extend 2-op with serial/parallel algorithms
   - [x] Quindar -- Apollo-era comm tones (2525 Hz intro / 2475 Hz outro, ~250ms sine burst)
 
