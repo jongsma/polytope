@@ -12,7 +12,7 @@
 - [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
   - [x] Modal -- struck object resonance (lowest complexity, good for percussion)
   - [x] FM 2-operator -- classic DX-style, 4 algorithms, TX81Z waveforms
-  - [ ] Phase Distortion -- Casio CZ-style
+  - [x] Phase Distortion -- Casio CZ-style, 10 waveforms, dual lines, ring mod
   - [x] Pulsar -- periodic burst synthesis (Curtis Roads)
   - [x] VOSIM -- vocal formant pulses
   - [x] Stochastic -- probability distribution synthesis (Xenakis-inspired)
