@@ -28,7 +28,7 @@
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
 - [ ] Modulation system -- LFOs, Sample & Hold, envelope followers to modulate synth params (especially waveguide!)
 - [ ] Delay effects -- Euclidean, Pitch-shift, Per-band, Waveguide Network, BBD (see DELAY_EFFECTS.md)
-- [ ] Reverb effect -- Schroeder or FDN algorithm (benefits from vDSP)
+- [ ] Reverb effects -- FDN, Spring, Diffusion, Granular, Plate, Modal (see REVERB_EFFECTS.md)
 - [ ] Master bus rework -- proper limiter + compressor (runs every frame, needs vDSP)
 - [ ] Warmth/color -- tape saturation or analog emulation on master bus
 - [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
