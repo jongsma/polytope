@@ -7,6 +7,7 @@ struct TransportBar: View {
     @Binding var masterVolume: Float
     var onSave: (() -> Void)?
     var onOpen: (() -> Void)?
+    var onExport: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 16) {
@@ -46,6 +47,20 @@ struct TransportBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open preset")
+
+                Button {
+                    onExport?()
+                } label: {
+                    Text("EXPORT")
+                        .font(GroovyTheme.mono(12, weight: .bold))
+                        .foregroundStyle(GroovyTheme.overlay1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(GroovyTheme.mantle)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Export pattern")
             }
 
             // Groove selector

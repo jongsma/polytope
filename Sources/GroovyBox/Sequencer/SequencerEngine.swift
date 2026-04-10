@@ -17,7 +17,7 @@ final class SequencerEngine: @unchecked Sendable {
     private var position = SequencerPosition()
 
     // Sample cache for pre-rendered hits
-    private var sampleCache: SampleCache?
+    private(set) var sampleCache: SampleCache?
 
     // Public observable state
     let patternView: PatternView

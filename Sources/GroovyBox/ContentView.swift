@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var engine = SequencerEngine()
     @State private var selectedTrack = "kick"
     @State private var showEditor = false
+    @State private var showExport = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -23,7 +24,8 @@ struct ContentView: View {
                             set: { engine.masterVolume = $0 }
                         ),
                         onSave: { savePreset() },
-                        onOpen: { openPreset() }
+                        onOpen: { openPreset() },
+                        onExport: { showExport = true }
                     )
                     .zIndex(1)
 
@@ -61,6 +63,13 @@ struct ContentView: View {
                         .foregroundStyle(GroovyTheme.overlay1)
                 }
             }
+        }
+        .sheet(isPresented: $showExport) {
+            ExportView(
+                patternView: engine.patternView,
+                sampleCache: engine.sampleCache,
+                isPresented: $showExport
+            )
         }
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
         .onAppear {

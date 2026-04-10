@@ -1,0 +1,219 @@
+import AVFoundation
+import Foundation
+
+struct StereoBuffer {
+    var left: [Float]
+    var right: [Float]
+    var name: String = ""
+}
+
+enum AudioExportFormat {
+    case wav16
+    case wav24
+    case aiff16
+    case aiff24
+
+    var fileType: AudioFileTypeID {
+        switch self {
+        case .wav16, .wav24: return kAudioFileWAVEType
+        case .aiff16, .aiff24: return kAudioFileAIFFType
+        }
+    }
+
+    var bitsPerChannel: UInt32 {
+        switch self {
+        case .wav16, .aiff16: return 16
+        case .wav24, .aiff24: return 24
+        }
+    }
+
+    var fileExtension: String {
+        switch self {
+        case .wav16, .wav24: return "wav"
+        case .aiff16, .aiff24: return "aiff"
+        }
+    }
+}
+
+enum AudioExporter {
+    /// Render selected tracks mixed into one stereo buffer.
+    static func render(
+        pattern: SequencerPattern,
+        sampleCache: SampleCache,
+        trackIndices: [Int],
+        steps: Int,
+        repetitions: Int
+    ) -> StereoBuffer {
+        let sr = Const.sampleRate
+        let samplesPerStep = Int(round(Double(sr) * 60.0 / pattern.bpm / 4.0))
+        let totalSteps = steps * repetitions
+        let totalSamples = samplesPerStep * totalSteps
+
+        var left = [Float](repeating: 0, count: totalSamples)
+        var right = [Float](repeating: 0, count: totalSamples)
+
+        for rep in 0..<repetitions {
+            let repOffset = rep * steps * samplesPerStep
+            for step in 0..<steps {
+                let stepOffset = repOffset + step * samplesPerStep
+
+                // Apply groove offset
+                let grooveIdx = step % pattern.grooveOffsets.count
+                let grooveOffset = Int(pattern.grooveOffsets[grooveIdx] * Double(samplesPerStep))
+
+                for trackIdx in trackIndices {
+                    guard trackIdx < pattern.tracks.count else { continue }
+                    let track = pattern.tracks[trackIdx]
+                    if track.muted { continue }
+                    let stepIdx = step % track.steps.count
+                    if !track.steps[stepIdx] { continue }
+
+                    // Get sample
+                    let sample: [Float]?
+                    if track.name == "bass" {
+                        let noteIdx = step % pattern.bassNotes.count
+                        let note = pattern.bassNotes[noteIdx]
+                        sample = sampleCache.bassHitSample(for: note)
+                    } else {
+                        sample = sampleCache.hitSample(for: track.name)
+                    }
+                    guard let hitSample = sample else { continue }
+
+                    let velocity = track.velocities[stepIdx]
+                    let gain = track.gain
+
+                    // Determine pan
+                    let pan: Float
+                    if let stemA = track.stemA, let stemB = track.stemB {
+                        let aOn = stepIdx < stemA.count && stemA[stepIdx]
+                        let bOn = stepIdx < stemB.count && stemB[stepIdx]
+                        if aOn && bOn { pan = 0 }
+                        else if aOn { pan = -track.panSpread }
+                        else if bOn { pan = track.panSpread }
+                        else { pan = 0 }
+                    } else {
+                        pan = 0
+                    }
+
+                    let leftGain = min(1.0, 1.0 - pan) * velocity * gain
+                    let rightGain = min(1.0, 1.0 + pan) * velocity * gain
+
+                    let writeStart = max(0, stepOffset + grooveOffset)
+                    for s in 0..<hitSample.count {
+                        let idx = writeStart + s
+                        if idx >= totalSamples { break }
+                        left[idx] += hitSample[s] * leftGain
+                        right[idx] += hitSample[s] * rightGain
+                    }
+                }
+            }
+        }
+
+        // Soft clip
+        for i in 0..<totalSamples {
+            left[i] = tanh(left[i]) * 0.98
+            right[i] = tanh(right[i]) * 0.98
+        }
+
+        return StereoBuffer(left: left, right: right, name: "mix")
+    }
+
+    /// Render each selected track as a separate stereo buffer.
+    static func renderStems(
+        pattern: SequencerPattern,
+        sampleCache: SampleCache,
+        trackIndices: [Int],
+        steps: Int,
+        repetitions: Int
+    ) -> [StereoBuffer] {
+        trackIndices.map { idx in
+            var buffer = render(
+                pattern: pattern,
+                sampleCache: sampleCache,
+                trackIndices: [idx],
+                steps: steps,
+                repetitions: repetitions
+            )
+            buffer.name = pattern.tracks[idx].name
+            return buffer
+        }
+    }
+
+    /// Write a stereo buffer to a WAV or AIFF file.
+    static func write(buffer: StereoBuffer, to url: URL, format: AudioExportFormat) throws {
+        let sr = Double(Const.sampleRate)
+        let n = buffer.left.count
+
+        var asbd = AudioStreamBasicDescription(
+            mSampleRate: sr,
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: format.fileType == kAudioFileAIFFType
+                ? (kAudioFormatFlagIsBigEndian | kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked)
+                : (kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked),
+            mBytesPerPacket: UInt32(2 * format.bitsPerChannel / 8),
+            mFramesPerPacket: 1,
+            mBytesPerFrame: UInt32(2 * format.bitsPerChannel / 8),
+            mChannelsPerFrame: 2,
+            mBitsPerChannel: format.bitsPerChannel,
+            mReserved: 0
+        )
+
+        var audioFile: AudioFileID?
+        var status = AudioFileCreateWithURL(url as CFURL, format.fileType, &asbd, .eraseFile, &audioFile)
+        guard status == noErr, let file = audioFile else {
+            throw NSError(domain: "AudioExporter", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Failed to create audio file"])
+        }
+        defer { AudioFileClose(file) }
+
+        // Interleave L/R
+        let bytesPerSample = Int(format.bitsPerChannel / 8)
+        var data = Data(count: n * 2 * bytesPerSample)
+
+        data.withUnsafeMutableBytes { rawBuffer in
+            let ptr = rawBuffer.baseAddress!
+            for i in 0..<n {
+                let leftClamped = max(-1, min(1, buffer.left[i]))
+                let rightClamped = max(-1, min(1, buffer.right[i]))
+
+                if format.bitsPerChannel == 16 {
+                    let lVal = Int16(leftClamped * 32767)
+                    let rVal = Int16(rightClamped * 32767)
+                    if format.fileType == kAudioFileAIFFType {
+                        (ptr + i * 4).storeBytes(of: lVal.bigEndian, as: Int16.self)
+                        (ptr + i * 4 + 2).storeBytes(of: rVal.bigEndian, as: Int16.self)
+                    } else {
+                        (ptr + i * 4).storeBytes(of: lVal.littleEndian, as: Int16.self)
+                        (ptr + i * 4 + 2).storeBytes(of: rVal.littleEndian, as: Int16.self)
+                    }
+                } else {
+                    // 24-bit: pack into 3 bytes
+                    let lVal = Int32(leftClamped * 8388607)
+                    let rVal = Int32(rightClamped * 8388607)
+                    if format.fileType == kAudioFileAIFFType {
+                        (ptr + i * 6).storeBytes(of: UInt8((lVal >> 16) & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 1).storeBytes(of: UInt8((lVal >> 8) & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 2).storeBytes(of: UInt8(lVal & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 3).storeBytes(of: UInt8((rVal >> 16) & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 4).storeBytes(of: UInt8((rVal >> 8) & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 5).storeBytes(of: UInt8(rVal & 0xFF), as: UInt8.self)
+                    } else {
+                        (ptr + i * 6).storeBytes(of: UInt8(lVal & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 1).storeBytes(of: UInt8((lVal >> 8) & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 2).storeBytes(of: UInt8((lVal >> 16) & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 3).storeBytes(of: UInt8(rVal & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 4).storeBytes(of: UInt8((rVal >> 8) & 0xFF), as: UInt8.self)
+                        (ptr + i * 6 + 5).storeBytes(of: UInt8((rVal >> 16) & 0xFF), as: UInt8.self)
+                    }
+                }
+            }
+        }
+
+        var numBytes = UInt32(data.count)
+        status = data.withUnsafeBytes { rawBuffer in
+            AudioFileWriteBytes(file, false, 0, &numBytes, rawBuffer.baseAddress!)
+        }
+        guard status == noErr else {
+            throw NSError(domain: "AudioExporter", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Failed to write audio data"])
+        }
+    }
+}
