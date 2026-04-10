@@ -1,17 +1,10 @@
 # TODO
 
-## v0.4 -- Effects + Export
+## v0.5 -- vDSP + Performance
 
-- [ ] Delay effect -- see DELAY_EFFECTS.md (deferred to v0.5 for vDSP)
-- [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
-- [x] Export -- WAV/AIFF/MIDI with track selection, stems, bypass FX
-- [x] DJ/drum FX -- real-time filter sweep, bit crusher, stutter (per-track + master)
-
-## v0.5 -- Performance + Polish
-
+- [ ] Use vDSP/Accelerate for voice mixing and saturation loops (priority: Scanned engine physics)
 - [ ] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
 - [ ] Add in-place DSP variants (inout [Float]) to avoid temp array creation
-- [ ] Use vDSP/Accelerate for voice mixing and saturation loops (priority: Scanned engine physics)
 - [ ] Fast tanh approximation for audio thread soft clipping
 - [ ] Voice.sample should reference SampleCache instead of copying the array
 - [ ] Async renderAll() on startup -- don't block main thread
@@ -19,21 +12,16 @@
 - [ ] Pre-convert groove offsets to sample counts during pattern swap
 - [ ] Use track index instead of string comparison in audio callback
 - [ ] Extract magic numbers in DSP/engine code to named constants
-- [ ] More bars (2, 4, 8)
-- [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
-- [ ] Tap-tempo control
-- [ ] Rethink groove/shuffle engine
 - [ ] Revisit pre-rendered sample approach (now that SynthEngine protocol exists)
-- [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice
-- [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
-- [ ] Modulation system -- LFOs, Sample & Hold, envelope followers to modulate synth params (especially waveguide!)
+
+## v0.6 -- Effects
+
 - [ ] Delay effects -- Euclidean, Pitch-shift, Per-band, Waveguide Network, BBD (see DELAY_EFFECTS.md)
 - [ ] Reverb effects -- FDN, Spring, Diffusion, Granular, Plate, Modal (see REVERB_EFFECTS.md)
 - [ ] Master bus rework -- proper limiter + compressor (runs every frame, needs vDSP)
 - [ ] Warmth/color -- tape saturation or analog emulation on master bus
-- [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
 
-## v0.6 -- Apple HIG Native UI
+## v0.7 -- Apple HIG Native UI
 
 - [ ] Native UI refresh -- adopt Apple design language while keeping Catppuccin personality
   - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
@@ -55,6 +43,18 @@
 - [ ] Pitch editor UX -- click to enable step + set note, double-click to disable. Align with step grid above
 - [ ] FM 4-operator engine -- extend 2-op with DX7-style algorithms, full TX81Z 8 waveforms, engine grouping sub-menu
 
+## v0.8 -- Polish + Features
+
+- [ ] Modulation system -- LFOs, Sample & Hold, envelope followers to modulate synth params (especially waveguide!)
+- [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice
+- [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
+- [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
+- [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
+- [ ] More bars (2, 4, 8)
+- [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
+- [ ] Tap-tempo control
+- [ ] Rethink groove/shuffle engine
+
 ## v1.0 -- Platform
 
 - [ ] iPad layout adaptation with NavigationSplitView
@@ -62,6 +62,13 @@
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
 
 ---
+
+## Done (v0.4.0)
+
+- [x] Export -- WAV/AIFF/MIDI with track selection, stems, bypass FX
+- [x] DJ/drum FX -- real-time filter sweep, bit crusher, stutter (per-track + master)
+- [x] FX panel in editor -- replaces REV/DLY placeholder tabs
+- [x] Audio callback refactored for per-track stereo accumulators + FX chain
 
 ## Done (v0.3.0)
 
