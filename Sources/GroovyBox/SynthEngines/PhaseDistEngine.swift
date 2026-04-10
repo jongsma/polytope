@@ -66,19 +66,12 @@ struct PhaseDistEngine: SynthEngine {
             let warped2 = distortPhase(phase2, waveform: wave2, distortion: d2, resFreq: resFreq)
             let out2 = cos(2 * Float.pi * warped2)
 
-            // Mix or ring modulate
-            if ring > 0.001 {
-                // Ring product with boost -- gets loud and gnarly
-                let ringProduct = out1 * out2 * (1 + ring * 2)
-                // Cross-modulation: line2 feeds back into line1's amplitude
-                let crossMod = out1 * (1 + out2 * ring * 0.5)
-                // Blend: clean mix -> ring product + cross-mod
-                let clean = out1 + out2 * line2Level
-                let dirty = ringProduct + crossMod * 0.5
-                sig[i] = (clean * (1 - ring) + dirty * ring) * bodyEnv[i]
-            } else {
-                sig[i] = (out1 + out2 * line2Level) * bodyEnv[i]
-            }
+            // Mix with ring modulation crossfade (always computed, no branching = no click)
+            let clean = out1 + out2 * line2Level
+            let ringProduct = out1 * out2 * (1 + ring * 4)
+            let crossMod = out1 * (1 + out2 * ring)
+            let dirty = ringProduct + crossMod * 0.6 + out2 * line2Level * 0.3
+            sig[i] = (clean * (1 - ring) + dirty * ring) * bodyEnv[i]
 
             // Advance phases (0 to 1 range)
             phase1 += freq1 / sr
