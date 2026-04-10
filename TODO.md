@@ -17,7 +17,7 @@
   - [x] VOSIM -- vocal formant pulses
   - [x] Stochastic -- probability distribution synthesis (Xenakis-inspired)
   - [x] Scanned -- mass-spring network, 8 initial shapes, nonlinear springs
-  - [ ] FM 4-operator -- extend 2-op with serial/parallel algorithms
+  - [ ] FM 4-operator -- deferred to v0.6 (needs UI sub-menus for engine grouping)
   - [x] Quindar -- Apollo-era comm tones (2525 Hz intro / 2475 Hz outro, ~250ms sine burst)
 
 ## v0.4 -- Effects + Export
@@ -71,6 +71,7 @@
 - [ ] Engine picker should indicate tonal vs percussion (icon or label)
 - [ ] Track rename click target too small -- should be the whole button area, not just the text
 - [ ] Pitch editor UX -- click to enable step + set note, double-click to disable. Align with step grid above
+- [ ] FM 4-operator engine -- extend 2-op with DX7-style algorithms, full TX81Z 8 waveforms, engine grouping sub-menu
 
 ## v1.0 -- Platform
 
