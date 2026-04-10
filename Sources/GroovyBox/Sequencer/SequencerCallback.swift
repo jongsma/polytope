@@ -19,7 +19,11 @@ func sequencerRender(
     needsSwap: inout Bool,
     voicePool: inout VoicePool,
     sampleCache: SampleCache,
-    currentStep: inout Int
+    currentStep: inout Int,
+    trackFX: inout [FXState],
+    masterFX: inout FXState,
+    trackBufL: inout [[Float]],
+    trackBufR: inout [[Float]]
 ) {
     let ablPointer = UnsafeMutableAudioBufferListPointer(buffer)
     guard ablPointer.count >= 2 else { return }
@@ -117,14 +121,18 @@ func sequencerRender(
             }
         }
 
-        // ── Mix active voices ──
-        var left: Float = 0
-        var right: Float = 0
+        // ── Clear per-track accumulators for this frame ──
+        for t in 0..<pattern.tracks.count {
+            if frame < trackBufL[t].count {
+                trackBufL[t][frame] = 0
+                trackBufR[t][frame] = 0
+            }
+        }
 
+        // ── Mix active voices into per-track buffers ──
         for i in 0..<voicePool.voices.count {
             guard voicePool.voices[i].isActive else { continue }
 
-            // Delayed by groove offset -- not yet playing
             if voicePool.voices[i].position < 0 {
                 voicePool.voices[i].position += 1
                 continue
@@ -140,7 +148,6 @@ func sequencerRender(
                 * voicePool.voices[i].velocity
                 * voicePool.voices[i].gain
 
-            // Handle fadeout (choke)
             if voicePool.voices[i].isFadingOut {
                 let fade = Float(voicePool.voices[i].fadeRemaining)
                     / Float(VoicePool.fadeSamples)
@@ -153,10 +160,33 @@ func sequencerRender(
             }
 
             let voicePan = voicePool.voices[i].pan
-            left += s * min(1.0, 1.0 - voicePan)
-            right += s * min(1.0, 1.0 + voicePan)
+            let trackIdx = voicePool.voices[i].trackIndex
+            if trackIdx < trackBufL.count && frame < trackBufL[trackIdx].count {
+                trackBufL[trackIdx][frame] += s * min(1.0, 1.0 - voicePan)
+                trackBufR[trackIdx][frame] += s * min(1.0, 1.0 + voicePan)
+            }
+
             voicePool.voices[i].position += 1
         }
+
+        // ── Apply per-track FX and sum to master ──
+        var left: Float = 0
+        var right: Float = 0
+
+        for t in 0..<min(pattern.tracks.count, trackFX.count) {
+            if frame < trackBufL[t].count {
+                var tl = trackBufL[t][frame]
+                var tr = trackBufR[t][frame]
+                (tl, tr) = FXProcessor.process(left: tl, right: tr, state: &trackFX[t],
+                                                stepSamples: position.stepSamples)
+                left += tl
+                right += tr
+            }
+        }
+
+        // ── Apply master FX ──
+        (left, right) = FXProcessor.process(left: left, right: right, state: &masterFX,
+                                             stepSamples: position.stepSamples)
 
         // Soft clip
         leftPtr[frame] = tanh(left) * 0.98

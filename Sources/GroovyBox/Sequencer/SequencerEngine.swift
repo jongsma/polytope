@@ -12,6 +12,10 @@ final class SequencerEngine: @unchecked Sendable {
 
     // Voice pool for sample playback
     private var voicePool = VoicePool()
+    private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
+    private var masterFX = FXState()
+    private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
+    private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
 
     // Playback position
     private var position = SequencerPosition()
@@ -54,6 +58,14 @@ final class SequencerEngine: @unchecked Sendable {
         voicePool = VoicePool()
         _needsSwap = false
 
+        let maxFrames = 1024
+        for t in 0..<trackBufL.count {
+            if trackBufL[t].count < maxFrames {
+                trackBufL[t] = [Float](repeating: 0, count: maxFrames)
+                trackBufR[t] = [Float](repeating: 0, count: maxFrames)
+            }
+        }
+
         let format = AVAudioFormat(
             standardFormatWithSampleRate: Double(Const.sampleRate),
             channels: 2
@@ -80,7 +92,11 @@ final class SequencerEngine: @unchecked Sendable {
                 needsSwap: &swap,
                 voicePool: &self.voicePool,
                 sampleCache: cache,
-                currentStep: &step
+                currentStep: &step,
+                trackFX: &self.trackFX,
+                masterFX: &self.masterFX,
+                trackBufL: &self.trackBufL,
+                trackBufR: &self.trackBufR
             )
 
             if !swap {
@@ -158,6 +174,15 @@ final class SequencerEngine: @unchecked Sendable {
     /// Re-render all samples after loading a preset.
     func reRenderAllSamples() {
         sampleCache?.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
+    }
+
+    func setTrackFX(index: Int, state: FXState) {
+        guard index < trackFX.count else { return }
+        trackFX[index] = state
+    }
+
+    func setMasterFX(state: FXState) {
+        masterFX = state
     }
 
     /// Switch synth engine for a track and re-render its sample.

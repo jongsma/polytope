@@ -3,15 +3,13 @@ import SwiftUI
 enum EditorTab: String, CaseIterable {
     case sound = "SOUND"
     case mix = "MIX"
-    case reverb = "REV"
-    case delay = "DLY"
+    case fx = "FX"
 
     var color: Color {
         switch self {
         case .sound: return GroovyTheme.accent
         case .mix: return GroovyTheme.hihat
-        case .reverb: return GroovyTheme.clap
-        case .delay: return GroovyTheme.kick
+        case .fx: return GroovyTheme.clap
         }
     }
 }
@@ -21,6 +19,8 @@ struct EditorPanel: View {
     @Binding var selectedTrack: String
     let onParamsChanged: (String, [String: Double]) -> Void
     var onEngineChanged: ((String, any SynthEngine) -> Void)?
+    var onFXChanged: ((Int, FXState) -> Void)?
+    var onMasterFXChanged: ((FXState) -> Void)?
     var onClose: (() -> Void)?
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
@@ -181,12 +181,14 @@ struct EditorPanel: View {
                     )
                 case .mix:
                     MixerPanel(patternView: patternView)
-                case .reverb, .delay:
-                    Text("\(activeTab.rawValue) -- coming soon")
-                        .font(GroovyTheme.mono(14))
-                        .foregroundStyle(GroovyTheme.overlay1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 40)
+                case .fx:
+                    FXPanel(
+                        track: selectedTrack,
+                        trackIndex: Const.tracks.firstIndex(of: selectedTrack) ?? 0,
+                        patternView: patternView,
+                        onFXChanged: onFXChanged ?? { _, _ in },
+                        onMasterFXChanged: onMasterFXChanged ?? { _ in }
+                    )
                 }
             }
         }

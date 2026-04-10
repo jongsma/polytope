@@ -49,6 +49,12 @@ struct ContentView: View {
                             onEngineChanged: { track, newEngine in
                                 engine.setEngine(track: track, engine: newEngine)
                             },
+                            onFXChanged: { index, state in
+                                engine.setTrackFX(index: index, state: state)
+                            },
+                            onMasterFXChanged: { state in
+                                engine.setMasterFX(state: state)
+                            },
                             onClose: { showEditor = false }
                         )
                         .transition(.move(edge: .bottom))
