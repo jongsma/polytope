@@ -50,9 +50,10 @@ struct ScannedEngine: SynthEngine {
 
         initializeShape(shape: shape, pos: &pos, strike: strike, strikePos: strikePos, numMasses: numMasses)
 
-        // Physics simulation rate: run multiple sim steps per audio sample for stability
-        let simStepsPerSample = max(1, Int(simSpeed * 2))
-        let dt: Float = 1.0 / (sr * Float(simStepsPerSample))
+        // Physics: run sim at a fixed rate, downsample to audio
+        // Sim runs every N audio samples to keep CPU reasonable
+        let simInterval = max(1, Int(4.0 / simSpeed))  // default: every 4 samples
+        let dt: Float = Float(simInterval) / sr
 
         // Scanning: read the mass chain as a wavetable
         var sig = [Float](repeating: 0, count: n)
@@ -62,30 +63,25 @@ struct ScannedEngine: SynthEngine {
         // Attack ramp
         let attackSamples = min(Int(sr * 0.003), n)
 
+        // Pre-allocate force buffer to avoid per-step allocations
+        var forces = [Float](repeating: 0, count: numMasses)
+
         for i in 0..<n {
-            // Run physics simulation
-            for _ in 0..<simStepsPerSample {
-                var newPos = pos
-                for m in 0..<numMasses {
-                    let left = m > 0 ? pos[m - 1] : 0
-                    let right = m < numMasses - 1 ? pos[m + 1] : 0
-
-                    // Spring force: F = -k * (displacement from neighbors)
-                    var force = stiffness * (left + right - 2 * pos[m])
-
-                    // Nonlinear springs: cubic term adds harmonics
+            // Run physics simulation at reduced rate
+            if i % simInterval == 0 {
+                // Calculate forces
+                for m in 1..<numMasses - 1 {
+                    var force = stiffness * (pos[m - 1] + pos[m + 1] - 2 * pos[m])
                     if nonlin > 0.001 {
-                        let displacement = pos[m]
-                        force += nonlin * displacement * displacement * displacement * (-0.5)
+                        force += nonlin * pos[m] * pos[m] * pos[m] * (-0.5)
                     }
-
-                    vel[m] = (vel[m] + force * dt) * damping
-                    newPos[m] = pos[m] + vel[m] * dt
+                    forces[m] = force
                 }
-                // Fixed endpoints
-                newPos[0] = 0
-                newPos[numMasses - 1] = 0
-                pos = newPos
+                // Update velocities and positions in-place
+                for m in 1..<numMasses - 1 {
+                    vel[m] = (vel[m] + forces[m] * dt) * damping
+                    pos[m] += vel[m] * dt
+                }
             }
 
             // Scan the chain as wavetable: interpolate between masses
