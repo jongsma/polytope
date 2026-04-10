@@ -5,7 +5,7 @@ struct ScannedEngine: SynthEngine {
     let subtitle = "Mass-spring network"
 
     let defaultParams: [String: Double] = [
-        "sc_pitch": 150, "sc_shape": 0, "sc_masses": 64,
+        "sc_pitch": 150, "sc_shape": 0, "sc_masses": 32,
         "sc_stiffness": 0.3, "sc_damping": 0.998, "sc_strike": 0.8,
         "sc_strike_pos": 0.25, "sc_nonlin": 0,
         "sc_body_decay": 0.5, "sc_brightness": 0.7,
@@ -52,7 +52,7 @@ struct ScannedEngine: SynthEngine {
 
         // Physics: run sim at a fixed rate, downsample to audio
         // Sim runs every N audio samples to keep CPU reasonable
-        let simInterval = max(1, Int(4.0 / simSpeed))  // default: every 4 samples
+        let simInterval = max(1, Int(8.0 / simSpeed))  // default: every 8 samples
         let dt: Float = Float(simInterval) / sr
 
         // Scanning: read the mass chain as a wavetable
