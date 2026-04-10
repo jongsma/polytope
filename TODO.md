@@ -2,7 +2,7 @@
 
 ## v0.4 -- Effects + Export
 
-- [ ] Delay effect -- per-track or send, with feedback and filter
+- [ ] Delay effect -- see DELAY_EFFECTS.md (deferred to v0.5 for vDSP)
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
 - [x] Export -- WAV/AIFF/MIDI with track selection, stems, bypass FX
 - [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
@@ -27,6 +27,7 @@
 - [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
 - [ ] Modulation system -- LFOs, Sample & Hold, envelope followers to modulate synth params (especially waveguide!)
+- [ ] Delay effects -- Euclidean, Pitch-shift, Per-band, Waveguide Network, BBD (see DELAY_EFFECTS.md)
 - [ ] Reverb effect -- Schroeder or FDN algorithm (benefits from vDSP)
 - [ ] Master bus rework -- proper limiter + compressor (runs every frame, needs vDSP)
 - [ ] Warmth/color -- tape saturation or analog emulation on master bus
