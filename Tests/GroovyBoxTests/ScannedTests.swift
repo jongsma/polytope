@@ -1,0 +1,66 @@
+import Testing
+@testable import GroovyBox
+
+@Suite("Scanned Engine Tests")
+struct ScannedTests {
+
+    let engine = ScannedEngine()
+
+    @Test("Scanned has 13 parameters")
+    func paramCount() {
+        #expect(engine.defaultParams.count == 13)
+        #expect(engine.paramRanges.count == 13)
+    }
+
+    @Test("Scanned renders non-silent output")
+    func rendersAudio() {
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams)
+        #expect(output.count == 22050)
+        let peak = output.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01)
+    }
+
+    @Test("All 8 shapes render without crashing")
+    func allShapes() {
+        for shape in 0...7 {
+            var params = engine.defaultParams
+            params["sc_shape"] = Double(shape)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            #expect(output.count == 4410, "Shape \(shape) wrong count")
+        }
+    }
+
+    @Test("Stiffness affects timbre")
+    func stiffnessEffect() {
+        var soft = engine.defaultParams
+        soft["sc_stiffness"] = 0.05
+        let softOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: soft)
+
+        var hard = engine.defaultParams
+        hard["sc_stiffness"] = 0.9
+        let hardOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: hard)
+
+        var diff: Float = 0
+        for i in 0..<min(softOut.count, hardOut.count) {
+            diff += abs(softOut[i] - hardOut[i])
+        }
+        #expect(diff > 0.5, "Different stiffness should produce different timbres")
+    }
+
+    @Test("Different shapes produce different output")
+    func shapesDiffer() {
+        var params0 = engine.defaultParams
+        params0["sc_shape"] = 0
+        let pluck = engine.render(sampleCount: 22050, sampleRate: 44100, params: params0)
+
+        var params2 = engine.defaultParams
+        params2["sc_shape"] = 2
+        let noise = engine.render(sampleCount: 22050, sampleRate: 44100, params: params2)
+
+        var diff: Float = 0
+        for i in 0..<min(pluck.count, noise.count) {
+            diff += abs(pluck[i] - noise[i])
+        }
+        #expect(diff > 1.0, "Pluck and Noise shapes should differ")
+    }
+}
