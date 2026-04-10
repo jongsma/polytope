@@ -54,7 +54,11 @@ struct PhaseDistEngine: SynthEngine {
         var phase1: Float = 0
         var phase2: Float = 0
 
+        // Attack ramp to prevent click from phase distortion onset
+        let attackSamples = min(Int(sr * 0.003), n)  // 3ms ramp
+
         for i in 0..<n {
+            let attackRamp: Float = i < attackSamples ? Float(i) / Float(attackSamples) : 1.0
             let d1 = dist1 * distEnv[i]
             let d2 = dist2 * distEnv[i]
 
@@ -74,7 +78,7 @@ struct PhaseDistEngine: SynthEngine {
             let crossMod = tanh(out1 * (1 + out2 * ring * 3))
             // Blend and soft-clip the dirty path to keep it bounded
             let dirty = tanh(ringProduct * 2 + crossMod * 0.5)
-            sig[i] = (clean * (1 - ring) + dirty * ring) * bodyEnv[i]
+            sig[i] = (clean * (1 - ring) + dirty * ring) * bodyEnv[i] * attackRamp
 
             // Advance phases (0 to 1 range)
             phase1 += freq1 / sr
