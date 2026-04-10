@@ -5,7 +5,7 @@
 - [ ] Delay effect -- see DELAY_EFFECTS.md (deferred to v0.5 for vDSP)
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
 - [x] Export -- WAV/AIFF/MIDI with track selection, stems, bypass FX
-- [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
+- [x] DJ/drum FX -- real-time filter sweep, bit crusher, stutter (per-track + master)
 
 ## v0.5 -- Performance + Polish
 
