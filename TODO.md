@@ -2,12 +2,10 @@
 
 ## v0.4 -- Effects + Export
 
-- [ ] FXPanel views -- reverb and delay parameter knobs
+- [ ] Delay effect -- per-track or send, with feedback and filter
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
 - [ ] ExportMenu -- WAV/MIDI export
 - [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
-- [ ] Master bus rework -- replace tanh soft clip with proper limiter + compressor
-- [ ] Warmth/color -- tape saturation or analog emulation on master bus
 
 ## v0.5 -- Performance + Polish
 
@@ -29,6 +27,9 @@
 - [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
 - [ ] Modulation system -- LFOs, Sample & Hold, envelope followers to modulate synth params (especially waveguide!)
+- [ ] Reverb effect -- Schroeder or FDN algorithm (benefits from vDSP)
+- [ ] Master bus rework -- proper limiter + compressor (runs every frame, needs vDSP)
+- [ ] Warmth/color -- tape saturation or analog emulation on master bus
 - [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
 
 ## v0.6 -- Apple HIG Native UI
