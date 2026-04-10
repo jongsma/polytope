@@ -66,11 +66,14 @@ struct PhaseDistEngine: SynthEngine {
             let warped2 = distortPhase(phase2, waveform: wave2, distortion: d2, resFreq: resFreq)
             let out2 = cos(2 * Float.pi * warped2)
 
-            // Mix with ring modulation crossfade (always computed, no branching = no click)
+            // Ring modulation: smooth crossfade, soft-clipped to prevent normalization washout
             let clean = out1 + out2 * line2Level
-            let ringProduct = out1 * out2 * (1 + ring * 4)
-            let crossMod = out1 * (1 + out2 * ring)
-            let dirty = ringProduct + crossMod * 0.6 + out2 * line2Level * 0.3
+            // Ring product: out1 * out2 creates sum/difference frequencies
+            let ringProduct = out1 * out2
+            // Cross-mod: line2 warps line1's shape
+            let crossMod = tanh(out1 * (1 + out2 * ring * 3))
+            // Blend and soft-clip the dirty path to keep it bounded
+            let dirty = tanh(ringProduct * 2 + crossMod * 0.5)
             sig[i] = (clean * (1 - ring) + dirty * ring) * bodyEnv[i]
 
             // Advance phases (0 to 1 range)
