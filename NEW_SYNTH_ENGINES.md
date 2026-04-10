@@ -113,7 +113,7 @@ hardware synths (Moog, Roland Juno style).
 
 ---
 
-### 3. Phase Distortion -- Casio CZ-Style
+### 3. [DONE] Phase Distortion -- Casio CZ-Style
 
 **Technique:** A sine oscillator whose phase accumulator is read through a nonlinear
 mapping function instead of linearly. The mapping distorts the shape of the sine without
@@ -257,7 +257,7 @@ At duty<0.2 → sparse/clicking. Sweep over time for timbral morphing.
 
 ---
 
-### 6. Scanned -- Mass-Spring Network
+### 6. [DONE] Scanned -- Mass-Spring Network
 
 **Technique:** A network of masses connected by springs is set into motion (plucked or
 struck). A virtual scanner reads positions along the network at a rate that determines

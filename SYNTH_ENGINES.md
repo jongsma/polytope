@@ -407,6 +407,96 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 
 ---
 
+## Tonal Engines (continued)
+
+### PhaseDist -- CZ-Style Phase Distortion
+
+**Technique:** Casio CZ-inspired synthesis. A cosine wavetable is read with a distorted phase index. The distortion function warps the linear phase into nonlinear curves, morphing the waveshape from pure cosine into saw, square, pulse, or resonant peaks. PD envelope sweeps distortion from bright attack to mellow sine. Dual oscillator lines with ring modulation.
+
+**Signal chain:**
+1. Phase accumulator at pitch frequency
+2. Distortion function warps linear phase
+3. Cosine lookup at warped phase
+4. Distortion amount decays via PD envelope (timbral sweep)
+5. Second line with independent waveform and detune
+6. Ring modulation crossfade between lines
+7. Brightness lowpass + saturation + highpass
+
+**Distortion waveforms (10):**
+| # | Waveform | Character |
+|---|----------|-----------|
+| 0 | Sawtooth | Bright, buzzy |
+| 1 | Square | Hollow, woody |
+| 2 | Pulse | Thin, nasal |
+| 3 | Double Sine | Octave-up, bell-like |
+| 4 | Saw-Pulse | Complex, reedy |
+| 5 | Resonance 1 | Formant peak, vocal |
+| 6 | Resonance 2 | Sharper resonance |
+| 7 | Resonance 3 | Extreme resonance |
+| 8 | Fractal | Glitchy, digital artifacts |
+| 9 | Staircase | Lo-fi, 8-bit quantized |
+
+**Parameters (14):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| pd_pitch | 20-4000 | 220 | Base pitch |
+| pd_wave1 | 0-9 | 0 | Line 1 waveform |
+| pd_dist1 | 0-1 | 0.5 | Line 1 distortion |
+| pd_dist_decay | 0.01-2 | 0.3 | Distortion envelope decay |
+| pd_wave2 | 0-9 | 3 | Line 2 waveform |
+| pd_dist2 | 0-1 | 0.3 | Line 2 distortion |
+| pd_detune | 0-0.05 | 0.005 | Line 2 detune |
+| pd_line2_level | 0-1 | 0.3 | Line 2 mix |
+| pd_ring | 0-1 | 0 | Ring modulation |
+| pd_body_decay | 0.05-2 | 0.4 | Amplitude decay |
+| pd_brightness | 0-1 | 0.7 | Post lowpass |
+| pd_drive | 0.5-11 | 1.5 | Output saturation |
+| pd_hp | 20-400 | 30 | Highpass cutoff |
+| pd_res_freq | 0.5-8 | 2.0 | Resonance multiplier (waveforms 5-7) |
+
+---
+
+### Scanned -- Mass-Spring Network
+
+**Technique:** Bill Verplank / Max Mathews scanned synthesis. A chain of masses connected by springs is simulated. The displacement of the chain is scanned as a wavetable at the pitch frequency. The wavetable evolves as the physics simulation runs, producing naturally morphing timbres.
+
+**Signal chain:**
+1. Initialize mass chain with selected shape
+2. Physics simulation: spring forces, velocity damping, optional nonlinearity
+3. Scan mass positions as wavetable at pitch rate
+4. Brightness lowpass + saturation + highpass
+
+**Initial shapes (8):**
+| # | Shape | Character |
+|---|-------|-----------|
+| 0 | Pluck | Single mass displaced |
+| 1 | Hammer | Gaussian group displaced |
+| 2 | Noise | Random per mass |
+| 3 | Sine | Smooth wave |
+| 4 | Square | Half up, half down |
+| 5 | Sawtooth | Linear ramp |
+| 6 | Impulse Train | Multiple spikes |
+| 7 | Spiral | Sine with increasing amplitude |
+
+**Parameters (13):**
+| Parameter | Range | Default | Description |
+|-----------|-------|---------|-------------|
+| sc_pitch | 20-2000 | 150 | Base pitch |
+| sc_shape | 0-7 | 0 | Initial shape |
+| sc_masses | 16-128 | 32 | Number of masses |
+| sc_stiffness | 0.01-1 | 0.3 | Spring constant |
+| sc_damping | 0.99-0.9999 | 0.998 | Energy retention |
+| sc_strike | 0-1 | 0.8 | Initial displacement |
+| sc_strike_pos | 0.01-0.99 | 0.25 | Strike position on chain |
+| sc_nonlin | 0-1 | 0 | Spring nonlinearity |
+| sc_body_decay | 0.05-2 | 0.5 | Amplitude decay |
+| sc_brightness | 0-1 | 0.7 | Post lowpass |
+| sc_drive | 0.5-11 | 1.5 | Output saturation |
+| sc_hp | 20-400 | 30 | Highpass cutoff |
+| sc_sim_speed | 0.5-4 | 1.0 | Simulation speed |
+
+---
+
 ## Shared DSP Primitives
 
 All DSP is implemented in native Swift in the `DSP/` directory.

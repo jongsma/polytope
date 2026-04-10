@@ -11,7 +11,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 
 - **8 rhythm algorithms** -- Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk Drummer, Fibonacci, Cellular Automaton
 - **Per-voice panning** -- multi-stem generators (Polyrhythm, Phase) pan stems left/right
-- **11 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
+- **13 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat
@@ -167,6 +167,8 @@ These engines respond to per-step pitch (`note_hz`). On the bass track, each ste
 | Waveguide | Bidirectional delay | Coupled delay lines, scattering junctions, tape degradation |
 | VOSIM | Vocal formant | Squared-sine pulse trains, dual formants, vowel synthesis |
 | Pulsar | Periodic burst | Windowed pulsarets, duty cycle, formant mix, masking LFO |
+| PhaseDist | CZ-style phase dist | 10 distortion waveforms, dual lines, ring modulation |
+| Scanned | Mass-spring network | Physics-simulated wavetable, 8 initial shapes, nonlinear springs |
 
 See `SYNTH_ENGINES.md` for full signal chains and parameter tables.
 
@@ -213,6 +215,8 @@ groovy.swift/
 │   │   ├── VosimEngine.swift
 │   │   ├── PulsarEngine.swift
 │   │   ├── StochasticEngine.swift
+│   │   ├── PhaseDistEngine.swift
+│   │   ├── ScannedEngine.swift
 │   │   └── QuindarTone.swift            # Easter egg (CAPCOM)
 │   ├── Sequencer/                       # Audio-thread sequencer
 │   │   ├── SequencerEngine.swift        # Public API, AVAudioEngine
@@ -270,7 +274,9 @@ groovy.swift/
     ├── WaveguideTests.swift
     ├── VosimTests.swift
     ├── PulsarTests.swift
-    └── StochasticTests.swift
+    ├── StochasticTests.swift
+    ├── PhaseDistTests.swift
+    └── ScannedTests.swift
 ```
 
 ---

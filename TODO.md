@@ -1,25 +1,5 @@
 # TODO
 
-## v0.3 -- New Synth Engines
-
-- [x] Synth engine selector -- switch engine per track from editor UI
-- [x] Knobs update dynamically based on selected engine's parameters
-- [x] Track rename -- editable display name per track
-- [x] DualOscNoise wire_tone fix -- tighter bandpass, longer ring decay
-- [x] PitchSweepDrum asym fix -- pre-saturation waveshaping bias
-- [x] LayeredTransient (clap) rework -- four-stage signal chain (smack/body/tone/air)
-- [x] Waveguide engine -- bidirectional delay line with scattering junctions
-- [ ] New synthesis engines (see NEW_SYNTH_ENGINES.md)
-  - [x] Modal -- struck object resonance (lowest complexity, good for percussion)
-  - [x] FM 2-operator -- classic DX-style, 4 algorithms, TX81Z waveforms
-  - [x] Phase Distortion -- Casio CZ-style, 10 waveforms, dual lines, ring mod
-  - [x] Pulsar -- periodic burst synthesis (Curtis Roads)
-  - [x] VOSIM -- vocal formant pulses
-  - [x] Stochastic -- probability distribution synthesis (Xenakis-inspired)
-  - [x] Scanned -- mass-spring network, 8 initial shapes, nonlinear springs
-  - [ ] FM 4-operator -- deferred to v0.6 (needs UI sub-menus for engine grouping)
-  - [x] Quindar -- Apollo-era comm tones (2525 Hz intro / 2475 Hz outro, ~250ms sine burst)
-
 ## v0.4 -- Effects + Export
 
 - [ ] FXPanel views -- reverb and delay parameter knobs
@@ -80,6 +60,36 @@
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
 
 ---
+
+## Done (v0.3.0)
+
+- [x] Synth engine selector -- switch engine per track, dynamic knobs
+- [x] Track rename -- editable display names per lane
+- [x] Clap engine rework -- four-stage signal chain (smack/body/tone/air)
+- [x] Snare fixes -- wire_tone, body_mode, head_ring, wire_ring controls
+- [x] Kick fix -- pre-saturation asymmetric waveshaping, drive goes to 11
+- [x] KarplusStrong -- biquad lowpass in delay loop
+- [x] Decay/pitch knobs -- exponential curves for fine control
+- [x] Discrete param menus -- labeled dropdowns for algo/waveform selectors
+- [x] LEVEL knob in sound editor
+- [x] Manual mode ROTATE + step preservation fix
+- [x] SoundEditor stage grouping with signal flow ordering
+- [x] 7 new synth engines:
+  - [x] Modal -- struck object resonance
+  - [x] FM 2-operator -- 4 algorithms, TX81Z waveforms
+  - [x] Waveguide -- bidirectional delay, scattering junctions, tape degradation
+  - [x] VOSIM -- vocal formant pulse synthesis
+  - [x] Pulsar -- periodic burst synthesis (Curtis Roads)
+  - [x] Stochastic -- Xenakis probability distributions, 6 interpolation modes
+  - [x] Phase Distortion -- CZ-style, 10 waveforms, dual lines, ring mod
+  - [x] Scanned -- mass-spring network, 8 initial shapes
+  - [x] Quindar -- Apollo comm tones (CAPCOM easter egg)
+- [x] Phase source editing in grid and editor
+- [x] Mixer display names
+- [x] Editor panel VStack layout (no overlay)
+- [x] App foreground activation, SIGQUIT fix
+- [x] Sample cache: fade-out, halved render buffer, stale render skipping
+- [x] Bass pitch support for tonal engines (note_hz)
 
 ## Done (v0.2.0)
 
