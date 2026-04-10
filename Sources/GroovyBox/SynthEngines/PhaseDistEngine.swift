@@ -68,9 +68,14 @@ struct PhaseDistEngine: SynthEngine {
 
             // Mix or ring modulate
             if ring > 0.001 {
-                let mixed = out1 * (1 - ring) + out1 * out2 * ring
-                let line2 = out2 * line2Level * (1 - ring)
-                sig[i] = (mixed + line2) * bodyEnv[i]
+                // Ring product with boost -- gets loud and gnarly
+                let ringProduct = out1 * out2 * (1 + ring * 2)
+                // Cross-modulation: line2 feeds back into line1's amplitude
+                let crossMod = out1 * (1 + out2 * ring * 0.5)
+                // Blend: clean mix -> ring product + cross-mod
+                let clean = out1 + out2 * line2Level
+                let dirty = ringProduct + crossMod * 0.5
+                sig[i] = (clean * (1 - ring) + dirty * ring) * bodyEnv[i]
             } else {
                 sig[i] = (out1 + out2 * line2Level) * bodyEnv[i]
             }
