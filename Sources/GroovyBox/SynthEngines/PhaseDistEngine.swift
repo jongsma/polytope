@@ -1,0 +1,174 @@
+import Foundation
+
+struct PhaseDistEngine: SynthEngine {
+    let name = "PhaseDist"
+    let subtitle = "CZ-style phase dist"
+
+    let defaultParams: [String: Double] = [
+        "pd_pitch": 220, "pd_wave1": 0, "pd_dist1": 0.5, "pd_dist_decay": 0.3,
+        "pd_wave2": 3, "pd_dist2": 0.3, "pd_detune": 0.005, "pd_line2_level": 0.3,
+        "pd_ring": 0, "pd_body_decay": 0.4, "pd_brightness": 0.7,
+        "pd_drive": 1.5, "pd_hp": 30, "pd_res_freq": 2.0
+    ]
+
+    let paramRanges: [String: ClosedRange<Double>] = [
+        "pd_pitch": 20...4000, "pd_wave1": 0...9, "pd_dist1": 0...1, "pd_dist_decay": 0.01...2,
+        "pd_wave2": 0...9, "pd_dist2": 0...1, "pd_detune": 0...0.05, "pd_line2_level": 0...1,
+        "pd_ring": 0...1, "pd_body_decay": 0.05...2, "pd_brightness": 0...1,
+        "pd_drive": 0.5...11, "pd_hp": 20...400, "pd_res_freq": 0.5...8
+    ]
+
+    let discreteParams: [String: [String]] = [
+        "pd_wave1": ["Sawtooth", "Square", "Pulse", "Double Sine", "Saw-Pulse",
+                     "Resonance 1", "Resonance 2", "Resonance 3", "Fractal", "Staircase"],
+        "pd_wave2": ["Sawtooth", "Square", "Pulse", "Double Sine", "Saw-Pulse",
+                     "Resonance 1", "Resonance 2", "Resonance 3", "Fractal", "Staircase"]
+    ]
+
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        let sr = Float(sampleRate)
+        let n = sampleCount
+
+        let pitch = Float(params["note_hz"] ?? params["pd_pitch"] ?? 220)
+        let wave1 = max(0, min(9, Int(params["pd_wave1"] ?? 0)))
+        let dist1 = Float(params["pd_dist1"] ?? 0.5)
+        let distDecay = Float(max(params["pd_dist_decay"] ?? 0.3, 0.0001))
+        let wave2 = max(0, min(9, Int(params["pd_wave2"] ?? 3)))
+        let dist2 = Float(params["pd_dist2"] ?? 0.3)
+        let detune = Float(params["pd_detune"] ?? 0.005)
+        let line2Level = Float(params["pd_line2_level"] ?? 0.3)
+        let ring = Float(params["pd_ring"] ?? 0)
+        let bodyDecay = Float(max(params["pd_body_decay"] ?? 0.4, 0.0001))
+        let brightness = Float(params["pd_brightness"] ?? 0.7)
+        let drive = Float(params["pd_drive"] ?? 1.5)
+        let hpFreq = Float(params["pd_hp"] ?? 30)
+        let resFreq = Float(params["pd_res_freq"] ?? 2.0)
+
+        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        let distEnv = expDecayEnvelope(sampleCount: n, decay: distDecay, sampleRate: sampleRate)
+
+        let freq1 = pitch
+        let freq2 = pitch * (1 + detune)
+
+        var sig = [Float](repeating: 0, count: n)
+        var phase1: Float = 0
+        var phase2: Float = 0
+
+        for i in 0..<n {
+            let d1 = dist1 * distEnv[i]
+            let d2 = dist2 * distEnv[i]
+
+            // Line 1
+            let warped1 = distortPhase(phase1, waveform: wave1, distortion: d1, resFreq: resFreq)
+            let out1 = cos(2 * Float.pi * warped1)
+
+            // Line 2
+            let warped2 = distortPhase(phase2, waveform: wave2, distortion: d2, resFreq: resFreq)
+            let out2 = cos(2 * Float.pi * warped2)
+
+            // Mix or ring modulate
+            if ring > 0.001 {
+                let mixed = out1 * (1 - ring) + out1 * out2 * ring
+                let line2 = out2 * line2Level * (1 - ring)
+                sig[i] = (mixed + line2) * bodyEnv[i]
+            } else {
+                sig[i] = (out1 + out2 * line2Level) * bodyEnv[i]
+            }
+
+            // Advance phases (0 to 1 range)
+            phase1 += freq1 / sr
+            phase1 -= Float(Int(phase1))
+            phase2 += freq2 / sr
+            phase2 -= Float(Int(phase2))
+        }
+
+        // Brightness: lowpass filter
+        let lpCutoff = 200 + brightness * sr * 0.4
+        var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
+        sig = lp.process(sig)
+
+        // Output chain
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
+        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
+        sig = hp.process(sig)
+        normalize(&sig)
+        for i in 0..<n { sig[i] *= 0.5 }
+
+        return sig
+    }
+
+    /// Distort a linear phase (0-1) based on the selected waveform type
+    private func distortPhase(_ phase: Float, waveform: Int, distortion: Float, resFreq: Float) -> Float {
+        let d = distortion
+        let p = phase
+
+        switch waveform {
+        case 0:
+            // Sawtooth: compress first half, expand second
+            if p < 0.5 {
+                return p * (1 + d)
+            } else {
+                return (1 + d) * 0.5 + (p - 0.5) * (1 - d)
+            }
+
+        case 1:
+            // Square: flatten at top and bottom
+            let curved = p + d * 0.5 * sin(2 * Float.pi * p)
+            return curved - Float(Int(curved))
+
+        case 2:
+            // Pulse: narrow spike
+            let stretch = 1 + d * 7
+            let stretched = p * stretch
+            return stretched - Float(Int(stretched))
+
+        case 3:
+            // Double sine: two cycles in one period
+            return p + d * 0.5 * sin(4 * Float.pi * p)
+
+        case 4:
+            // Saw-pulse hybrid
+            if p < 0.5 {
+                return p * (1 + d * 2)
+            } else {
+                let stretch = 1 + d * 5
+                let sp = (p - 0.5) * stretch
+                return 0.5 + sp - Float(Int(sp))
+            }
+
+        case 5:
+            // Resonance 1: windowed cosine burst
+            let window = sin(Float.pi * p)
+            let resPhase = p * resFreq * (1 + d * 3)
+            return resPhase * window
+
+        case 6:
+            // Resonance 2: narrower window
+            let window = pow(sin(Float.pi * p), 2)
+            let resPhase = p * resFreq * (1 + d * 4)
+            return resPhase * window
+
+        case 7:
+            // Resonance 3: narrowest, extreme
+            let window = pow(sin(Float.pi * p), 4)
+            let resPhase = p * resFreq * (1 + d * 6)
+            return resPhase * window
+
+        case 8:
+            // Fractal: phase folded back on itself
+            var fp = p * (1 + d * 3)
+            for _ in 0..<Int(d * 4) + 1 {
+                fp = abs(fp * 2 - 1)
+            }
+            return fp
+
+        case 9:
+            // Staircase: phase quantized into steps
+            let steps = max(2, Float(3 + Int(d * 30)))
+            return (p * steps).rounded(.down) / steps
+
+        default:
+            return p
+        }
+    }
+}
