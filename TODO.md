@@ -33,7 +33,7 @@
 
 - [ ] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
 - [ ] Add in-place DSP variants (inout [Float]) to avoid temp array creation
-- [ ] Use vDSP/Accelerate for voice mixing and saturation loops
+- [ ] Use vDSP/Accelerate for voice mixing and saturation loops (priority: Scanned engine physics)
 - [ ] Fast tanh approximation for audio thread soft clipping
 - [ ] Voice.sample should reference SampleCache instead of copying the array
 - [ ] Async renderAll() on startup -- don't block main thread
