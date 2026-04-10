@@ -4,7 +4,7 @@
 
 - [ ] Delay effect -- per-track or send, with feedback and filter
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
-- [ ] ExportMenu -- WAV/MIDI export
+- [x] Export -- WAV/AIFF/MIDI with track selection, stems, bypass FX
 - [ ] DJ/drum FX -- filter sweep, bit crusher, stutter
 
 ## v0.5 -- Performance + Polish
