@@ -107,7 +107,13 @@ final class SequencerEngine: @unchecked Sendable {
                 trackFX: &self.trackFX,
                 masterFX: &self.masterFX,
                 trackBufL: &self.trackBufL,
-                trackBufR: &self.trackBufR
+                trackBufR: &self.trackBufR,
+                tempBuf: &self.tempBuf,
+                panBufL: &self.panBufL,
+                panBufR: &self.panBufR,
+                masterL: &self.masterL,
+                masterR: &self.masterR,
+                fadeRamp: self.fadeRamp
             )
 
             if !swap {
@@ -189,19 +195,16 @@ final class SequencerEngine: @unchecked Sendable {
 
     func setTrackFX(index: Int, state: FXState) {
         guard index < trackFX.count else { return }
-        var newState = state
-        // Preserve filter memory to prevent crackle when sweeping
-        newState.filter.updateCoefficients(from: state.filter)
-        trackFX[index].filterOn = newState.filterOn
-        trackFX[index].filterType = newState.filterType
-        trackFX[index].filterFreq = newState.filterFreq
-        trackFX[index].filterRes = newState.filterRes
-        trackFX[index].filter.updateCoefficients(from: newState.filter)
-        trackFX[index].crushOn = newState.crushOn
-        trackFX[index].crushRate = newState.crushRate
-        trackFX[index].crushBits = newState.crushBits
-        trackFX[index].stutterOn = newState.stutterOn
-        trackFX[index].stutterLen = newState.stutterLen
+        trackFX[index].filterOn = state.filterOn
+        trackFX[index].filterType = state.filterType
+        trackFX[index].filterFreq = state.filterFreq
+        trackFX[index].filterRes = state.filterRes
+        trackFX[index].recalculateFilter(sampleRate: Float(Const.sampleRate))
+        trackFX[index].crushOn = state.crushOn
+        trackFX[index].crushRate = state.crushRate
+        trackFX[index].crushBits = state.crushBits
+        trackFX[index].stutterOn = state.stutterOn
+        trackFX[index].stutterLen = state.stutterLen
     }
 
     func setMasterFX(state: FXState) {
@@ -209,7 +212,7 @@ final class SequencerEngine: @unchecked Sendable {
         masterFX.filterType = state.filterType
         masterFX.filterFreq = state.filterFreq
         masterFX.filterRes = state.filterRes
-        masterFX.filter.updateCoefficients(from: state.filter)
+        masterFX.recalculateFilter(sampleRate: Float(Const.sampleRate))
         masterFX.crushOn = state.crushOn
         masterFX.crushRate = state.crushRate
         masterFX.crushBits = state.crushBits
