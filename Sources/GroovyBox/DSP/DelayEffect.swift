@@ -19,7 +19,8 @@ class DelayProcessor {
         switch newType {
         case 1: effect = EuclideanDelay(sampleRate: sampleRate)
         case 2: effect = BBDDelay(sampleRate: sampleRate)
-        // Cases 3-5 will be added as delay classes are implemented
+        case 3: effect = PerBandDelay(sampleRate: sampleRate)
+        // Cases 4-5 will be added as delay classes are implemented
         default: effect = nil
         }
     }

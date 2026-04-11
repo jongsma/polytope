@@ -138,4 +138,40 @@ struct DelayTests {
         delay.process(left: &left, right: &right, frameCount: left.count, sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    @Test("Per-band delay produces echoes")
+    func perBandProducesEchoes() {
+        let delay = PerBandDelay(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "dl_bands": 3, "dl_base": 80, "dl_spread": 120,
+            "dl_feedback": 0.45, "dl_tilt": 0.85, "dl_filter": 5000, "dl_mix": 1.0
+        ]
+        delay.process(left: &left, right: &right, frameCount: 44100,
+                      sampleRate: 44100, params: params)
+        let tailEnergy = left[8820..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Per-band delay should produce echoes")
+    }
+
+    @Test("Per-band delay different band counts produce different output")
+    func perBandBandsDiffer() {
+        let d2 = PerBandDelay(sampleRate: 44100)
+        let d4 = PerBandDelay(sampleRate: 44100)
+        var l2 = [Float](repeating: 0, count: 22050)
+        var r2 = [Float](repeating: 0, count: 22050)
+        var l4 = [Float](repeating: 0, count: 22050)
+        var r4 = [Float](repeating: 0, count: 22050)
+        l2[0] = 1.0; r2[0] = 1.0; l4[0] = 1.0; r4[0] = 1.0
+        let p2: [String: Double] = ["dl_bands": 2, "dl_base": 50, "dl_spread": 200,
+                                     "dl_feedback": 0.4, "dl_tilt": 0.85, "dl_filter": 8000, "dl_mix": 1.0]
+        let p4: [String: Double] = ["dl_bands": 4, "dl_base": 50, "dl_spread": 200,
+                                     "dl_feedback": 0.4, "dl_tilt": 0.85, "dl_filter": 8000, "dl_mix": 1.0]
+        d2.process(left: &l2, right: &r2, frameCount: 22050, sampleRate: 44100, params: p2)
+        d4.process(left: &l4, right: &r4, frameCount: 22050, sampleRate: 44100, params: p4)
+        var diff: Float = 0
+        for i in 0..<22050 { diff += abs(l2[i] - l4[i]) }
+        #expect(diff > 1.0, "Different band counts should produce different output")
+    }
 }
