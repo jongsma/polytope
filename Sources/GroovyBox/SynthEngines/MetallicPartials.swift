@@ -38,8 +38,8 @@ struct MetallicPartials: SynthEngine {
         for p in 0..<nPartials {
             let ratio = ratios[p]
             let f = min(max(baseFreq * ratio * (1 + inharmonicity * (ratio - 1) * 0.18), 20), sr * 0.48)
-            var amp: Float = 0.45 / pow(Float(p + 1), 1.3)
-            let pd = decay * 0.35 / (1 + Float(p) * 0.55)
+            var amp: Float = 0.45 / pow(Float(p + 1), 0.7)
+            let pd = decay * 0.35 / (1 + Float(p) * 0.25)
             var env = [Float](repeating: 0, count: n)
             expDecayEnvelope(into: &env, count: n, decay: pd, sampleRate: sampleRate)
 
