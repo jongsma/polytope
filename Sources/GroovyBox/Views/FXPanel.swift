@@ -6,6 +6,8 @@ struct FXPanel: View {
     @Bindable var patternView: PatternView
     let onFXChanged: (Int, FXState) -> Void
     let onMasterFXChanged: (FXState) -> Void
+    let onDynamicsChanged: ([String: Double]) -> Void
+    let masterBusChain: MasterBusChain
 
     @State private var showMaster = false
     @State private var masterBypass = false
@@ -75,7 +77,7 @@ struct FXPanel: View {
             .padding(.horizontal, 24)
 
             // FX Controls
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: true) {
                 HStack(spacing: 24) {
                     // Filter section
                     VStack(spacing: 8) {
@@ -176,6 +178,13 @@ struct FXPanel: View {
                         .buttonStyle(.plain)
 
                         KnobView(label: "LEN", value: $stutterLen, range: 1...16, color: color)
+                    }
+
+                    // Dynamics section (master only)
+                    if showMaster {
+                        Divider().frame(height: 60)
+
+                        DynamicsPanel(chain: masterBusChain, onChanged: onDynamicsChanged)
                     }
                 }
                 .padding(.horizontal, 24)

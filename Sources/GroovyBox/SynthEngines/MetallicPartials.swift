@@ -7,12 +7,12 @@ struct MetallicPartials: SynthEngine {
 
     let defaultParams: [String: Double] = [
         "decay": 0.038, "base_freq": 7000, "n_partials": 5,
-        "inharmonicity": 0.55, "plate_mode": 0.08, "noise_color": 0.72, "drive": 1.6
+        "inharmonicity": 0.55, "plate_shimmer": 0.08, "noise_color": 0.72, "drive": 1.6
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "decay": 0.008...1.2, "base_freq": 1500...8000, "n_partials": 3...10,
-        "inharmonicity": 0...0.8, "plate_mode": 0...1, "noise_color": 0...1, "drive": 0.5...4
+        "inharmonicity": 0...0.8, "plate_shimmer": 0...1, "noise_color": 0...1, "drive": 0.5...4
     ]
 
     // Bessel function zero-crossing ratios for circular plate modes
@@ -25,7 +25,7 @@ struct MetallicPartials: SynthEngine {
         let baseFreq = Float(params["base_freq"] ?? 7000)
         let nPartials = max(1, min(Int(params["n_partials"] ?? 5), ratios.count))
         let inharmonicity = Float(params["inharmonicity"] ?? 0.55)
-        let plateMode = Float(params["plate_mode"] ?? 0.08)
+        let plateMode = Float(params["plate_shimmer"] ?? 0.08)
         let noiseColor = Float(params["noise_color"] ?? 0.72)
         let drive = Float(params["drive"] ?? 1.6)
 
@@ -38,8 +38,8 @@ struct MetallicPartials: SynthEngine {
         for p in 0..<nPartials {
             let ratio = ratios[p]
             let f = min(max(baseFreq * ratio * (1 + inharmonicity * (ratio - 1) * 0.18), 20), sr * 0.48)
-            var amp: Float = 0.45 / pow(Float(p + 1), 1.3)
-            let pd = decay * 0.35 / (1 + Float(p) * 0.55)
+            var amp: Float = 0.45 / pow(Float(p + 1), 0.4)
+            let pd = decay * 0.35 / (1 + Float(p) * 0.12)
             var env = [Float](repeating: 0, count: n)
             expDecayEnvelope(into: &env, count: n, decay: pd, sampleRate: sampleRate)
 

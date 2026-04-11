@@ -1,0 +1,236 @@
+import Testing
+import Foundation
+@testable import GroovyBox
+
+@Suite("Master Bus Tests")
+struct MasterBusTests {
+
+    @Test("Empty chain is passthrough")
+    func emptyChainPassthrough() {
+        let chain = MasterBusChain()
+        var left: [Float] = [0.5, -0.3, 0.8]
+        var right: [Float] = [0.2, -0.6, 0.4]
+        let origL = left
+        let origR = right
+        chain.process(left: &left, right: &right, frameCount: 3, sampleRate: 44100)
+        for i in 0..<3 {
+            #expect(left[i] == origL[i])
+            #expect(right[i] == origR[i])
+        }
+    }
+
+    @Test("Bypassed effect is skipped")
+    func bypassedEffectSkipped() {
+        let chain = MasterBusChain()
+        let effect = TestGainEffect(gain: 0.5)
+        effect.bypass = true
+        chain.effects = [effect]
+        var left: [Float] = [1.0, 1.0]
+        var right: [Float] = [1.0, 1.0]
+        chain.process(left: &left, right: &right, frameCount: 2, sampleRate: 44100)
+        #expect(left[0] == 1.0, "Bypassed effect should not modify signal")
+    }
+
+    @Test("Compressor at ratio 1:1 is passthrough")
+    func compressorUnityRatio() {
+        let comp = BusCompressor()
+        var left: [Float] = Array(repeating: 0.5, count: 1024)
+        var right: [Float] = Array(repeating: 0.5, count: 1024)
+        let params: [String: Double] = [
+            "comp_threshold": 0, "comp_ratio": 1, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        comp.process(left: &left, right: &right, frameCount: 1024,
+                     sampleRate: 44100, params: params)
+        for i in 512..<1024 {
+            #expect(abs(left[i] - 0.5) < 0.01, "Ratio 1:1 should be near passthrough")
+        }
+    }
+
+    @Test("Compressor reduces gain above threshold")
+    func compressorReducesGain() {
+        let comp = BusCompressor()
+        var left: [Float] = Array(repeating: 0.9, count: 4096)
+        var right: [Float] = Array(repeating: 0.9, count: 4096)
+        let params: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        comp.process(left: &left, right: &right, frameCount: 4096,
+                     sampleRate: 44100, params: params)
+        let tail = left[3000..<4096]
+        let peak = tail.max() ?? 0
+        #expect(peak < 0.7, "Compressor should reduce signal above threshold")
+        #expect(peak > 0.1, "Signal should not be silent")
+    }
+
+    @Test("Higher ratio produces more gain reduction")
+    func compressorRatioEffect() {
+        let params4: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        let params20: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        let comp4 = BusCompressor()
+        var l4: [Float] = Array(repeating: 0.9, count: 4096)
+        var r4: [Float] = Array(repeating: 0.9, count: 4096)
+        comp4.process(left: &l4, right: &r4, frameCount: 4096,
+                      sampleRate: 44100, params: params4)
+
+        let comp20 = BusCompressor()
+        var l20: [Float] = Array(repeating: 0.9, count: 4096)
+        var r20: [Float] = Array(repeating: 0.9, count: 4096)
+        comp20.process(left: &l20, right: &r20, frameCount: 4096,
+                       sampleRate: 44100, params: params20)
+
+        let peak4 = l4[3000..<4096].max() ?? 0
+        let peak20 = l20[3000..<4096].max() ?? 0
+        #expect(peak20 < peak4, "Higher ratio should produce more reduction")
+    }
+
+    @Test("Parallel mix blends dry and compressed")
+    func compressorParallelMix() {
+        let paramsFull: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        let paramsHalf: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 0.5
+        ]
+        let compFull = BusCompressor()
+        var lFull: [Float] = Array(repeating: 0.9, count: 4096)
+        var rFull: [Float] = Array(repeating: 0.9, count: 4096)
+        compFull.process(left: &lFull, right: &rFull, frameCount: 4096,
+                         sampleRate: 44100, params: paramsFull)
+
+        let compHalf = BusCompressor()
+        var lHalf: [Float] = Array(repeating: 0.9, count: 4096)
+        var rHalf: [Float] = Array(repeating: 0.9, count: 4096)
+        compHalf.process(left: &lHalf, right: &rHalf, frameCount: 4096,
+                         sampleRate: 44100, params: paramsHalf)
+
+        let peakFull = lFull[3000..<4096].max() ?? 0
+        let peakHalf = lHalf[3000..<4096].max() ?? 0
+        #expect(peakHalf > peakFull, "Mix 0.5 should be louder than full compression")
+    }
+
+    @Test("Makeup gain compensates for reduction")
+    func compressorMakeupGain() {
+        let comp = BusCompressor()
+        var left: [Float] = Array(repeating: 0.9, count: 4096)
+        var right: [Float] = Array(repeating: 0.9, count: 4096)
+        let params: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 12, "comp_mix": 1.0
+        ]
+        comp.process(left: &left, right: &right, frameCount: 4096,
+                     sampleRate: 44100, params: params)
+        let peak = left[3000..<4096].max() ?? 0
+        #expect(peak > 0.5, "Makeup gain should boost compressed signal")
+    }
+
+    @Test("Limiter clamps peaks at ceiling")
+    func limiterClampsPeaks() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.95, count: 4096)
+        var right: [Float] = Array(repeating: 0.95, count: 4096)
+        let params: [String: Double] = ["lim_ceiling": -1]
+        lim.process(left: &left, right: &right, frameCount: 4096,
+                    sampleRate: 44100, params: params)
+        let peak = left[1000..<4096].max() ?? 0
+        let ceilingLinear = pow(Float(10), Float(-1.0) / 20)
+        #expect(peak <= ceilingLinear + 0.02,
+                "Peak \(peak) should be near ceiling \(ceilingLinear)")
+    }
+
+    @Test("Limiter is transparent below ceiling")
+    func limiterTransparentBelowCeiling() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.3, count: 1024)
+        var right: [Float] = Array(repeating: 0.3, count: 1024)
+        let params: [String: Double] = ["lim_ceiling": -0.3]
+        lim.process(left: &left, right: &right, frameCount: 1024,
+                    sampleRate: 44100, params: params)
+        for i in 512..<1024 {
+            #expect(abs(left[i] - 0.3) < 0.01,
+                    "Below ceiling, signal should be unchanged")
+        }
+    }
+
+    @Test("Full chain: compressor + limiter produces bounded output")
+    func fullChainBounded() {
+        let chain = MasterBusChain()
+        chain.effects = [BusCompressor(), BusLimiter()]
+        chain.params = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 6, "comp_mix": 1.0,
+            "lim_ceiling": -0.3
+        ]
+        var left: [Float] = Array(repeating: 0.95, count: 8192)
+        var right: [Float] = Array(repeating: 0.95, count: 8192)
+        chain.process(left: &left, right: &right, frameCount: 8192, sampleRate: 44100)
+
+        // Check steady-state (skip first 2048 frames for envelope followers to settle)
+        let tail = left[2048...]
+        let peak = tail.max() ?? 0
+        let ceilingLinear = pow(Float(10), Float(-0.3) / 20)
+        #expect(peak <= ceilingLinear + 0.05,
+                "Chain output should be bounded by limiter ceiling")
+        #expect(peak > 0.1, "Signal should not be silent")
+        let hasNaN = left.contains { $0.isNaN || $0.isInfinite }
+        #expect(!hasNaN, "Chain should not produce NaN/Inf")
+    }
+
+    @Test("Chain bypass produces passthrough")
+    func chainBypassPassthrough() {
+        let chain = MasterBusChain()
+        let comp = BusCompressor()
+        comp.bypass = true
+        let lim = BusLimiter()
+        lim.bypass = true
+        chain.effects = [comp, lim]
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        let origR = right
+        chain.process(left: &left, right: &right, frameCount: 4, sampleRate: 44100)
+        for i in 0..<4 {
+            #expect(left[i] == origL[i])
+            #expect(right[i] == origR[i])
+        }
+    }
+
+    @Test("No NaN or Inf at extreme settings")
+    func limiterNoNaN() {
+        let lim = BusLimiter()
+        var left: [Float] = [0, 1, -1, 0.0001, -0.0001, 10, -10]
+        var right = left
+        let params: [String: Double] = ["lim_ceiling": -3]
+        lim.process(left: &left, right: &right, frameCount: left.count,
+                    sampleRate: 44100, params: params)
+        let hasNaN = left.contains { $0.isNaN || $0.isInfinite }
+        #expect(!hasNaN, "Limiter should not produce NaN/Inf")
+    }
+}
+
+class TestGainEffect: MasterBusEffect {
+    let name = "TestGain"
+    var bypass = false
+    var defaultParams: [String: Double] { [:] }
+    let gain: Float
+
+    init(gain: Float) { self.gain = gain }
+
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        for i in 0..<frameCount {
+            left[i] *= gain
+            right[i] *= gain
+        }
+    }
+}

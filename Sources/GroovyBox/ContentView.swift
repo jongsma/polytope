@@ -55,6 +55,10 @@ struct ContentView: View {
                             onMasterFXChanged: { state in
                                 engine.setMasterFX(state: state)
                             },
+                            onDynamicsChanged: { params in
+                                engine.setDynamicsParams(params)
+                            },
+                            masterBusChain: engine.masterBusChain,
                             onClose: { showEditor = false }
                         )
                         .transition(.move(edge: .bottom))

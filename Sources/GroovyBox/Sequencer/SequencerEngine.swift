@@ -14,6 +14,7 @@ final class SequencerEngine: @unchecked Sendable {
     private var voicePool = VoicePool()
     private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
     private var masterFX = FXState()
+    var masterBusChain = MasterBusChain()
     private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
     private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
 
@@ -77,6 +78,7 @@ final class SequencerEngine: @unchecked Sendable {
         position.sampleInStep = position.stepSamples // force immediate step boundary
         voicePool = VoicePool()
         _needsSwap = false
+        masterBusChain.effects = [BusCompressor(), BusLimiter()]
 
         let maxFrames = 1024
         for t in 0..<trackBufL.count {
@@ -115,6 +117,7 @@ final class SequencerEngine: @unchecked Sendable {
                 currentStep: &step,
                 trackFX: &self.trackFX,
                 masterFX: &self.masterFX,
+                masterBusChain: self.masterBusChain,
                 trackBufL: &self.trackBufL,
                 trackBufR: &self.trackBufR,
                 tempBuf: &self.tempBuf,
@@ -249,6 +252,14 @@ final class SequencerEngine: @unchecked Sendable {
         }
         masterFX.stutterOn = state.stutterOn
         masterFX.stutterLen = state.stutterLen
+    }
+
+    func setDynamicsParams(_ params: [String: Double]) {
+        masterBusChain.params = params
+        let bypassed = (params["comp_bypass"] ?? 0) > 0.5
+        for effect in masterBusChain.effects {
+            effect.bypass = bypassed
+        }
     }
 
     /// Switch synth engine for a track and re-render its sample.
