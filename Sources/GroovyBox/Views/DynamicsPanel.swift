@@ -16,7 +16,7 @@ struct DynamicsPanel: View {
 
     private let meterTimer = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
     private let ledCount = 12
-    private let maxGR: Float = 24  // full scale = 24 dB of gain reduction
+    private let maxGR: Float = 24
 
     var body: some View {
         VStack(spacing: 8) {
@@ -35,12 +35,12 @@ struct DynamicsPanel: View {
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                // Compressor
+                // Compressor knobs + GR meter side by side
                 VStack(spacing: 4) {
                     Text("COMPRESSOR")
                         .font(GroovyTheme.mono(9, weight: .semibold))
                         .foregroundStyle(GroovyTheme.overlay0)
-                    HStack(spacing: 12) {
+                    HStack(alignment: .top, spacing: 12) {
                         KnobView(label: "THRESH", value: $threshold,
                                  range: -40...0, color: GroovyTheme.accent)
                         KnobView(label: "RATIO", value: $ratio,
@@ -53,8 +53,6 @@ struct DynamicsPanel: View {
                                  range: 0...20, color: GroovyTheme.accent)
                         KnobView(label: "MIX", value: $mix,
                                  range: 0...1, color: GroovyTheme.accent)
-
-                        // GR meter
                         grMeter
                     }
                 }
@@ -83,20 +81,23 @@ struct DynamicsPanel: View {
         .onChange(of: ceiling) { pushParams() }
     }
 
+    // GR meter: LEDs light from top down (like a needle dropping).
+    // Top LED = 0 dB (always lit as reference), bottom LED = max GR.
+    // As gain reduction increases, more LEDs light downward.
     private var grMeter: some View {
         VStack(spacing: 2) {
-            // LED strip -- top = most reduction, bottom = least
+            Text("GR")
+                .font(GroovyTheme.mono(8, weight: .semibold))
+                .foregroundStyle(GroovyTheme.overlay0)
             ForEach(0..<ledCount, id: \.self) { i in
-                let ledDb = maxGR * Float(ledCount - i) / Float(ledCount)
+                let ledDb = maxGR * Float(i + 1) / Float(ledCount)
                 let lit = grDb >= ledDb
                 RoundedRectangle(cornerRadius: 1)
                     .fill(lit ? ledColor(ledDb) : GroovyTheme.surface0)
                     .frame(width: 14, height: 3)
             }
-            Text("GR")
-                .font(GroovyTheme.mono(8, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay0)
         }
+        .frame(width: 20)
     }
 
     private func ledColor(_ db: Float) -> Color {
