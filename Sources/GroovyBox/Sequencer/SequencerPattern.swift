@@ -111,6 +111,7 @@ struct Voice {
     var isActive: Bool = false
     var isFadingOut: Bool = false
     var fadeRemaining: Int = 0
+    var triggerFrame: Int = 0
 }
 
 struct VoicePool {
@@ -123,7 +124,7 @@ struct VoicePool {
         voices.count(where: { $0.isActive })
     }
 
-    mutating func activate(trackIndex: Int, sample: [Float], velocity: Float, gain: Float, pan: Float = 0) -> Int? {
+    mutating func activate(trackIndex: Int, sample: [Float], velocity: Float, gain: Float, pan: Float = 0, triggerFrame: Int = 0) -> Int? {
         guard let idx = voices.firstIndex(where: { !$0.isActive }) else { return nil }
         voices[idx].trackIndex = trackIndex
         voices[idx].sample = sample
@@ -134,6 +135,7 @@ struct VoicePool {
         voices[idx].isActive = true
         voices[idx].isFadingOut = false
         voices[idx].fadeRemaining = 0
+        voices[idx].triggerFrame = triggerFrame
         return idx
     }
 
