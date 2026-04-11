@@ -49,11 +49,16 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Initialize synth engines, load defaults, pre-render all samples.
+    /// Rendering happens on a background queue; UI gates on `isReady`.
     func initBridge() {
         patternView.loadDefaultsFromEngines()
         let cache = SampleCache()
-        cache.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
         sampleCache = cache
+        let tracks = patternView.pending.tracks
+        let params = patternView.params
+        DispatchQueue.global(qos: .userInitiated).async {
+            cache.renderAll(tracks: tracks, userParams: params)
+        }
     }
 
     // MARK: - Playback

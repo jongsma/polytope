@@ -7,7 +7,7 @@
 - [ ] Add in-place DSP variants (inout [Float]) to avoid temp array creation
 - [ ] Fast tanh approximation for audio thread soft clipping
 - [ ] Voice.sample should reference SampleCache instead of copying the array
-- [ ] Async renderAll() on startup -- don't block main thread
+- [x] Async renderAll() on startup -- don't block main thread
 - [ ] Throttle currentStep UI updates to ~20Hz instead of ~86Hz
 - [ ] Pre-convert groove offsets to sample counts during pattern swap
 - [ ] Use track index instead of string comparison in audio callback
