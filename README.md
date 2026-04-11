@@ -22,6 +22,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Choke groups** -- hihat chokes openhat
 - **Lock-free audio thread** -- double-buffered pattern state, no allocations
 - **Block-based audio pipeline** -- 4-pass architecture with vDSP/Accelerate throughout
+- **Master bus dynamics** -- SSL-style compressor with parallel compression (NY mix) and brickwall limiter
 - **VDSPBiquad** -- C-level block-based biquad for crackle-free filter sweeps
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
