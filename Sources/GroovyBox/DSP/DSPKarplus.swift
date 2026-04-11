@@ -16,12 +16,12 @@ func karplusStrong(
     }
 
     let delay = max(2, Int(sr / freq))
-    let maxRender = min(sampleCount, Int(sr * 0.25))
+    let maxRender = min(sampleCount, Int(sr * Const.karplusMaxRenderRatio))
 
     var delayLine = [Float](repeating: 0, count: delay)
-    let burstLen = min(delay, maxRender, 384)
+    let burstLen = min(delay, maxRender, Const.karplusBurstMaxLen)
     for i in 0..<burstLen {
-        delayLine[i % delay] = Float.random(in: -1...1) * exp(-Float(i) / Float(burstLen) * 3)
+        delayLine[i % delay] = Float.random(in: -1...1) * exp(-Float(i) / Float(burstLen) * Const.karplusBurstDecayRate)
     }
 
     var output = [Float](repeating: 0, count: sampleCount)
@@ -29,7 +29,7 @@ func karplusStrong(
     var prev: Float = 0
 
     // Biquad lowpass in the loop -- proper frequency-dependent damping
-    let lpCutoff = brightness * sr * 0.45  // brightness 1.0 = wide open, 0.3 = dark
+    let lpCutoff = brightness * sr * Const.karplusBrightnessCutoff  // brightness 1.0 = wide open, 0.3 = dark
     var loopFilter = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr, q: 0.5)
 
     for i in 0..<maxRender {

@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 
 struct KarplusStrongEngine: SynthEngine {
     let name = "KarplusStrong"
@@ -35,48 +36,76 @@ struct KarplusStrongEngine: SynthEngine {
         let asym = Float(params["asym"] ?? 0.35)
         let lpCutoff = Float(params["lp_cutoff"] ?? 1400)
 
-        // Pitch bend frequency curve
+        // Pitch bend frequency curve (vectorized)
+        // freq[i] = clamp(noteHz + noteHz*2^(pitchBend/12) * exp(-i/(sr*bendTime)), 20, 800)
         var freq = [Float](repeating: 0, count: n)
-        for i in 0..<n {
-            let t = Float(i) / sr
-            let bend = noteHz * pow(2, pitchBend / 12) * exp(-t / bendTime)
-            freq[i] = min(max(noteHz + bend, 20), 800)
-        }
+        // Build time array: freq[i] = i / sr
+        var tStart: Float = 0
+        var tStep: Float = 1.0 / sr
+        vDSP_vramp(&tStart, &tStep, &freq, 1, vDSP_Length(n))
+        // exponent arg: -t / bendTime
+        var negInvBendTime = -1.0 / bendTime
+        vDSP_vsmul(freq, 1, &negInvBendTime, &freq, 1, vDSP_Length(n))
+        // exp in-place via vvexpf
+        var nInt = Int32(n)
+        vvexpf(&freq, freq, &nInt)
+        // scale by bendBase = noteHz * 2^(pitchBend/12)
+        var bendBase = noteHz * pow(2.0, pitchBend / 12.0)
+        vDSP_vsmul(freq, 1, &bendBase, &freq, 1, vDSP_Length(n))
+        // add noteHz offset
+        var noteHzScalar = noteHz
+        vDSP_vsadd(freq, 1, &noteHzScalar, &freq, 1, vDSP_Length(n))
+        // clamp to [20, 800]
+        var lo: Float = 20, hi: Float = 800
+        vDSP_vclip(freq, 1, &lo, &hi, &freq, 1, vDSP_Length(n))
 
         // Karplus-Strong body
         var ks = karplusStrong(frequency: noteHz, sampleCount: n, sampleRate: sampleRate,
                                feedback: ksFeedback, brightness: ksBrightness)
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
-        for i in 0..<n { ks[i] *= bodyEnv[i] }
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
+        // ks[i] *= bodyEnv[i]  (separate arrays -- no aliasing)
+        vDSP_vmul(ks, 1, bodyEnv, 1, &ks, 1, vDSP_Length(n))
 
-        // Harmonics
-        let harmEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay * 0.65, sampleRate: sampleRate)
+        // Harmonics -- phase accumulation is sequential; scale envelope with vDSP after
+        var harmEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &harmEnv, count: n, decay: bodyDecay * 0.65, sampleRate: sampleRate)
         var phase: Float = 0
         var harm = [Float](repeating: 0, count: n)
         for i in 0..<n {
             phase += 2 * Float.pi * freq[i] / sr
-            harm[i] = (sin(2 * phase) * 0.5 + sin(3 * phase) * 0.25) * harmonicsLevel * harmEnv[i]
+            harm[i] = sin(2 * phase) * 0.5 + sin(3 * phase) * 0.25
         }
+        // harm[i] *= harmonicsLevel * harmEnv[i]
+        var harmScale = harmonicsLevel
+        vDSP_vmul(harm, 1, harmEnv, 1, &harm, 1, vDSP_Length(n))
+        vDSP_vsmul(harm, 1, &harmScale, &harm, 1, vDSP_Length(n))
 
-        // Sub oscillator
+        // Sub oscillator -- phase accumulation is sequential; scale envelope with vDSP after
         var subPhase: Float = 0
-        let subEnv = expDecayEnvelope(sampleCount: n, decay: subDecay, sampleRate: sampleRate)
+        var subEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &subEnv, count: n, decay: subDecay, sampleRate: sampleRate)
         var sub = [Float](repeating: 0, count: n)
         for i in 0..<n {
             subPhase += 2 * Float.pi * freq[i] * 0.5 / sr
-            sub[i] = sin(subPhase) * subLevel * subEnv[i]
+            sub[i] = sin(subPhase)
         }
+        // sub[i] *= subLevel * subEnv[i]
+        var subLevelScalar = subLevel
+        vDSP_vmul(sub, 1, subEnv, 1, &sub, 1, vDSP_Length(n))
+        vDSP_vsmul(sub, 1, &subLevelScalar, &sub, 1, vDSP_Length(n))
 
-        // Mix
+        // Mix: sig = ks + harm + sub  (vDSP_vadd for each pair)
         var sig = [Float](repeating: 0, count: n)
-        for i in 0..<n { sig[i] = ks[i] + harm[i] + sub[i] }
+        vDSP_vadd(ks, 1, harm, 1, &sig, 1, vDSP_Length(n))
+        vDSP_vadd(sig, 1, sub, 1, &sig, 1, vDSP_Length(n))
 
         // Process
         asymmetricSaturation(&sig, drive: drive, asymmetry: asym)
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
-        sig = lp.process(sig)
+        lp.processInPlace(&sig, count: n)
         var hp = BiquadFilter.highpass(cutoff: 22, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

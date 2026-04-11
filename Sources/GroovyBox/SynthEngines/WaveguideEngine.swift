@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 struct WaveguideEngine: SynthEngine {
@@ -60,7 +61,7 @@ struct WaveguideEngine: SynthEngine {
         let exciterN = min(Int(sr * attack), n)
         let exciter = generateExciter(type: exciteType, length: exciterN, pitch: pitch, sampleRate: sr)
 
-        // Inject exciter into forward line at position
+        // Inject exciter into forward line at position (scalar: modular index wraparound)
         let injectPoint = max(0, min(fwdLen - 1, Int(Float(fwdLen) * position)))
         for i in 0..<exciterN {
             let idx = (injectPoint + i) % fwdLen
@@ -69,13 +70,16 @@ struct WaveguideEngine: SynthEngine {
 
         // Process
         var sig = [Float](repeating: 0, count: n)
-        var drySig = [Float](repeating: 0, count: n)
 
-        // Store dry exciter for mix
-        for i in 0..<exciterN where i < n {
-            drySig[i] = exciter[i]
+        // drySig: copy exciter slice into output-sized buffer via vDSP
+        var drySig = [Float](repeating: 0, count: n)
+        if exciterN > 0 {
+            let copyCount = min(exciterN, n)
+            vDSP_mmov(exciter, &drySig, vDSP_Length(copyCount), 1,
+                      vDSP_Length(copyCount), vDSP_Length(copyCount))
         }
 
+        // Delay line feedback loop — must stay scalar (sequential state)
         for i in 0..<n {
             // Read from forward delay line (output tap)
             let fwdOut = fwdLine[fwdIdx]
@@ -122,64 +126,99 @@ struct WaveguideEngine: SynthEngine {
             var bodySig = sig
             var bp = BiquadFilter.bandpass(center: pitch, bandwidth: pitch * 0.5, sampleRate: sr)
             bodySig = bp.process(bodySig)
-            for i in 0..<n {
-                sig[i] = sig[i] * (1 - bodyMix) + bodySig[i] * bodyMix
+            // sig[i] = sig[i] * (1 - bodyMix) + bodySig[i] * bodyMix
+            // vDSP: sig = sig * (1-bodyMix) + bodySig * bodyMix
+            var oneMinusBody = 1 - bodyMix
+            var bodyMixScalar = bodyMix
+            vDSP_vsmul(sig, 1, &oneMinusBody, &sig, 1, vDSP_Length(n))
+            bodySig.withUnsafeBufferPointer { bodyPtr in
+                var temp = [Float](repeating: 0, count: n)
+                vDSP_vsmul(bodyPtr.baseAddress!, 1, &bodyMixScalar, &temp, 1, vDSP_Length(n))
+                vDSP_vadd(sig, 1, temp, 1, &sig, 1, vDSP_Length(n))
             }
         }
 
-        // Wet/dry mix
-        for i in 0..<n {
-            sig[i] = sig[i] * wetDry + drySig[i] * (1 - wetDry)
-        }
+        // Wet/dry mix: sig = sig * wetDry + drySig * (1 - wetDry)
+        var wetScalar = wetDry
+        var dryScalar = 1 - wetDry
+        var wetSig = [Float](repeating: 0, count: n)
+        var drySigScaled = [Float](repeating: 0, count: n)
+        vDSP_vsmul(sig, 1, &wetScalar, &wetSig, 1, vDSP_Length(n))
+        vDSP_vsmul(drySig, 1, &dryScalar, &drySigScaled, 1, vDSP_Length(n))
+        vDSP_vadd(wetSig, 1, drySigScaled, 1, &sig, 1, vDSP_Length(n))
 
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
-        // Match output level with other engines
-        for i in 0..<n { sig[i] *= 0.5 }
+        // Match output level with other engines — vDSP scalar multiply
+        var half: Float = 0.5
+        vDSP_vsmul(sig, 1, &half, &sig, 1, vDSP_Length(n))
 
         return sig
     }
 
     private func generateExciter(type: Int, length: Int, pitch: Float, sampleRate: Float) -> [Float] {
+        guard length > 0 else { return [] }
         var exciter = [Float](repeating: 0, count: length)
+
+        // Linear ramp for envelope: env[i] = 1 - i/length
+        // vDSP_vgen generates values from start to end inclusive over `length` elements
+        var envStart: Float = 1.0
+        var envEnd: Float = 0.0
+        var envelope = [Float](repeating: 0, count: length)
+        vDSP_vgen(&envStart, &envEnd, &envelope, 1, vDSP_Length(length))
 
         switch type {
         case 0:
-            // Noise burst
+            // Noise burst: noise * envelope
             for i in 0..<length {
                 exciter[i] = Float.random(in: -1...1)
-                    * (1 - Float(i) / Float(length))
             }
+            vDSP_vmul(exciter, 1, envelope, 1, &exciter, 1, vDSP_Length(length))
 
         case 1:
-            // Impulse + short noise tail
-            if length > 0 { exciter[0] = 1.0 }
-            let tailLen = min(length, Int(sampleRate * 0.001))
-            for i in 1..<tailLen {
-                exciter[i] = Float.random(in: -0.3...0.3)
-                    * (1 - Float(i) / Float(tailLen))
+            // Impulse + noise tail filling the full exciter length.
+            // The sharp spike gives a bright transient; the noise tail
+            // injects enough broadband energy for the waveguide to
+            // resonate at levels comparable to other exciter types.
+            exciter[0] = 1.0
+            if length > 1 {
+                for i in 1..<length {
+                    exciter[i] = Float.random(in: -1...1)
+                }
+                // Apply shared envelope to tail (indices 1..<length)
+                exciter.withUnsafeMutableBufferPointer { excPtr in
+                    envelope.withUnsafeBufferPointer { envPtr in
+                        vDSP_vmul(excPtr.baseAddress! + 1, 1, envPtr.baseAddress! + 1, 1,
+                                  excPtr.baseAddress! + 1, 1, vDSP_Length(length - 1))
+                    }
+                }
             }
 
         case 2:
-            // Filtered noise (breathy)
-            var noise = pinkNoise(sampleCount: length)
+            // Filtered noise (breathy): bandpass-filtered pink noise * envelope
+            var noise = [Float](repeating: 0, count: length)
+            pinkNoise(into: &noise, count: length)
             var bp = BiquadFilter.bandpass(center: pitch, bandwidth: pitch * 1.5, sampleRate: sampleRate)
             noise = bp.process(noise)
-            for i in 0..<length {
-                exciter[i] = noise[i] * (1 - Float(i) / Float(length))
-            }
+            vDSP_vmul(noise, 1, envelope, 1, &exciter, 1, vDSP_Length(length))
 
         case 3:
-            // Sine burst
-            for i in 0..<length {
-                let t = Float(i) / sampleRate
-                exciter[i] = sin(2 * Float.pi * pitch * t)
-                    * (1 - Float(i) / Float(length))
-            }
+            // Sine burst: sin(2π * pitch * t) * envelope
+            // Build phase ramp: t[i] = 2π * pitch * i / sampleRate
+            var phaseStep = 2 * Float.pi * pitch / sampleRate
+            var phaseStart: Float = 0
+            var phaseRamp = [Float](repeating: 0, count: length)
+            // vDSP_vramp: phaseRamp[i] = phaseStart + i * phaseStep
+            vDSP_vramp(&phaseStart, &phaseStep, &phaseRamp, 1, vDSP_Length(length))
+            // Compute sin of each element
+            var len = Int32(length)
+            vvsinf(&exciter, phaseRamp, &len)
+            // Apply envelope
+            vDSP_vmul(exciter, 1, envelope, 1, &exciter, 1, vDSP_Length(length))
 
         default:
             break

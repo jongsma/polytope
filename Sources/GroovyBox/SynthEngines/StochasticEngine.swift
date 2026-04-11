@@ -43,7 +43,8 @@ struct StochasticEngine: SynthEngine {
         let hpFreq = Float(params["st_hp"] ?? 40)
         let fold = Float(params["st_fold"] ?? 0)
 
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
 
         // Generate control points
         let samplesPerPoint = max(1, Int(sr / max(density, 20)))
@@ -153,22 +154,9 @@ struct StochasticEngine: SynthEngine {
         }
 
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
-
-        // Soft compression: brings up quiet parts, tames peaks
-        let threshold: Float = 0.3
-        let ratio: Float = 0.4  // above threshold, gain reduced to 40%
-        for i in 0..<n {
-            let abs = abs(sig[i])
-            if abs > threshold {
-                let over = abs - threshold
-                let compressed = threshold + over * ratio
-                sig[i] = sig[i] > 0 ? compressed : -compressed
-            }
-        }
+        hp.processInPlace(&sig, count: n)
 
         normalize(&sig)
-        for i in 0..<n { sig[i] *= 0.7 }
 
         return sig
     }

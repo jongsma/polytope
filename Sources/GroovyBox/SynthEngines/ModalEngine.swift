@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 struct ModalEngine: SynthEngine {
@@ -41,10 +42,19 @@ struct ModalEngine: SynthEngine {
         if strikeLevel > 0.001 {
             var strike = whiteNoise(sampleCount: strikeN)
             var bp = BiquadFilter.bandpass(center: strikeFreq, bandwidth: strikeFreq * 0.8, sampleRate: sr)
-            strike = bp.process(strike)
-            let strikeEnv = expDecayEnvelope(sampleCount: strikeN, decay: strikeDecay, sampleRate: sampleRate)
-            for i in 0..<strikeN {
-                sig[i] += strike[i] * strikeEnv[i] * strikeLevel
+            bp.processInPlace(&strike, count: strikeN)
+            var strikeEnv = [Float](repeating: 0, count: strikeN)
+            expDecayEnvelope(into: &strikeEnv, count: strikeN, decay: strikeDecay, sampleRate: sampleRate)
+
+            // Vectorize: modulated = strike * strikeEnv, then scaled by strikeLevel
+            var modulated = [Float](repeating: 0, count: strikeN)
+            vDSP_vmul(strike, 1, strikeEnv, 1, &modulated, 1, vDSP_Length(strikeN))
+            var level = strikeLevel
+            vDSP_vsmul(modulated, 1, &level, &modulated, 1, vDSP_Length(strikeN))
+
+            // sig[0..<strikeN] += modulated
+            sig.withUnsafeMutableBufferPointer { sigBuf in
+                vDSP_vadd(sigBuf.baseAddress!, 1, modulated, 1, sigBuf.baseAddress!, 1, vDSP_Length(strikeN))
             }
         }
 
@@ -52,26 +62,45 @@ struct ModalEngine: SynthEngine {
         // Frequencies follow: f_n = bodyFreq * n^bodySpread + bodyInharm * n^2
         // This produces tuned (spread=1, inharm=0) to metallic (spread>1, inharm>0) tones
         let bodyEnvLength = min(Int(sr * bodyDecay * 5), n)
+
+        // Pre-allocate temp buffers outside the mode loop
+        var sineBuf = [Float](repeating: 0, count: bodyEnvLength)
+        var modeBuf = [Float](repeating: 0, count: bodyEnvLength)
+        var envBuf = [Float](repeating: 0, count: bodyEnvLength)
+
         for mode in 1...bodyModes {
             let modeF = Float(mode)
             let freq = bodyFreq * pow(modeF, bodySpread) + bodyInharm * modeF * modeF * bodyFreq
             let clampedFreq = min(freq, sr * 0.45)
             // Higher modes decay faster
             let modeDecay = bodyDecay / (1 + (modeF - 1) * 0.3)
-            let env = expDecayEnvelope(sampleCount: bodyEnvLength, decay: modeDecay, sampleRate: sampleRate)
+            expDecayEnvelope(into: &envBuf, count: bodyEnvLength, decay: modeDecay, sampleRate: sampleRate)
             // Higher modes are quieter
             let modeLevel = 1.0 / modeF
 
+            // Compute sine values into sineBuf: sin(2*pi*freq*i/sr) for each sample.
+            // Phase has no serial dependency (t = i/sr is a direct formula), so this
+            // scalar loop fills the buffer which is then processed by vDSP below.
+            let twoPiFreqOverSr = 2 * Float.pi * clampedFreq / sr
             for i in 0..<bodyEnvLength {
-                let t = Float(i) / sr
-                sig[i] += sin(2 * Float.pi * clampedFreq * t) * env[i] * modeLevel
+                sineBuf[i] = sin(Float(i) * twoPiFreqOverSr)
+            }
+
+            // modeBuf = sineBuf * env  (element-wise envelope multiplication)
+            vDSP_vmul(sineBuf, 1, envBuf, 1, &modeBuf, 1, vDSP_Length(bodyEnvLength))
+
+            // sig[0..<bodyEnvLength] += modeBuf * modeLevel
+            var ml = modeLevel
+            vDSP_vsmul(modeBuf, 1, &ml, &modeBuf, 1, vDSP_Length(bodyEnvLength))
+            sig.withUnsafeMutableBufferPointer { sigBuf in
+                vDSP_vadd(sigBuf.baseAddress!, 1, modeBuf, 1, sigBuf.baseAddress!, 1, vDSP_Length(bodyEnvLength))
             }
         }
 
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

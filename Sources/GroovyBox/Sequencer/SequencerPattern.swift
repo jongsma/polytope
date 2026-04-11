@@ -44,8 +44,10 @@ struct SequencerPattern {
     var tracks: [TrackState]
     var bpm: Double
     var grooveOffsets: [Double]
+    var grooveOffsetSamples: [Int] = []
     var bassNotes: [String]
     var groove: String
+    var bassTrackIndex: Int = -1
 
     init(stepCount: Int = 16) {
         self.stepCount = stepCount
@@ -55,6 +57,13 @@ struct SequencerPattern {
             ?? [Double](repeating: 0.0, count: stepCount)
         self.bassNotes = [String](repeating: "C2", count: stepCount)
         self.groove = "Swing 65%"
+        self.bassTrackIndex = Const.tracks.firstIndex(of: "bass") ?? -1
+    }
+
+    /// Recompute groove offset sample counts for the current BPM.
+    /// Call after BPM changes or groove style changes.
+    mutating func recomputeGrooveSamples(stepSamples: Int) {
+        grooveOffsetSamples = grooveOffsets.map { Int($0 * Double(stepSamples)) }
     }
 
     mutating func setStepCount(_ count: Int) {
@@ -103,7 +112,8 @@ struct SequencerPosition {
 
 struct Voice {
     var trackIndex: Int = 0
-    var sample: [Float] = []
+    var sample: SampleRef?
+    var sampleCount: Int = 0
     var position: Int = 0
     var velocity: Float = 0
     var gain: Float = 0
@@ -111,6 +121,7 @@ struct Voice {
     var isActive: Bool = false
     var isFadingOut: Bool = false
     var fadeRemaining: Int = 0
+    var triggerFrame: Int = 0
 }
 
 struct VoicePool {
@@ -123,10 +134,11 @@ struct VoicePool {
         voices.count(where: { $0.isActive })
     }
 
-    mutating func activate(trackIndex: Int, sample: [Float], velocity: Float, gain: Float, pan: Float = 0) -> Int? {
+    mutating func activate(trackIndex: Int, sample: SampleRef, velocity: Float, gain: Float, pan: Float = 0, triggerFrame: Int = 0) -> Int? {
         guard let idx = voices.firstIndex(where: { !$0.isActive }) else { return nil }
         voices[idx].trackIndex = trackIndex
         voices[idx].sample = sample
+        voices[idx].sampleCount = sample.count
         voices[idx].position = 0
         voices[idx].velocity = velocity
         voices[idx].gain = gain
@@ -134,7 +146,14 @@ struct VoicePool {
         voices[idx].isActive = true
         voices[idx].isFadingOut = false
         voices[idx].fadeRemaining = 0
+        voices[idx].triggerFrame = triggerFrame
         return idx
+    }
+
+    /// Convenience overload for tests and callsites that still use raw [Float].
+    @discardableResult
+    mutating func activate(trackIndex: Int, sample: [Float], velocity: Float, gain: Float, pan: Float = 0, triggerFrame: Int = 0) -> Int? {
+        activate(trackIndex: trackIndex, sample: SampleRef(sample), velocity: velocity, gain: gain, pan: pan, triggerFrame: triggerFrame)
     }
 
     mutating func deactivate(_ index: Int) {

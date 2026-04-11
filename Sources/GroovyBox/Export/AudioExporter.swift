@@ -69,15 +69,15 @@ enum AudioExporter {
                     if !track.steps[stepIdx] { continue }
 
                     // Get sample
-                    let sample: [Float]?
+                    let sampleRef: SampleRef?
                     if track.name == "bass" {
                         let noteIdx = step % pattern.bassNotes.count
                         let note = pattern.bassNotes[noteIdx]
-                        sample = sampleCache.bassHitSample(for: note)
+                        sampleRef = sampleCache.bassHitSample(for: note)
                     } else {
-                        sample = sampleCache.hitSample(for: track.name)
+                        sampleRef = sampleCache.hitSample(for: track.name)
                     }
-                    guard let hitSample = sample else { continue }
+                    guard let hitSample = sampleRef else { continue }
 
                     let velocity = track.velocities[stepIdx]
                     let gain = track.gain
@@ -102,8 +102,8 @@ enum AudioExporter {
                     for s in 0..<hitSample.count {
                         let idx = writeStart + s
                         if idx >= totalSamples { break }
-                        left[idx] += hitSample[s] * leftGain
-                        right[idx] += hitSample[s] * rightGain
+                        left[idx] += hitSample.data[s] * leftGain
+                        right[idx] += hitSample.data[s] * rightGain
                     }
                 }
             }
@@ -111,8 +111,8 @@ enum AudioExporter {
 
         // Soft clip
         for i in 0..<totalSamples {
-            left[i] = tanh(left[i]) * 0.98
-            right[i] = tanh(right[i]) * 0.98
+            left[i] = tanh(left[i]) * Const.softClipCeiling
+            right[i] = tanh(right[i]) * Const.softClipCeiling
         }
 
         return StereoBuffer(left: left, right: right, name: "mix")

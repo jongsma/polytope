@@ -1,15 +1,27 @@
 import Foundation
+import Accelerate
 
 func whiteNoise(sampleCount: Int) -> [Float] {
-    (0..<sampleCount).map { _ in Float.random(in: -1...1) }
+    var output = [Float](repeating: 0, count: sampleCount)
+    whiteNoise(into: &output, count: sampleCount)
+    return output
+}
+
+func whiteNoise(into output: inout [Float], count: Int) {
+    for i in 0..<count { output[i] = Float.random(in: -1...1) }
 }
 
 func pinkNoise(sampleCount: Int) -> [Float] {
+    var output = [Float](repeating: 0, count: sampleCount)
+    pinkNoise(into: &output, count: sampleCount)
+    return output
+}
+
+func pinkNoise(into output: inout [Float], count: Int) {
     var b0: Float = 0, b1: Float = 0, b2: Float = 0
     var b3: Float = 0, b4: Float = 0, b5: Float = 0, b6: Float = 0
-    var output = [Float](repeating: 0, count: sampleCount)
 
-    for i in 0..<sampleCount {
+    for i in 0..<count {
         let white = Float.random(in: -1...1)
         b0 = 0.99886 * b0 + white * 0.0555179
         b1 = 0.99332 * b1 + white * 0.0750759
@@ -21,9 +33,5 @@ func pinkNoise(sampleCount: Int) -> [Float] {
         b6 = white * 0.115926
     }
 
-    let peak = output.map { abs($0) }.max() ?? 1
-    if peak > 0.0001 {
-        for i in 0..<sampleCount { output[i] /= peak }
-    }
-    return output
+    normalize(&output)
 }

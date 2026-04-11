@@ -44,8 +44,10 @@ struct PhaseDistEngine: SynthEngine {
         let hpFreq = Float(params["pd_hp"] ?? 30)
         let resFreq = Float(params["pd_res_freq"] ?? 2.0)
 
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
-        let distEnv = expDecayEnvelope(sampleCount: n, decay: distDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
+        var distEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &distEnv, count: n, decay: distDecay, sampleRate: sampleRate)
 
         let freq1 = pitch
         let freq2 = pitch * (1 + detune)
@@ -90,12 +92,12 @@ struct PhaseDistEngine: SynthEngine {
         // Brightness: lowpass filter
         let lpCutoff = 200 + brightness * sr * 0.4
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
-        sig = lp.process(sig)
+        lp.processInPlace(&sig, count: n)
 
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
         for i in 0..<n { sig[i] *= 0.5 }
 

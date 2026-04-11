@@ -17,6 +17,17 @@ final class SequencerEngine: @unchecked Sendable {
     private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
     private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
 
+    // Scratch buffers for block pipeline
+    private var tempBuf = [Float](repeating: 0, count: 1024)
+    private var panBufL = [Float](repeating: 0, count: 1024)
+    private var panBufR = [Float](repeating: 0, count: 1024)
+    private var masterL = [Float](repeating: 0, count: 1024)
+    private var masterR = [Float](repeating: 0, count: 1024)
+    private var fadeRamp: [Float] = {
+        let count = VoicePool.fadeSamples
+        return (0..<count).map { Float(count - $0) / Float(count) }
+    }()
+
     // Playback position
     private var position = SequencerPosition()
 
@@ -31,18 +42,26 @@ final class SequencerEngine: @unchecked Sendable {
         didSet { audioEngine.mainMixerNode.outputVolume = masterVolume }
     }
 
-    var isReady: Bool { sampleCache?.isReady ?? false }
+    var isReady = false
 
     init() {
         self.patternView = PatternView()
     }
 
     /// Initialize synth engines, load defaults, pre-render all samples.
+    /// Rendering happens on a background queue; UI gates on `isReady`.
     func initBridge() {
         patternView.loadDefaultsFromEngines()
         let cache = SampleCache()
-        cache.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
         sampleCache = cache
+        let tracks = patternView.pending.tracks
+        let params = patternView.params
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            cache.renderAll(tracks: tracks, userParams: params)
+            DispatchQueue.main.async {
+                self?.isReady = true
+            }
+        }
     }
 
     // MARK: - Playback
@@ -53,6 +72,7 @@ final class SequencerEngine: @unchecked Sendable {
         // Copy pending into active
         activePattern = patternView.pending
         position.reset(bpm: activePattern.bpm)
+        activePattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
         position.step = -1
         position.sampleInStep = position.stepSamples // force immediate step boundary
         voicePool = VoicePool()
@@ -96,7 +116,13 @@ final class SequencerEngine: @unchecked Sendable {
                 trackFX: &self.trackFX,
                 masterFX: &self.masterFX,
                 trackBufL: &self.trackBufL,
-                trackBufR: &self.trackBufR
+                trackBufR: &self.trackBufR,
+                tempBuf: &self.tempBuf,
+                panBufL: &self.panBufL,
+                panBufR: &self.panBufR,
+                masterL: &self.masterL,
+                masterR: &self.masterR,
+                fadeRamp: self.fadeRamp
             )
 
             if !swap {
@@ -178,30 +204,49 @@ final class SequencerEngine: @unchecked Sendable {
 
     func setTrackFX(index: Int, state: FXState) {
         guard index < trackFX.count else { return }
-        var newState = state
-        // Preserve filter memory to prevent crackle when sweeping
-        newState.filter.updateCoefficients(from: state.filter)
-        trackFX[index].filterOn = newState.filterOn
-        trackFX[index].filterType = newState.filterType
-        trackFX[index].filterFreq = newState.filterFreq
-        trackFX[index].filterRes = newState.filterRes
-        trackFX[index].filter.updateCoefficients(from: newState.filter)
-        trackFX[index].crushOn = newState.crushOn
-        trackFX[index].crushRate = newState.crushRate
-        trackFX[index].crushBits = newState.crushBits
-        trackFX[index].stutterOn = newState.stutterOn
-        trackFX[index].stutterLen = newState.stutterLen
+        // Reset filter instances when filter type changes
+        if state.filterType != trackFX[index].filterType {
+            trackFX[index].filterL = nil
+            trackFX[index].filterR = nil
+        }
+        trackFX[index].filterOn = state.filterOn
+        trackFX[index].filterType = state.filterType
+        trackFX[index].filterFreq = state.filterFreq
+        trackFX[index].filterRes = state.filterRes
+        trackFX[index].recalculateFilter(sampleRate: Float(Const.sampleRate))
+        trackFX[index].crushOn = state.crushOn
+        trackFX[index].crushRate = state.crushRate
+        trackFX[index].crushBits = state.crushBits
+        // Reset stutter capture when length changes so new division takes effect
+        if state.stutterLen != trackFX[index].stutterLen {
+            trackFX[index].stutterCaptured = false
+            trackFX[index].stutterBufferL = []
+            trackFX[index].stutterBufferR = []
+            trackFX[index].stutterPos = 0
+        }
+        trackFX[index].stutterOn = state.stutterOn
+        trackFX[index].stutterLen = state.stutterLen
     }
 
     func setMasterFX(state: FXState) {
+        if state.filterType != masterFX.filterType {
+            masterFX.filterL = nil
+            masterFX.filterR = nil
+        }
         masterFX.filterOn = state.filterOn
         masterFX.filterType = state.filterType
         masterFX.filterFreq = state.filterFreq
         masterFX.filterRes = state.filterRes
-        masterFX.filter.updateCoefficients(from: state.filter)
+        masterFX.recalculateFilter(sampleRate: Float(Const.sampleRate))
         masterFX.crushOn = state.crushOn
         masterFX.crushRate = state.crushRate
         masterFX.crushBits = state.crushBits
+        if state.stutterLen != masterFX.stutterLen {
+            masterFX.stutterCaptured = false
+            masterFX.stutterBufferL = []
+            masterFX.stutterBufferR = []
+            masterFX.stutterPos = 0
+        }
         masterFX.stutterOn = state.stutterOn
         masterFX.stutterLen = state.stutterLen
     }

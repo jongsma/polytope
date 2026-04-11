@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 
 struct MetallicPartials: SynthEngine {
     let name = "MetallicPartials"
@@ -31,55 +32,114 @@ struct MetallicPartials: SynthEngine {
         let duration = max(decay * 8, 0.035)
         let n = min(sampleCount, Int(sr * duration))
 
-        // Inharmonic partials
+        // Inharmonic partials — phase accumulation stays scalar, envelope multiply vectorized
         var tonal = [Float](repeating: 0, count: sampleCount)
+        var partialBuf = [Float](repeating: 0, count: n)
         for p in 0..<nPartials {
             let ratio = ratios[p]
             let f = min(max(baseFreq * ratio * (1 + inharmonicity * (ratio - 1) * 0.18), 20), sr * 0.48)
-            let amp: Float = 0.45 / pow(Float(p + 1), 1.3)
+            var amp: Float = 0.45 / pow(Float(p + 1), 1.3)
             let pd = decay * 0.35 / (1 + Float(p) * 0.55)
-            let env = expDecayEnvelope(sampleCount: n, decay: pd, sampleRate: sampleRate)
+            var env = [Float](repeating: 0, count: n)
+            expDecayEnvelope(into: &env, count: n, decay: pd, sampleRate: sampleRate)
+
+            // Scalar phase accumulation (cannot be vectorized safely)
+            var phase: Float = 0
+            let phaseInc = 2 * Float.pi * f / sr
             for i in 0..<n {
-                let t = Float(i) / sr
-                tonal[i] += amp * sin(2 * Float.pi * f * t) * env[i]
+                partialBuf[i] = sin(phase)
+                phase += phaseInc
             }
+
+            // tonal[:n] += amp * (env * partialBuf)
+            var envScaled = [Float](repeating: 0, count: n)
+            vDSP_vmul(env, 1, partialBuf, 1, &envScaled, 1, vDSP_Length(n))
+            var ampCopy = amp
+            var ampScaled = [Float](repeating: 0, count: n)
+            vDSP_vsmul(envScaled, 1, &ampCopy, &ampScaled, 1, vDSP_Length(n))
+            var tonalSlice = Array(tonal[0..<n])
+            var tonalAdded = [Float](repeating: 0, count: n)
+            vDSP_vadd(tonalSlice, 1, ampScaled, 1, &tonalAdded, 1, vDSP_Length(n))
+            tonal.replaceSubrange(0..<n, with: tonalAdded)
         }
 
-        // Plate FM shimmer
+        // Plate FM shimmer — phase accumulation stays scalar, envelope multiply vectorized
         if plateMode > 0.01 {
-            let plateEnv = expDecayEnvelope(sampleCount: n, decay: decay * 0.25, sampleRate: sampleRate)
+            var plateEnv = [Float](repeating: 0, count: n)
+            expDecayEnvelope(into: &plateEnv, count: n, decay: decay * 0.25, sampleRate: sampleRate)
+            let fmFreq = baseFreq * 3.7
+            let carrierFreq = baseFreq
+            let fmDepth = plateMode * 0.4
+            var fmPhase: Float = 0
+            var carrierPhase: Float = 0
+            let fmInc = 2 * Float.pi * fmFreq / sr
+            let carrierInc = 2 * Float.pi * carrierFreq / sr
+            var shimmer = [Float](repeating: 0, count: n)
             for i in 0..<n {
-                let t = Float(i) / sr
-                let fm = sin(2 * Float.pi * baseFreq * 3.7 * t) * plateMode * 0.4
-                tonal[i] += sin(2 * Float.pi * baseFreq * t + fm) * plateEnv[i] * 0.12
+                let fm = sin(fmPhase) * fmDepth
+                shimmer[i] = sin(carrierPhase + fm)
+                fmPhase += fmInc
+                carrierPhase += carrierInc
             }
+            // shimmer *= plateEnv * 0.12, then add to tonal
+            var shimmerEnv = [Float](repeating: 0, count: n)
+            vDSP_vmul(shimmer, 1, plateEnv, 1, &shimmerEnv, 1, vDSP_Length(n))
+            var shimmerScale: Float = 0.12
+            var shimmerScaled = [Float](repeating: 0, count: n)
+            vDSP_vsmul(shimmerEnv, 1, &shimmerScale, &shimmerScaled, 1, vDSP_Length(n))
+            let tonalSlice2 = Array(tonal[0..<n])
+            var tonalAdded2 = [Float](repeating: 0, count: n)
+            vDSP_vadd(tonalSlice2, 1, shimmerScaled, 1, &tonalAdded2, 1, vDSP_Length(n))
+            tonal.replaceSubrange(0..<n, with: tonalAdded2)
         }
 
-        // Tonal envelope
-        let tonalEnv = expDecayEnvelope(sampleCount: n, decay: decay * 0.28, sampleRate: sampleRate)
-        for i in 0..<n { tonal[i] *= tonalEnv[i] }
+        // Tonal envelope — vectorized multiply via separate output buffer
+        var tonalEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &tonalEnv, count: n, decay: decay * 0.28, sampleRate: sampleRate)
+        let tonalN = Array(tonal[0..<n])
+        var tonalEnved = [Float](repeating: 0, count: n)
+        vDSP_vmul(tonalN, 1, tonalEnv, 1, &tonalEnved, 1, vDSP_Length(n))
+        tonal.replaceSubrange(0..<n, with: tonalEnved)
 
-        // Noise
-        let white = whiteNoise(sampleCount: n)
-        let pink = pinkNoise(sampleCount: n)
+        // Noise blending — vectorized
+        var white = [Float](repeating: 0, count: n)
+        whiteNoise(into: &white, count: n)
+        var pink = [Float](repeating: 0, count: n)
+        pinkNoise(into: &pink, count: n)
         var noise = [Float](repeating: 0, count: n)
-        for i in 0..<n {
-            noise[i] = white[i] * (1 - noiseColor) + pink[i] * noiseColor
-        }
-        var hpNoise = BiquadFilter.highpass(cutoff: baseFreq * 0.3, sampleRate: sr)
-        noise = hpNoise.process(noise)
-        var lpNoise = BiquadFilter.lowpass(cutoff: min(sr * 0.46, baseFreq * 3.5), sampleRate: sr)
-        noise = lpNoise.process(noise)
-        let noiseEnv = expDecayEnvelope(sampleCount: n, decay: decay * 1.15, sampleRate: sampleRate)
-        for i in 0..<n { noise[i] *= noiseEnv[i] * 0.9 }
+        // noise = white * (1 - noiseColor) + pink * noiseColor
+        var wScale: Float = 1 - noiseColor
+        var pScale: Float = noiseColor
+        vDSP_vsmul(white, 1, &wScale, &noise, 1, vDSP_Length(n))
+        // noise += pScale * pink — write to temp to avoid exclusivity violation
+        var pinkScaled = [Float](repeating: 0, count: n)
+        vDSP_vsmul(pink, 1, &pScale, &pinkScaled, 1, vDSP_Length(n))
+        var noiseMixed = [Float](repeating: 0, count: n)
+        vDSP_vadd(noise, 1, pinkScaled, 1, &noiseMixed, 1, vDSP_Length(n))
+        noise = noiseMixed
 
-        // Mix
+        var hpNoise = BiquadFilter.highpass(cutoff: baseFreq * 0.3, sampleRate: sr)
+        hpNoise.processInPlace(&noise, count: n)
+        var lpNoise = BiquadFilter.lowpass(cutoff: min(sr * 0.46, baseFreq * 3.5), sampleRate: sr)
+        lpNoise.processInPlace(&noise, count: n)
+
+        // Noise envelope multiply — vectorized via separate output buffers
+        var noiseEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &noiseEnv, count: n, decay: decay * 1.15, sampleRate: sampleRate)
+        var noiseEnved = [Float](repeating: 0, count: n)
+        vDSP_vmul(noise, 1, noiseEnv, 1, &noiseEnved, 1, vDSP_Length(n))
+        var noiseScale: Float = 0.9
+        var noiseOut = [Float](repeating: 0, count: n)
+        vDSP_vsmul(noiseEnved, 1, &noiseScale, &noiseOut, 1, vDSP_Length(n))
+        noise = noiseOut
+
+        // Mix tonal + noise into output — vectorized
         var sig = [Float](repeating: 0, count: sampleCount)
-        for i in 0..<n { sig[i] = tonal[i] + noise[i] }
+        vDSP_vadd(tonal, 1, noise, 1, &sig, 1, vDSP_Length(n))
 
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0.12)
         var hp = BiquadFilter.highpass(cutoff: max(800, baseFreq * 0.22), sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: sampleCount)
         normalize(&sig)
 
         return sig

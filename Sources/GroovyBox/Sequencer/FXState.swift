@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 
 struct FXState {
     // Filter
@@ -6,7 +7,8 @@ struct FXState {
     var filterType: Int = 0       // 0=LP, 1=HP, 2=BP
     var filterFreq: Float = 1000
     var filterRes: Float = 2.0
-    var filter = BiquadFilter.lowpass(cutoff: 1000, sampleRate: 44100, q: 2.0)
+    var filterL: VDSPBiquad? = nil
+    var filterR: VDSPBiquad? = nil
 
     // Bit crusher
     var crushOn: Bool = false
@@ -25,82 +27,89 @@ struct FXState {
     var stutterCaptured: Bool = false
 
     mutating func recalculateFilter(sampleRate: Float) {
-        let sr = sampleRate
-        switch filterType {
-        case 1:
-            filter = BiquadFilter.highpass(cutoff: filterFreq, sampleRate: sr, q: filterRes)
-        case 2:
-            filter = BiquadFilter.bandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sr)
-        default:
-            filter = BiquadFilter.lowpass(cutoff: filterFreq, sampleRate: sr, q: filterRes)
+        // Update coefficients in-place to preserve delay state (prevents crackle).
+        // Only create new instances if filter type changed or filters don't exist yet.
+        if let fL = filterL, let fR = filterR {
+            switch filterType {
+            case 1:
+                fL.updateHighpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                fR.updateHighpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            case 2:
+                fL.updateBandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+                fR.updateBandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+            default:
+                fL.updateLowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                fR.updateLowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            }
+        } else {
+            switch filterType {
+            case 1:
+                filterL = VDSPBiquad.highpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                filterR = VDSPBiquad.highpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            case 2:
+                filterL = VDSPBiquad.bandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+                filterR = VDSPBiquad.bandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+            default:
+                filterL = VDSPBiquad.lowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                filterR = VDSPBiquad.lowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            }
         }
     }
 }
 
 enum FXProcessor {
-    /// Apply filter to a stereo sample pair.
-    static func applyFilter(left: Float, right: Float, state: inout FXState) -> (Float, Float) {
-        guard state.filterOn else { return (left, right) }
-        let l = state.filter.processSample(left)
-        // Process right through same filter (mono-linked)
-        // For true stereo we'd need two filter instances, but mono-linked is fine for DJ FX
-        let r = state.filter.processSample(right)
-        return (l, r)
+
+    static func applyFilter(left: inout [Float], right: inout [Float], count: Int, state: inout FXState) {
+        guard state.filterOn else { return }
+        if state.filterL == nil {
+            state.recalculateFilter(sampleRate: Float(Const.sampleRate))
+        }
+        state.filterL?.processInPlace(&left, count: count)
+        state.filterR?.processInPlace(&right, count: count)
     }
 
-    /// Apply bit crusher to a stereo sample pair.
-    static func applyCrush(left: Float, right: Float, state: inout FXState) -> (Float, Float) {
-        guard state.crushOn else { return (left, right) }
-
-        // Sample rate reduction: hold the value for crushRate samples
-        state.crushCounter += 1
-        if state.crushCounter >= state.crushRate {
-            state.crushCounter = 0
-            state.crushHoldL = left
-            state.crushHoldR = right
-        }
-
-        // Bit depth reduction
+    static func applyCrush(left: inout [Float], right: inout [Float], count: Int, state: inout FXState) {
+        guard state.crushOn else { return }
         let levels = Float(1 << state.crushBits)
-        let l = (state.crushHoldL * levels).rounded() / levels
-        let r = (state.crushHoldR * levels).rounded() / levels
-
-        return (l, r)
-    }
-
-    /// Apply stutter to a stereo sample pair.
-    static func applyStutter(left: Float, right: Float, state: inout FXState, stepSamples: Int) -> (Float, Float) {
-        guard state.stutterOn else { return (left, right) }
-
-        let stutterSamples = stepSamples * state.stutterLen
-
-        // Capture phase: fill the stutter buffer
-        if !state.stutterCaptured {
-            if state.stutterBufferL.count < stutterSamples {
-                state.stutterBufferL.append(left)
-                state.stutterBufferR.append(right)
-                return (left, right)
-            } else {
-                state.stutterCaptured = true
-                state.stutterPos = 0
+        for i in 0..<count {
+            state.crushCounter += 1
+            if state.crushCounter >= state.crushRate {
+                state.crushCounter = 0
+                state.crushHoldL = left[i]
+                state.crushHoldR = right[i]
             }
+            left[i] = (state.crushHoldL * levels).rounded() / levels
+            right[i] = (state.crushHoldR * levels).rounded() / levels
         }
-
-        // Playback phase: loop the captured buffer
-        guard !state.stutterBufferL.isEmpty else { return (left, right) }
-        let idx = state.stutterPos % state.stutterBufferL.count
-        let l = state.stutterBufferL[idx]
-        let r = state.stutterBufferR[idx]
-        state.stutterPos += 1
-
-        return (l, r)
     }
 
-    /// Apply full FX chain: filter -> crush -> stutter
-    static func process(left: Float, right: Float, state: inout FXState, stepSamples: Int) -> (Float, Float) {
-        var (l, r) = applyFilter(left: left, right: right, state: &state)
-        (l, r) = applyCrush(left: l, right: r, state: &state)
-        (l, r) = applyStutter(left: l, right: r, state: &state, stepSamples: stepSamples)
-        return (l, r)
+    static func applyStutter(left: inout [Float], right: inout [Float], count: Int,
+                              state: inout FXState, stepSamples: Int) {
+        guard state.stutterOn else { return }
+        let stutterSamples = stepSamples * state.stutterLen
+        for i in 0..<count {
+            if !state.stutterCaptured {
+                if state.stutterBufferL.count < stutterSamples {
+                    state.stutterBufferL.append(left[i])
+                    state.stutterBufferR.append(right[i])
+                    continue
+                } else {
+                    state.stutterCaptured = true
+                    state.stutterPos = 0
+                }
+            }
+            guard !state.stutterBufferL.isEmpty else { continue }
+            let idx = state.stutterPos % state.stutterBufferL.count
+            left[i] = state.stutterBufferL[idx]
+            right[i] = state.stutterBufferR[idx]
+            state.stutterPos += 1
+        }
+    }
+
+    static func process(left: inout [Float], right: inout [Float], count: Int,
+                         state: inout FXState, stepSamples: Int) {
+        applyFilter(left: &left, right: &right, count: count, state: &state)
+        applyCrush(left: &left, right: &right, count: count, state: &state)
+        applyStutter(left: &left, right: &right, count: count, state: &state, stepSamples: stepSamples)
     }
 }

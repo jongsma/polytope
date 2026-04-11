@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 struct DualOscNoise: SynthEngine {
@@ -34,63 +35,93 @@ struct DualOscNoise: SynthEngine {
         let headRing = Float(params["head_ring"] ?? 0.5)
         // Ring scales between tight (0.005s) and full head_decay
         let effectiveHeadDecay = 0.005 + (headDecay - 0.005) * headRing
-        let headEnv = expDecayEnvelope(sampleCount: n, decay: effectiveHeadDecay, sampleRate: sampleRate)
+        var headEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &headEnv, count: n, decay: effectiveHeadDecay, sampleRate: sampleRate)
 
-        // Coupled head modes
-        var head = [Float](repeating: 0, count: n)
+        // Coupled head modes -- scalar loop required (non-linear phase coupling)
+        var headRaw = [Float](repeating: 0, count: n)
         for i in 0..<n {
             let t = Float(i) / sr
             let phi1 = 2 * Float.pi * headFreq * t
             let phi2 = 2 * Float.pi * headFreq2 * t
             let mode1 = sin(phi1 + coupling * sin(phi2))
             let mode2 = sin(phi2 + coupling * sin(phi1)) * 0.65
-            head[i] = (mode1 + mode2) * headEnv[i] * (1 - wireMix)
+            headRaw[i] = mode1 + mode2
         }
 
-        // Shell body -- low thump that gives the snare weight
+        // Apply envelope and scale with vDSP
+        // headEnv * headRaw -> head, then scale by (1 - wireMix)
+        var head = [Float](repeating: 0, count: n)
+        vDSP_vmul(headRaw, 1, headEnv, 1, &head, 1, vDSP_Length(n))
+        var headScale = 1.0 - wireMix
+        vDSP_vsmul(head, 1, &headScale, &head, 1, vDSP_Length(n))
+
+        // Shell body -- low thump; stays scalar (sin + exp per sample)
         let bN = min(n, Int(sr * 0.12))
         var body = [Float](repeating: 0, count: n)
         for i in 0..<bN {
             let t = Float(i) / sr
-            // Two harmonics for fuller body resonance
             let fund = sin(2 * Float.pi * 120 * t)
             let harm = sin(2 * Float.pi * 190 * t) * 0.4
             body[i] = (fund + harm) * exp(-t / 0.035) * bodyMode * 2.0
         }
 
         // Wire noise -- bandpass centered on wireTone with controlled width
-        var wireNoise = pinkNoise(sampleCount: n)
+        var wireNoise = [Float](repeating: 0, count: n)
+        pinkNoise(into: &wireNoise, count: n)
         var bp = BiquadFilter.bandpass(center: wireTone, bandwidth: wireTone * 0.8, sampleRate: sr)
         wireNoise = bp.process(wireNoise)
 
-        // Wire ring -- tonal sine that tracks wireTone
+        // Wire ring -- tonal sine that tracks wireTone; scalar loop for sin
         let wireRing = Float(params["wire_ring"] ?? 0.5)
-        let wireEnv = expDecayEnvelope(sampleCount: n, decay: wireDecay, sampleRate: sampleRate)
+        var wireEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &wireEnv, count: n, decay: wireDecay, sampleRate: sampleRate)
         let ringDecay = wireDecay * 0.4
-        let ringEnv = expDecayEnvelope(sampleCount: n, decay: ringDecay, sampleRate: sampleRate)
-        var wire = [Float](repeating: 0, count: n)
+        var ringEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &ringEnv, count: n, decay: ringDecay, sampleRate: sampleRate)
+
+        // Build ring sine * ringEnv * wireRing into a temp buffer (scalar sin)
+        var ringSig = [Float](repeating: 0, count: n)
         for i in 0..<n {
             let t = Float(i) / sr
-            let ring = sin(2 * Float.pi * wireTone * t) * ringEnv[i] * wireRing
-            wire[i] = (wireNoise[i] + ring) * wireEnv[i] * wireMix
+            ringSig[i] = sin(2 * Float.pi * wireTone * t)
         }
+        // ringSig *= ringEnv  (vDSP)
+        var ringScale = wireRing
+        var ringSigEnv = [Float](repeating: 0, count: n)
+        vDSP_vmul(ringSig, 1, ringEnv, 1, &ringSigEnv, 1, vDSP_Length(n))
+        vDSP_vsmul(ringSigEnv, 1, &ringScale, &ringSigEnv, 1, vDSP_Length(n))
 
-        // Fold wire
+        // wire = (wireNoise + ringSig) * wireEnv * wireMix  (vDSP)
+        var wireSum = [Float](repeating: 0, count: n)
+        vDSP_vadd(wireNoise, 1, ringSigEnv, 1, &wireSum, 1, vDSP_Length(n))
+        var wire = [Float](repeating: 0, count: n)
+        vDSP_vmul(wireSum, 1, wireEnv, 1, &wire, 1, vDSP_Length(n))
+        var wireMixScale = wireMix
+        vDSP_vsmul(wire, 1, &wireMixScale, &wire, 1, vDSP_Length(n))
+
+        // Fold wire -- blend with vDSP
         if foldAmt > 0.01 {
             var folded = wire
             waveFold(&folded, drive: 1.5)
-            for i in 0..<n {
-                wire[i] = wire[i] * (1 - foldAmt) + folded[i] * foldAmt
-            }
+            // wire = wire * (1 - foldAmt) + folded * foldAmt
+            var blend = 1.0 - foldAmt
+            var foldScale = foldAmt
+            var wireDry = [Float](repeating: 0, count: n)
+            var wireWet = [Float](repeating: 0, count: n)
+            vDSP_vsmul(wire, 1, &blend, &wireDry, 1, vDSP_Length(n))
+            vDSP_vsmul(folded, 1, &foldScale, &wireWet, 1, vDSP_Length(n))
+            vDSP_vadd(wireDry, 1, wireWet, 1, &wire, 1, vDSP_Length(n))
         }
 
-        // Mix + process
+        // Mix head + body + wire with vDSP
         var sig = [Float](repeating: 0, count: n)
-        for i in 0..<n { sig[i] = head[i] + body[i] + wire[i] }
+        vDSP_vadd(head, 1, body, 1, &sig, 1, vDSP_Length(n))
+        vDSP_vadd(sig, 1, wire, 1, &sig, 1, vDSP_Length(n))
 
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0.2)
         var hp = BiquadFilter.highpass(cutoff: 55, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

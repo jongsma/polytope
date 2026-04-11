@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 
 struct PulsarEngine: SynthEngine {
     let name = "Pulsar"
@@ -43,9 +44,17 @@ struct PulsarEngine: SynthEngine {
         let width = Float(params["pu_width"] ?? 1.0)
 
         let pitchPeriod = max(2, Int(sr / max(pitch, 20)))
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
 
         var sig = [Float](repeating: 0, count: n)
+
+        // Pre-allocate temp buffers sized to the maximum pulsaret length
+        let maxPulsaretLen = pitchPeriod
+        var windowBuf = [Float](repeating: 0, count: maxPulsaretLen)
+        var oscBuf    = [Float](repeating: 0, count: maxPulsaretLen)
+        var mixBuf    = [Float](repeating: 0, count: maxPulsaretLen)
+
         var sampleIdx = 0
 
         while sampleIdx < n {
@@ -57,39 +66,96 @@ struct PulsarEngine: SynthEngine {
             // Pulsaret length
             let pulsaretLen = max(1, Int(Float(pitchPeriod) * effectiveDuty * width))
             let actualLen = min(pulsaretLen, pitchPeriod, n - sampleIdx)
+            let lenF = Float(actualLen)
 
             // Internal oscillator frequency: blend between pitch-locked and formant
             let oscFreq = pitch * (1 - formantMix) + formant * formantMix
 
-            // Render pulsaret
-            for s in 0..<actualLen {
-                let phase = Float(s) / Float(actualLen)  // 0 to 1 across pulsaret
+            // --- Vectorized pulsaret rendering ---
 
-                // Window shape
-                let window: Float
-                switch shape {
-                case 1:  // Gaussian
+            // 1. Build window buffer
+            switch shape {
+            case 1:  // Gaussian
+                for s in 0..<actualLen {
+                    let phase = Float(s) / lenF
                     let x = (phase - 0.5) * 2  // -1 to 1
-                    window = exp(-x * x * 4)
-                case 2:  // Triangle
-                    window = phase < 0.5 ? phase * 2 : (1 - phase) * 2
-                case 3:  // Square
-                    window = 1.0
-                default:  // Windowed sine (Hann window)
-                    window = sin(Float.pi * phase)
+                    windowBuf[s] = exp(-x * x * 4)
                 }
-
-                // Oscillator inside the window
-                let oscPhase = 2 * Float.pi * oscFreq * Float(s) / sr
-                var sample = sin(oscPhase) * window
-
-                // Noise
-                if noiseMix > 0.001 {
-                    sample += Float.random(in: -1...1) * noiseMix * window
+            case 2:  // Triangle
+                for s in 0..<actualLen {
+                    let phase = Float(s) / lenF
+                    windowBuf[s] = phase < 0.5 ? phase * 2 : (1 - phase) * 2
                 }
+            case 3:  // Square
+                // vDSP_vfill: fill entire slice with 1.0
+                var one: Float = 1.0
+                vDSP_vfill(&one, &windowBuf, 1, vDSP_Length(actualLen))
+            default:  // Windowed sine (Hann window)
+                // Use vvsinf for batch sin on phase array
+                // phase[s] = pi * s / lenF
+                let piOverLen = Float.pi / lenF
+                for s in 0..<actualLen {
+                    oscBuf[s] = Float(s) * piOverLen  // reuse oscBuf as scratch
+                }
+                // vvsinf: sin of each element
+                var count = Int32(actualLen)
+                oscBuf.withUnsafeMutableBufferPointer { oscPtr in
+                    windowBuf.withUnsafeMutableBufferPointer { winPtr in
+                        vvsinf(winPtr.baseAddress!, oscPtr.baseAddress!, &count)
+                    }
+                }
+            }
 
-                let idx = sampleIdx + s
-                sig[idx] += sample * bodyEnv[idx]
+            // 2. Build oscillator buffer: sin(2*pi*oscFreq*s/sr)
+            let twopiFreqOverSr = 2 * Float.pi * oscFreq / sr
+            for s in 0..<actualLen {
+                oscBuf[s] = Float(s) * twopiFreqOverSr
+            }
+            var count = Int32(actualLen)
+            oscBuf.withUnsafeMutableBufferPointer { ptr in
+                vvsinf(ptr.baseAddress!, ptr.baseAddress!, &count)
+            }
+
+            // 3. Multiply oscillator by window: mixBuf = oscBuf * windowBuf
+            oscBuf.withUnsafeMutableBufferPointer { oscPtr in
+                windowBuf.withUnsafeMutableBufferPointer { winPtr in
+                    mixBuf.withUnsafeMutableBufferPointer { mixPtr in
+                        vDSP_vmul(oscPtr.baseAddress!, 1,
+                                  winPtr.baseAddress!, 1,
+                                  mixPtr.baseAddress!, 1,
+                                  vDSP_Length(actualLen))
+                    }
+                }
+            }
+
+            // 4. Add noise: noise contribution is random * noiseMix * window
+            if noiseMix > 0.001 {
+                for s in 0..<actualLen {
+                    mixBuf[s] += Float.random(in: -1...1) * noiseMix * windowBuf[s]
+                }
+            }
+
+            // 5. Multiply by bodyEnv slice using vDSP_vmul, then accumulate into sig
+            let envSlice = bodyEnv[sampleIdx..<(sampleIdx + actualLen)]
+            var envArray = Array(envSlice)  // contiguous copy for vDSP
+            envArray.withUnsafeMutableBufferPointer { envPtr in
+                mixBuf.withUnsafeMutableBufferPointer { mixPtr in
+                    // Multiply mixBuf by env in place (result back into mixBuf)
+                    vDSP_vmul(mixPtr.baseAddress!, 1,
+                              envPtr.baseAddress!, 1,
+                              mixPtr.baseAddress!, 1,
+                              vDSP_Length(actualLen))
+                }
+            }
+
+            // 6. Accumulate into sig: sig[sampleIdx...] += mixBuf[0..<actualLen]
+            sig.withUnsafeMutableBufferPointer { sigPtr in
+                mixBuf.withUnsafeMutableBufferPointer { mixPtr in
+                    vDSP_vadd(sigPtr.baseAddress!.advanced(by: sampleIdx), 1,
+                              mixPtr.baseAddress!, 1,
+                              sigPtr.baseAddress!.advanced(by: sampleIdx), 1,
+                              vDSP_Length(actualLen))
+                }
             }
 
             sampleIdx += pitchPeriod
@@ -98,14 +164,19 @@ struct PulsarEngine: SynthEngine {
         // Brightness: lowpass filter
         let lpCutoff = 500 + brightness * sr * 0.4
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
-        sig = lp.process(sig)
+        lp.processInPlace(&sig, count: n)
 
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
-        for i in 0..<n { sig[i] *= 0.5 }
+
+        // Scale by 0.5 using vDSP_vsmul
+        var scale: Float = 0.5
+        sig.withUnsafeMutableBufferPointer { ptr in
+            vDSP_vsmul(ptr.baseAddress!, 1, &scale, ptr.baseAddress!, 1, vDSP_Length(n))
+        }
 
         return sig
     }

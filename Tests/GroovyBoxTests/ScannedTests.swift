@@ -47,6 +47,23 @@ struct ScannedTests {
         #expect(diff > 0.5, "Different stiffness should produce different timbres")
     }
 
+    @Test("Extreme parameters don't blow up")
+    func stabilityAtExtremes() {
+        for shape in 0...7 {
+            var params = engine.defaultParams
+            params["sc_shape"] = Double(shape)
+            params["sc_stiffness"] = 1.0
+            params["sc_sim_speed"] = 4.0
+            params["sc_strike"] = 1.0
+            params["sc_nonlin"] = 1.0
+            let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: params)
+            let peak = output.map { abs($0) }.max() ?? 0
+            let hasNaN = output.contains { $0.isNaN || $0.isInfinite }
+            #expect(!hasNaN, "Shape \(shape) produced NaN/Inf at extreme params")
+            #expect(peak <= 1.0, "Shape \(shape) peak \(peak) exceeds 1.0")
+        }
+    }
+
     @Test("Different shapes produce different output")
     func shapesDiffer() {
         var params0 = engine.defaultParams

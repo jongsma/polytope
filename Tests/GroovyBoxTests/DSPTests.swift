@@ -92,4 +92,153 @@ struct DSPTests {
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
     }
+
+    @Test("vDSP softClip matches scalar reference")
+    func softClipAB() {
+        var signal: [Float] = (0..<4096).map { sin(Float($0) * 0.05) * 2.0 }
+        var reference = signal
+        for i in 0..<reference.count {
+            reference[i] = tanh(reference[i]) * 0.98
+        }
+        softClip(&signal, ceiling: 0.98)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5,
+                    "softClip mismatch at \(i): \(signal[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("vDSP asymmetricSaturation matches scalar reference")
+    func asymmetricSaturationAB() {
+        var signal: [Float] = (0..<4096).map { sin(Float($0) * 0.03) * 3.0 }
+        var reference = signal
+        let drive: Float = 3.0
+        let asymmetry: Float = 0.4
+        let d = max(drive, 0.01)
+        let denom = tanh(d) + 0.0001
+        for i in 0..<reference.count {
+            if reference[i] >= 0 {
+                reference[i] = tanh(reference[i] * d * (1 + asymmetry)) / denom
+            } else {
+                reference[i] = tanh(reference[i] * d * (1 - asymmetry)) / denom
+            }
+        }
+        asymmetricSaturation(&signal, drive: drive, asymmetry: asymmetry)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5,
+                    "asymmetricSaturation mismatch at \(i): \(signal[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("vDSP waveFold matches scalar reference")
+    func waveFoldAB() {
+        var signal: [Float] = (0..<4096).map { sin(Float($0) * 0.02) * 2.5 }
+        var reference = signal
+        let drive: Float = 2.0
+        for i in 0..<reference.count {
+            var s = min(max(reference[i] * drive, -2), 2)
+            if abs(s) > 1 {
+                s = s > 0 ? 2 - s : -2 - s
+            }
+            reference[i] = s
+        }
+        waveFold(&signal, drive: drive)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5,
+                    "waveFold mismatch at \(i): \(signal[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("vDSP normalize matches scalar reference")
+    func normalizeAB() {
+        var signal: [Float] = [0, 0.5, -2.0, 1.0, 0.3, -0.8]
+        var reference = signal
+        let peak = reference.map { abs($0) }.max() ?? 0
+        if peak > 0.0001 {
+            for i in 0..<reference.count { reference[i] /= peak }
+        }
+        normalize(&signal)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5)
+        }
+    }
+
+    @Test("vDSP addInPlace matches scalar reference")
+    func addInPlaceAB() {
+        var target: [Float] = [1, 2, 3, 4, 5, 6, 7, 8]
+        let source: [Float] = [10, 20, 30]
+        var reference = target
+        for i in 2..<min(reference.count, 2 + source.count) {
+            reference[i] += source[i - 2] * 0.5
+        }
+        addInPlace(&target, source, level: 0.5, offset: 2)
+        for i in 0..<target.count {
+            #expect(abs(target[i] - reference[i]) < 1e-5)
+        }
+    }
+
+    @Test("VDSPBiquad lowpass matches BiquadFilter")
+    func vdspBiquadLowpass() {
+        let sr: Float = 44100
+        let cutoff: Float = 1000
+        let q: Float = 0.707
+        var input = [Float](repeating: 0, count: 1024)
+        input[0] = 1.0
+
+        var scalar = BiquadFilter.lowpass(cutoff: cutoff, sampleRate: sr, q: q)
+        let reference = scalar.process(input)
+
+        let vdsp = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sr, q: q)
+        var output = [Float](repeating: 0, count: 1024)
+        vdsp.process(input, &output, count: 1024)
+
+        for i in 0..<1024 {
+            #expect(abs(output[i] - reference[i]) < 1e-4,
+                    "VDSPBiquad mismatch at \(i): \(output[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("VDSPBiquad highpass matches BiquadFilter")
+    func vdspBiquadHighpass() {
+        let sr: Float = 44100
+        let cutoff: Float = 500
+        let q: Float = 2.0
+        let input: [Float] = (0..<1024).map { sin(Float($0) * 0.1) }
+
+        var scalar = BiquadFilter.highpass(cutoff: cutoff, sampleRate: sr, q: q)
+        let reference = scalar.process(input)
+
+        let vdsp = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sr, q: q)
+        var output = [Float](repeating: 0, count: 1024)
+        vdsp.process(input, &output, count: 1024)
+
+        for i in 0..<1024 {
+            #expect(abs(output[i] - reference[i]) < 1e-4,
+                    "VDSPBiquad HP mismatch at \(i): \(output[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("VDSPBiquad preserves state across calls")
+    func vdspBiquadStateful() {
+        let sr: Float = 44100
+        let vdsp = VDSPBiquad.lowpass(cutoff: 1000, sampleRate: sr, q: 0.707)
+
+        let block1: [Float] = (0..<512).map { sin(Float($0) * 0.1) }
+        let block2: [Float] = (512..<1024).map { sin(Float($0) * 0.1) }
+        var out1 = [Float](repeating: 0, count: 512)
+        var out2 = [Float](repeating: 0, count: 512)
+        vdsp.process(block1, &out1, count: 512)
+        vdsp.process(block2, &out2, count: 512)
+
+        let vdsp2 = VDSPBiquad.lowpass(cutoff: 1000, sampleRate: sr, q: 0.707)
+        let full: [Float] = (0..<1024).map { sin(Float($0) * 0.1) }
+        var outFull = [Float](repeating: 0, count: 1024)
+        vdsp2.process(full, &outFull, count: 1024)
+
+        for i in 0..<512 {
+            #expect(abs(out1[i] - outFull[i]) < 1e-5, "Block 1 mismatch at \(i)")
+        }
+        for i in 0..<512 {
+            #expect(abs(out2[i] - outFull[i + 512]) < 1e-5, "Block 2 mismatch at \(i)")
+        }
+    }
 }
