@@ -161,6 +161,49 @@ struct MasterBusTests {
         }
     }
 
+    @Test("Full chain: compressor + limiter produces bounded output")
+    func fullChainBounded() {
+        let chain = MasterBusChain()
+        chain.effects = [BusCompressor(), BusLimiter()]
+        chain.params = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 6, "comp_mix": 1.0,
+            "lim_ceiling": -0.3
+        ]
+        var left: [Float] = Array(repeating: 0.95, count: 8192)
+        var right: [Float] = Array(repeating: 0.95, count: 8192)
+        chain.process(left: &left, right: &right, frameCount: 8192, sampleRate: 44100)
+
+        // Check steady-state (skip first 2048 frames for envelope followers to settle)
+        let tail = left[2048...]
+        let peak = tail.max() ?? 0
+        let ceilingLinear = pow(Float(10), Float(-0.3) / 20)
+        #expect(peak <= ceilingLinear + 0.05,
+                "Chain output should be bounded by limiter ceiling")
+        #expect(peak > 0.1, "Signal should not be silent")
+        let hasNaN = left.contains { $0.isNaN || $0.isInfinite }
+        #expect(!hasNaN, "Chain should not produce NaN/Inf")
+    }
+
+    @Test("Chain bypass produces passthrough")
+    func chainBypassPassthrough() {
+        let chain = MasterBusChain()
+        let comp = BusCompressor()
+        comp.bypass = true
+        let lim = BusLimiter()
+        lim.bypass = true
+        chain.effects = [comp, lim]
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        let origR = right
+        chain.process(left: &left, right: &right, frameCount: 4, sampleRate: 44100)
+        for i in 0..<4 {
+            #expect(left[i] == origL[i])
+            #expect(right[i] == origR[i])
+        }
+    }
+
     @Test("No NaN or Inf at extreme settings")
     func limiterNoNaN() {
         let lim = BusLimiter()
