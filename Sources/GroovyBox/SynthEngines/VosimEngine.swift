@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 struct VosimEngine: SynthEngine {
@@ -41,6 +42,13 @@ struct VosimEngine: SynthEngine {
         var sig = [Float](repeating: 0, count: n)
         var sampleIdx = 0
 
+        // Reusable scratch buffers (max pulse size bounded by pitchPeriod)
+        let maxPulseSamples = max(1, pitchPeriod)
+        var pulseBuf = [Float](repeating: 0, count: maxPulseSamples)
+        var envSlice = [Float](repeating: 0, count: maxPulseSamples)
+        var noiseBuf = [Float](repeating: 0, count: maxPulseSamples)
+        let sharpness = brightness > 0.01 ? (1.0 + brightness * 3.0) : Float(0)
+
         while sampleIdx < n {
             // Generate one burst of VOSIM pulses
             for formantPass in 0..<2 {
@@ -61,44 +69,126 @@ struct VosimEngine: SynthEngine {
                     let decayFactor = pow(pulseDecay, Float(p) * 2.0)
                     let pulseAmp = decayFactor * level
 
-                    for s in 0..<pulseSamples {
-                        let idx = sampleIdx + pulseOffset + s
-                        if idx >= n { break }
+                    let idxBase = sampleIdx + pulseOffset
+                    let count = min(pulseSamples, n - idxBase)
+                    if count <= 0 { break }
 
-                        let phase = Float.pi * Float(s) / Float(pulseSamples)
-                        var pulse = sin(phase)
-                        pulse *= pulse  // sin^2
+                    // --- Vectorized pulse shape generation ---
+                    // Build sin^2 pulse in pulseBuf[0..<count]
+                    let piOverPs = Float.pi / Float(pulseSamples)
+                    for s in 0..<count {
+                        let phase = piOverPs * Float(s)
+                        var v = sin(phase)
+                        pulseBuf[s] = v * v  // sin^2
+                    }
 
-                        // Brightness: raise to a power for sharper pulses
-                        if brightness > 0.01 {
-                            let sharpness = 1.0 + brightness * 3.0
-                            pulse = pow(pulse, sharpness)
-                        }
-
-                        sig[idx] += pulse * pulseAmp * bodyEnv[idx]
-
-                        // Breathy noise during pulses
-                        if noiseMix > 0.001 {
-                            sig[idx] += Float.random(in: -1...1) * noiseMix * pulseAmp * bodyEnv[idx]
+                    // Apply brightness sharpening (pow per sample, stays scalar)
+                    if brightness > 0.01 {
+                        for s in 0..<count {
+                            pulseBuf[s] = pow(pulseBuf[s], sharpness)
                         }
                     }
+
+                    // envSlice = bodyEnv[idxBase ..< idxBase+count]
+                    envSlice.withUnsafeMutableBufferPointer { ep in
+                        bodyEnv.withUnsafeBufferPointer { bp in
+                            ep.baseAddress!.initialize(
+                                from: bp.baseAddress!.advanced(by: idxBase),
+                                count: count
+                            )
+                        }
+                    }
+
+                    // pulseBuf *= pulseAmp  (vDSP_vsmul)
+                    pulseBuf.withUnsafeMutableBufferPointer { pb in
+                        var amp = pulseAmp
+                        vDSP_vsmul(pb.baseAddress!, 1, &amp, pb.baseAddress!, 1, vDSP_Length(count))
+                    }
+
+                    // pulseBuf *= envSlice  (vDSP_vmul: shaped pulse * body envelope)
+                    pulseBuf.withUnsafeMutableBufferPointer { pb in
+                        envSlice.withUnsafeBufferPointer { ep in
+                            vDSP_vmul(pb.baseAddress!, 1, ep.baseAddress!, 1, pb.baseAddress!, 1, vDSP_Length(count))
+                        }
+                    }
+
+                    // Noise: generate, then vsma into pulseBuf
+                    // pulseBuf += noise * (noiseMix * pulseAmp * envSlice[i])
+                    if noiseMix > 0.001 {
+                        for s in 0..<count {
+                            noiseBuf[s] = Float.random(in: -1...1)
+                        }
+                        // scale noise by noiseMix; then vmul by envSlice for per-sample envelope
+                        noiseBuf.withUnsafeMutableBufferPointer { nb in
+                            envSlice.withUnsafeBufferPointer { ep in
+                                var scale = noiseMix * pulseAmp
+                                // nb = nb * scale
+                                vDSP_vsmul(nb.baseAddress!, 1, &scale, nb.baseAddress!, 1, vDSP_Length(count))
+                                // nb = nb * envSlice
+                                vDSP_vmul(nb.baseAddress!, 1, ep.baseAddress!, 1, nb.baseAddress!, 1, vDSP_Length(count))
+                            }
+                        }
+                        // pulseBuf += noiseBuf  (vDSP_vadd)
+                        pulseBuf.withUnsafeMutableBufferPointer { pb in
+                            noiseBuf.withUnsafeBufferPointer { nb in
+                                vDSP_vadd(pb.baseAddress!, 1, nb.baseAddress!, 1, pb.baseAddress!, 1, vDSP_Length(count))
+                            }
+                        }
+                    }
+
+                    // Accumulate into sig[idxBase ..< idxBase+count]  (vDSP_vadd)
+                    sig.withUnsafeMutableBufferPointer { sp in
+                        pulseBuf.withUnsafeBufferPointer { pb in
+                            let dest = sp.baseAddress!.advanced(by: idxBase)
+                            vDSP_vadd(dest, 1, pb.baseAddress!, 1, dest, 1, vDSP_Length(count))
+                        }
+                    }
+
                     pulseOffset += pulseSamples
                 }
             }
 
-            // Always advance by pitch period to maintain pitch tracking.
-            // silenceMix controls the gap character:
-            // At mix=1: silence between bursts (classic VOSIM)
-            // At mix=0: fill gap with low-level continuation of the formant
+            // Gap fill: sin continuation between bursts
             if silenceMix < 0.99 {
                 let bps = min(Int(sr / formant1), max(1, pitchPeriod / max(numPulses, 1)))
                 let burstLen = bps * numPulses
                 let gapStart = sampleIdx + burstLen
-                let gapEnd = sampleIdx + pitchPeriod
-                let fillLevel = (1 - silenceMix) * 0.3
-                for g in gapStart..<max(gapStart, gapEnd) where g < n {
-                    let t = Float(g - gapStart) / sr
-                    sig[g] += sin(2 * Float.pi * formant1 * t) * fillLevel * bodyEnv[g]
+                let gapEnd = min(sampleIdx + pitchPeriod, n)
+                let gapCount = max(0, gapEnd - gapStart)
+                if gapCount > 0 {
+                    let fillLevel = (1 - silenceMix) * 0.3
+                    // Compute sin samples into pulseBuf
+                    for g in 0..<gapCount {
+                        let t = Float(g) / sr
+                        pulseBuf[g] = sin(2 * Float.pi * formant1 * t)
+                    }
+                    // envSlice = bodyEnv[gapStart ..< gapStart+gapCount]
+                    envSlice.withUnsafeMutableBufferPointer { ep in
+                        bodyEnv.withUnsafeBufferPointer { bp in
+                            ep.baseAddress!.initialize(
+                                from: bp.baseAddress!.advanced(by: gapStart),
+                                count: gapCount
+                            )
+                        }
+                    }
+                    // pulseBuf *= fillLevel (vDSP_vsmul)
+                    pulseBuf.withUnsafeMutableBufferPointer { pb in
+                        var fl = fillLevel
+                        vDSP_vsmul(pb.baseAddress!, 1, &fl, pb.baseAddress!, 1, vDSP_Length(gapCount))
+                    }
+                    // pulseBuf *= envSlice (vDSP_vmul)
+                    pulseBuf.withUnsafeMutableBufferPointer { pb in
+                        envSlice.withUnsafeBufferPointer { ep in
+                            vDSP_vmul(pb.baseAddress!, 1, ep.baseAddress!, 1, pb.baseAddress!, 1, vDSP_Length(gapCount))
+                        }
+                    }
+                    // sig[gapStart...] += pulseBuf (vDSP_vadd)
+                    sig.withUnsafeMutableBufferPointer { sp in
+                        pulseBuf.withUnsafeBufferPointer { pb in
+                            let dest = sp.baseAddress!.advanced(by: gapStart)
+                            vDSP_vadd(dest, 1, pb.baseAddress!, 1, dest, 1, vDSP_Length(gapCount))
+                        }
+                    }
                 }
             }
             sampleIdx += max(pitchPeriod, 1)
@@ -109,7 +199,12 @@ struct VosimEngine: SynthEngine {
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         sig = hp.process(sig)
         normalize(&sig)
-        for i in 0..<n { sig[i] *= 0.5 }
+
+        // Scale output by 0.5 (vDSP_vsmul)
+        sig.withUnsafeMutableBufferPointer { sp in
+            var scale: Float = 0.5
+            vDSP_vsmul(sp.baseAddress!, 1, &scale, sp.baseAddress!, 1, vDSP_Length(n))
+        }
 
         return sig
     }
