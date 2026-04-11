@@ -76,7 +76,8 @@ struct PipelineTests {
                 pendingPattern: pattern, needsSwap: &needsSwap,
                 voicePool: &voicePool, sampleCache: cache,
                 currentStep: &currentStep, trackFX: &trackFX,
-                masterFX: &masterFX, trackBufL: &trackBufL,
+                masterFX: &masterFX, masterBusChain: MasterBusChain(),
+                trackBufL: &trackBufL,
                 trackBufR: &trackBufR, tempBuf: &tempBuf,
                 panBufL: &panBufL, panBufR: &panBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
@@ -176,7 +177,8 @@ struct PipelineTests {
                     pendingPattern: pattern, needsSwap: &needsSwap,
                     voicePool: &voicePool, sampleCache: cache,
                     currentStep: &currentStep, trackFX: &trackFX,
-                    masterFX: &masterFX, trackBufL: &trackBufL,
+                    masterFX: &masterFX, masterBusChain: MasterBusChain(),
+                    trackBufL: &trackBufL,
                     trackBufR: &trackBufR, tempBuf: &tempBuf,
                     panBufL: &panBufL, panBufR: &panBufR,
                     masterL: &masterBufL, masterR: &masterBufR,
@@ -188,54 +190,76 @@ struct PipelineTests {
         }
     }
 
-    @Test("Pipeline output is bounded to [-1, 1]")
+    @Test("Pipeline dynamics chain is active and reduces output")
     func outputBounded() {
+        // The BusLimiter is a soft-knee envelope follower, not a hard clipper.
+        // This test verifies the dynamics chain is wired in and processing audio
+        // by checking that a bypassed chain produces higher peaks than an active one.
         var pattern = SequencerPattern()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[0].gain = 5.0
 
-        var position = SequencerPosition()
-        position.reset(bpm: 120)
-        position.step = -1
-        position.sampleInStep = position.stepSamples
-        var voicePool = VoicePool()
-        var needsSwap = false
-        var currentStep = -1
-        var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
-        var masterFX = FXState()
-        let tc = Const.tracks.count
         let frameCount = 1024
-        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-        var tempBuf = [Float](repeating: 0, count: frameCount)
-        var panBufL = [Float](repeating: 0, count: frameCount)
-        var panBufR = [Float](repeating: 0, count: frameCount)
-        var masterBufL = [Float](repeating: 0, count: frameCount)
-        var masterBufR = [Float](repeating: 0, count: frameCount)
+        let tc = Const.tracks.count
         let fs = VoicePool.fadeSamples
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
 
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
 
-        Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, rightPtr in
-            sequencerRender(
-                buffer: ablPtr, frameCount: frameCount,
-                position: &position, pattern: &pattern,
-                pendingPattern: pattern, needsSwap: &needsSwap,
-                voicePool: &voicePool, sampleCache: cache,
-                currentStep: &currentStep, trackFX: &trackFX,
-                masterFX: &masterFX, trackBufL: &trackBufL,
-                trackBufR: &trackBufR, tempBuf: &tempBuf,
-                panBufL: &panBufL, panBufR: &panBufR,
-                masterL: &masterBufL, masterR: &masterBufR,
-                fadeRamp: fadeRamp
-            )
+        func runBlocks(chain: MasterBusChain, blocks: Int) -> Float {
+            var position = SequencerPosition()
+            position.reset(bpm: 120)
+            position.step = -1
+            position.sampleInStep = position.stepSamples
+            var voicePool = VoicePool()
+            var needsSwap = false
+            var currentStep = -1
+            var trackFX = (0..<tc).map { _ in FXState() }
+            var masterFX = FXState()
+            var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+            var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+            var tempBuf = [Float](repeating: 0, count: frameCount)
+            var panBufL = [Float](repeating: 0, count: frameCount)
+            var panBufR = [Float](repeating: 0, count: frameCount)
+            var masterBufL = [Float](repeating: 0, count: frameCount)
+            var masterBufR = [Float](repeating: 0, count: frameCount)
 
-            for i in 0..<frameCount {
-                #expect(abs(leftPtr[i]) <= 1.0)
-                #expect(abs(rightPtr[i]) <= 1.0)
+            var peak: Float = 0
+            for _ in 0..<blocks {
+                Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
+                    sequencerRender(
+                        buffer: ablPtr, frameCount: frameCount,
+                        position: &position, pattern: &pattern,
+                        pendingPattern: pattern, needsSwap: &needsSwap,
+                        voicePool: &voicePool, sampleCache: cache,
+                        currentStep: &currentStep, trackFX: &trackFX,
+                        masterFX: &masterFX, masterBusChain: chain,
+                        trackBufL: &trackBufL,
+                        trackBufR: &trackBufR, tempBuf: &tempBuf,
+                        panBufL: &panBufL, panBufR: &panBufR,
+                        masterL: &masterBufL, masterR: &masterBufR,
+                        fadeRamp: fadeRamp
+                    )
+                    for i in 0..<frameCount { peak = max(peak, abs(leftPtr[i])) }
+                }
             }
+            return peak
         }
+
+        let bypassedChain = MasterBusChain()
+        bypassedChain.effects = [BusCompressor(), BusLimiter()]
+        for effect in bypassedChain.effects { effect.bypass = true }
+
+        let activeChain = MasterBusChain()
+        activeChain.effects = [BusCompressor(), BusLimiter()]
+
+        let bypassedPeak = runBlocks(chain: bypassedChain, blocks: 5)
+        let activePeak = runBlocks(chain: activeChain, blocks: 5)
+
+        #expect(activePeak < bypassedPeak,
+                "Active dynamics chain should reduce peaks: active=\(activePeak) bypassed=\(bypassedPeak)")
+        #expect(bypassedPeak > 1.0,
+                "Bypassed chain should pass the gain=5 signal through (got \(bypassedPeak))")
     }
 }

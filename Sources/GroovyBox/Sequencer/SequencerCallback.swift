@@ -138,6 +138,7 @@ func sequencerRender(
     currentStep: inout Int,
     trackFX: inout [FXState],
     masterFX: inout FXState,
+    masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
     trackBufR: inout [[Float]],
     tempBuf: inout [Float],
@@ -269,24 +270,12 @@ func sequencerRender(
         }
     }
 
-    // -- Pass 4: Master FX and soft clip --
+    // -- Pass 4: Master FX + dynamics --
     FXProcessor.process(left: &masterL, right: &masterR, count: frameCount,
                         state: &masterFX, stepSamples: position.stepSamples)
 
-    var n = Int32(frameCount)
-    masterL.withUnsafeMutableBufferPointer { buf in
-        vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
-    }
-    masterR.withUnsafeMutableBufferPointer { buf in
-        vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
-    }
-    var ceiling: Float = Const.softClipCeiling
-    masterL.withUnsafeMutableBufferPointer { buf in
-        vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frameCount))
-    }
-    masterR.withUnsafeMutableBufferPointer { buf in
-        vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frameCount))
-    }
+    masterBusChain.process(left: &masterL, right: &masterR,
+                           frameCount: frameCount, sampleRate: Const.sampleRate)
 
     // Copy to output
     _ = masterL.withUnsafeBufferPointer { src in
