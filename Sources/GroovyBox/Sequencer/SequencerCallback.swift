@@ -137,6 +137,7 @@ func sequencerRender(
     sampleCache: SampleCache,
     currentStep: inout Int,
     trackFX: inout [FXState],
+    trackDelays: inout [DelayProcessor],
     masterFX: inout FXState,
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
@@ -255,6 +256,11 @@ func sequencerRender(
         FXProcessor.process(left: &trackBufL[t], right: &trackBufR[t],
                             count: frameCount, state: &trackFX[t],
                             stepSamples: position.stepSamples)
+
+        if t < trackDelays.count {
+            trackDelays[t].process(left: &trackBufL[t], right: &trackBufR[t],
+                                   frameCount: frameCount, sampleRate: Const.sampleRate)
+        }
 
         trackBufL[t].withUnsafeBufferPointer { src in
             masterL.withUnsafeMutableBufferPointer { dst in

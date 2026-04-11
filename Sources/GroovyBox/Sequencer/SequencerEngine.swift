@@ -13,6 +13,7 @@ final class SequencerEngine: @unchecked Sendable {
     // Voice pool for sample playback
     private var voicePool = VoicePool()
     private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
+    private var trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
     private var masterFX = FXState()
     var masterBusChain = MasterBusChain()
     private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
@@ -116,6 +117,7 @@ final class SequencerEngine: @unchecked Sendable {
                 sampleCache: cache,
                 currentStep: &step,
                 trackFX: &self.trackFX,
+                trackDelays: &self.trackDelays,
                 masterFX: &self.masterFX,
                 masterBusChain: self.masterBusChain,
                 trackBufL: &self.trackBufL,
@@ -229,6 +231,12 @@ final class SequencerEngine: @unchecked Sendable {
         }
         trackFX[index].stutterOn = state.stutterOn
         trackFX[index].stutterLen = state.stutterLen
+    }
+
+    func setTrackDelay(index: Int, type: Int, params: [String: Double]) {
+        guard index >= 0 && index < trackDelays.count else { return }
+        trackDelays[index].updateType(type, sampleRate: Const.sampleRate)
+        trackDelays[index].params = params
     }
 
     func setMasterFX(state: FXState) {

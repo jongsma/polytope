@@ -65,6 +65,7 @@ struct PipelineTests {
         var masterBufR = [Float](repeating: 0, count: frameCount)
         let fs = VoicePool.fadeSamples
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
+        var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
 
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
@@ -76,6 +77,7 @@ struct PipelineTests {
                 pendingPattern: pattern, needsSwap: &needsSwap,
                 voicePool: &voicePool, sampleCache: cache,
                 currentStep: &currentStep, trackFX: &trackFX,
+                trackDelays: &trackDelays,
                 masterFX: &masterFX, masterBusChain: MasterBusChain(),
                 trackBufL: &trackBufL,
                 trackBufR: &trackBufR, tempBuf: &tempBuf,
@@ -164,6 +166,7 @@ struct PipelineTests {
         var masterBufR = [Float](repeating: 0, count: frameCount)
         let fs = VoicePool.fadeSamples
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
+        var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
 
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks,
@@ -177,6 +180,7 @@ struct PipelineTests {
                     pendingPattern: pattern, needsSwap: &needsSwap,
                     voicePool: &voicePool, sampleCache: cache,
                     currentStep: &currentStep, trackFX: &trackFX,
+                    trackDelays: &trackDelays,
                     masterFX: &masterFX, masterBusChain: MasterBusChain(),
                     trackBufL: &trackBufL,
                     trackBufR: &trackBufR, tempBuf: &tempBuf,
@@ -224,6 +228,7 @@ struct PipelineTests {
             var panBufR = [Float](repeating: 0, count: frameCount)
             var masterBufL = [Float](repeating: 0, count: frameCount)
             var masterBufR = [Float](repeating: 0, count: frameCount)
+            var trackDelays = (0..<tc).map { _ in DelayProcessor() }
 
             var peak: Float = 0
             for _ in 0..<blocks {
@@ -234,6 +239,7 @@ struct PipelineTests {
                         pendingPattern: pattern, needsSwap: &needsSwap,
                         voicePool: &voicePool, sampleCache: cache,
                         currentStep: &currentStep, trackFX: &trackFX,
+                        trackDelays: &trackDelays,
                         masterFX: &masterFX, masterBusChain: chain,
                         trackBufL: &trackBufL,
                         trackBufR: &trackBufR, tempBuf: &tempBuf,
