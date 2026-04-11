@@ -58,14 +58,28 @@ struct BiquadFilter {
 
     mutating func process(_ input: [Float]) -> [Float] {
         var output = [Float](repeating: 0, count: input.count)
-        for i in 0..<input.count {
+        process(input, into: &output, count: input.count)
+        return output
+    }
+
+    mutating func process(_ input: [Float], into output: inout [Float], count: Int) {
+        for i in 0..<count {
             let x0 = input[i]
             let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
             x2 = x1; x1 = x0
             y2 = y1; y1 = y0
             output[i] = y0
         }
-        return output
+    }
+
+    mutating func processInPlace(_ buffer: inout [Float], count: Int) {
+        for i in 0..<count {
+            let x0 = buffer[i]
+            let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = x0
+            y2 = y1; y1 = y0
+            buffer[i] = y0
+        }
     }
 
     mutating func processSample(_ x0: Float) -> Float {

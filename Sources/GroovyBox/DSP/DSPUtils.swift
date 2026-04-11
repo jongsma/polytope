@@ -43,8 +43,16 @@ func addInPlace(_ target: inout [Float], _ source: [Float], level: Float = 1.0, 
 func ramp(from: Float, to: Float, count: Int) -> [Float] {
     guard count > 1 else { return [from] }
     var result = [Float](repeating: 0, count: count)
+    ramp(into: &result, from: from, to: to, count: count)
+    return result
+}
+
+func ramp(into output: inout [Float], from: Float, to: Float, count: Int) {
+    guard count > 1 else {
+        if !output.isEmpty { output[0] = from }
+        return
+    }
     var start = from
     var end = to
-    vDSP_vgen(&start, &end, &result, 1, vDSP_Length(count))
-    return result
+    vDSP_vgen(&start, &end, &output, 1, vDSP_Length(count))
 }

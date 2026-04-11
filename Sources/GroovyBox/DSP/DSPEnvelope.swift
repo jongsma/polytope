@@ -1,9 +1,22 @@
 import Foundation
+import Accelerate
 
 func expDecayEnvelope(sampleCount: Int, decay: Float, sampleRate: Int) -> [Float] {
+    var output = [Float](repeating: 0, count: sampleCount)
+    expDecayEnvelope(into: &output, count: sampleCount, decay: decay, sampleRate: sampleRate)
+    return output
+}
+
+func expDecayEnvelope(into output: inout [Float], count: Int, decay: Float, sampleRate: Int) {
     let sr = Float(sampleRate)
     let d = max(decay, Const.minDecay)
-    return (0..<sampleCount).map { i in
-        exp(-Float(i) / sr / d)
-    }
+    let rate = -1.0 / (sr * d)
+    // Build linear ramp [0, 1, 2, ...] then scale by rate, then exp
+    var zero: Float = 0
+    var one: Float = 1
+    vDSP_vramp(&zero, &one, &output, 1, vDSP_Length(count))
+    var r = rate
+    vDSP_vsmul(output, 1, &r, &output, 1, vDSP_Length(count))
+    var n = Int32(count)
+    vvexpf(&output, output, &n)
 }
