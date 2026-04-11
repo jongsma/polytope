@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 @testable import GroovyBox
 
 @Suite("Master Bus Tests")
@@ -130,6 +131,46 @@ struct MasterBusTests {
                      sampleRate: 44100, params: params)
         let peak = left[3000..<4096].max() ?? 0
         #expect(peak > 0.5, "Makeup gain should boost compressed signal")
+    }
+
+    @Test("Limiter clamps peaks at ceiling")
+    func limiterClampsPeaks() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.95, count: 4096)
+        var right: [Float] = Array(repeating: 0.95, count: 4096)
+        let params: [String: Double] = ["lim_ceiling": -1]
+        lim.process(left: &left, right: &right, frameCount: 4096,
+                    sampleRate: 44100, params: params)
+        let peak = left[1000..<4096].max() ?? 0
+        let ceilingLinear = pow(Float(10), Float(-1.0) / 20)
+        #expect(peak <= ceilingLinear + 0.02,
+                "Peak \(peak) should be near ceiling \(ceilingLinear)")
+    }
+
+    @Test("Limiter is transparent below ceiling")
+    func limiterTransparentBelowCeiling() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.3, count: 1024)
+        var right: [Float] = Array(repeating: 0.3, count: 1024)
+        let params: [String: Double] = ["lim_ceiling": -0.3]
+        lim.process(left: &left, right: &right, frameCount: 1024,
+                    sampleRate: 44100, params: params)
+        for i in 512..<1024 {
+            #expect(abs(left[i] - 0.3) < 0.01,
+                    "Below ceiling, signal should be unchanged")
+        }
+    }
+
+    @Test("No NaN or Inf at extreme settings")
+    func limiterNoNaN() {
+        let lim = BusLimiter()
+        var left: [Float] = [0, 1, -1, 0.0001, -0.0001, 10, -10]
+        var right = left
+        let params: [String: Double] = ["lim_ceiling": -3]
+        lim.process(left: &left, right: &right, frameCount: left.count,
+                    sampleRate: 44100, params: params)
+        let hasNaN = left.contains { $0.isNaN || $0.isInfinite }
+        #expect(!hasNaN, "Limiter should not produce NaN/Inf")
     }
 }
 
