@@ -180,22 +180,20 @@ struct WaveguideEngine: SynthEngine {
             vDSP_vmul(exciter, 1, envelope, 1, &exciter, 1, vDSP_Length(length))
 
         case 1:
-            // Impulse + short noise tail
+            // Impulse + noise tail filling the full exciter length.
+            // The sharp spike gives a bright transient; the noise tail
+            // injects enough broadband energy for the waveguide to
+            // resonate at levels comparable to other exciter types.
             exciter[0] = 1.0
-            let tailLen = min(length, Int(sampleRate * 0.001))
-            if tailLen > 1 {
-                var tailEnvStart: Float = 1.0
-                var tailEnvEnd: Float = 0.0
-                var tailEnvelope = [Float](repeating: 0, count: tailLen)
-                vDSP_vgen(&tailEnvStart, &tailEnvEnd, &tailEnvelope, 1, vDSP_Length(tailLen))
-                for i in 1..<tailLen {
-                    exciter[i] = Float.random(in: -0.3...0.3)
+            if length > 1 {
+                for i in 1..<length {
+                    exciter[i] = Float.random(in: -1...1)
                 }
-                // Apply envelope to tail (indices 1..<tailLen)
+                // Apply shared envelope to tail (indices 1..<length)
                 exciter.withUnsafeMutableBufferPointer { excPtr in
-                    tailEnvelope.withUnsafeBufferPointer { envPtr in
+                    envelope.withUnsafeBufferPointer { envPtr in
                         vDSP_vmul(excPtr.baseAddress! + 1, 1, envPtr.baseAddress! + 1, 1,
-                                  excPtr.baseAddress! + 1, 1, vDSP_Length(tailLen - 1))
+                                  excPtr.baseAddress! + 1, 1, vDSP_Length(length - 1))
                     }
                 }
             }

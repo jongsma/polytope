@@ -156,20 +156,7 @@ struct StochasticEngine: SynthEngine {
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
 
-        // Soft compression: brings up quiet parts, tames peaks
-        let threshold: Float = 0.3
-        let ratio: Float = 0.4  // above threshold, gain reduced to 40%
-        for i in 0..<n {
-            let abs = abs(sig[i])
-            if abs > threshold {
-                let over = abs - threshold
-                let compressed = threshold + over * ratio
-                sig[i] = sig[i] > 0 ? compressed : -compressed
-            }
-        }
-
         normalize(&sig)
-        for i in 0..<n { sig[i] *= 0.7 }
 
         return sig
     }

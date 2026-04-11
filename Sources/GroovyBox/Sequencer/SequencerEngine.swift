@@ -30,7 +30,6 @@ final class SequencerEngine: @unchecked Sendable {
 
     // Playback position
     private var position = SequencerPosition()
-    private var stepUpdateCounter = 0
 
     // Sample cache for pre-rendered hits
     private(set) var sampleCache: SampleCache?
@@ -77,7 +76,6 @@ final class SequencerEngine: @unchecked Sendable {
         position.step = -1
         position.sampleInStep = position.stepSamples // force immediate step boundary
         voicePool = VoicePool()
-        stepUpdateCounter = 0
         _needsSwap = false
 
         let maxFrames = 1024
@@ -131,14 +129,9 @@ final class SequencerEngine: @unchecked Sendable {
                 self.patternView.clearSwap()
             }
 
-            // Throttle UI step updates to ~20Hz instead of every callback (~43Hz)
             if step != self.currentStep {
-                self.stepUpdateCounter += 1
-                if self.stepUpdateCounter >= 2 {
-                    self.stepUpdateCounter = 0
-                    DispatchQueue.main.async {
-                        self.currentStep = step
-                    }
+                DispatchQueue.main.async {
+                    self.currentStep = step
                 }
             }
 
