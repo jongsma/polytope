@@ -29,6 +29,108 @@ struct MasterBusTests {
         chain.process(left: &left, right: &right, frameCount: 2, sampleRate: 44100)
         #expect(left[0] == 1.0, "Bypassed effect should not modify signal")
     }
+
+    @Test("Compressor at ratio 1:1 is passthrough")
+    func compressorUnityRatio() {
+        let comp = BusCompressor()
+        var left: [Float] = Array(repeating: 0.5, count: 1024)
+        var right: [Float] = Array(repeating: 0.5, count: 1024)
+        let params: [String: Double] = [
+            "comp_threshold": 0, "comp_ratio": 1, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        comp.process(left: &left, right: &right, frameCount: 1024,
+                     sampleRate: 44100, params: params)
+        for i in 512..<1024 {
+            #expect(abs(left[i] - 0.5) < 0.01, "Ratio 1:1 should be near passthrough")
+        }
+    }
+
+    @Test("Compressor reduces gain above threshold")
+    func compressorReducesGain() {
+        let comp = BusCompressor()
+        var left: [Float] = Array(repeating: 0.9, count: 4096)
+        var right: [Float] = Array(repeating: 0.9, count: 4096)
+        let params: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        comp.process(left: &left, right: &right, frameCount: 4096,
+                     sampleRate: 44100, params: params)
+        let tail = left[3000..<4096]
+        let peak = tail.max() ?? 0
+        #expect(peak < 0.7, "Compressor should reduce signal above threshold")
+        #expect(peak > 0.1, "Signal should not be silent")
+    }
+
+    @Test("Higher ratio produces more gain reduction")
+    func compressorRatioEffect() {
+        let params4: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        let params20: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        let comp4 = BusCompressor()
+        var l4: [Float] = Array(repeating: 0.9, count: 4096)
+        var r4: [Float] = Array(repeating: 0.9, count: 4096)
+        comp4.process(left: &l4, right: &r4, frameCount: 4096,
+                      sampleRate: 44100, params: params4)
+
+        let comp20 = BusCompressor()
+        var l20: [Float] = Array(repeating: 0.9, count: 4096)
+        var r20: [Float] = Array(repeating: 0.9, count: 4096)
+        comp20.process(left: &l20, right: &r20, frameCount: 4096,
+                       sampleRate: 44100, params: params20)
+
+        let peak4 = l4[3000..<4096].max() ?? 0
+        let peak20 = l20[3000..<4096].max() ?? 0
+        #expect(peak20 < peak4, "Higher ratio should produce more reduction")
+    }
+
+    @Test("Parallel mix blends dry and compressed")
+    func compressorParallelMix() {
+        let paramsFull: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
+        ]
+        let paramsHalf: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 0, "comp_mix": 0.5
+        ]
+        let compFull = BusCompressor()
+        var lFull: [Float] = Array(repeating: 0.9, count: 4096)
+        var rFull: [Float] = Array(repeating: 0.9, count: 4096)
+        compFull.process(left: &lFull, right: &rFull, frameCount: 4096,
+                         sampleRate: 44100, params: paramsFull)
+
+        let compHalf = BusCompressor()
+        var lHalf: [Float] = Array(repeating: 0.9, count: 4096)
+        var rHalf: [Float] = Array(repeating: 0.9, count: 4096)
+        compHalf.process(left: &lHalf, right: &rHalf, frameCount: 4096,
+                         sampleRate: 44100, params: paramsHalf)
+
+        let peakFull = lFull[3000..<4096].max() ?? 0
+        let peakHalf = lHalf[3000..<4096].max() ?? 0
+        #expect(peakHalf > peakFull, "Mix 0.5 should be louder than full compression")
+    }
+
+    @Test("Makeup gain compensates for reduction")
+    func compressorMakeupGain() {
+        let comp = BusCompressor()
+        var left: [Float] = Array(repeating: 0.9, count: 4096)
+        var right: [Float] = Array(repeating: 0.9, count: 4096)
+        let params: [String: Double] = [
+            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
+            "comp_release": 100, "comp_makeup": 12, "comp_mix": 1.0
+        ]
+        comp.process(left: &left, right: &right, frameCount: 4096,
+                     sampleRate: 44100, params: params)
+        let peak = left[3000..<4096].max() ?? 0
+        #expect(peak > 0.5, "Makeup gain should boost compressed signal")
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
