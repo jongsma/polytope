@@ -3,9 +3,29 @@
 ## v0.5 -- vDSP + Performance
 
 - [x] Use vDSP/Accelerate for voice mixing and saturation loops (priority: Scanned engine physics)
-- [x] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
-- [x] Add in-place DSP variants (inout [Float]) to avoid temp array creation
-- [x] Fast tanh approximation for audio thread soft clipping
+  - [x] Block-based audio pipeline -- 4-pass architecture (step scan, voice render, per-track FX, master bus)
+  - [x] VDSPBiquad -- C-level vDSP_biquad with explicit delay arrays for crackle-free sweeps
+  - [x] Block-based FX processor -- filter, bit crusher, stutter operate on buffers
+  - [x] DSP utilities vectorized -- saturation, normalize, addInPlace, ramp
+  - [x] SampleRef -- reference-counted sample wrapper, zero-copy voice activation
+  - [x] vDSP synth engines (all 14):
+    - [x] Scanned -- mass-spring Laplacian, velocity/position updates, nonlinear forces
+    - [x] Modal -- mode envelope multiplications, strike processing
+    - [x] Pulsar -- pulsaret window (vvsinf), oscillator, envelope application
+    - [x] VOSIM -- pulse generation, noise mixing, gap fill
+    - [x] LayeredTransient -- noise blending, envelope application, ring modulation, wave fold
+    - [x] MetallicPartials -- partial envelope, shimmer, noise blending
+    - [x] PitchSweepDrum -- freq curve (vvexpf), click transient (vvsinf), mixing
+    - [x] KarplusStrong -- freq curve, harmonics/sub envelope, mixing
+    - [x] FM2Op -- attack ramp (vDSP_vramp), envelope pre-computation
+    - [x] WaveguideEngine -- exciter generation (vvsinf, vDSP_vramp), body/dry mix
+    - [x] DualOscNoise -- wire noise mixing, head/ring envelope, fold blend
+    - [x] PhaseDistortion -- envelope application, filter processing
+    - [x] Stochastic -- envelope application, filter processing
+    - [x] Quindar -- noise generation, filter processing
+- [x] Reduce DSP allocations -- inout variants for all DSP helper functions
+- [x] Add in-place DSP variants (inout [Float]) -- expDecayEnvelope, pinkNoise, whiteNoise, BiquadFilter, ramp
+- [x] Fast tanh approximation for audio thread soft clipping -- vvtanhf on master bus
 - [x] Voice.sample should reference SampleCache instead of copying the array
 - [x] Async renderAll() on startup -- don't block main thread
 - [x] Throttle currentStep UI updates to ~20Hz instead of ~86Hz
