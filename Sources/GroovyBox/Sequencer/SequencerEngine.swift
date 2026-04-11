@@ -43,7 +43,7 @@ final class SequencerEngine: @unchecked Sendable {
         didSet { audioEngine.mainMixerNode.outputVolume = masterVolume }
     }
 
-    var isReady: Bool { sampleCache?.isReady ?? false }
+    var isReady = false
 
     init() {
         self.patternView = PatternView()
@@ -57,8 +57,11 @@ final class SequencerEngine: @unchecked Sendable {
         sampleCache = cache
         let tracks = patternView.pending.tracks
         let params = patternView.params
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             cache.renderAll(tracks: tracks, userParams: params)
+            DispatchQueue.main.async {
+                self?.isReady = true
+            }
         }
     }
 
