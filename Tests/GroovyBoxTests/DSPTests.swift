@@ -175,4 +175,70 @@ struct DSPTests {
             #expect(abs(target[i] - reference[i]) < 1e-5)
         }
     }
+
+    @Test("VDSPBiquad lowpass matches BiquadFilter")
+    func vdspBiquadLowpass() {
+        let sr: Float = 44100
+        let cutoff: Float = 1000
+        let q: Float = 0.707
+        var input = [Float](repeating: 0, count: 1024)
+        input[0] = 1.0
+
+        var scalar = BiquadFilter.lowpass(cutoff: cutoff, sampleRate: sr, q: q)
+        let reference = scalar.process(input)
+
+        let vdsp = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sr, q: q)
+        var output = [Float](repeating: 0, count: 1024)
+        vdsp.process(input, &output, count: 1024)
+
+        for i in 0..<1024 {
+            #expect(abs(output[i] - reference[i]) < 1e-4,
+                    "VDSPBiquad mismatch at \(i): \(output[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("VDSPBiquad highpass matches BiquadFilter")
+    func vdspBiquadHighpass() {
+        let sr: Float = 44100
+        let cutoff: Float = 500
+        let q: Float = 2.0
+        let input: [Float] = (0..<1024).map { sin(Float($0) * 0.1) }
+
+        var scalar = BiquadFilter.highpass(cutoff: cutoff, sampleRate: sr, q: q)
+        let reference = scalar.process(input)
+
+        let vdsp = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sr, q: q)
+        var output = [Float](repeating: 0, count: 1024)
+        vdsp.process(input, &output, count: 1024)
+
+        for i in 0..<1024 {
+            #expect(abs(output[i] - reference[i]) < 1e-4,
+                    "VDSPBiquad HP mismatch at \(i): \(output[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("VDSPBiquad preserves state across calls")
+    func vdspBiquadStateful() {
+        let sr: Float = 44100
+        let vdsp = VDSPBiquad.lowpass(cutoff: 1000, sampleRate: sr, q: 0.707)
+
+        let block1: [Float] = (0..<512).map { sin(Float($0) * 0.1) }
+        let block2: [Float] = (512..<1024).map { sin(Float($0) * 0.1) }
+        var out1 = [Float](repeating: 0, count: 512)
+        var out2 = [Float](repeating: 0, count: 512)
+        vdsp.process(block1, &out1, count: 512)
+        vdsp.process(block2, &out2, count: 512)
+
+        let vdsp2 = VDSPBiquad.lowpass(cutoff: 1000, sampleRate: sr, q: 0.707)
+        let full: [Float] = (0..<1024).map { sin(Float($0) * 0.1) }
+        var outFull = [Float](repeating: 0, count: 1024)
+        vdsp2.process(full, &outFull, count: 1024)
+
+        for i in 0..<512 {
+            #expect(abs(out1[i] - outFull[i]) < 1e-5, "Block 1 mismatch at \(i)")
+        }
+        for i in 0..<512 {
+            #expect(abs(out2[i] - outFull[i + 512]) < 1e-5, "Block 2 mismatch at \(i)")
+        }
+    }
 }
