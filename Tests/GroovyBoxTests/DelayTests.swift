@@ -109,4 +109,33 @@ struct DelayTests {
             #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
         }
     }
+
+    @Test("BBD delay produces echoes")
+    func bbdProducesEchoes() {
+        let delay = BBDDelay(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "dl_time": 200, "dl_feedback": 0.5, "dl_drive": 1.2,
+            "dl_tone": 0.5, "dl_lfo_rate": 0, "dl_lfo_depth": 0,
+            "dl_chip": 0, "dl_mix": 1.0
+        ]
+        delay.process(left: &left, right: &right, frameCount: 44100,
+                      sampleRate: 44100, params: params)
+        let tailEnergy = left[8820..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "BBD should produce echoes")
+    }
+
+    @Test("BBD no NaN at extreme settings")
+    func bbdNoNaN() {
+        let delay = BBDDelay(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = ["dl_time": 10, "dl_feedback": 0.9, "dl_drive": 3,
+                                         "dl_tone": 1, "dl_lfo_rate": 10, "dl_lfo_depth": 0.5,
+                                         "dl_chip": 3, "dl_mix": 1.0]
+        delay.process(left: &left, right: &right, frameCount: left.count, sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }
