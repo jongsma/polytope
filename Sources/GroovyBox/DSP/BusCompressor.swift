@@ -13,6 +13,9 @@ class BusCompressor: MasterBusEffect {
     private var envelope: Float = 0
     private var slowEnvelope: Float = 0
 
+    /// Current gain reduction in dB (positive = reducing). Read from UI thread.
+    var gainReductionDb: Float = 0
+
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int,
                  params: [String: Double]) {
@@ -53,31 +56,33 @@ class BusCompressor: MasterBusEffect {
                       vDSP_Length(frameCount), vDSP_Length(frameCount))
         }
 
+        var peakGR: Float = 0
         for i in 0..<frameCount {
             let sidechain = max(abs(left[i]), abs(right[i]))
 
             let coeff = sidechain > envelope ? attackCoeff : releaseCoeff
             envelope += (sidechain - envelope) * coeff
 
+            let dbGain: Float
             if autoRelease {
                 let slowCoeff = sidechain > slowEnvelope ? attackCoeff : slowReleaseCoeff
                 slowEnvelope += (sidechain - slowEnvelope) * slowCoeff
                 let effectiveEnv = max(envelope, slowEnvelope)
                 let dbInput = 20 * log10(max(effectiveEnv, 1e-6))
                 let dbOver = max(0, dbInput - threshold)
-                let dbGain = dbOver * (1 - 1 / ratio)
-                let gain = pow(10, -dbGain / 20) * makeupLinear
-                left[i] *= gain
-                right[i] *= gain
+                dbGain = dbOver * (1 - 1 / ratio)
             } else {
                 let dbInput = 20 * log10(max(envelope, 1e-6))
                 let dbOver = max(0, dbInput - threshold)
-                let dbGain = dbOver * (1 - 1 / ratio)
-                let gain = pow(10, -dbGain / 20) * makeupLinear
-                left[i] *= gain
-                right[i] *= gain
+                dbGain = dbOver * (1 - 1 / ratio)
             }
+
+            let gain = pow(10, -dbGain / 20) * makeupLinear
+            left[i] *= gain
+            right[i] *= gain
+            if dbGain > peakGR { peakGR = dbGain }
         }
+        gainReductionDb = peakGR
 
         if mix < 0.999 {
             var wet = wetMix

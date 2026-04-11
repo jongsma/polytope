@@ -9,8 +9,14 @@ struct DynamicsPanel: View {
     @State var mix: Double = 1.0
     @State var ceiling: Double = -0.3
     @State var bypassed: Bool = false
+    @State private var grDb: Float = 0
 
+    let chain: MasterBusChain
     let onChanged: ([String: Double]) -> Void
+
+    private let meterTimer = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
+    private let ledCount = 12
+    private let maxGR: Float = 24  // full scale = 24 dB of gain reduction
 
     var body: some View {
         VStack(spacing: 8) {
@@ -47,6 +53,9 @@ struct DynamicsPanel: View {
                                  range: 0...20, color: GroovyTheme.accent)
                         KnobView(label: "MIX", value: $mix,
                                  range: 0...1, color: GroovyTheme.accent)
+
+                        // GR meter
+                        grMeter
                     }
                 }
 
@@ -62,6 +71,9 @@ struct DynamicsPanel: View {
                 }
             }
         }
+        .onReceive(meterTimer) { _ in
+            grDb = chain.gainReductionDb
+        }
         .onChange(of: threshold) { pushParams() }
         .onChange(of: ratio) { pushParams() }
         .onChange(of: attack) { pushParams() }
@@ -69,6 +81,28 @@ struct DynamicsPanel: View {
         .onChange(of: makeup) { pushParams() }
         .onChange(of: mix) { pushParams() }
         .onChange(of: ceiling) { pushParams() }
+    }
+
+    private var grMeter: some View {
+        VStack(spacing: 2) {
+            // LED strip -- top = most reduction, bottom = least
+            ForEach(0..<ledCount, id: \.self) { i in
+                let ledDb = maxGR * Float(ledCount - i) / Float(ledCount)
+                let lit = grDb >= ledDb
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(lit ? ledColor(ledDb) : GroovyTheme.surface0)
+                    .frame(width: 14, height: 3)
+            }
+            Text("GR")
+                .font(GroovyTheme.mono(8, weight: .semibold))
+                .foregroundStyle(GroovyTheme.overlay0)
+        }
+    }
+
+    private func ledColor(_ db: Float) -> Color {
+        if db > 18 { return GroovyTheme.destructive }
+        if db > 10 { return .orange }
+        return GroovyTheme.accent
     }
 
     private func pushParams() {

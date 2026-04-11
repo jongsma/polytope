@@ -7,6 +7,7 @@ struct FXPanel: View {
     let onFXChanged: (Int, FXState) -> Void
     let onMasterFXChanged: (FXState) -> Void
     let onDynamicsChanged: ([String: Double]) -> Void
+    let masterBusChain: MasterBusChain
 
     @State private var showMaster = false
     @State private var masterBypass = false
@@ -183,7 +184,7 @@ struct FXPanel: View {
                     if showMaster {
                         Divider().frame(height: 60)
 
-                        DynamicsPanel(onChanged: onDynamicsChanged)
+                        DynamicsPanel(chain: masterBusChain, onChanged: onDynamicsChanged)
                     }
                 }
                 .padding(.horizontal, 24)

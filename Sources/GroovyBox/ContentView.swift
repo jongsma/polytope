@@ -58,6 +58,7 @@ struct ContentView: View {
                             onDynamicsChanged: { params in
                                 engine.setDynamicsParams(params)
                             },
+                            masterBusChain: engine.masterBusChain,
                             onClose: { showEditor = false }
                         )
                         .transition(.move(edge: .bottom))

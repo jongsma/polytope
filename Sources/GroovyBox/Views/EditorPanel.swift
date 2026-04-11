@@ -22,6 +22,7 @@ struct EditorPanel: View {
     var onFXChanged: ((Int, FXState) -> Void)?
     var onMasterFXChanged: ((FXState) -> Void)?
     var onDynamicsChanged: (([String: Double]) -> Void)?
+    var masterBusChain: MasterBusChain?
     var onClose: (() -> Void)?
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
@@ -189,7 +190,8 @@ struct EditorPanel: View {
                         patternView: patternView,
                         onFXChanged: onFXChanged ?? { _, _ in },
                         onMasterFXChanged: onMasterFXChanged ?? { _ in },
-                        onDynamicsChanged: onDynamicsChanged ?? { _ in }
+                        onDynamicsChanged: onDynamicsChanged ?? { _ in },
+                        masterBusChain: masterBusChain ?? MasterBusChain()
                     )
                 }
             }
