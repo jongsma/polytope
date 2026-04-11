@@ -75,11 +75,8 @@ struct WaveguideEngine: SynthEngine {
         var drySig = [Float](repeating: 0, count: n)
         if exciterN > 0 {
             let copyCount = min(exciterN, n)
-            exciter.withUnsafeBufferPointer { src in
-                drySig.withUnsafeMutableBufferPointer { dst in
-                    cblas_scopy(Int32(copyCount), src.baseAddress!, 1, dst.baseAddress!, 1)
-                }
-            }
+            vDSP_mmov(exciter, &drySig, vDSP_Length(copyCount), 1,
+                      vDSP_Length(copyCount), vDSP_Length(copyCount))
         }
 
         // Delay line feedback loop — must stay scalar (sequential state)
