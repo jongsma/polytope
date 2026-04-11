@@ -60,7 +60,8 @@ struct PitchSweepDrum: SynthEngine {
         vDSP_vclip(freq, 1, &lo, &hi, &freq, 1, vDSP_Length(n))
 
         // Body oscillator with phase accumulation — must stay scalar
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
         var phase: Float = 0
         var body = [Float](repeating: 0, count: n)
         for i in 0..<n {
@@ -70,7 +71,8 @@ struct PitchSweepDrum: SynthEngine {
 
         // Sub oscillator — must stay scalar (phase accumulation)
         var subPhase: Float = 0
-        let subEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay * 1.4, sampleRate: sampleRate)
+        var subEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &subEnv, count: n, decay: bodyDecay * 1.4, sampleRate: sampleRate)
         var sub = [Float](repeating: 0, count: n)
         for i in 0..<n {
             subPhase += 2 * Float.pi * freq[i] * 0.5 / sr
@@ -81,7 +83,8 @@ struct PitchSweepDrum: SynthEngine {
         let wgN = min(n, Int(sr * 0.06))
         var wg = karplusStrong(frequency: bodyFreq * 1.7, sampleCount: wgN,
                                 sampleRate: sampleRate, feedback: 0.88, brightness: 0.7)
-        let wgEnv = expDecayEnvelope(sampleCount: n, decay: 0.035, sampleRate: sampleRate)
+        var wgEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &wgEnv, count: n, decay: 0.035, sampleRate: sampleRate)
         // Pad to full length
         if wg.count < n { wg += [Float](repeating: 0, count: n - wg.count) }
         // wg[i] *= wgEnv[i] * 0.16  =>  vDSP_vmul then vDSP_vsmul
@@ -112,13 +115,14 @@ struct PitchSweepDrum: SynthEngine {
         vDSP_vmul(click, 1, clExp, 1, &click, 1, vDSP_Length(clN))
 
         // click[i] += pink[i] * 0.35  =>  vDSP_vsma (y = a*x + b)
-        let pink = pinkNoise(sampleCount: clN)
+        var pinkBuf = [Float](repeating: 0, count: clN)
+        pinkNoise(into: &pinkBuf, count: clN)
         var pinkScale: Float = 0.35
         // vDSP_vsma: click = pink * 0.35 + click
-        vDSP_vsma(pink, 1, &pinkScale, click, 1, &click, 1, vDSP_Length(clN))
+        vDSP_vsma(pinkBuf, 1, &pinkScale, click, 1, &click, 1, vDSP_Length(clN))
 
         var bpFilter = BiquadFilter.bandpass(center: 3800, bandwidth: 6400, sampleRate: sr)
-        click = bpFilter.process(click)
+        bpFilter.processInPlace(&click, count: clN)
 
         // clickPadded[i] = click[i] * clickLevel  =>  vDSP_vsmul into separate array
         var clickPadded = [Float](repeating: 0, count: n)
@@ -163,7 +167,7 @@ struct PitchSweepDrum: SynthEngine {
         // Saturation + highpass
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

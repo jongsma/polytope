@@ -103,9 +103,9 @@ struct KarplusStrongEngine: SynthEngine {
         // Process
         asymmetricSaturation(&sig, drive: drive, asymmetry: asym)
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
-        sig = lp.process(sig)
+        lp.processInPlace(&sig, count: n)
         var hp = BiquadFilter.highpass(cutoff: 22, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

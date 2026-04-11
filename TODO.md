@@ -3,8 +3,8 @@
 ## v0.5 -- vDSP + Performance
 
 - [x] Use vDSP/Accelerate for voice mixing and saturation loops (priority: Scanned engine physics)
-- [ ] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
-- [ ] Add in-place DSP variants (inout [Float]) to avoid temp array creation
+- [x] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
+- [x] Add in-place DSP variants (inout [Float]) to avoid temp array creation
 - [x] Fast tanh approximation for audio thread soft clipping
 - [x] Voice.sample should reference SampleCache instead of copying the array
 - [x] Async renderAll() on startup -- don't block main thread
@@ -12,7 +12,7 @@
 - [x] Pre-convert groove offsets to sample counts during pattern swap
 - [x] Use track index instead of string comparison in audio callback
 - [ ] Extract magic numbers in DSP/engine code to named constants
-- [ ] Revisit pre-rendered sample approach (now that SynthEngine protocol exists)
+- [x] Revisit pre-rendered sample approach -- kept: correct for step sequencer (lock-free audio thread, discrete triggers)
 
 ## v0.6 -- Effects
 
