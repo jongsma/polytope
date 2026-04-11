@@ -29,20 +29,37 @@ struct DynamicsPanel: View {
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "THRESH", value: $threshold,
-                         range: -40...0, color: GroovyTheme.accent)
-                KnobView(label: "RATIO", value: $ratio,
-                         range: 1...20, color: GroovyTheme.accent)
-                KnobView(label: "ATTACK", value: $attack,
-                         range: 0.1...30, color: GroovyTheme.accent)
-                KnobView(label: "RELEASE", value: $release,
-                         range: 0...1200, color: GroovyTheme.accent)
-                KnobView(label: "MAKEUP", value: $makeup,
-                         range: 0...20, color: GroovyTheme.accent)
-                KnobView(label: "MIX", value: $mix,
-                         range: 0...1, color: GroovyTheme.accent)
-                KnobView(label: "CEILING", value: $ceiling,
-                         range: -3...0, color: GroovyTheme.accent)
+                // Compressor
+                VStack(spacing: 4) {
+                    Text("COMPRESSOR")
+                        .font(GroovyTheme.mono(9, weight: .semibold))
+                        .foregroundStyle(GroovyTheme.overlay0)
+                    HStack(spacing: 12) {
+                        KnobView(label: "THRESH", value: $threshold,
+                                 range: -40...0, color: GroovyTheme.accent)
+                        KnobView(label: "RATIO", value: $ratio,
+                                 range: 1...20, color: GroovyTheme.accent)
+                        KnobView(label: "ATTACK", value: $attack,
+                                 range: 0.1...30, color: GroovyTheme.accent)
+                        KnobView(label: "RELEASE", value: $release,
+                                 range: 0...1200, color: GroovyTheme.accent)
+                        KnobView(label: "MAKEUP", value: $makeup,
+                                 range: 0...20, color: GroovyTheme.accent)
+                        KnobView(label: "MIX", value: $mix,
+                                 range: 0...1, color: GroovyTheme.accent)
+                    }
+                }
+
+                Divider().frame(height: 50)
+
+                // Limiter
+                VStack(spacing: 4) {
+                    Text("LIMITER")
+                        .font(GroovyTheme.mono(9, weight: .semibold))
+                        .foregroundStyle(GroovyTheme.overlay0)
+                    KnobView(label: "CEILING", value: $ceiling,
+                             range: -3...0, color: GroovyTheme.accent)
+                }
             }
         }
         .onChange(of: threshold) { pushParams() }
