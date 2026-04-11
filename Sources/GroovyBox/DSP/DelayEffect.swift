@@ -20,7 +20,8 @@ class DelayProcessor {
         case 1: effect = EuclideanDelay(sampleRate: sampleRate)
         case 2: effect = BBDDelay(sampleRate: sampleRate)
         case 3: effect = PerBandDelay(sampleRate: sampleRate)
-        // Cases 4-5 will be added as delay classes are implemented
+        case 4: effect = PitchShiftDelay(sampleRate: sampleRate)
+        // Case 5 will be added as delay classes are implemented
         default: effect = nil
         }
     }

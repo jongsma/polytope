@@ -174,4 +174,57 @@ struct DelayTests {
         for i in 0..<22050 { diff += abs(l2[i] - l4[i]) }
         #expect(diff > 1.0, "Different band counts should produce different output")
     }
+
+    @Test("Pitch-shift delay produces echoes")
+    func pitchShiftProducesEchoes() {
+        let delay = PitchShiftDelay(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "dl_time": 300, "dl_shift": 7, "dl_feedback": 0.5,
+            "dl_grain": 60, "dl_filter": 12000, "dl_mix": 1.0
+        ]
+        delay.process(left: &left, right: &right, frameCount: 44100,
+                      sampleRate: 44100, params: params)
+        let tailEnergy = left[13230..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Pitch-shift delay should produce echoes")
+    }
+
+    @Test("Pitch-shift at 0 semitones produces standard echo")
+    func pitchShiftZeroIsStandard() {
+        let delay = PitchShiftDelay(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 22050)
+        var right = [Float](repeating: 0, count: 22050)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "dl_time": 200, "dl_shift": 0, "dl_feedback": 0.4,
+            "dl_grain": 60, "dl_filter": 18000, "dl_mix": 1.0
+        ]
+        delay.process(left: &left, right: &right, frameCount: 22050,
+                      sampleRate: 44100, params: params)
+        let echoRegion = left[8700..<8900]
+        let peak = echoRegion.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.1, "Shift=0 should produce standard delay echo")
+    }
+
+    @Test("Pitch-shift at +12 differs from shift=0")
+    func pitchShiftOctaveDiffers() {
+        let d0 = PitchShiftDelay(sampleRate: 44100)
+        let d12 = PitchShiftDelay(sampleRate: 44100)
+        var l0 = [Float](repeating: 0, count: 22050)
+        var r0 = [Float](repeating: 0, count: 22050)
+        var l12 = [Float](repeating: 0, count: 22050)
+        var r12 = [Float](repeating: 0, count: 22050)
+        l0[0] = 1.0; r0[0] = 1.0; l12[0] = 1.0; r12[0] = 1.0
+        let p0: [String: Double] = ["dl_time": 200, "dl_shift": 0, "dl_feedback": 0.4,
+                                     "dl_grain": 60, "dl_filter": 12000, "dl_mix": 1.0]
+        let p12: [String: Double] = ["dl_time": 200, "dl_shift": 12, "dl_feedback": 0.4,
+                                      "dl_grain": 60, "dl_filter": 12000, "dl_mix": 1.0]
+        d0.process(left: &l0, right: &r0, frameCount: 22050, sampleRate: 44100, params: p0)
+        d12.process(left: &l12, right: &r12, frameCount: 22050, sampleRate: 44100, params: p12)
+        var diff: Float = 0
+        for i in 0..<22050 { diff += abs(l0[i] - l12[i]) }
+        #expect(diff > 0.5, "Octave shift should produce different output")
+    }
 }
