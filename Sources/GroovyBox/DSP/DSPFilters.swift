@@ -13,9 +13,9 @@ struct BiquadFilter {
     private var x1: Float = 0, x2: Float = 0
     private var y1: Float = 0, y2: Float = 0
 
-    static func lowpass(cutoff: Float, sampleRate: Float, q: Float = 0.707) -> BiquadFilter {
+    static func lowpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) -> BiquadFilter {
         var f = BiquadFilter()
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * 0.49) / sampleRate
+        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
         let alpha = sin(w0) / (2 * q)
         let cosw0 = cos(w0)
         let a0 = 1 + alpha
@@ -27,9 +27,9 @@ struct BiquadFilter {
         return f
     }
 
-    static func highpass(cutoff: Float, sampleRate: Float, q: Float = 0.707) -> BiquadFilter {
+    static func highpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) -> BiquadFilter {
         var f = BiquadFilter()
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * 0.49) / sampleRate
+        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
         let alpha = sin(w0) / (2 * q)
         let cosw0 = cos(w0)
         let a0 = 1 + alpha
@@ -43,7 +43,7 @@ struct BiquadFilter {
 
     static func bandpass(center: Float, bandwidth: Float, sampleRate: Float) -> BiquadFilter {
         var f = BiquadFilter()
-        let w0 = 2 * Float.pi * min(center, sampleRate * 0.49) / sampleRate
+        let w0 = 2 * Float.pi * min(center, sampleRate * Const.nyquistSafety) / sampleRate
         let bw = max(bandwidth, 10)
         let q = center / bw
         let alpha = sin(w0) / (2 * max(q, 0.1))
@@ -111,8 +111,8 @@ final class VDSPBiquad: @unchecked Sendable {
                 Double((-2 * cosw0) / a0), Double((1 - alpha) / a0)]
     }
 
-    static func lowpass(cutoff: Float, sampleRate: Float, q: Float = 0.707) -> VDSPBiquad {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * 0.49) / sampleRate
+    static func lowpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) -> VDSPBiquad {
+        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
         let alpha = sin(w0) / (2 * q)
         let cosw0 = cos(w0)
         let half = (1 - cosw0) / 2
@@ -120,8 +120,8 @@ final class VDSPBiquad: @unchecked Sendable {
                                                       bNum: (half, 1 - cosw0, half)))
     }
 
-    static func highpass(cutoff: Float, sampleRate: Float, q: Float = 0.707) -> VDSPBiquad {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * 0.49) / sampleRate
+    static func highpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) -> VDSPBiquad {
+        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
         let alpha = sin(w0) / (2 * q)
         let cosw0 = cos(w0)
         let half = (1 + cosw0) / 2
@@ -130,7 +130,7 @@ final class VDSPBiquad: @unchecked Sendable {
     }
 
     static func bandpass(center: Float, bandwidth: Float, sampleRate: Float) -> VDSPBiquad {
-        let w0 = 2 * Float.pi * min(center, sampleRate * 0.49) / sampleRate
+        let w0 = 2 * Float.pi * min(center, sampleRate * Const.nyquistSafety) / sampleRate
         let bw = max(bandwidth, 10)
         let q = center / bw
         let alpha = sin(w0) / (2 * max(q, 0.1))
@@ -140,8 +140,8 @@ final class VDSPBiquad: @unchecked Sendable {
     }
 
     /// Update filter parameters in-place, preserving delay state.
-    func updateLowpass(cutoff: Float, sampleRate: Float, q: Float = 0.707) {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * 0.49) / sampleRate
+    func updateLowpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) {
+        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
         let alpha = sin(w0) / (2 * q)
         let cosw0 = cos(w0)
         let a0 = 1 + alpha
@@ -152,8 +152,8 @@ final class VDSPBiquad: @unchecked Sendable {
         setup = vDSP_biquad_CreateSetup(coeffs, 1)!
     }
 
-    func updateHighpass(cutoff: Float, sampleRate: Float, q: Float = 0.707) {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * 0.49) / sampleRate
+    func updateHighpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) {
+        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
         let alpha = sin(w0) / (2 * q)
         let cosw0 = cos(w0)
         let a0 = 1 + alpha
@@ -165,7 +165,7 @@ final class VDSPBiquad: @unchecked Sendable {
     }
 
     func updateBandpass(center: Float, bandwidth: Float, sampleRate: Float) {
-        let w0 = 2 * Float.pi * min(center, sampleRate * 0.49) / sampleRate
+        let w0 = 2 * Float.pi * min(center, sampleRate * Const.nyquistSafety) / sampleRate
         let bw = max(bandwidth, 10)
         let q = center / bw
         let alpha = sin(w0) / (2 * max(q, 0.1))

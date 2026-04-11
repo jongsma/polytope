@@ -32,4 +32,20 @@ enum Const {
         "C2", "D2", "E2", "F2", "G2", "A2", "B2",
         "C3", "D3", "E3", "F3", "G3", "A3", "B3",
     ]
+
+    // MARK: - DSP Constants
+    static let softClipCeiling: Float = 0.98
+    static let butterworthQ: Float = 0.707
+    static let nyquistSafety: Float = 0.49
+    static let silenceThreshold: Float = 0.0001
+    static let safetyEpsilon: Float = 0.0001
+    static let trimFadeLength = 64
+    static let minDrive: Float = 0.01
+    static let minDecay: Float = 0.0001
+
+    // MARK: - Karplus-Strong Constants
+    static let karplusMaxRenderRatio: Float = 0.25
+    static let karplusBurstMaxLen = 384
+    static let karplusBrightnessCutoff: Float = 0.45
+    static let karplusBurstDecayRate: Float = 3.0
 }

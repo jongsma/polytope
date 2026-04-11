@@ -27,7 +27,7 @@ func renderVoices(
         let startFrame = max(0, voicePool.voices[i].triggerFrame)
         let pos = voicePool.voices[i].position
 
-        let sampleCount = voicePool.voices[i].sample.count
+        let sampleCount = voicePool.voices[i].sampleCount
         guard pos < sampleCount else {
             voicePool.voices[i].isActive = false
             continue
@@ -48,7 +48,8 @@ func renderVoices(
         let pan = voicePool.voices[i].pan
 
         // Copy sample slice scaled by velocity * gain into tempBuf
-        voicePool.voices[i].sample.withUnsafeBufferPointer { sampleBuf in
+        guard let sampleRef = voicePool.voices[i].sample else { continue }
+        sampleRef.data.withUnsafeBufferPointer { sampleBuf in
             tempBuf.withUnsafeMutableBufferPointer { tmpBuf in
                 vDSP_vsmul(sampleBuf.baseAddress! + pos, 1,
                            &scale,
@@ -184,7 +185,7 @@ func sequencerRender(
                 if track.muted { continue }
                 if !track.steps[position.step] { continue }
 
-                let sample: [Float]
+                let sample: SampleRef
                 if trackIdx == pattern.bassTrackIndex {
                     let note = pattern.bassNotes[position.step]
                     guard let s = sampleCache.bassHitSample(for: note) else { continue }
@@ -279,7 +280,7 @@ func sequencerRender(
     masterR.withUnsafeMutableBufferPointer { buf in
         vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
     }
-    var ceiling: Float = 0.98
+    var ceiling: Float = Const.softClipCeiling
     masterL.withUnsafeMutableBufferPointer { buf in
         vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frameCount))
     }

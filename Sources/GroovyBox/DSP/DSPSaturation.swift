@@ -2,8 +2,8 @@ import Foundation
 import Accelerate
 
 func asymmetricSaturation(_ signal: inout [Float], drive: Float, asymmetry: Float) {
-    let d = max(drive, 0.01)
-    let denom = tanh(d) + 0.0001
+    let d = max(drive, Const.minDrive)
+    let denom = tanh(d) + Const.safetyEpsilon
     let count = signal.count
     var scaled = [Float](repeating: 0, count: count)
     for i in 0..<count {
