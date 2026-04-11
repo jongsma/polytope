@@ -2,7 +2,7 @@
 
 ## v0.6 -- Effects
 
-- [ ] Delay effects -- Euclidean, Pitch-shift, Per-band, Waveguide Network, BBD (see DELAY_EFFECTS.md)
+- [x] Delay effects -- Euclidean, BBD/PT2399, Per-Band, Pitch-Shift, Waveguide Network (per-track)
 - [ ] Reverb effects -- FDN, Spring, Diffusion, Granular, Plate, Modal (see REVERB_EFFECTS.md)
 - [x] Master bus rework -- SSL-style compressor with NY parallel mix + soft-knee limiter
 - [ ] Master bus analog emulation -- Tape Machine, Transformer Saturation, Valve Amplifier, Console Bus (see MASTER_BUS_EFFECTS.md)
