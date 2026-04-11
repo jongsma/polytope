@@ -227,4 +227,52 @@ struct DelayTests {
         for i in 0..<22050 { diff += abs(l0[i] - l12[i]) }
         #expect(diff > 0.5, "Octave shift should produce different output")
     }
+
+    @Test("Waveguide delay produces resonance")
+    func waveguideProducesResonance() {
+        let delay = WaveguideDelay(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "dl_freq": 220, "dl_preset": 1, "dl_loss": 0.995,
+            "dl_impedance": 1.0, "dl_drive": 1.15, "dl_mix": 1.0
+        ]
+        delay.process(left: &left, right: &right, frameCount: 44100,
+                      sampleRate: 44100, params: params)
+        let tailEnergy = left[22050..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Waveguide should produce sustained resonance")
+    }
+
+    @Test("Waveguide different presets produce different output")
+    func waveguidePresetsDiffer() {
+        let d1 = WaveguideDelay(sampleRate: 44100)
+        let d2 = WaveguideDelay(sampleRate: 44100)
+        var l1 = [Float](repeating: 0, count: 22050)
+        var r1 = [Float](repeating: 0, count: 22050)
+        var l2 = [Float](repeating: 0, count: 22050)
+        var r2 = [Float](repeating: 0, count: 22050)
+        l1[0] = 1.0; r1[0] = 1.0; l2[0] = 1.0; r2[0] = 1.0
+        let p1: [String: Double] = ["dl_freq": 220, "dl_preset": 1, "dl_loss": 0.995,
+                                     "dl_impedance": 1.0, "dl_drive": 1.0, "dl_mix": 1.0]
+        let p2: [String: Double] = ["dl_freq": 220, "dl_preset": 2, "dl_loss": 0.995,
+                                     "dl_impedance": 1.0, "dl_drive": 1.0, "dl_mix": 1.0]
+        d1.process(left: &l1, right: &r1, frameCount: 22050, sampleRate: 44100, params: p1)
+        d2.process(left: &l2, right: &r2, frameCount: 22050, sampleRate: 44100, params: p2)
+        var diff: Float = 0
+        for i in 0..<22050 { diff += abs(l1[i] - l2[i]) }
+        #expect(diff > 1.0, "Different presets should produce different resonant character")
+    }
+
+    @Test("Waveguide no NaN at extreme settings")
+    func waveguideNoNaN() {
+        let delay = WaveguideDelay(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.9, count: 4096)
+        var right = left
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = ["dl_freq": 40, "dl_preset": 2, "dl_loss": 0.9999,
+                                         "dl_impedance": 10, "dl_drive": 3, "dl_mix": 1.0]
+        delay.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }
