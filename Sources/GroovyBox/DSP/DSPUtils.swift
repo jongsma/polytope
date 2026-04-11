@@ -13,7 +13,7 @@ func mixArrays(_ a: [Float], _ b: [Float], level: Float) -> [Float] {
     let maxLen = max(a.count, b.count)
     var result = [Float](repeating: 0, count: maxLen)
     if !a.isEmpty {
-        cblas_scopy(Int32(a.count), a, 1, &result, 1)
+        vDSP_mmov(a, &result, vDSP_Length(a.count), 1, vDSP_Length(a.count), vDSP_Length(a.count))
     }
     if !b.isEmpty {
         var lvl = level
