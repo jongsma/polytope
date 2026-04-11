@@ -21,6 +21,7 @@ struct EditorPanel: View {
     var onEngineChanged: ((String, any SynthEngine) -> Void)?
     var onFXChanged: ((Int, FXState) -> Void)?
     var onMasterFXChanged: ((FXState) -> Void)?
+    var onDynamicsChanged: (([String: Double]) -> Void)?
     var onClose: (() -> Void)?
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
@@ -187,7 +188,8 @@ struct EditorPanel: View {
                         trackIndex: Const.tracks.firstIndex(of: selectedTrack) ?? 0,
                         patternView: patternView,
                         onFXChanged: onFXChanged ?? { _, _ in },
-                        onMasterFXChanged: onMasterFXChanged ?? { _ in }
+                        onMasterFXChanged: onMasterFXChanged ?? { _ in },
+                        onDynamicsChanged: onDynamicsChanged ?? { _ in }
                     )
                 }
             }

@@ -6,6 +6,7 @@ struct FXPanel: View {
     @Bindable var patternView: PatternView
     let onFXChanged: (Int, FXState) -> Void
     let onMasterFXChanged: (FXState) -> Void
+    let onDynamicsChanged: ([String: Double]) -> Void
 
     @State private var showMaster = false
     @State private var masterBypass = false
@@ -180,6 +181,12 @@ struct FXPanel: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
+            }
+
+            if showMaster {
+                Divider().padding(.horizontal, 24)
+                DynamicsPanel(onChanged: onDynamicsChanged)
+                    .padding(.horizontal, 24)
             }
         }
         .onChange(of: filterFreq) { pushState() }
