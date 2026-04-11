@@ -6,7 +6,7 @@
 - [ ] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
 - [ ] Add in-place DSP variants (inout [Float]) to avoid temp array creation
 - [x] Fast tanh approximation for audio thread soft clipping
-- [ ] Voice.sample should reference SampleCache instead of copying the array
+- [x] Voice.sample should reference SampleCache instead of copying the array
 - [x] Async renderAll() on startup -- don't block main thread
 - [x] Throttle currentStep UI updates to ~20Hz instead of ~86Hz
 - [x] Pre-convert groove offsets to sample counts during pattern swap
