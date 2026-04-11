@@ -27,16 +27,32 @@ struct FXState {
     var stutterCaptured: Bool = false
 
     mutating func recalculateFilter(sampleRate: Float) {
-        switch filterType {
-        case 1:
-            filterL = VDSPBiquad.highpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
-            filterR = VDSPBiquad.highpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
-        case 2:
-            filterL = VDSPBiquad.bandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
-            filterR = VDSPBiquad.bandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
-        default:
-            filterL = VDSPBiquad.lowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
-            filterR = VDSPBiquad.lowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+        // Update coefficients in-place to preserve delay state (prevents crackle).
+        // Only create new instances if filter type changed or filters don't exist yet.
+        if let fL = filterL, let fR = filterR {
+            switch filterType {
+            case 1:
+                fL.updateHighpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                fR.updateHighpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            case 2:
+                fL.updateBandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+                fR.updateBandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+            default:
+                fL.updateLowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                fR.updateLowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            }
+        } else {
+            switch filterType {
+            case 1:
+                filterL = VDSPBiquad.highpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                filterR = VDSPBiquad.highpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            case 2:
+                filterL = VDSPBiquad.bandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+                filterR = VDSPBiquad.bandpass(center: filterFreq, bandwidth: filterFreq / filterRes, sampleRate: sampleRate)
+            default:
+                filterL = VDSPBiquad.lowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+                filterR = VDSPBiquad.lowpass(cutoff: filterFreq, sampleRate: sampleRate, q: filterRes)
+            }
         }
     }
 }

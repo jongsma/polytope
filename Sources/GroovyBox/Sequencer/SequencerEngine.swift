@@ -195,6 +195,11 @@ final class SequencerEngine: @unchecked Sendable {
 
     func setTrackFX(index: Int, state: FXState) {
         guard index < trackFX.count else { return }
+        // Reset filter instances when filter type changes
+        if state.filterType != trackFX[index].filterType {
+            trackFX[index].filterL = nil
+            trackFX[index].filterR = nil
+        }
         trackFX[index].filterOn = state.filterOn
         trackFX[index].filterType = state.filterType
         trackFX[index].filterFreq = state.filterFreq
@@ -203,11 +208,22 @@ final class SequencerEngine: @unchecked Sendable {
         trackFX[index].crushOn = state.crushOn
         trackFX[index].crushRate = state.crushRate
         trackFX[index].crushBits = state.crushBits
+        // Reset stutter capture when length changes so new division takes effect
+        if state.stutterLen != trackFX[index].stutterLen {
+            trackFX[index].stutterCaptured = false
+            trackFX[index].stutterBufferL = []
+            trackFX[index].stutterBufferR = []
+            trackFX[index].stutterPos = 0
+        }
         trackFX[index].stutterOn = state.stutterOn
         trackFX[index].stutterLen = state.stutterLen
     }
 
     func setMasterFX(state: FXState) {
+        if state.filterType != masterFX.filterType {
+            masterFX.filterL = nil
+            masterFX.filterR = nil
+        }
         masterFX.filterOn = state.filterOn
         masterFX.filterType = state.filterType
         masterFX.filterFreq = state.filterFreq
@@ -216,6 +232,12 @@ final class SequencerEngine: @unchecked Sendable {
         masterFX.crushOn = state.crushOn
         masterFX.crushRate = state.crushRate
         masterFX.crushBits = state.crushBits
+        if state.stutterLen != masterFX.stutterLen {
+            masterFX.stutterCaptured = false
+            masterFX.stutterBufferL = []
+            masterFX.stutterBufferR = []
+            masterFX.stutterPos = 0
+        }
         masterFX.stutterOn = state.stutterOn
         masterFX.stutterLen = state.stutterLen
     }
