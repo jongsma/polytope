@@ -58,6 +58,9 @@ struct ContentView: View {
                             onDynamicsChanged: { params in
                                 engine.setDynamicsParams(params)
                             },
+                            onDelayChanged: { index, type, params in
+                                engine.setTrackDelay(index: index, type: type, params: params)
+                            },
                             masterBusChain: engine.masterBusChain,
                             onClose: { showEditor = false }
                         )
