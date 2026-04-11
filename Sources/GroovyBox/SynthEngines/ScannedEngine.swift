@@ -43,7 +43,8 @@ struct ScannedEngine: SynthEngine {
         let hpFreq = Float(params["sc_hp"] ?? 30)
         let simSpeed = Float(params["sc_sim_speed"] ?? 1.0)
 
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
 
         // Initialize mass positions and velocities
         var pos = [Float](repeating: 0, count: numMasses)
@@ -138,12 +139,12 @@ struct ScannedEngine: SynthEngine {
         // Brightness: lowpass
         let lpCutoff = 200 + brightness * sr * 0.4
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
-        sig = lp.process(sig)
+        lp.processInPlace(&sig, count: n)
 
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
         var half: Float = 0.5
         vDSP_vsmul(sig, 1, &half, &sig, 1, vDSP_Length(n))

@@ -35,7 +35,8 @@ struct DualOscNoise: SynthEngine {
         let headRing = Float(params["head_ring"] ?? 0.5)
         // Ring scales between tight (0.005s) and full head_decay
         let effectiveHeadDecay = 0.005 + (headDecay - 0.005) * headRing
-        let headEnv = expDecayEnvelope(sampleCount: n, decay: effectiveHeadDecay, sampleRate: sampleRate)
+        var headEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &headEnv, count: n, decay: effectiveHeadDecay, sampleRate: sampleRate)
 
         // Coupled head modes -- scalar loop required (non-linear phase coupling)
         var headRaw = [Float](repeating: 0, count: n)
@@ -66,15 +67,18 @@ struct DualOscNoise: SynthEngine {
         }
 
         // Wire noise -- bandpass centered on wireTone with controlled width
-        var wireNoise = pinkNoise(sampleCount: n)
+        var wireNoise = [Float](repeating: 0, count: n)
+        pinkNoise(into: &wireNoise, count: n)
         var bp = BiquadFilter.bandpass(center: wireTone, bandwidth: wireTone * 0.8, sampleRate: sr)
         wireNoise = bp.process(wireNoise)
 
         // Wire ring -- tonal sine that tracks wireTone; scalar loop for sin
         let wireRing = Float(params["wire_ring"] ?? 0.5)
-        let wireEnv = expDecayEnvelope(sampleCount: n, decay: wireDecay, sampleRate: sampleRate)
+        var wireEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &wireEnv, count: n, decay: wireDecay, sampleRate: sampleRate)
         let ringDecay = wireDecay * 0.4
-        let ringEnv = expDecayEnvelope(sampleCount: n, decay: ringDecay, sampleRate: sampleRate)
+        var ringEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &ringEnv, count: n, decay: ringDecay, sampleRate: sampleRate)
 
         // Build ring sine * ringEnv * wireRing into a temp buffer (scalar sin)
         var ringSig = [Float](repeating: 0, count: n)
@@ -117,7 +121,7 @@ struct DualOscNoise: SynthEngine {
 
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0.2)
         var hp = BiquadFilter.highpass(cutoff: 55, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

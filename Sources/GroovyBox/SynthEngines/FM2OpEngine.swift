@@ -45,8 +45,10 @@ struct FM2OpEngine: SynthEngine {
         let op2Decay = Float(max(params["op2_decay"] ?? 0.2, 0.0001))
         let op2Feedback = Float(params["op2_feedback"] ?? 0)
 
-        let op1EnvDecay = expDecayEnvelope(sampleCount: n, decay: op1Decay, sampleRate: sampleRate)
-        let op2EnvDecay = expDecayEnvelope(sampleCount: n, decay: op2Decay, sampleRate: sampleRate)
+        var op1EnvDecay = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &op1EnvDecay, count: n, decay: op1Decay, sampleRate: sampleRate)
+        var op2EnvDecay = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &op2EnvDecay, count: n, decay: op2Decay, sampleRate: sampleRate)
 
         // Build attack ramp [0, 1/sr/attack, 2/sr/attack, ...] clamped to 1.0 using vDSP
         var attackRamp = [Float](repeating: 0, count: n)
@@ -113,7 +115,7 @@ struct FM2OpEngine: SynthEngine {
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         // Bring output level in line with other engines (vDSP_vsmul)

@@ -150,7 +150,7 @@ struct WaveguideEngine: SynthEngine {
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         // Match output level with other engines — vDSP scalar multiply
@@ -202,7 +202,8 @@ struct WaveguideEngine: SynthEngine {
 
         case 2:
             // Filtered noise (breathy): bandpass-filtered pink noise * envelope
-            var noise = pinkNoise(sampleCount: length)
+            var noise = [Float](repeating: 0, count: length)
+            pinkNoise(into: &noise, count: length)
             var bp = BiquadFilter.bandpass(center: pitch, bandwidth: pitch * 1.5, sampleRate: sampleRate)
             noise = bp.process(noise)
             vDSP_vmul(noise, 1, envelope, 1, &exciter, 1, vDSP_Length(length))

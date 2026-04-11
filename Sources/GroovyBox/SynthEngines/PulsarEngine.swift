@@ -44,7 +44,8 @@ struct PulsarEngine: SynthEngine {
         let width = Float(params["pu_width"] ?? 1.0)
 
         let pitchPeriod = max(2, Int(sr / max(pitch, 20)))
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
 
         var sig = [Float](repeating: 0, count: n)
 
@@ -163,12 +164,12 @@ struct PulsarEngine: SynthEngine {
         // Brightness: lowpass filter
         let lpCutoff = 500 + brightness * sr * 0.4
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
-        sig = lp.process(sig)
+        lp.processInPlace(&sig, count: n)
 
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         // Scale by 0.5 using vDSP_vsmul

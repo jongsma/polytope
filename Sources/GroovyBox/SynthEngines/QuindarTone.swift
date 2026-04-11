@@ -48,8 +48,10 @@ struct QuindarTone: SynthEngine {
 
         // -- Coloured noise while tone is active --
         if noiseLevel > 0.001 {
-            let white = whiteNoise(sampleCount: toneN)
-            let pink = pinkNoise(sampleCount: toneN)
+            var white = [Float](repeating: 0, count: toneN)
+            whiteNoise(into: &white, count: toneN)
+            var pink = [Float](repeating: 0, count: toneN)
+            pinkNoise(into: &pink, count: toneN)
             // color: 0 = dark (pink), 1 = bright (white)
             for i in 0..<toneN {
                 let t = Float(i) / sr
@@ -77,9 +79,9 @@ struct QuindarTone: SynthEngine {
 
         // -- Bandwidth reduction: LF and HF cut to simulate comms channel --
         var hp = BiquadFilter.highpass(cutoff: lfCut, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         var lp = BiquadFilter.lowpass(cutoff: hfCut, sampleRate: sr)
-        sig = lp.process(sig)
+        lp.processInPlace(&sig, count: n)
 
         normalize(&sig)
 

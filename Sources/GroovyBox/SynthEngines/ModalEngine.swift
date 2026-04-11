@@ -42,8 +42,9 @@ struct ModalEngine: SynthEngine {
         if strikeLevel > 0.001 {
             var strike = whiteNoise(sampleCount: strikeN)
             var bp = BiquadFilter.bandpass(center: strikeFreq, bandwidth: strikeFreq * 0.8, sampleRate: sr)
-            strike = bp.process(strike)
-            let strikeEnv = expDecayEnvelope(sampleCount: strikeN, decay: strikeDecay, sampleRate: sampleRate)
+            bp.processInPlace(&strike, count: strikeN)
+            var strikeEnv = [Float](repeating: 0, count: strikeN)
+            expDecayEnvelope(into: &strikeEnv, count: strikeN, decay: strikeDecay, sampleRate: sampleRate)
 
             // Vectorize: modulated = strike * strikeEnv, then scaled by strikeLevel
             var modulated = [Float](repeating: 0, count: strikeN)
@@ -65,6 +66,7 @@ struct ModalEngine: SynthEngine {
         // Pre-allocate temp buffers outside the mode loop
         var sineBuf = [Float](repeating: 0, count: bodyEnvLength)
         var modeBuf = [Float](repeating: 0, count: bodyEnvLength)
+        var envBuf = [Float](repeating: 0, count: bodyEnvLength)
 
         for mode in 1...bodyModes {
             let modeF = Float(mode)
@@ -72,7 +74,7 @@ struct ModalEngine: SynthEngine {
             let clampedFreq = min(freq, sr * 0.45)
             // Higher modes decay faster
             let modeDecay = bodyDecay / (1 + (modeF - 1) * 0.3)
-            let env = expDecayEnvelope(sampleCount: bodyEnvLength, decay: modeDecay, sampleRate: sampleRate)
+            expDecayEnvelope(into: &envBuf, count: bodyEnvLength, decay: modeDecay, sampleRate: sampleRate)
             // Higher modes are quieter
             let modeLevel = 1.0 / modeF
 
@@ -85,7 +87,7 @@ struct ModalEngine: SynthEngine {
             }
 
             // modeBuf = sineBuf * env  (element-wise envelope multiplication)
-            vDSP_vmul(sineBuf, 1, env, 1, &modeBuf, 1, vDSP_Length(bodyEnvLength))
+            vDSP_vmul(sineBuf, 1, envBuf, 1, &modeBuf, 1, vDSP_Length(bodyEnvLength))
 
             // sig[0..<bodyEnvLength] += modeBuf * modeLevel
             var ml = modeLevel
@@ -98,7 +100,7 @@ struct ModalEngine: SynthEngine {
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

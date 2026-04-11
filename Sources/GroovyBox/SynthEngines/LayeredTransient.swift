@@ -48,8 +48,9 @@ struct LayeredTransient: SynthEngine {
             var smack = whiteNoise(sampleCount: smackN)
             // Wide bandpass to let energy through
             var smackBP = BiquadFilter.bandpass(center: 2000, bandwidth: 3000, sampleRate: sr)
-            smack = smackBP.process(smack)
-            let smackEnv = expDecayEnvelope(sampleCount: smackN, decay: 0.003, sampleRate: sampleRate)
+            smackBP.processInPlace(&smack, count: smackN)
+            var smackEnv = [Float](repeating: 0, count: smackN)
+            expDecayEnvelope(into: &smackEnv, count: smackN, decay: 0.003, sampleRate: sampleRate)
 
             // Build click sine array (scalar — phase accumulation)
             var click = [Float](repeating: 0, count: smackN)
@@ -86,23 +87,26 @@ struct LayeredTransient: SynthEngine {
                 let layerN = min(layerDuration, n - startSample)
                 if layerN <= 0 { break }
 
-                let pink = pinkNoise(sampleCount: layerN)
-                let white = whiteNoise(sampleCount: layerN)
+                var pinkBuf = [Float](repeating: 0, count: layerN)
+                pinkNoise(into: &pinkBuf, count: layerN)
+                var whiteBuf = [Float](repeating: 0, count: layerN)
+                whiteNoise(into: &whiteBuf, count: layerN)
 
                 // layerSig[i] = pink[i] * 0.7 + white[i] * 0.3
                 // Use vsma: layerSig = pink * 0.7 + 0.0 first, then vsma white * 0.3
                 var layerSig = [Float](repeating: 0, count: layerN)
                 var pinkGain: Float = 0.7
-                vDSP_vsmul(pink, 1, &pinkGain, &layerSig, 1, vDSP_Length(layerN))
+                vDSP_vsmul(pinkBuf, 1, &pinkGain, &layerSig, 1, vDSP_Length(layerN))
                 var whiteGain: Float = 0.3
-                vDSP_vsma(white, 1, &whiteGain, layerSig, 1, &layerSig, 1, vDSP_Length(layerN))
+                vDSP_vsma(whiteBuf, 1, &whiteGain, layerSig, 1, &layerSig, 1, vDSP_Length(layerN))
 
                 // Start lower for warmth, each layer shifts up for spread
                 let bpCenter: Float = 600 + Float(layer) * 120
                 var bp = BiquadFilter.bandpass(center: bpCenter, bandwidth: 2500, sampleRate: sr)
-                layerSig = bp.process(layerSig)
+                bp.processInPlace(&layerSig, count: layerN)
 
-                let env = expDecayEnvelope(sampleCount: layerN, decay: layerDecay, sampleRate: sampleRate)
+                var env = [Float](repeating: 0, count: layerN)
+                expDecayEnvelope(into: &env, count: layerN, decay: layerDecay, sampleRate: sampleRate)
 
                 // envScaled[i] = layerSig[i] * env[i]
                 var envScaled = [Float](repeating: 0, count: layerN)
@@ -123,12 +127,14 @@ struct LayeredTransient: SynthEngine {
         if toneLevel > 0.001 {
             let toneN = min(Int(sr * 0.06), n)
             if toneN > 0 {
-                var toneNoise = pinkNoise(sampleCount: toneN)
+                var toneNoise = [Float](repeating: 0, count: toneN)
+                pinkNoise(into: &toneNoise, count: toneN)
                 let toneBW = toneFreq * 1.2
                 var toneBP = BiquadFilter.bandpass(center: toneFreq, bandwidth: toneBW, sampleRate: sr)
-                toneNoise = toneBP.process(toneNoise)
-                toneNoise = toneBP.process(toneNoise)
-                let toneEnv = expDecayEnvelope(sampleCount: toneN, decay: toneDecay, sampleRate: sampleRate)
+                toneBP.processInPlace(&toneNoise, count: toneN)
+                toneBP.processInPlace(&toneNoise, count: toneN)
+                var toneEnv = [Float](repeating: 0, count: toneN)
+                expDecayEnvelope(into: &toneEnv, count: toneN, decay: toneDecay, sampleRate: sampleRate)
 
                 // envScaled[i] = toneNoise[i] * toneEnv[i]
                 var envScaled = [Float](repeating: 0, count: toneN)
@@ -153,30 +159,34 @@ struct LayeredTransient: SynthEngine {
             if airN > 0 {
                 // Blend white and pink noise based on air_color
                 // 0 = dark (all pink), 1 = bright (all white)
-                let white = whiteNoise(sampleCount: airN)
-                let pink = pinkNoise(sampleCount: airN)
+                var whiteBuf = [Float](repeating: 0, count: airN)
+                whiteNoise(into: &whiteBuf, count: airN)
+                var pinkBuf = [Float](repeating: 0, count: airN)
+                pinkNoise(into: &pinkBuf, count: airN)
 
                 // airNoise[i] = white[i] * airColor + pink[i] * (1 - airColor)
                 var airNoise = [Float](repeating: 0, count: airN)
                 var wGain = airColor
-                vDSP_vsmul(white, 1, &wGain, &airNoise, 1, vDSP_Length(airN))
+                vDSP_vsmul(whiteBuf, 1, &wGain, &airNoise, 1, vDSP_Length(airN))
                 var pGain = 1 - airColor
-                vDSP_vsma(pink, 1, &pGain, airNoise, 1, &airNoise, 1, vDSP_Length(airN))
+                vDSP_vsma(pinkBuf, 1, &pGain, airNoise, 1, &airNoise, 1, vDSP_Length(airN))
 
                 var airHP = BiquadFilter.highpass(cutoff: 1200, sampleRate: sr)
-                airNoise = airHP.process(airNoise)
+                airHP.processInPlace(&airNoise, count: airN)
 
                 // Resonant ring -- gives the tail a pitched shimmer (scalar: phase-dependent)
                 var ring = [Float](repeating: 0, count: airN)
                 let ringFreq: Float = 3200
                 let ringDecay: Float = airDecay * 0.7
-                let ringEnv = expDecayEnvelope(sampleCount: airN, decay: ringDecay, sampleRate: sampleRate)
+                var ringEnv = [Float](repeating: 0, count: airN)
+                expDecayEnvelope(into: &ringEnv, count: airN, decay: ringDecay, sampleRate: sampleRate)
                 for i in 0..<airN {
                     let t = Float(i) / sr
                     ring[i] = sin(2 * Float.pi * ringFreq * t) * ringEnv[i] * 0.15
                 }
 
-                let airEnv = expDecayEnvelope(sampleCount: airN, decay: airDecay, sampleRate: sampleRate)
+                var airEnv = [Float](repeating: 0, count: airN)
+                expDecayEnvelope(into: &airEnv, count: airN, decay: airDecay, sampleRate: sampleRate)
 
                 // combined[i] = (airNoise[i] + ring[i]) * airEnv[i]
                 var combined = [Float](repeating: 0, count: airN)
@@ -222,7 +232,7 @@ struct LayeredTransient: SynthEngine {
 
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0.25)
         var hp = BiquadFilter.highpass(cutoff: 120, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         return sig

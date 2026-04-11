@@ -37,7 +37,8 @@ struct VosimEngine: SynthEngine {
         let silenceMix = Float(params["vo_density"] ?? 0.9)
 
         let pitchPeriod = Int(sr / max(pitch, 20))
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
 
         var sig = [Float](repeating: 0, count: n)
         var sampleIdx = 0
@@ -197,7 +198,7 @@ struct VosimEngine: SynthEngine {
         // Output chain
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        sig = hp.process(sig)
+        hp.processInPlace(&sig, count: n)
         normalize(&sig)
 
         // Scale output by 0.5 (vDSP_vsmul)

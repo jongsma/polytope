@@ -62,12 +62,14 @@ struct KarplusStrongEngine: SynthEngine {
         // Karplus-Strong body
         var ks = karplusStrong(frequency: noteHz, sampleCount: n, sampleRate: sampleRate,
                                feedback: ksFeedback, brightness: ksBrightness)
-        let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
+        var bodyEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
         // ks[i] *= bodyEnv[i]  (separate arrays -- no aliasing)
         vDSP_vmul(ks, 1, bodyEnv, 1, &ks, 1, vDSP_Length(n))
 
         // Harmonics -- phase accumulation is sequential; scale envelope with vDSP after
-        let harmEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay * 0.65, sampleRate: sampleRate)
+        var harmEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &harmEnv, count: n, decay: bodyDecay * 0.65, sampleRate: sampleRate)
         var phase: Float = 0
         var harm = [Float](repeating: 0, count: n)
         for i in 0..<n {
@@ -81,7 +83,8 @@ struct KarplusStrongEngine: SynthEngine {
 
         // Sub oscillator -- phase accumulation is sequential; scale envelope with vDSP after
         var subPhase: Float = 0
-        let subEnv = expDecayEnvelope(sampleCount: n, decay: subDecay, sampleRate: sampleRate)
+        var subEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &subEnv, count: n, decay: subDecay, sampleRate: sampleRate)
         var sub = [Float](repeating: 0, count: n)
         for i in 0..<n {
             subPhase += 2 * Float.pi * freq[i] * 0.5 / sr
