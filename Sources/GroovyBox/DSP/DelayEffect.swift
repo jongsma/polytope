@@ -17,7 +17,8 @@ class DelayProcessor {
         guard newType != type else { return }
         type = newType
         switch newType {
-        // Cases 1-5 will be added as delay classes are implemented
+        case 1: effect = EuclideanDelay(sampleRate: sampleRate)
+        // Cases 2-5 will be added as delay classes are implemented
         default: effect = nil
         }
     }

@@ -60,4 +60,53 @@ struct DelayTests {
             #expect(right[i] == origR[i])
         }
     }
+
+    @Test("Euclidean delay produces echoes")
+    func euclideanProducesEchoes() {
+        let delay = EuclideanDelay(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "dl_steps": 8, "dl_taps": 3, "dl_time": 50,
+            "dl_feedback": 0.4, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 1.0
+        ]
+        delay.process(left: &left, right: &right, frameCount: 44100,
+                      sampleRate: 44100, params: params)
+        let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Euclidean delay should produce echoes")
+    }
+
+    @Test("Euclidean delay different taps produce different output")
+    func euclideanTapsDiffer() {
+        let d3 = EuclideanDelay(sampleRate: 44100)
+        let d7 = EuclideanDelay(sampleRate: 44100)
+        var l3 = [Float](repeating: 0, count: 22050)
+        var r3 = [Float](repeating: 0, count: 22050)
+        var l7 = [Float](repeating: 0, count: 22050)
+        var r7 = [Float](repeating: 0, count: 22050)
+        l3[0] = 1.0; r3[0] = 1.0; l7[0] = 1.0; r7[0] = 1.0
+        let p3: [String: Double] = ["dl_steps": 16, "dl_taps": 3, "dl_time": 30,
+                                     "dl_feedback": 0.3, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 1.0]
+        let p7: [String: Double] = ["dl_steps": 16, "dl_taps": 7, "dl_time": 30,
+                                     "dl_feedback": 0.3, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 1.0]
+        d3.process(left: &l3, right: &r3, frameCount: 22050, sampleRate: 44100, params: p3)
+        d7.process(left: &l7, right: &r7, frameCount: 22050, sampleRate: 44100, params: p7)
+        var diff: Float = 0
+        for i in 0..<22050 { diff += abs(l3[i] - l7[i]) }
+        #expect(diff > 1.0, "Different tap counts should produce different patterns")
+    }
+
+    @Test("Euclidean delay mix=0 is dry signal")
+    func euclideanDryMix() {
+        let delay = EuclideanDelay(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 1024)
+        var right: [Float] = Array(repeating: 0.5, count: 1024)
+        let params: [String: Double] = ["dl_steps": 8, "dl_taps": 3, "dl_time": 50,
+                                         "dl_feedback": 0.4, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 0.0]
+        delay.process(left: &left, right: &right, frameCount: 1024, sampleRate: 44100, params: params)
+        for i in 0..<1024 {
+            #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
+        }
+    }
 }
