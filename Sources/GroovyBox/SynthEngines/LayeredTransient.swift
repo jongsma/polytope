@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 
 struct LayeredTransient: SynthEngine {
     let name = "LayeredTransient"
@@ -49,11 +50,27 @@ struct LayeredTransient: SynthEngine {
             var smackBP = BiquadFilter.bandpass(center: 2000, bandwidth: 3000, sampleRate: sr)
             smack = smackBP.process(smack)
             let smackEnv = expDecayEnvelope(sampleCount: smackN, decay: 0.003, sampleRate: sampleRate)
-            // Add a click sine for attack definition
+
+            // Build click sine array (scalar — phase accumulation)
+            var click = [Float](repeating: 0, count: smackN)
             for i in 0..<smackN {
                 let t = Float(i) / sr
-                let click = sin(2 * Float.pi * 1800 * t) * exp(-t / 0.001) * 0.6
-                sig[i] += (smack[i] + click) * smackEnv[i] * smackLevel * 1.8
+                click[i] = sin(2 * Float.pi * 1800 * t) * exp(-t / 0.001) * 0.6
+            }
+
+            // combined[i] = smack[i] + click[i]
+            var combined = [Float](repeating: 0, count: smackN)
+            vDSP_vadd(smack, 1, click, 1, &combined, 1, vDSP_Length(smackN))
+
+            // envScaled[i] = combined[i] * smackEnv[i]
+            var envScaled = [Float](repeating: 0, count: smackN)
+            vDSP_vmul(combined, 1, smackEnv, 1, &envScaled, 1, vDSP_Length(smackN))
+
+            // sig[i] += envScaled[i] * (smackLevel * 1.8)
+            var gain = smackLevel * 1.8
+            sig.withUnsafeMutableBufferPointer { sigBuf in
+                let p = sigBuf.baseAddress!
+                vDSP_vsma(envScaled, 1, &gain, p, 1, p, 1, vDSP_Length(smackN))
             }
         }
 
@@ -71,10 +88,14 @@ struct LayeredTransient: SynthEngine {
 
                 let pink = pinkNoise(sampleCount: layerN)
                 let white = whiteNoise(sampleCount: layerN)
+
+                // layerSig[i] = pink[i] * 0.7 + white[i] * 0.3
+                // Use vsma: layerSig = pink * 0.7 + 0.0 first, then vsma white * 0.3
                 var layerSig = [Float](repeating: 0, count: layerN)
-                for i in 0..<layerN {
-                    layerSig[i] = pink[i] * 0.7 + white[i] * 0.3
-                }
+                var pinkGain: Float = 0.7
+                vDSP_vsmul(pink, 1, &pinkGain, &layerSig, 1, vDSP_Length(layerN))
+                var whiteGain: Float = 0.3
+                vDSP_vsma(white, 1, &whiteGain, layerSig, 1, &layerSig, 1, vDSP_Length(layerN))
 
                 // Start lower for warmth, each layer shifts up for spread
                 let bpCenter: Float = 600 + Float(layer) * 120
@@ -82,10 +103,17 @@ struct LayeredTransient: SynthEngine {
                 layerSig = bp.process(layerSig)
 
                 let env = expDecayEnvelope(sampleCount: layerN, decay: layerDecay, sampleRate: sampleRate)
+
+                // envScaled[i] = layerSig[i] * env[i]
+                var envScaled = [Float](repeating: 0, count: layerN)
+                vDSP_vmul(layerSig, 1, env, 1, &envScaled, 1, vDSP_Length(layerN))
+
                 // Later layers build in energy
-                let layerGain: Float = 1.0 + Float(layer) * 0.12
-                for i in 0..<layerN {
-                    sig[startSample + i] += layerSig[i] * env[i] * bodyLevel * layerGain * 2.0
+                // sig[startSample + i] += envScaled[i] * (bodyLevel * layerGain * 2.0)
+                var mixGain = bodyLevel * (1.0 + Float(layer) * 0.12) * 2.0
+                sig.withUnsafeMutableBufferPointer { sigBuf in
+                    let dest = sigBuf.baseAddress! + startSample
+                    vDSP_vsma(envScaled, 1, &mixGain, dest, 1, dest, 1, vDSP_Length(layerN))
                 }
             }
         }
@@ -101,8 +129,16 @@ struct LayeredTransient: SynthEngine {
                 toneNoise = toneBP.process(toneNoise)
                 toneNoise = toneBP.process(toneNoise)
                 let toneEnv = expDecayEnvelope(sampleCount: toneN, decay: toneDecay, sampleRate: sampleRate)
-                for i in 0..<toneN {
-                    sig[i] += toneNoise[i] * toneEnv[i] * toneLevel * 2.5
+
+                // envScaled[i] = toneNoise[i] * toneEnv[i]
+                var envScaled = [Float](repeating: 0, count: toneN)
+                vDSP_vmul(toneNoise, 1, toneEnv, 1, &envScaled, 1, vDSP_Length(toneN))
+
+                // sig[i] += envScaled[i] * (toneLevel * 2.5)
+                var mixGain = toneLevel * 2.5
+                sig.withUnsafeMutableBufferPointer { sigBuf in
+                    let p = sigBuf.baseAddress!
+                    vDSP_vsma(envScaled, 1, &mixGain, p, 1, p, 1, vDSP_Length(toneN))
                 }
             }
         }
@@ -119,14 +155,18 @@ struct LayeredTransient: SynthEngine {
                 // 0 = dark (all pink), 1 = bright (all white)
                 let white = whiteNoise(sampleCount: airN)
                 let pink = pinkNoise(sampleCount: airN)
+
+                // airNoise[i] = white[i] * airColor + pink[i] * (1 - airColor)
                 var airNoise = [Float](repeating: 0, count: airN)
-                for i in 0..<airN {
-                    airNoise[i] = white[i] * airColor + pink[i] * (1 - airColor)
-                }
+                var wGain = airColor
+                vDSP_vsmul(white, 1, &wGain, &airNoise, 1, vDSP_Length(airN))
+                var pGain = 1 - airColor
+                vDSP_vsma(pink, 1, &pGain, airNoise, 1, &airNoise, 1, vDSP_Length(airN))
+
                 var airHP = BiquadFilter.highpass(cutoff: 1200, sampleRate: sr)
                 airNoise = airHP.process(airNoise)
 
-                // Resonant ring -- gives the tail a pitched shimmer
+                // Resonant ring -- gives the tail a pitched shimmer (scalar: phase-dependent)
                 var ring = [Float](repeating: 0, count: airN)
                 let ringFreq: Float = 3200
                 let ringDecay: Float = airDecay * 0.7
@@ -137,11 +177,31 @@ struct LayeredTransient: SynthEngine {
                 }
 
                 let airEnv = expDecayEnvelope(sampleCount: airN, decay: airDecay, sampleRate: sampleRate)
-                // Crossfade in over ~3ms to avoid abrupt start
+
+                // combined[i] = (airNoise[i] + ring[i]) * airEnv[i]
+                var combined = [Float](repeating: 0, count: airN)
+                vDSP_vadd(airNoise, 1, ring, 1, &combined, 1, vDSP_Length(airN))
+                vDSP_vmul(combined, 1, airEnv, 1, &combined, 1, vDSP_Length(airN))
+
+                // Crossfade in over ~3ms to avoid abrupt start (scalar: conditional per sample)
                 let fadeIn = min(Int(sr * 0.003), airN)
-                for i in 0..<airN {
-                    let fade: Float = i < fadeIn ? Float(i) / Float(fadeIn) : 1.0
-                    sig[airStart + i] += (airNoise[i] + ring[i]) * airEnv[i] * airLevel * fade
+                sig.withUnsafeMutableBufferPointer { sigBuf in
+                    let dest = sigBuf.baseAddress! + airStart
+                    // Fade-in region (scalar)
+                    for i in 0..<fadeIn {
+                        let fade = Float(i) / Float(fadeIn)
+                        dest[i] += combined[i] * airLevel * fade
+                    }
+                    // Post-fade region: sig[airStart+i] += combined[i] * airLevel
+                    if fadeIn < airN {
+                        combined.withUnsafeBufferPointer { combBuf in
+                            var lvl = airLevel
+                            let src = combBuf.baseAddress! + fadeIn
+                            let dst = dest + fadeIn
+                            let postN = vDSP_Length(airN - fadeIn)
+                            vDSP_vsma(src, 1, &lvl, dst, 1, dst, 1, postN)
+                        }
+                    }
                 }
             }
         }
@@ -150,8 +210,13 @@ struct LayeredTransient: SynthEngine {
         if foldAmt > 0.01 {
             var folded = sig
             waveFold(&folded, drive: 2.0)
-            for i in 0..<n {
-                sig[i] = sig[i] * (1 - foldAmt) + folded[i] * foldAmt
+            // sig[i] = sig[i] * (1 - foldAmt) + folded[i] * foldAmt
+            var dryGain = 1 - foldAmt
+            vDSP_vsmul(sig, 1, &dryGain, &sig, 1, vDSP_Length(n))
+            var wetGain = foldAmt
+            sig.withUnsafeMutableBufferPointer { sigBuf in
+                let p = sigBuf.baseAddress!
+                vDSP_vsma(folded, 1, &wetGain, p, 1, p, 1, vDSP_Length(n))
             }
         }
 
