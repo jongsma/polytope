@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 struct FM2OpEngine: SynthEngine {
@@ -47,6 +48,31 @@ struct FM2OpEngine: SynthEngine {
         let op1EnvDecay = expDecayEnvelope(sampleCount: n, decay: op1Decay, sampleRate: sampleRate)
         let op2EnvDecay = expDecayEnvelope(sampleCount: n, decay: op2Decay, sampleRate: sampleRate)
 
+        // Build attack ramp [0, 1/sr/attack, 2/sr/attack, ...] clamped to 1.0 using vDSP
+        var attackRamp = [Float](repeating: 0, count: n)
+        var rampStart: Float = 0
+        var rampStep: Float = 1.0 / (sr * attack)
+        vDSP_vramp(&rampStart, &rampStep, &attackRamp, 1, vDSP_Length(n))
+        var clipLo: Float = 0, clipHi: Float = 1
+        var attackEnvArray = [Float](repeating: 0, count: n)
+        vDSP_vclip(&attackRamp, 1, &clipLo, &clipHi, &attackEnvArray, 1, vDSP_Length(n))
+
+        // env1 = attackEnvArray * op1EnvDecay  (vDSP_vmul)
+        var env1Array = [Float](repeating: 0, count: n)
+        op1EnvDecay.withUnsafeBufferPointer { p1 in
+            attackEnvArray.withUnsafeBufferPointer { pa in
+                vDSP_vmul(pa.baseAddress!, 1, p1.baseAddress!, 1, &env1Array, 1, vDSP_Length(n))
+            }
+        }
+
+        // env2 = attackEnvArray * op2EnvDecay  (vDSP_vmul)
+        var env2Array = [Float](repeating: 0, count: n)
+        op2EnvDecay.withUnsafeBufferPointer { p2 in
+            attackEnvArray.withUnsafeBufferPointer { pa in
+                vDSP_vmul(pa.baseAddress!, 1, p2.baseAddress!, 1, &env2Array, 1, vDSP_Length(n))
+            }
+        }
+
         let freq1 = pitch * op1Freq
         let freq2 = pitch * op2Freq
         let twoPi = Float.pi * 2
@@ -57,10 +83,8 @@ struct FM2OpEngine: SynthEngine {
         var op2Prev: Float = 0
 
         for i in 0..<n {
-            let t = Float(i) / sr
-            let attackEnv: Float = min(t / attack, 1.0)
-            let env1 = attackEnv * op1EnvDecay[i]
-            let env2 = attackEnv * op2EnvDecay[i]
+            let env1 = env1Array[i]
+            let env2 = env2Array[i]
 
             // Op2 with optional self-feedback
             let fb: Float = (algo == 2 || algo == 4) ? op2Prev * op2Feedback * twoPi : 0
@@ -92,8 +116,11 @@ struct FM2OpEngine: SynthEngine {
         sig = hp.process(sig)
         normalize(&sig)
 
-        // Bring output level in line with other engines
-        for i in 0..<n { sig[i] *= 0.45 }
+        // Bring output level in line with other engines (vDSP_vsmul)
+        var scale: Float = 0.45
+        sig.withUnsafeMutableBufferPointer { buf in
+            vDSP_vsmul(buf.baseAddress!, 1, &scale, buf.baseAddress!, 1, vDSP_Length(n))
+        }
 
         return sig
     }
