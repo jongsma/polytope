@@ -92,4 +92,87 @@ struct DSPTests {
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
     }
+
+    @Test("vDSP softClip matches scalar reference")
+    func softClipAB() {
+        var signal: [Float] = (0..<4096).map { sin(Float($0) * 0.05) * 2.0 }
+        var reference = signal
+        for i in 0..<reference.count {
+            reference[i] = tanh(reference[i]) * 0.98
+        }
+        softClip(&signal, ceiling: 0.98)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5,
+                    "softClip mismatch at \(i): \(signal[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("vDSP asymmetricSaturation matches scalar reference")
+    func asymmetricSaturationAB() {
+        var signal: [Float] = (0..<4096).map { sin(Float($0) * 0.03) * 3.0 }
+        var reference = signal
+        let drive: Float = 3.0
+        let asymmetry: Float = 0.4
+        let d = max(drive, 0.01)
+        let denom = tanh(d) + 0.0001
+        for i in 0..<reference.count {
+            if reference[i] >= 0 {
+                reference[i] = tanh(reference[i] * d * (1 + asymmetry)) / denom
+            } else {
+                reference[i] = tanh(reference[i] * d * (1 - asymmetry)) / denom
+            }
+        }
+        asymmetricSaturation(&signal, drive: drive, asymmetry: asymmetry)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5,
+                    "asymmetricSaturation mismatch at \(i): \(signal[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("vDSP waveFold matches scalar reference")
+    func waveFoldAB() {
+        var signal: [Float] = (0..<4096).map { sin(Float($0) * 0.02) * 2.5 }
+        var reference = signal
+        let drive: Float = 2.0
+        for i in 0..<reference.count {
+            var s = min(max(reference[i] * drive, -2), 2)
+            if abs(s) > 1 {
+                s = s > 0 ? 2 - s : -2 - s
+            }
+            reference[i] = s
+        }
+        waveFold(&signal, drive: drive)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5,
+                    "waveFold mismatch at \(i): \(signal[i]) vs \(reference[i])")
+        }
+    }
+
+    @Test("vDSP normalize matches scalar reference")
+    func normalizeAB() {
+        var signal: [Float] = [0, 0.5, -2.0, 1.0, 0.3, -0.8]
+        var reference = signal
+        let peak = reference.map { abs($0) }.max() ?? 0
+        if peak > 0.0001 {
+            for i in 0..<reference.count { reference[i] /= peak }
+        }
+        normalize(&signal)
+        for i in 0..<signal.count {
+            #expect(abs(signal[i] - reference[i]) < 1e-5)
+        }
+    }
+
+    @Test("vDSP addInPlace matches scalar reference")
+    func addInPlaceAB() {
+        var target: [Float] = [1, 2, 3, 4, 5, 6, 7, 8]
+        let source: [Float] = [10, 20, 30]
+        var reference = target
+        for i in 2..<min(reference.count, 2 + source.count) {
+            reference[i] += source[i - 2] * 0.5
+        }
+        addInPlace(&target, source, level: 0.5, offset: 2)
+        for i in 0..<target.count {
+            #expect(abs(target[i] - reference[i]) < 1e-5)
+        }
+    }
 }
