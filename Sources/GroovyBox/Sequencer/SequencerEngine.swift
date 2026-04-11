@@ -17,6 +17,17 @@ final class SequencerEngine: @unchecked Sendable {
     private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
     private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
 
+    // Scratch buffers for block pipeline
+    private var tempBuf = [Float](repeating: 0, count: 1024)
+    private var panBufL = [Float](repeating: 0, count: 1024)
+    private var panBufR = [Float](repeating: 0, count: 1024)
+    private var masterL = [Float](repeating: 0, count: 1024)
+    private var masterR = [Float](repeating: 0, count: 1024)
+    private var fadeRamp: [Float] = {
+        let count = VoicePool.fadeSamples
+        return (0..<count).map { Float(count - $0) / Float(count) }
+    }()
+
     // Playback position
     private var position = SequencerPosition()
 
