@@ -14,21 +14,19 @@ struct DynamicsPanel: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack {
+            Button {
+                bypassed.toggle()
+                pushParams()
+            } label: {
                 Text("DYNAMICS")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(GroovyTheme.overlay0)
-                Spacer()
-                Button {
-                    bypassed.toggle()
-                    pushParams()
-                } label: {
-                    Text(bypassed ? "OFF" : "ON")
-                        .font(GroovyTheme.mono(10, weight: .bold))
-                        .foregroundStyle(bypassed ? GroovyTheme.overlay0 : GroovyTheme.accent)
-                }
-                .buttonStyle(.plain)
+                    .foregroundStyle(bypassed ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(
+                        bypassed ? GroovyTheme.surface0 : GroovyTheme.accent))
             }
+            .buttonStyle(.plain)
 
             HStack(spacing: 12) {
                 KnobView(label: "THRESH", value: $threshold,
@@ -39,9 +37,6 @@ struct DynamicsPanel: View {
                          range: 0.1...30, color: GroovyTheme.accent)
                 KnobView(label: "RELEASE", value: $release,
                          range: 0...1200, color: GroovyTheme.accent)
-            }
-
-            HStack(spacing: 12) {
                 KnobView(label: "MAKEUP", value: $makeup,
                          range: 0...20, color: GroovyTheme.accent)
                 KnobView(label: "MIX", value: $mix,

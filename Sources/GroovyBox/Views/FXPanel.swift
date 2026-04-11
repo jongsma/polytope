@@ -178,15 +178,16 @@ struct FXPanel: View {
 
                         KnobView(label: "LEN", value: $stutterLen, range: 1...16, color: color)
                     }
+
+                    // Dynamics section (master only)
+                    if showMaster {
+                        Divider().frame(height: 60)
+
+                        DynamicsPanel(onChanged: onDynamicsChanged)
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
-            }
-
-            if showMaster {
-                Divider().padding(.horizontal, 24)
-                DynamicsPanel(onChanged: onDynamicsChanged)
-                    .padding(.horizontal, 24)
             }
         }
         .onChange(of: filterFreq) { pushState() }
