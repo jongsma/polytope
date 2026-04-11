@@ -42,6 +42,7 @@
 - [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
 - [ ] Tap-tempo control
 - [ ] Rethink groove/shuffle engine
+- [ ] Live recording -- capture master bus output to WAV/AIFF while playing for live jam recording
 
 ## v1.0 -- Platform
 
