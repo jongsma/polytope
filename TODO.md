@@ -11,7 +11,7 @@
 - [x] Throttle currentStep UI updates to ~20Hz instead of ~86Hz
 - [x] Pre-convert groove offsets to sample counts during pattern swap
 - [x] Use track index instead of string comparison in audio callback
-- [ ] Extract magic numbers in DSP/engine code to named constants
+- [x] Extract magic numbers in DSP/engine code to named constants
 - [x] Revisit pre-rendered sample approach -- kept: correct for step sequencer (lock-free audio thread, discrete triggers)
 
 ## v0.6 -- Effects
