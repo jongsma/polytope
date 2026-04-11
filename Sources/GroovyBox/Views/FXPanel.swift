@@ -76,7 +76,7 @@ struct FXPanel: View {
             .padding(.horizontal, 24)
 
             // FX Controls
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal, showsIndicators: true) {
                 HStack(spacing: 24) {
                     // Filter section
                     VStack(spacing: 8) {
