@@ -173,6 +173,7 @@ func sequencerRender(
                 position.stepSamples = Int(round(
                     Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0
                 ))
+                pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
             }
 
             currentStep = position.step
@@ -184,7 +185,7 @@ func sequencerRender(
                 if !track.steps[position.step] { continue }
 
                 let sample: [Float]
-                if track.name == "bass" {
+                if trackIdx == pattern.bassTrackIndex {
                     let note = pattern.bassNotes[position.step]
                     guard let s = sampleCache.bassHitSample(for: note) else { continue }
                     sample = s
@@ -197,8 +198,8 @@ func sequencerRender(
                     voicePool.fadeOut(trackIndex: chokedIdx)
                 }
 
-                let grooveOffset = pattern.grooveOffsets[position.step]
-                let offsetSamples = Int(grooveOffset * Double(position.stepSamples))
+                let offsetSamples = position.step < pattern.grooveOffsetSamples.count
+                    ? pattern.grooveOffsetSamples[position.step] : 0
                 let effectiveTrigger = triggerFrame + offsetSamples
 
                 if let stemA = track.stemA, let stemB = track.stemB {

@@ -44,8 +44,10 @@ struct SequencerPattern {
     var tracks: [TrackState]
     var bpm: Double
     var grooveOffsets: [Double]
+    var grooveOffsetSamples: [Int] = []
     var bassNotes: [String]
     var groove: String
+    var bassTrackIndex: Int = -1
 
     init(stepCount: Int = 16) {
         self.stepCount = stepCount
@@ -55,6 +57,13 @@ struct SequencerPattern {
             ?? [Double](repeating: 0.0, count: stepCount)
         self.bassNotes = [String](repeating: "C2", count: stepCount)
         self.groove = "Swing 65%"
+        self.bassTrackIndex = Const.tracks.firstIndex(of: "bass") ?? -1
+    }
+
+    /// Recompute groove offset sample counts for the current BPM.
+    /// Call after BPM changes or groove style changes.
+    mutating func recomputeGrooveSamples(stepSamples: Int) {
+        grooveOffsetSamples = grooveOffsets.map { Int($0 * Double(stepSamples)) }
     }
 
     mutating func setStepCount(_ count: Int) {
