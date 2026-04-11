@@ -21,6 +21,8 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
 - **Choke groups** -- hihat chokes openhat
 - **Lock-free audio thread** -- double-buffered pattern state, no allocations
+- **Block-based audio pipeline** -- 4-pass architecture with vDSP/Accelerate throughout
+- **VDSPBiquad** -- C-level block-based biquad for crackle-free filter sweeps
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
 - **Catppuccin Mocha theme** -- dark UI with per-track accent colors
@@ -91,6 +93,19 @@ the audio thread swaps it in. No locks, no allocations on the audio thread.
 
 **Pre-rendered samples:** One-shot hit audio per track is rendered by Swift synth
 engines and cached. The audio callback plays these back from the voice pool.
+
+### Block-Based Audio Pipeline
+
+The audio callback uses a 4-pass architecture with pre-allocated scratch buffers:
+
+1. **Step scan** -- advance position, detect step boundaries, trigger voices
+2. **Voice render** -- mix active voices into per-track stereo accumulators
+3. **Per-track FX** -- apply filter, bit crusher, stutter per track
+4. **Master bus** -- sum tracks, apply master FX, soft clip output
+
+All DSP uses `vDSP`/Accelerate with zero allocations on the audio thread.
+`VDSPBiquad` provides block-based biquad filtering with explicit delay arrays
+for crackle-free parameter sweeps during live knob changes.
 
 ### SynthEngine Protocol
 
@@ -196,12 +211,12 @@ groovy.swift/
 │   ├── GroovyBoxApp.swift
 │   ├── ContentView.swift
 │   ├── DSP/                             # Shared DSP primitives
-│   │   ├── DSPFilters.swift             # Biquad LP/HP/BP
-│   │   ├── DSPEnvelope.swift            # Exponential decay
-│   │   ├── DSPNoise.swift               # White + pink noise
-│   │   ├── DSPSaturation.swift          # Asymmetric sat, wave-fold, clip
+│   │   ├── DSPFilters.swift             # BiquadFilter + VDSPBiquad (block-based)
+│   │   ├── DSPEnvelope.swift            # Exponential decay (+ inout variant)
+│   │   ├── DSPNoise.swift               # White + pink noise (+ inout variants)
+│   │   ├── DSPSaturation.swift          # Asymmetric sat, wave-fold, clip (vDSP)
 │   │   ├── DSPKarplus.swift             # Karplus-Strong synthesis
-│   │   └── DSPUtils.swift               # Normalize, mix, ramp
+│   │   └── DSPUtils.swift               # Normalize, mix, ramp, addInPlace
 │   ├── SynthEngines/                    # Pluggable synth engines
 │   │   ├── SynthEngine.swift            # Protocol + registry
 │   │   ├── PitchSweepDrum.swift
@@ -220,8 +235,9 @@ groovy.swift/
 │   │   └── QuindarTone.swift            # Easter egg (CAPCOM)
 │   ├── Sequencer/                       # Audio-thread sequencer
 │   │   ├── SequencerEngine.swift        # Public API, AVAudioEngine
-│   │   ├── SequencerCallback.swift      # Lock-free render callback
+│   │   ├── SequencerCallback.swift      # Block-based render callback (4-pass pipeline)
 │   │   ├── SequencerPattern.swift       # TrackState, pattern, voices
+│   │   ├── FXState.swift                # Per-track + master FX state
 │   │   ├── PatternView.swift            # @Observable UI projection
 │   │   └── SampleCache.swift            # Pre-rendered hits
 │   ├── RhythmGenerators/                # Pluggable rhythm algorithms
@@ -256,8 +272,13 @@ groovy.swift/
 │   │   │   └── ManualControls.swift
 │   │   ├── KnobView.swift
 │   │   ├── SoundEditor.swift
+│   │   ├── FXPanel.swift
 │   │   ├── MixerPanel.swift
 │   │   └── BassPitchEditor.swift
+│   ├── Export/
+│   │   ├── AudioExporter.swift          # WAV/AIFF export with stems
+│   │   ├── MIDIExporter.swift           # MIDI file export
+│   │   └── ExportView.swift             # Export UI
 │   └── Theme/
 │       └── GroovyTheme.swift
 └── Tests/GroovyBoxTests/
@@ -276,7 +297,11 @@ groovy.swift/
     ├── PulsarTests.swift
     ├── StochasticTests.swift
     ├── PhaseDistTests.swift
-    └── ScannedTests.swift
+    ├── ScannedTests.swift
+    ├── FXTests.swift
+    ├── PipelineTests.swift
+    ├── AudioExporterTests.swift
+    └── MIDIExporterTests.swift
 ```
 
 ---
