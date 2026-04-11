@@ -89,6 +89,105 @@ struct PipelineTests {
         }
     }
 
+    @Test("Voices with groove offset beyond block boundary are not stuck")
+    func grooveOffsetCarryForward() {
+        // Regression: voices triggered with triggerFrame >= frameCount were
+        // permanently stuck (never rendered, never deactivated), exhausting the pool.
+        var voicePool = VoicePool()
+        let sample: [Float] = [Float](repeating: 0.5, count: 100)
+
+        // Activate a voice that triggers beyond the current block
+        _ = voicePool.activate(trackIndex: 0, sample: sample, velocity: 1.0,
+                                gain: 1.0, pan: 0, triggerFrame: 1500)
+
+        let frameCount = 1024
+        let tc = 1
+        var trackBufL = [[Float](repeating: 0, count: frameCount)]
+        var trackBufR = [[Float](repeating: 0, count: frameCount)]
+        var tempBuf = [Float](repeating: 0, count: frameCount)
+        var panBufL = [Float](repeating: 0, count: frameCount)
+        var panBufR = [Float](repeating: 0, count: frameCount)
+        let fs = VoicePool.fadeSamples
+        let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
+
+        // First render: voice should NOT render (trigger is beyond block)
+        // but triggerFrame should be carried forward (reduced by frameCount)
+        renderVoices(voicePool: &voicePool, trackBufL: &trackBufL, trackBufR: &trackBufR,
+                     tempBuf: &tempBuf, panBufL: &panBufL, panBufR: &panBufR,
+                     fadeRamp: fadeRamp, frameCount: frameCount)
+
+        #expect(voicePool.voices[0].isActive, "Voice should still be active after first block")
+        #expect(voicePool.voices[0].triggerFrame == 1500 - 1024,
+                "triggerFrame should carry forward: expected \(1500 - 1024), got \(voicePool.voices[0].triggerFrame)")
+
+        // Second render: triggerFrame is now 476, voice should render starting at frame 476
+        trackBufL[0] = [Float](repeating: 0, count: frameCount)
+        trackBufR[0] = [Float](repeating: 0, count: frameCount)
+        renderVoices(voicePool: &voicePool, trackBufL: &trackBufL, trackBufR: &trackBufR,
+                     tempBuf: &tempBuf, panBufL: &panBufL, panBufR: &panBufR,
+                     fadeRamp: fadeRamp, frameCount: frameCount)
+
+        // Frames 0-475 should be silent, 476+ should have signal
+        for i in 0..<476 {
+            #expect(trackBufL[0][i] == 0, "Should be silent before triggerFrame at \(i)")
+        }
+        #expect(trackBufL[0][476] != 0, "Should have signal at carried-forward triggerFrame")
+    }
+
+    @Test("Voice pool does not exhaust over many blocks with groove")
+    func voicePoolNoExhaustion() {
+        // Simulate 100 blocks with swing groove -- voices must not accumulate
+        var pattern = SequencerPattern()
+        pattern.tracks[0].steps[0] = true
+        pattern.tracks[0].steps[2] = true
+        pattern.tracks[0].steps[4] = true
+        pattern.setGroove("Swing 65%")
+
+        var position = SequencerPosition()
+        position.reset(bpm: 200)  // high BPM to trigger more boundaries per block
+        position.step = -1
+        position.sampleInStep = position.stepSamples
+        var voicePool = VoicePool()
+        var needsSwap = false
+        var currentStep = -1
+        var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
+        var masterFX = FXState()
+        let tc = Const.tracks.count
+        let frameCount = 1024
+        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var tempBuf = [Float](repeating: 0, count: frameCount)
+        var panBufL = [Float](repeating: 0, count: frameCount)
+        var panBufR = [Float](repeating: 0, count: frameCount)
+        var masterBufL = [Float](repeating: 0, count: frameCount)
+        var masterBufR = [Float](repeating: 0, count: frameCount)
+        let fs = VoicePool.fadeSamples
+        let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
+
+        let cache = SampleCache()
+        cache.renderAll(tracks: pattern.tracks,
+                        userParams: ["kick": PitchSweepDrum().defaultParams])
+
+        for block in 0..<100 {
+            Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
+                sequencerRender(
+                    buffer: ablPtr, frameCount: frameCount,
+                    position: &position, pattern: &pattern,
+                    pendingPattern: pattern, needsSwap: &needsSwap,
+                    voicePool: &voicePool, sampleCache: cache,
+                    currentStep: &currentStep, trackFX: &trackFX,
+                    masterFX: &masterFX, trackBufL: &trackBufL,
+                    trackBufR: &trackBufR, tempBuf: &tempBuf,
+                    panBufL: &panBufL, panBufR: &panBufR,
+                    masterL: &masterBufL, masterR: &masterBufR,
+                    fadeRamp: fadeRamp
+                )
+            }
+            #expect(voicePool.activeCount < VoicePool.maxVoices,
+                    "Voice pool exhausted at block \(block): \(voicePool.activeCount) active")
+        }
+    }
+
     @Test("Pipeline output is bounded to [-1, 1]")
     func outputBounded() {
         var pattern = SequencerPattern()

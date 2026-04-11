@@ -35,7 +35,11 @@ func renderVoices(
 
         let available = sampleCount - pos
         let count = min(frameCount - startFrame, available)
-        guard count > 0 else { continue }
+        if count <= 0 {
+            // Voice triggers beyond this block -- carry forward to next block
+            voicePool.voices[i].triggerFrame -= frameCount
+            continue
+        }
 
         let trackIdx = voicePool.voices[i].trackIndex
         guard trackIdx < trackBufL.count else { continue }
