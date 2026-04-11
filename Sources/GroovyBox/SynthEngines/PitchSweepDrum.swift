@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 struct PitchSweepDrum: SynthEngine {
@@ -28,21 +29,37 @@ struct PitchSweepDrum: SynthEngine {
         let bodyDecay = Float(params["body_decay"] ?? 0.32)
         let clickTone = Float(params["click_tone"] ?? 2800)
         let clickDecay = Float(max(params["click_decay"] ?? 0.006, 0.0001))
-        let clickLevel = Float(params["click_level"] ?? 0.55)
+        var clickLevel = Float(params["click_level"] ?? 0.55)
         let subLevel = Float(params["sub_level"] ?? 0.35)
         let drive = Float(params["drive"] ?? 2.2)
         let asym = Float(params["asym"] ?? 0.4)
         let toneFold = Float(params["tone_fold"] ?? 0.0)
         let hpFreq = Float(params["hp_freq"] ?? 28)
 
-        // Pitch sweep frequency curve
+        // Pitch sweep frequency curve — vectorized
+        // freq[i] = clamp(bodyFreq * 2^pitchDrop * exp(-i/(sr*pitchTime)) + bodyFreq, 10, 1200)
         var freq = [Float](repeating: 0, count: n)
-        for i in 0..<n {
-            let t = Float(i) / sr
-            freq[i] = min(max(bodyFreq * pow(2, pitchDrop) * exp(-t / pitchTime) + bodyFreq, 10), 1200)
-        }
+        // Build time array: t[i] = i / sr
+        var tStart: Float = 0
+        var tStep: Float = 1.0 / sr
+        vDSP_vramp(&tStart, &tStep, &freq, 1, vDSP_Length(n))
+        // exponent argument: -t / pitchTime  =>  freq *= -1/pitchTime
+        var negInvPitchTime = -1.0 / pitchTime
+        vDSP_vsmul(freq, 1, &negInvPitchTime, &freq, 1, vDSP_Length(n))
+        // exp(-t / pitchTime) in-place via vvexpf
+        var count = Int32(n)
+        vvexpf(&freq, freq, &count)
+        // scale by bodyFreq * 2^pitchDrop
+        var sweepAmp = bodyFreq * pow(2, pitchDrop)
+        vDSP_vsmul(freq, 1, &sweepAmp, &freq, 1, vDSP_Length(n))
+        // add bodyFreq offset
+        var bodyFreqScalar = bodyFreq
+        vDSP_vsadd(freq, 1, &bodyFreqScalar, &freq, 1, vDSP_Length(n))
+        // clamp to [10, 1200]
+        var lo: Float = 10, hi: Float = 1200
+        vDSP_vclip(freq, 1, &lo, &hi, &freq, 1, vDSP_Length(n))
 
-        // Body oscillator with phase accumulation
+        // Body oscillator with phase accumulation — must stay scalar
         let bodyEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay, sampleRate: sampleRate)
         var phase: Float = 0
         var body = [Float](repeating: 0, count: n)
@@ -51,7 +68,7 @@ struct PitchSweepDrum: SynthEngine {
             body[i] = (sin(phase) + 0.12 * sin(2 * phase + 0.3)) * bodyEnv[i]
         }
 
-        // Sub oscillator
+        // Sub oscillator — must stay scalar (phase accumulation)
         var subPhase: Float = 0
         let subEnv = expDecayEnvelope(sampleCount: n, decay: bodyDecay * 1.4, sampleRate: sampleRate)
         var sub = [Float](repeating: 0, count: n)
@@ -67,39 +84,71 @@ struct PitchSweepDrum: SynthEngine {
         let wgEnv = expDecayEnvelope(sampleCount: n, decay: 0.035, sampleRate: sampleRate)
         // Pad to full length
         if wg.count < n { wg += [Float](repeating: 0, count: n - wg.count) }
-        for i in 0..<n { wg[i] *= wgEnv[i] * 0.16 }
+        // wg[i] *= wgEnv[i] * 0.16  =>  vDSP_vmul then vDSP_vsmul
+        vDSP_vmul(wg, 1, wgEnv, 1, &wg, 1, vDSP_Length(n))
+        var wgScale: Float = 0.16
+        vDSP_vsmul(wg, 1, &wgScale, &wg, 1, vDSP_Length(n))
 
-        // Click transient
+        // Click transient — vectorized tone + envelope
         let clN = min(n, Int(sr * 0.022))
         var click = [Float](repeating: 0, count: clN)
-        for i in 0..<clN {
-            let t = Float(i) / sr
-            click[i] = sin(2 * Float.pi * clickTone * t) * exp(-t / clickDecay)
-        }
+        // Build time array for click
+        var clTStart: Float = 0
+        var clTStep: Float = 1.0 / sr
+        vDSP_vramp(&clTStart, &clTStep, &click, 1, vDSP_Length(clN))
+        // Compute sin(2*pi*clickTone*t) via vvsinf
+        var twoPiClickTone = 2 * Float.pi * clickTone
+        vDSP_vsmul(click, 1, &twoPiClickTone, &click, 1, vDSP_Length(clN))
+        var clCount = Int32(clN)
+        vvsinf(&click, click, &clCount)
+        // Compute exp(-t/clickDecay) in a temp buffer, then multiply
+        var clExp = [Float](repeating: 0, count: clN)
+        var clExpStart: Float = 0
+        var clExpStep: Float = 1.0 / sr
+        vDSP_vramp(&clExpStart, &clExpStep, &clExp, 1, vDSP_Length(clN))
+        var negInvClickDecay = -1.0 / clickDecay
+        vDSP_vsmul(clExp, 1, &negInvClickDecay, &clExp, 1, vDSP_Length(clN))
+        vvexpf(&clExp, clExp, &clCount)
+        vDSP_vmul(click, 1, clExp, 1, &click, 1, vDSP_Length(clN))
+
+        // click[i] += pink[i] * 0.35  =>  vDSP_vsma (y = a*x + b)
         let pink = pinkNoise(sampleCount: clN)
-        for i in 0..<clN { click[i] += pink[i] * 0.35 }
+        var pinkScale: Float = 0.35
+        // vDSP_vsma: click = pink * 0.35 + click
+        vDSP_vsma(pink, 1, &pinkScale, click, 1, &click, 1, vDSP_Length(clN))
+
         var bpFilter = BiquadFilter.bandpass(center: 3800, bandwidth: 6400, sampleRate: sr)
         click = bpFilter.process(click)
-        var clickPadded = [Float](repeating: 0, count: n)
-        for i in 0..<clN { clickPadded[i] = click[i] * clickLevel }
 
-        // Mix
+        // clickPadded[i] = click[i] * clickLevel  =>  vDSP_vsmul into separate array
+        var clickPadded = [Float](repeating: 0, count: n)
+        var clickLevelVar = clickLevel
+        vDSP_vsmul(click, 1, &clickLevelVar, &clickPadded, 1, vDSP_Length(clN))
+
+        // Mix: sig = body + sub + wg + clickPadded  =>  chained vDSP_vadd
         var sig = [Float](repeating: 0, count: n)
-        for i in 0..<n {
-            sig[i] = body[i] + sub[i] + wg[i] + clickPadded[i]
-        }
+        vDSP_vadd(body, 1, sub, 1, &sig, 1, vDSP_Length(n))
+        vDSP_vadd(sig, 1, wg, 1, &sig, 1, vDSP_Length(n))
+        vDSP_vadd(sig, 1, clickPadded, 1, &sig, 1, vDSP_Length(n))
 
         // Wave fold
         if toneFold > 0.01 {
             var folded = sig
             waveFold(&folded, drive: 1 + toneFold * 2.5)
-            for i in 0..<n {
-                sig[i] = sig[i] * (1 - toneFold) + folded[i] * toneFold
-            }
+            // sig = sig * (1 - toneFold) + folded * toneFold
+            // Use vDSP_vsma: sig = folded * toneFold + sig * (1 - toneFold)
+            var tF = toneFold
+            var oneMinusTF = 1 - toneFold
+            // tmp = sig * (1 - toneFold)
+            var tmp = [Float](repeating: 0, count: n)
+            vDSP_vsmul(sig, 1, &oneMinusTF, &tmp, 1, vDSP_Length(n))
+            // sig = folded * toneFold + tmp
+            vDSP_vsma(folded, 1, &tF, tmp, 1, &sig, 1, vDSP_Length(n))
         }
 
         // Asymmetric shaping -- bias waveform before saturation
         // This produces audible harmonic differences unlike post-sat asymmetry
+        // Scalar: conditional per-sample (cannot vectorize branching)
         if asym > 0.01 {
             for i in 0..<n {
                 let x = sig[i]
