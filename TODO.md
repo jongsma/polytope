@@ -2,7 +2,7 @@
 
 ## v0.5 -- vDSP + Performance
 
-- [ ] Use vDSP/Accelerate for voice mixing and saturation loops (priority: Scanned engine physics)
+- [x] Use vDSP/Accelerate for voice mixing and saturation loops (priority: Scanned engine physics)
 - [ ] Reduce DSP allocations -- pre-allocate buffers or use ContiguousArray in synth engines
 - [ ] Add in-place DSP variants (inout [Float]) to avoid temp array creation
 - [ ] Fast tanh approximation for audio thread soft clipping
