@@ -34,41 +34,43 @@ struct DynamicsPanel: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 12) {
-                // Compressor knobs + GR meter side by side
-                VStack(spacing: 4) {
-                    Text("COMPRESSOR")
-                        .font(GroovyTheme.mono(9, weight: .semibold))
-                        .foregroundStyle(GroovyTheme.overlay0)
-                    HStack(alignment: .top, spacing: 12) {
-                        KnobView(label: "THRESH", value: $threshold,
-                                 range: -40...0, color: GroovyTheme.accent)
-                        KnobView(label: "RATIO", value: $ratio,
-                                 range: 1...20, color: GroovyTheme.accent)
-                        KnobView(label: "ATTACK", value: $attack,
-                                 range: 0.1...30, color: GroovyTheme.accent)
-                        KnobView(label: "RELEASE", value: $release,
-                                 range: 0...1200, color: GroovyTheme.accent)
-                        KnobView(label: "MAKEUP", value: $makeup,
-                                 range: 0...20, color: GroovyTheme.accent)
-                        KnobView(label: "MIX", value: $mix,
-                                 range: 0...1, color: GroovyTheme.accent)
-                        grMeter
-                    }
-                }
+            HStack(alignment: .top, spacing: 8) {
+                Text("COMP")
+                    .font(GroovyTheme.mono(9, weight: .semibold))
+                    .foregroundStyle(GroovyTheme.overlay0)
+                    .rotationEffect(.degrees(-90))
+                    .fixedSize()
+                    .frame(width: 14)
 
-                Divider().frame(height: 50)
+                KnobView(label: "THRESH", value: $threshold,
+                         range: -40...0, color: GroovyTheme.accent)
+                KnobView(label: "RATIO", value: $ratio,
+                         range: 1...20, color: GroovyTheme.accent)
+                KnobView(label: "ATTACK", value: $attack,
+                         range: 0.1...30, color: GroovyTheme.accent)
+                KnobView(label: "RELEASE", value: $release,
+                         range: 0...1200, color: GroovyTheme.accent)
+                KnobView(label: "MAKEUP", value: $makeup,
+                         range: 0...20, color: GroovyTheme.accent)
+                KnobView(label: "MIX", value: $mix,
+                         range: 0...1, color: GroovyTheme.accent)
 
-                // Limiter
-                VStack(spacing: 4) {
-                    Text("LIMITER")
-                        .font(GroovyTheme.mono(9, weight: .semibold))
-                        .foregroundStyle(GroovyTheme.overlay0)
-                    KnobView(label: "CEILING", value: $ceiling,
-                             range: -3...0, color: GroovyTheme.accent)
-                }
+                grMeter
+
+                Divider().frame(height: 60)
+
+                Text("LIM")
+                    .font(GroovyTheme.mono(9, weight: .semibold))
+                    .foregroundStyle(GroovyTheme.overlay0)
+                    .rotationEffect(.degrees(-90))
+                    .fixedSize()
+                    .frame(width: 14)
+
+                KnobView(label: "CEILING", value: $ceiling,
+                         range: -3...0, color: GroovyTheme.accent)
             }
         }
+        .fixedSize()
         .onReceive(meterTimer) { _ in
             grDb = chain.gainReductionDb
         }
@@ -81,9 +83,7 @@ struct DynamicsPanel: View {
         .onChange(of: ceiling) { pushParams() }
     }
 
-    // GR meter: LEDs light from top down (like a needle dropping).
-    // Top LED = 0 dB (always lit as reference), bottom LED = max GR.
-    // As gain reduction increases, more LEDs light downward.
+    // GR meter: LEDs light from top down like an SSL GR needle.
     private var grMeter: some View {
         VStack(spacing: 2) {
             Text("GR")
