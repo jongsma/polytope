@@ -110,4 +110,38 @@ struct ReverbTests {
                    sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    // -- Diffusion (Schroeder) --
+
+    @Test("Diffusion reverb produces decaying tail")
+    func diffusionProducesTail() {
+        let rv = DiffusionReverb(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "rv_size": 1.0, "rv_decay": 1.5, "rv_diffusion": 0.7,
+            "rv_damping": 0.4, "rv_mod": 0.2,
+            "rv_low_cut": 80, "rv_high_cut": 10000, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 44100,
+                   sampleRate: 44100, params: params)
+        let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Diffusion should produce tail")
+    }
+
+    @Test("Diffusion no NaN at extreme settings")
+    func diffusionNoNaN() {
+        let rv = DiffusionReverb(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 5, -5, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "rv_size": 2.0, "rv_decay": 8.0, "rv_diffusion": 1.0,
+            "rv_damping": 1.0, "rv_mod": 1.0,
+            "rv_low_cut": 500, "rv_high_cut": 20000, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: left.count,
+                   sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }
