@@ -275,4 +275,56 @@ struct DelayTests {
         delay.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    // -- DelayDivision --
+
+    @Test("DelayDivision has 17 entries")
+    func divisionCount() {
+        #expect(DelayDivision.all.count == 17)
+    }
+
+    @Test("1/4 at 120 BPM is 500ms")
+    func divisionQuarterAt120() {
+        let ms = DelayDivision.msAt(index: 8, bpm: 120)
+        #expect(abs(ms - 500) < 0.001)
+    }
+
+    @Test("1/8 at 120 BPM is 250ms")
+    func divisionEighthAt120() {
+        let ms = DelayDivision.msAt(index: 5, bpm: 120)
+        #expect(abs(ms - 250) < 0.001)
+    }
+
+    @Test("1/8 at 60 BPM is 500ms")
+    func divisionEighthAt60() {
+        let ms = DelayDivision.msAt(index: 5, bpm: 60)
+        #expect(abs(ms - 500) < 0.001)
+    }
+
+    @Test("1/8 triplet at 120 BPM is ~166.67ms")
+    func divisionTripletEighthAt120() {
+        let ms = DelayDivision.msAt(index: 4, bpm: 120)
+        #expect(abs(ms - (500.0 / 3.0)) < 0.001)
+    }
+
+    @Test("1/8 dotted at 120 BPM is 375ms")
+    func divisionDottedEighthAt120() {
+        let ms = DelayDivision.msAt(index: 6, bpm: 120)
+        #expect(abs(ms - 375) < 0.001)
+    }
+
+    @Test("Label format includes division name and ms")
+    func divisionLabelFormat() {
+        let label = DelayDivision.label(index: 5, bpm: 120)
+        #expect(label == "1/8 (250 ms)")
+    }
+
+    @Test("Out-of-range index clamps to valid range")
+    func divisionClamping() {
+        let msNegative = DelayDivision.msAt(index: -5, bpm: 120)
+        let msTooHigh = DelayDivision.msAt(index: 100, bpm: 120)
+        #expect(msNegative > 0)
+        #expect(msTooHigh > 0)
+        #expect(msTooHigh > msNegative)
+    }
 }
