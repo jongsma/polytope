@@ -54,6 +54,14 @@ struct FXPanel: View {
     @State private var dlLoss: Double = 0.995
     @State private var dlImpedance: Double = 1.0
 
+    // Delay BPM sync state
+    @State private var dlSyncEuclid: Bool = false
+    @State private var dlDivEuclid: Double = 5   // default 1/8
+    @State private var dlSyncBBD: Bool = false
+    @State private var dlDivBBD: Double = 5
+    @State private var dlSyncPitch: Bool = false
+    @State private var dlDivPitch: Double = 5
+
     private var color: Color { GroovyTheme.trackColor(track) }
 
     var body: some View {
@@ -351,6 +359,73 @@ struct FXPanel: View {
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         default:
             EmptyView()
+        }
+    }
+
+    private func syncToggle(isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+            pushDelayState()
+        } label: {
+            Text("SYNC")
+                .font(GroovyTheme.mono(9, weight: .bold))
+                .foregroundStyle(isOn.wrappedValue ? GroovyTheme.base : GroovyTheme.overlay1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 3)
+                    .fill(isOn.wrappedValue ? color : GroovyTheme.surface0))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var euclidTimeControl: some View {
+        HStack(spacing: 4) {
+            if dlSyncEuclid {
+                KnobView(
+                    label: "TIME",
+                    displayLabel: DelayDivision.label(index: Int(dlDivEuclid), bpm: patternView.bpm),
+                    value: $dlDivEuclid,
+                    range: 0...Double(DelayDivision.all.count - 1),
+                    color: color
+                )
+            } else {
+                KnobView(label: "TIME", value: $dlTime, range: 10...250, color: color)
+            }
+            syncToggle(isOn: $dlSyncEuclid)
+        }
+    }
+
+    private var bbdTimeControl: some View {
+        HStack(spacing: 4) {
+            if dlSyncBBD {
+                KnobView(
+                    label: "TIME",
+                    displayLabel: DelayDivision.label(index: Int(dlDivBBD), bpm: patternView.bpm),
+                    value: $dlDivBBD,
+                    range: 0...Double(DelayDivision.all.count - 1),
+                    color: color
+                )
+            } else {
+                KnobView(label: "TIME", value: $dlTime, range: 10...1365, color: color, curve: 2.0)
+            }
+            syncToggle(isOn: $dlSyncBBD)
+        }
+    }
+
+    private var pitchTimeControl: some View {
+        HStack(spacing: 4) {
+            if dlSyncPitch {
+                KnobView(
+                    label: "TIME",
+                    displayLabel: DelayDivision.label(index: Int(dlDivPitch), bpm: patternView.bpm),
+                    value: $dlDivPitch,
+                    range: 0...Double(DelayDivision.all.count - 1),
+                    color: color
+                )
+            } else {
+                KnobView(label: "TIME", value: $dlTime, range: 10...2000, color: color, curve: 2.0)
+            }
+            syncToggle(isOn: $dlSyncPitch)
         }
     }
 
