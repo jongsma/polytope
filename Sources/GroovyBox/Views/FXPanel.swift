@@ -345,6 +345,7 @@ struct FXPanel: View {
             KnobView(label: "FREQ", value: $dlFreq, range: 40...2000, color: color, curve: 2.0)
             presetMenu
             KnobView(label: "LOSS", value: $dlLoss, range: 0.8...0.9999, color: color)
+            KnobView(label: "FDBK", value: $dlFeedback, range: 0...1.2, color: color)
             KnobView(label: "IMPED", value: $dlImpedance, range: 0.1...10, color: color)
             KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
@@ -476,8 +477,8 @@ struct FXPanel: View {
             params["dl_filter"] = dlFilter
         case 5:
             params["dl_freq"] = dlFreq; params["dl_preset"] = dlPreset
-            params["dl_loss"] = dlLoss; params["dl_impedance"] = dlImpedance
-            params["dl_drive"] = dlDrive
+            params["dl_loss"] = dlLoss; params["dl_feedback"] = dlFeedback
+            params["dl_impedance"] = dlImpedance; params["dl_drive"] = dlDrive
         default: break
         }
         onDelayChanged(trackIndex, dt, params)

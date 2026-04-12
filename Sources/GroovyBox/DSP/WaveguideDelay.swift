@@ -12,7 +12,7 @@ import Foundation
 //   2 = Metal:       [1.0, sqrt(2), sqrt(3), sqrt(5)] — inharmonic metallic
 //   3 = Custom:      same as Fifth+Oct for now
 //
-// Params: dl_freq, dl_preset, dl_loss, dl_impedance, dl_drive, dl_mix
+// Params: dl_freq, dl_preset, dl_loss, dl_impedance, dl_feedback, dl_drive, dl_mix
 
 class WaveguideDelay: DelayEffect {
     let name = "Waveguide"
@@ -62,6 +62,7 @@ class WaveguideDelay: DelayEffect {
         let preset   = max(0, min(3, Int(params["dl_preset"]    ?? 1)))
         let loss     = Float(max(0.0, min(0.9999, params["dl_loss"]      ?? 0.995)))
         let impedance = Float(max(0.01, params["dl_impedance"] ?? 1.0))
+        let feedback = Float(max(0.0, min(1.2, params["dl_feedback"] ?? 1.0)))
         let drive    = Float(max(0.1, params["dl_drive"]     ?? 1.0))
         let mix      = Float(max(0, min(1, params["dl_mix"]       ?? 0.5)))
         let sr       = Double(sampleRate)
@@ -122,11 +123,11 @@ class WaveguideDelay: DelayEffect {
             lpPrev[2] = feed2
             lpPrev[3] = feed3
 
-            // Write filtered+scattered signal back into each delay line
-            lines[0].write(lp0)
-            lines[1].write(lp1)
-            lines[2].write(lp2)
-            lines[3].write(lp3)
+            // Write filtered+scattered signal back into each delay line, scaled by feedback
+            lines[0].write(lp0 * feedback)
+            lines[1].write(lp1 * feedback)
+            lines[2].write(lp2 * feedback)
+            lines[3].write(lp3 * feedback)
 
             // Mix all line outputs — average and apply drive (tanh)
             let wetMono = (out[0] + out[1] + out[2] + out[3]) * 0.25
