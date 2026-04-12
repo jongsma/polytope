@@ -217,6 +217,87 @@ struct DSPTests {
         }
     }
 
+    @Test("BiquadFilter peak boosts signal at center frequency")
+    func biquadPeakBoost() {
+        let sr: Float = 44100
+        let freq: Float = 1000
+        var filter = BiquadFilter.peak(freq: freq, gain_dB: 6.0, q: 1.0, sampleRate: sr)
+        let n = 4096
+        var input = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            input[i] = sin(2 * Float.pi * freq * Float(i) / sr)
+        }
+        var output = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            output[i] = filter.processSample(input[i])
+        }
+        let tail = output[2048..<n]
+        let rms = sqrt(tail.map { $0 * $0 }.reduce(0, +) / Float(tail.count))
+        #expect(rms > 1.0, "Peak should boost 1kHz sine above unity")
+    }
+
+    @Test("BiquadFilter peak is near-unity away from center")
+    func biquadPeakNeutral() {
+        let sr: Float = 44100
+        var filter = BiquadFilter.peak(freq: 1000, gain_dB: 6.0, q: 1.0, sampleRate: sr)
+        let n = 4096
+        var input = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            input[i] = sin(2 * Float.pi * 100 * Float(i) / sr)
+        }
+        var output = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            output[i] = filter.processSample(input[i])
+        }
+        let tail = output[2048..<n]
+        let rms = sqrt(tail.map { $0 * $0 }.reduce(0, +) / Float(tail.count))
+        #expect(abs(rms - 0.707) < 0.1, "Peak should leave 100Hz mostly untouched")
+    }
+
+    @Test("BiquadFilter highShelf boosts signal above corner")
+    func biquadHighShelfBoost() {
+        let sr: Float = 44100
+        var filter = BiquadFilter.highShelf(freq: 5000, gain_dB: 6.0, q: 0.707, sampleRate: sr)
+        let n = 4096
+        var input = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            input[i] = sin(2 * Float.pi * 10000 * Float(i) / sr)
+        }
+        var output = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            output[i] = filter.processSample(input[i])
+        }
+        let tail = output[2048..<n]
+        let rms = sqrt(tail.map { $0 * $0 }.reduce(0, +) / Float(tail.count))
+        #expect(rms > 1.0, "High shelf should boost 10kHz above unity")
+    }
+
+    @Test("EnvelopeFollower tracks amplitude")
+    func envelopeFollowerTracks() {
+        var env = EnvelopeFollower()
+        let attack = envCoeff(timeMs: 1, sampleRate: 44100)
+        let release = envCoeff(timeMs: 100, sampleRate: 44100)
+        for _ in 0..<1000 {
+            _ = env.process(1.0, attackCoeff: attack, releaseCoeff: release)
+        }
+        #expect(env.state > 0.9, "Envelope should rise toward 1.0")
+    }
+
+    @Test("EnvelopeFollower release is slower than attack")
+    func envelopeFollowerReleaseSlow() {
+        var env = EnvelopeFollower()
+        let attack = envCoeff(timeMs: 1, sampleRate: 44100)
+        let release = envCoeff(timeMs: 100, sampleRate: 44100)
+        for _ in 0..<500 {
+            _ = env.process(1.0, attackCoeff: attack, releaseCoeff: release)
+        }
+        let peak = env.state
+        for _ in 0..<500 {
+            _ = env.process(0.0, attackCoeff: attack, releaseCoeff: release)
+        }
+        #expect(env.state > 0.1 * peak, "Release should be slower than attack")
+    }
+
     @Test("VDSPBiquad preserves state across calls")
     func vdspBiquadStateful() {
         let sr: Float = 44100

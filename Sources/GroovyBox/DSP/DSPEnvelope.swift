@@ -20,3 +20,24 @@ func expDecayEnvelope(into output: inout [Float], count: Int, decay: Float, samp
     var n = Int32(count)
     vvexpf(&output, output, &n)
 }
+
+/// Simple fast-attack / slow-release AM envelope detector.
+/// Used by analog emulation effects for transient tracking.
+struct EnvelopeFollower {
+    var state: Float = 0
+
+    mutating func process(_ x: Float, attackCoeff: Float, releaseCoeff: Float) -> Float {
+        let a = abs(x)
+        let coeff = a > state ? attackCoeff : releaseCoeff
+        state += (a - state) * coeff
+        return state
+    }
+
+    mutating func reset() { state = 0 }
+}
+
+/// Convert a time in milliseconds to a one-pole exponential smoothing coefficient.
+func envCoeff(timeMs: Float, sampleRate: Float) -> Float {
+    guard timeMs > 0 else { return 1 }
+    return 1 - exp(-1 / (sampleRate * timeMs / 1000))
+}
