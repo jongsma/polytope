@@ -85,6 +85,12 @@ struct FXPanel: View {
                 dlShift: $dlShift, dlGrain: $dlGrain, dlFreq: $dlFreq,
                 dlPreset: $dlPreset, dlLoss: $dlLoss, dlImpedance: $dlImpedance,
                 pushDelayState: pushDelayState))
+            .modifier(DelayObserverC(
+                dlSyncEuclid: $dlSyncEuclid, dlDivEuclid: $dlDivEuclid,
+                dlSyncBBD: $dlSyncBBD, dlDivBBD: $dlDivBBD,
+                dlSyncPitch: $dlSyncPitch, dlDivPitch: $dlDivPitch,
+                bpm: patternView.bpm,
+                pushDelayState: pushDelayState))
     }
 
     @ViewBuilder
@@ -612,6 +618,28 @@ private struct DelayObserverA: ViewModifier {
             .onChange(of: dlTaps) { pushDelayState() }
             .onChange(of: dlDecay) { pushDelayState() }
             .onChange(of: dlFilter) { pushDelayState() }
+    }
+}
+
+private struct DelayObserverC: ViewModifier {
+    @Binding var dlSyncEuclid: Bool
+    @Binding var dlDivEuclid: Double
+    @Binding var dlSyncBBD: Bool
+    @Binding var dlDivBBD: Double
+    @Binding var dlSyncPitch: Bool
+    @Binding var dlDivPitch: Double
+    let bpm: Double
+    let pushDelayState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: dlSyncEuclid) { pushDelayState() }
+            .onChange(of: dlDivEuclid) { pushDelayState() }
+            .onChange(of: dlSyncBBD) { pushDelayState() }
+            .onChange(of: dlDivBBD) { pushDelayState() }
+            .onChange(of: dlSyncPitch) { pushDelayState() }
+            .onChange(of: dlDivPitch) { pushDelayState() }
+            .onChange(of: bpm) { pushDelayState() }
     }
 }
 
