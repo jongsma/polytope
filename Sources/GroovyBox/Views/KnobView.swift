@@ -2,6 +2,7 @@ import SwiftUI
 
 struct KnobView: View {
     let label: String
+    var displayLabel: String? = nil
     @Binding var value: Double
     let range: ClosedRange<Double>
     let color: Color
@@ -53,7 +54,7 @@ struct KnobView: View {
                 value = (range.lowerBound + range.upperBound) / 2
             }
 
-            Text(label)
+            Text(displayLabel ?? label)
                 .font(GroovyTheme.mono(11, weight: .semibold))
                 .foregroundStyle(GroovyTheme.overlay1)
                 .lineLimit(1)
