@@ -20,6 +20,7 @@ class ReverbProcessor {
         case 1: effect = FDNReverb(sampleRate: sampleRate)
         case 2: effect = SpringReverb(sampleRate: sampleRate)
         case 3: effect = DiffusionReverb(sampleRate: sampleRate)
+        case 4: effect = GranularReverb(sampleRate: sampleRate)
         default: effect = nil
         }
     }

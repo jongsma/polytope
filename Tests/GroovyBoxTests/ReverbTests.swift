@@ -144,4 +144,37 @@ struct ReverbTests {
                    sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    // -- Granular --
+
+    @Test("Granular reverb produces tail")
+    func granularProducesTail() {
+        let rv = GranularReverb(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        // Use a short burst so grains have content to grab
+        for i in 0..<1024 { left[i] = 0.5; right[i] = 0.5 }
+        let params: [String: Double] = [
+            "rv_size": 1.5, "rv_density": 0.8, "rv_grain": 120,
+            "rv_decay": 3.0, "rv_pitch": 0, "rv_spread": 0.7, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 44100,
+                   sampleRate: 44100, params: params)
+        let tailEnergy = left[20000..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Granular should produce tail")
+    }
+
+    @Test("Granular no NaN at extreme settings")
+    func granularNoNaN() {
+        let rv = GranularReverb(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.9, count: 4096)
+        var right = left
+        let params: [String: Double] = [
+            "rv_size": 4.0, "rv_density": 1.0, "rv_grain": 500,
+            "rv_decay": 10, "rv_pitch": 12, "rv_spread": 1.0, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 4096,
+                   sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }
