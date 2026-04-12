@@ -54,6 +54,14 @@ struct FXPanel: View {
     @State private var dlLoss: Double = 0.995
     @State private var dlImpedance: Double = 1.0
 
+    // Delay BPM sync state
+    @State private var dlSyncEuclid: Bool = false
+    @State private var dlDivEuclid: Double = 5   // default 1/8
+    @State private var dlSyncBBD: Bool = false
+    @State private var dlDivBBD: Double = 5
+    @State private var dlSyncPitch: Bool = false
+    @State private var dlDivPitch: Double = 5
+
     private var color: Color { GroovyTheme.trackColor(track) }
 
     var body: some View {
@@ -76,6 +84,12 @@ struct FXPanel: View {
                 dlBase: $dlBase, dlSpread: $dlSpread, dlTilt: $dlTilt,
                 dlShift: $dlShift, dlGrain: $dlGrain, dlFreq: $dlFreq,
                 dlPreset: $dlPreset, dlLoss: $dlLoss, dlImpedance: $dlImpedance,
+                pushDelayState: pushDelayState))
+            .modifier(DelayObserverC(
+                dlSyncEuclid: $dlSyncEuclid, dlDivEuclid: $dlDivEuclid,
+                dlSyncBBD: $dlSyncBBD, dlDivBBD: $dlDivBBD,
+                dlSyncPitch: $dlSyncPitch, dlDivPitch: $dlDivPitch,
+                bpm: patternView.bpm,
                 pushDelayState: pushDelayState))
     }
 
@@ -312,13 +326,13 @@ struct FXPanel: View {
         case 1: // Euclidean
             KnobView(label: "STEPS", value: $dlSteps, range: 4...32, color: color)
             KnobView(label: "TAPS", value: $dlTaps, range: 1...16, color: color)
-            KnobView(label: "TIME", value: $dlTime, range: 10...250, color: color)
+            euclidTimeControl
             KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.9, color: color)
             KnobView(label: "DECAY", value: $dlDecay, range: 0.3...1, color: color)
             KnobView(label: "FILTER", value: $dlFilter, range: 500...18000, color: color, curve: 2.0)
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         case 2: // BBD
-            KnobView(label: "TIME", value: $dlTime, range: 10...1365, color: color, curve: 2.0)
+            bbdTimeControl
             KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.9, color: color)
             KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)
             KnobView(label: "TONE", value: $dlTone, range: 0...1, color: color)
@@ -335,7 +349,7 @@ struct FXPanel: View {
             KnobView(label: "FILTER", value: $dlFilter, range: 500...18000, color: color, curve: 2.0)
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         case 4: // Pitch-Shift
-            KnobView(label: "TIME", value: $dlTime, range: 10...2000, color: color, curve: 2.0)
+            pitchTimeControl
             shiftMenu
             KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.85, color: color)
             KnobView(label: "GRAIN", value: $dlGrain, range: 20...120, color: color)
@@ -351,6 +365,73 @@ struct FXPanel: View {
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         default:
             EmptyView()
+        }
+    }
+
+    private func syncToggle(isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+            pushDelayState()
+        } label: {
+            Text("SYNC")
+                .font(GroovyTheme.mono(9, weight: .bold))
+                .foregroundStyle(isOn.wrappedValue ? GroovyTheme.base : GroovyTheme.overlay1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 3)
+                    .fill(isOn.wrappedValue ? color : GroovyTheme.surface0))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var euclidTimeControl: some View {
+        HStack(spacing: 4) {
+            if dlSyncEuclid {
+                KnobView(
+                    label: "TIME",
+                    displayLabel: DelayDivision.label(index: Int(dlDivEuclid), bpm: patternView.bpm),
+                    value: $dlDivEuclid,
+                    range: 0...Double(DelayDivision.all.count - 1),
+                    color: color
+                )
+            } else {
+                KnobView(label: "TIME", value: $dlTime, range: 10...250, color: color)
+            }
+            syncToggle(isOn: $dlSyncEuclid)
+        }
+    }
+
+    private var bbdTimeControl: some View {
+        HStack(spacing: 4) {
+            if dlSyncBBD {
+                KnobView(
+                    label: "TIME",
+                    displayLabel: DelayDivision.label(index: Int(dlDivBBD), bpm: patternView.bpm),
+                    value: $dlDivBBD,
+                    range: 0...Double(DelayDivision.all.count - 1),
+                    color: color
+                )
+            } else {
+                KnobView(label: "TIME", value: $dlTime, range: 10...1365, color: color, curve: 2.0)
+            }
+            syncToggle(isOn: $dlSyncBBD)
+        }
+    }
+
+    private var pitchTimeControl: some View {
+        HStack(spacing: 4) {
+            if dlSyncPitch {
+                KnobView(
+                    label: "TIME",
+                    displayLabel: DelayDivision.label(index: Int(dlDivPitch), bpm: patternView.bpm),
+                    value: $dlDivPitch,
+                    range: 0...Double(DelayDivision.all.count - 1),
+                    color: color
+                )
+            } else {
+                KnobView(label: "TIME", value: $dlTime, range: 10...2000, color: color, curve: 2.0)
+            }
+            syncToggle(isOn: $dlSyncPitch)
         }
     }
 
@@ -460,10 +541,16 @@ struct FXPanel: View {
         switch dt {
         case 1:
             params["dl_steps"] = dlSteps; params["dl_taps"] = dlTaps
-            params["dl_time"] = dlTime; params["dl_feedback"] = dlFeedback
+            params["dl_time"] = dlSyncEuclid
+                ? DelayDivision.msAt(index: Int(dlDivEuclid), bpm: patternView.bpm)
+                : dlTime
+            params["dl_feedback"] = dlFeedback
             params["dl_decay"] = dlDecay; params["dl_filter"] = dlFilter
         case 2:
-            params["dl_time"] = dlTime; params["dl_feedback"] = dlFeedback
+            params["dl_time"] = dlSyncBBD
+                ? DelayDivision.msAt(index: Int(dlDivBBD), bpm: patternView.bpm)
+                : dlTime
+            params["dl_feedback"] = dlFeedback
             params["dl_drive"] = dlDrive; params["dl_tone"] = dlTone
             params["dl_lfo_rate"] = dlLfoRate; params["dl_lfo_depth"] = dlLfoDepth
             params["dl_chip"] = dlChip
@@ -472,7 +559,10 @@ struct FXPanel: View {
             params["dl_spread"] = dlSpread; params["dl_feedback"] = dlFeedback
             params["dl_tilt"] = dlTilt; params["dl_filter"] = dlFilter
         case 4:
-            params["dl_time"] = dlTime; params["dl_shift"] = dlShift
+            params["dl_time"] = dlSyncPitch
+                ? DelayDivision.msAt(index: Int(dlDivPitch), bpm: patternView.bpm)
+                : dlTime
+            params["dl_shift"] = dlShift
             params["dl_feedback"] = dlFeedback; params["dl_grain"] = dlGrain
             params["dl_filter"] = dlFilter
         case 5:
@@ -528,6 +618,28 @@ private struct DelayObserverA: ViewModifier {
             .onChange(of: dlTaps) { pushDelayState() }
             .onChange(of: dlDecay) { pushDelayState() }
             .onChange(of: dlFilter) { pushDelayState() }
+    }
+}
+
+private struct DelayObserverC: ViewModifier {
+    @Binding var dlSyncEuclid: Bool
+    @Binding var dlDivEuclid: Double
+    @Binding var dlSyncBBD: Bool
+    @Binding var dlDivBBD: Double
+    @Binding var dlSyncPitch: Bool
+    @Binding var dlDivPitch: Double
+    let bpm: Double
+    let pushDelayState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: dlSyncEuclid) { pushDelayState() }
+            .onChange(of: dlDivEuclid) { pushDelayState() }
+            .onChange(of: dlSyncBBD) { pushDelayState() }
+            .onChange(of: dlDivBBD) { pushDelayState() }
+            .onChange(of: dlSyncPitch) { pushDelayState() }
+            .onChange(of: dlDivPitch) { pushDelayState() }
+            .onChange(of: bpm) { pushDelayState() }
     }
 }
 
