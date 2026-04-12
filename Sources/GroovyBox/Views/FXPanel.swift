@@ -535,10 +535,16 @@ struct FXPanel: View {
         switch dt {
         case 1:
             params["dl_steps"] = dlSteps; params["dl_taps"] = dlTaps
-            params["dl_time"] = dlTime; params["dl_feedback"] = dlFeedback
+            params["dl_time"] = dlSyncEuclid
+                ? DelayDivision.msAt(index: Int(dlDivEuclid), bpm: patternView.bpm)
+                : dlTime
+            params["dl_feedback"] = dlFeedback
             params["dl_decay"] = dlDecay; params["dl_filter"] = dlFilter
         case 2:
-            params["dl_time"] = dlTime; params["dl_feedback"] = dlFeedback
+            params["dl_time"] = dlSyncBBD
+                ? DelayDivision.msAt(index: Int(dlDivBBD), bpm: patternView.bpm)
+                : dlTime
+            params["dl_feedback"] = dlFeedback
             params["dl_drive"] = dlDrive; params["dl_tone"] = dlTone
             params["dl_lfo_rate"] = dlLfoRate; params["dl_lfo_depth"] = dlLfoDepth
             params["dl_chip"] = dlChip
@@ -547,7 +553,10 @@ struct FXPanel: View {
             params["dl_spread"] = dlSpread; params["dl_feedback"] = dlFeedback
             params["dl_tilt"] = dlTilt; params["dl_filter"] = dlFilter
         case 4:
-            params["dl_time"] = dlTime; params["dl_shift"] = dlShift
+            params["dl_time"] = dlSyncPitch
+                ? DelayDivision.msAt(index: Int(dlDivPitch), bpm: patternView.bpm)
+                : dlTime
+            params["dl_shift"] = dlShift
             params["dl_feedback"] = dlFeedback; params["dl_grain"] = dlGrain
             params["dl_filter"] = dlFilter
         case 5:
