@@ -271,10 +271,15 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     func setDynamicsParams(_ params: [String: Double]) {
-        masterBusChain.params = params
+        // Merge dynamics params into the shared chain dict (don't clobber analog params)
+        for (key, value) in params {
+            masterBusChain.params[key] = value
+        }
         let bypassed = (params["comp_bypass"] ?? 0) > 0.5
         for effect in masterBusChain.effects {
-            effect.bypass = bypassed
+            if effect is BusCompressor || effect is BusLimiter {
+                effect.bypass = bypassed
+            }
         }
     }
 
