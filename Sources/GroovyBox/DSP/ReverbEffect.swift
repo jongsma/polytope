@@ -17,7 +17,7 @@ class ReverbProcessor {
         guard newType != type else { return }
         type = newType
         switch newType {
-        // Cases 1-6 will be enabled as reverb classes are implemented
+        case 1: effect = FDNReverb(sampleRate: sampleRate)
         default: effect = nil
         }
     }
