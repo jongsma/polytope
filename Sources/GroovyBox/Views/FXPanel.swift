@@ -320,13 +320,13 @@ struct FXPanel: View {
         case 1: // Euclidean
             KnobView(label: "STEPS", value: $dlSteps, range: 4...32, color: color)
             KnobView(label: "TAPS", value: $dlTaps, range: 1...16, color: color)
-            KnobView(label: "TIME", value: $dlTime, range: 10...250, color: color)
+            euclidTimeControl
             KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.9, color: color)
             KnobView(label: "DECAY", value: $dlDecay, range: 0.3...1, color: color)
             KnobView(label: "FILTER", value: $dlFilter, range: 500...18000, color: color, curve: 2.0)
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         case 2: // BBD
-            KnobView(label: "TIME", value: $dlTime, range: 10...1365, color: color, curve: 2.0)
+            bbdTimeControl
             KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.9, color: color)
             KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)
             KnobView(label: "TONE", value: $dlTone, range: 0...1, color: color)
@@ -343,7 +343,7 @@ struct FXPanel: View {
             KnobView(label: "FILTER", value: $dlFilter, range: 500...18000, color: color, curve: 2.0)
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         case 4: // Pitch-Shift
-            KnobView(label: "TIME", value: $dlTime, range: 10...2000, color: color, curve: 2.0)
+            pitchTimeControl
             shiftMenu
             KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.85, color: color)
             KnobView(label: "GRAIN", value: $dlGrain, range: 20...120, color: color)
