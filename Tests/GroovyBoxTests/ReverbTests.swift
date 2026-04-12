@@ -78,4 +78,36 @@ struct ReverbTests {
                    sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    // -- Spring --
+
+    @Test("Spring reverb produces decaying tail")
+    func springProducesTail() {
+        let rv = SpringReverb(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "rv_tension": 0.5, "rv_decay": 2.0, "rv_bounce": 0.3,
+            "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 44100,
+                   sampleRate: 44100, params: params)
+        let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Spring should produce sustained tail")
+    }
+
+    @Test("Spring no NaN at extreme settings")
+    func springNoNaN() {
+        let rv = SpringReverb(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 5, -5, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "rv_tension": 1.0, "rv_decay": 8.0, "rv_bounce": 1.0,
+            "rv_tone": 1.0, "rv_damping": 1.0, "rv_drive": 3, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: left.count,
+                   sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }

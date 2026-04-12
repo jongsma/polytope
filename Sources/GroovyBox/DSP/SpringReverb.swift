@@ -1,0 +1,121 @@
+import Foundation
+import Accelerate
+
+class SpringReverb: ReverbEffect {
+    let name = "Spring"
+
+    // 3 springs, 4 allpass stages each
+    private var springBuffers: [[CircularBuffer]]
+    // Feedback state per spring
+    private var springState: [Float] = [0, 0, 0]
+    // Input HP state
+    private var hpStateL: Float = 0
+    private var hpStateR: Float = 0
+    // Damping LP state per spring
+    private var lpState: [Float] = [0, 0, 0]
+    // Output tone tilt
+    private var toneState: Float = 0
+
+    init(sampleRate: Int) {
+        let sr = Float(sampleRate)
+        springBuffers = ReverbPrimes.springAllpassLengths.map { lengths in
+            lengths.map { len in
+                CircularBuffer(capacity: Int(Float(len) * sr / 44100) * 3 + 4)
+            }
+        }
+    }
+
+    func reset() {
+        for s in 0..<3 {
+            for j in 0..<4 { springBuffers[s][j].clear() }
+        }
+        springState = [0, 0, 0]
+        lpState = [0, 0, 0]
+        hpStateL = 0; hpStateR = 0
+        toneState = 0
+    }
+
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        let tension = max(0.0, min(1.0, Float(params["rv_tension"] ?? 0.5)))
+        let decayS = max(0.5, min(8.0, params["rv_decay"] ?? 2.0))
+        let bounce = max(0.0, min(1.0, Float(params["rv_bounce"] ?? 0.3)))
+        let tone = max(0.0, min(1.0, Float(params["rv_tone"] ?? 0.55)))
+        let damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.3)))
+        let drive = max(0.5, min(3.0, Float(params["rv_drive"] ?? 1.2)))
+        let mix = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.35)))
+
+        let sr = Float(sampleRate)
+
+        // Tension scales allpass offsets (longer = lower pitch)
+        let tensionScale = 0.5 + tension * 1.5
+
+        // Average round-trip delay through allpass chain (in samples) for feedback RT60
+        let avgChainLength: Float = ReverbPrimes.springAllpassLengths.map { lengths in
+            lengths.map { Float($0) }.reduce(0, +)
+        }.reduce(0, +) / 3.0 * tensionScale * sr / 44100
+
+        // Feedback coefficient: one application per full delay-chain round-trip
+        // Target RT60 = decayS seconds => exp(-3.0 * chainLen / (decayS * sr))
+        let feedback = exp(-3.0 * avgChainLength / (Float(decayS) * sr))
+
+        // Input highpass (spring drivers roll off bass)
+        let hpCoeff: Float = 0.98
+
+        // Damping LP (lighter to preserve more energy)
+        let dampCoeff = 0.05 + damping * 0.25
+
+        // Tone: blend between dark and bright
+        let toneCoeff: Float = 1 - exp(-2 * Float.pi * (500 + tone * 6000) / sr)
+
+        for i in 0..<frameCount {
+            let dryL = left[i]
+            let dryR = right[i]
+            let monoIn = (dryL + dryR) * 0.5
+
+            // Soft saturation (driver nonlinearity)
+            let saturated = tanh(monoIn * drive) / drive
+
+            // Input highpass
+            hpStateL = hpCoeff * (hpStateL + saturated - hpStateR)
+            hpStateR = saturated
+            let hpOut = hpStateL
+
+            var springOuts: [Float] = [0, 0, 0]
+            for s in 0..<3 {
+                // 4-stage allpass chain per spring
+                var sig = hpOut + springState[s] * feedback
+                for j in 0..<4 {
+                    let len = max(4, Int(Float(ReverbPrimes.springAllpassLengths[s][j]) * tensionScale * sr / 44100))
+                    let cappedLen = min(len, springBuffers[s][j].capacity - 1)
+                    let delayed = springBuffers[s][j].read(offset: cappedLen)
+                    let apOut = delayed - sig * 0.7
+                    springBuffers[s][j].write(sig + apOut * 0.7)
+                    sig = apOut
+                }
+                // Damping LP
+                lpState[s] += dampCoeff * (sig - lpState[s])
+                springOuts[s] = lpState[s]
+            }
+            // Cross-feedback from next spring (second pass, using finalized outputs)
+            for s in 0..<3 {
+                springState[s] = springOuts[(s + 1) % 3] * bounce + springOuts[s] * (1 - bounce)
+            }
+
+            let wetMono = (springOuts[0] + springOuts[1] + springOuts[2]) * 0.33
+
+            // Tone tilt
+            toneState += toneCoeff * (wetMono - toneState)
+            let bright = wetMono - toneState
+            let wet = toneState * (1 - tone) + bright * tone
+
+            // Stereo: slight decorrelation via spring pair
+            let wetL = springOuts[0] * 0.6 + wet * 0.4
+            let wetR = springOuts[2] * 0.6 + wet * 0.4
+
+            left[i] = dryL * (1 - mix) + wetL * mix
+            right[i] = dryR * (1 - mix) + wetR * mix
+        }
+    }
+}

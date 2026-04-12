@@ -18,6 +18,7 @@ class ReverbProcessor {
         type = newType
         switch newType {
         case 1: effect = FDNReverb(sampleRate: sampleRate)
+        case 2: effect = SpringReverb(sampleRate: sampleRate)
         default: effect = nil
         }
     }
