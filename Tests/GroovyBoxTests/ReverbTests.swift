@@ -177,4 +177,38 @@ struct ReverbTests {
                    sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    // -- Plate --
+
+    @Test("Plate reverb produces decaying tail")
+    func plateProducesTail() {
+        let rv = PlateReverb(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "rv_size": 1.0, "rv_decay": 2.0, "rv_damping": 0.35,
+            "rv_diffusion": 0.75, "rv_mod": 0.25,
+            "rv_low_cut": 100, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 44100,
+                   sampleRate: 44100, params: params)
+        let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Plate should produce tail")
+    }
+
+    @Test("Plate no NaN at extreme settings")
+    func plateNoNaN() {
+        let rv = PlateReverb(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 5, -5, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "rv_size": 2.0, "rv_decay": 10, "rv_damping": 1,
+            "rv_diffusion": 1, "rv_mod": 1,
+            "rv_low_cut": 500, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: left.count,
+                   sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }
