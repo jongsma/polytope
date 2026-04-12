@@ -66,6 +66,7 @@ struct PipelineTests {
         let fs = VoicePool.fadeSamples
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
         var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+        var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
 
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
@@ -78,6 +79,7 @@ struct PipelineTests {
                 voicePool: &voicePool, sampleCache: cache,
                 currentStep: &currentStep, trackFX: &trackFX,
                 trackDelays: &trackDelays,
+                trackReverbs: &trackReverbs,
                 masterFX: &masterFX, masterBusChain: MasterBusChain(),
                 trackBufL: &trackBufL,
                 trackBufR: &trackBufR, tempBuf: &tempBuf,
@@ -167,6 +169,7 @@ struct PipelineTests {
         let fs = VoicePool.fadeSamples
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
         var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+        var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
 
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks,
@@ -181,6 +184,7 @@ struct PipelineTests {
                     voicePool: &voicePool, sampleCache: cache,
                     currentStep: &currentStep, trackFX: &trackFX,
                     trackDelays: &trackDelays,
+                    trackReverbs: &trackReverbs,
                     masterFX: &masterFX, masterBusChain: MasterBusChain(),
                     trackBufL: &trackBufL,
                     trackBufR: &trackBufR, tempBuf: &tempBuf,
@@ -229,6 +233,7 @@ struct PipelineTests {
             var masterBufL = [Float](repeating: 0, count: frameCount)
             var masterBufR = [Float](repeating: 0, count: frameCount)
             var trackDelays = (0..<tc).map { _ in DelayProcessor() }
+            var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
 
             var peak: Float = 0
             for _ in 0..<blocks {
@@ -240,6 +245,7 @@ struct PipelineTests {
                         voicePool: &voicePool, sampleCache: cache,
                         currentStep: &currentStep, trackFX: &trackFX,
                         trackDelays: &trackDelays,
+                        trackReverbs: &trackReverbs,
                         masterFX: &masterFX, masterBusChain: chain,
                         trackBufL: &trackBufL,
                         trackBufR: &trackBufR, tempBuf: &tempBuf,

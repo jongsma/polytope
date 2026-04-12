@@ -138,6 +138,7 @@ func sequencerRender(
     currentStep: inout Int,
     trackFX: inout [FXState],
     trackDelays: inout [DelayProcessor],
+    trackReverbs: inout [ReverbProcessor],
     masterFX: inout FXState,
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
@@ -260,6 +261,11 @@ func sequencerRender(
         if t < trackDelays.count {
             trackDelays[t].process(left: &trackBufL[t], right: &trackBufR[t],
                                    frameCount: frameCount, sampleRate: Const.sampleRate)
+        }
+
+        if t < trackReverbs.count {
+            trackReverbs[t].process(left: &trackBufL[t], right: &trackBufR[t],
+                                    frameCount: frameCount, sampleRate: Const.sampleRate)
         }
 
         trackBufL[t].withUnsafeBufferPointer { src in

@@ -24,6 +24,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Block-based audio pipeline** -- 4-pass architecture with vDSP/Accelerate throughout
 - **Master bus dynamics** -- SSL-style compressor with parallel compression (NY mix) and brickwall limiter
 - **5 delay effects** -- Euclidean multi-tap, BBD/PT2399, Per-Band dispersive, Pitch-Shift shimmer, Waveguide resonator
+- **6 reverb effects** -- FDN hall, Spring, Schroeder Diffusion, Granular cloud, Dattorro Plate, Modal resonator
 - **VDSPBiquad** -- C-level block-based biquad for crackle-free filter sweeps
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
