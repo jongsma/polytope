@@ -211,4 +211,59 @@ struct ReverbTests {
                    sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    // -- Modal --
+
+    @Test("Modal reverb produces decaying resonance")
+    func modalProducesResonance() {
+        let rv = ModalReverb(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "rv_decay": 2.0, "rv_damping": 0.3, "rv_tone": 200,
+            "rv_modes": 0, "rv_inharm": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 44100,
+                   sampleRate: 44100, params: params)
+        let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
+        #expect(tailEnergy > 0.001, "Modal should produce ringing tail")
+    }
+
+    @Test("Modal different presets produce different output")
+    func modalPresetsDiffer() {
+        let rv0 = ModalReverb(sampleRate: 44100)
+        let rv3 = ModalReverb(sampleRate: 44100)
+        var l0 = [Float](repeating: 0, count: 22050)
+        var r0 = [Float](repeating: 0, count: 22050)
+        var l3 = [Float](repeating: 0, count: 22050)
+        var r3 = [Float](repeating: 0, count: 22050)
+        l0[0] = 1.0; r0[0] = 1.0; l3[0] = 1.0; r3[0] = 1.0
+        let p0: [String: Double] = [
+            "rv_decay": 2.0, "rv_damping": 0.3, "rv_tone": 200,
+            "rv_modes": 0, "rv_inharm": 0.3, "rv_drive": 1.0, "rv_mix": 1.0
+        ]
+        let p3: [String: Double] = [
+            "rv_decay": 2.0, "rv_damping": 0.3, "rv_tone": 200,
+            "rv_modes": 3, "rv_inharm": 0.3, "rv_drive": 1.0, "rv_mix": 1.0
+        ]
+        rv0.process(left: &l0, right: &r0, frameCount: 22050, sampleRate: 44100, params: p0)
+        rv3.process(left: &l3, right: &r3, frameCount: 22050, sampleRate: 44100, params: p3)
+        var diff: Float = 0
+        for i in 0..<22050 { diff += abs(l0[i] - l3[i]) }
+        #expect(diff > 1.0, "Different presets should produce different resonance")
+    }
+
+    @Test("Modal no NaN at extreme settings")
+    func modalNoNaN() {
+        let rv = ModalReverb(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.9, count: 4096)
+        var right = left
+        let params: [String: Double] = [
+            "rv_decay": 10, "rv_damping": 1, "rv_tone": 4000,
+            "rv_modes": 4, "rv_inharm": 1, "rv_drive": 3, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }

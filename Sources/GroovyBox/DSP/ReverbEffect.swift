@@ -22,6 +22,7 @@ class ReverbProcessor {
         case 3: effect = DiffusionReverb(sampleRate: sampleRate)
         case 4: effect = GranularReverb(sampleRate: sampleRate)
         case 5: effect = PlateReverb(sampleRate: sampleRate)
+        case 6: effect = ModalReverb(sampleRate: sampleRate)
         default: effect = nil
         }
     }
