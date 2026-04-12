@@ -8,6 +8,7 @@ struct FXPanel: View {
     let onMasterFXChanged: (FXState) -> Void
     let onDynamicsChanged: ([String: Double]) -> Void
     let onDelayChanged: (Int, Int, [String: Double]) -> Void
+    let onReverbChanged: (Int, Int, [String: Double]) -> Void
     let masterBusChain: MasterBusChain
 
     @State private var showMaster = false
@@ -54,6 +55,28 @@ struct FXPanel: View {
     @State private var dlLoss: Double = 0.995
     @State private var dlImpedance: Double = 1.0
 
+    // Reverb state
+    @State private var reverbType: Double = 0
+    @State private var rvSize: Double = 1.0
+    @State private var rvPredelay: Double = 12
+    @State private var rvDecay: Double = 2.5
+    @State private var rvDamping: Double = 0.4
+    @State private var rvDiffusion: Double = 0.65
+    @State private var rvLowCut: Double = 80
+    @State private var rvHighCut: Double = 8000
+    @State private var rvMix: Double = 0.3
+    @State private var rvTension: Double = 0.5
+    @State private var rvBounce: Double = 0.3
+    @State private var rvTone: Double = 0.55
+    @State private var rvDrive: Double = 1.2
+    @State private var rvMod: Double = 0.2
+    @State private var rvDensity: Double = 0.6
+    @State private var rvGrain: Double = 120
+    @State private var rvPitch: Double = 0
+    @State private var rvSpread: Double = 0.7
+    @State private var rvModes: Double = 0
+    @State private var rvInharm: Double = 0.3
+
     // Delay BPM sync state
     @State private var dlSyncEuclid: Bool = false
     @State private var dlDivEuclid: Double = 5   // default 1/8
@@ -91,6 +114,17 @@ struct FXPanel: View {
                 dlSyncPitch: $dlSyncPitch, dlDivPitch: $dlDivPitch,
                 bpm: patternView.bpm,
                 pushDelayState: pushDelayState))
+            .modifier(ReverbObserverA(
+                reverbType: $reverbType, rvSize: $rvSize, rvPredelay: $rvPredelay,
+                rvDecay: $rvDecay, rvDamping: $rvDamping, rvDiffusion: $rvDiffusion,
+                rvLowCut: $rvLowCut, rvHighCut: $rvHighCut, rvMix: $rvMix,
+                pushReverbState: pushReverbState))
+            .modifier(ReverbObserverB(
+                rvTension: $rvTension, rvBounce: $rvBounce, rvTone: $rvTone,
+                rvDrive: $rvDrive, rvMod: $rvMod,
+                rvDensity: $rvDensity, rvGrain: $rvGrain, rvPitch: $rvPitch,
+                rvSpread: $rvSpread, rvModes: $rvModes, rvInharm: $rvInharm,
+                pushReverbState: pushReverbState))
     }
 
     @ViewBuilder
@@ -166,6 +200,10 @@ struct FXPanel: View {
             if !showMaster {
                 Divider().frame(height: 60)
                 delaySection
+            }
+            if !showMaster {
+                Divider().frame(height: 60)
+                reverbSection
             }
             if showMaster {
                 Divider().frame(height: 60)
@@ -574,6 +612,170 @@ struct FXPanel: View {
         onDelayChanged(trackIndex, dt, params)
     }
 
+    @ViewBuilder
+    private var reverbSection: some View {
+        VStack(spacing: 8) {
+            Menu {
+                Button { reverbType = 0; pushReverbState() } label: {
+                    HStack { Text("Off"); if Int(reverbType) == 0 { Image(systemName: "checkmark") } }
+                }
+                Button { reverbType = 1; pushReverbState() } label: {
+                    HStack { Text("FDN"); if Int(reverbType) == 1 { Image(systemName: "checkmark") } }
+                }
+                Button { reverbType = 2; pushReverbState() } label: {
+                    HStack { Text("Spring"); if Int(reverbType) == 2 { Image(systemName: "checkmark") } }
+                }
+                Button { reverbType = 3; pushReverbState() } label: {
+                    HStack { Text("Diffusion"); if Int(reverbType) == 3 { Image(systemName: "checkmark") } }
+                }
+                Button { reverbType = 4; pushReverbState() } label: {
+                    HStack { Text("Granular"); if Int(reverbType) == 4 { Image(systemName: "checkmark") } }
+                }
+                Button { reverbType = 5; pushReverbState() } label: {
+                    HStack { Text("Plate"); if Int(reverbType) == 5 { Image(systemName: "checkmark") } }
+                }
+                Button { reverbType = 6; pushReverbState() } label: {
+                    HStack { Text("Modal"); if Int(reverbType) == 6 { Image(systemName: "checkmark") } }
+                }
+            } label: {
+                Text(["REVERB", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][Int(reverbType)])
+                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .foregroundStyle(Int(reverbType) > 0 ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(reverbType) > 0 ? color : GroovyTheme.surface0))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            if Int(reverbType) > 0 {
+                HStack(spacing: 12) {
+                    reverbKnobs
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var reverbKnobs: some View {
+        let rt = Int(reverbType)
+        switch rt {
+        case 1: // FDN
+            KnobView(label: "SIZE", value: $rvSize, range: 0.1...3.0, color: color)
+            KnobView(label: "PREDLY", value: $rvPredelay, range: 0...100, color: color)
+            KnobView(label: "DECAY", value: $rvDecay, range: 0.1...20, color: color, curve: 2.0)
+            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
+            KnobView(label: "DIFF", value: $rvDiffusion, range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: $rvLowCut, range: 20...500, color: color, curve: 2.0)
+            KnobView(label: "HICUT", value: $rvHighCut, range: 1000...20000, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+        case 2: // Spring
+            KnobView(label: "TENS", value: $rvTension, range: 0...1, color: color)
+            KnobView(label: "DECAY", value: $rvDecay, range: 0.5...8, color: color, curve: 2.0)
+            KnobView(label: "BOUNCE", value: $rvBounce, range: 0...1, color: color)
+            KnobView(label: "TONE", value: $rvTone, range: 0...1, color: color)
+            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
+            KnobView(label: "DRIVE", value: $rvDrive, range: 0.5...3, color: color)
+            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+        case 3: // Diffusion
+            KnobView(label: "SIZE", value: $rvSize, range: 0.2...2.0, color: color)
+            KnobView(label: "DECAY", value: $rvDecay, range: 0.3...8, color: color, curve: 2.0)
+            KnobView(label: "DIFF", value: $rvDiffusion, range: 0...1, color: color)
+            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
+            KnobView(label: "MOD", value: $rvMod, range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: $rvLowCut, range: 20...500, color: color, curve: 2.0)
+            KnobView(label: "HICUT", value: $rvHighCut, range: 1000...20000, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+        case 4: // Granular
+            KnobView(label: "SIZE", value: $rvSize, range: 0.1...4.0, color: color)
+            KnobView(label: "DENS", value: $rvDensity, range: 0...1, color: color)
+            KnobView(label: "GRAIN", value: $rvGrain, range: 20...500, color: color)
+            KnobView(label: "DECAY", value: $rvDecay, range: 0.5...10, color: color, curve: 2.0)
+            KnobView(label: "PITCH", value: $rvPitch, range: -12...12, color: color)
+            KnobView(label: "SPRD", value: $rvSpread, range: 0...1, color: color)
+            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+        case 5: // Plate
+            KnobView(label: "SIZE", value: $rvSize, range: 0.3...2.0, color: color)
+            KnobView(label: "DECAY", value: $rvDecay, range: 0.3...10, color: color, curve: 2.0)
+            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
+            KnobView(label: "DIFF", value: $rvDiffusion, range: 0...1, color: color)
+            KnobView(label: "MOD", value: $rvMod, range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: $rvLowCut, range: 20...500, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+        case 6: // Modal
+            KnobView(label: "DECAY", value: $rvDecay, range: 0.3...10, color: color, curve: 2.0)
+            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
+            KnobView(label: "TONE", value: $rvTone, range: 20...4000, color: color, curve: 2.0)
+            modesMenu
+            KnobView(label: "INHRM", value: $rvInharm, range: 0...1, color: color)
+            KnobView(label: "DRIVE", value: $rvDrive, range: 0.5...3, color: color)
+            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+        default:
+            EmptyView()
+        }
+    }
+
+    private var modesMenu: some View {
+        VStack(spacing: 6) {
+            Menu {
+                ForEach(Array(["Bell", "Bar", "Plate", "Cymbal", "Custom"].enumerated()), id: \.offset) { idx, name in
+                    Button { rvModes = Double(idx); pushReverbState() } label: {
+                        HStack { Text(name); if Int(rvModes) == idx { Image(systemName: "checkmark") } }
+                    }
+                }
+            } label: {
+                Text(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(rvModes)])
+                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .foregroundStyle(GroovyTheme.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(GroovyTheme.surface0)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            Text("MODES")
+                .font(GroovyTheme.mono(11, weight: .semibold))
+                .foregroundStyle(GroovyTheme.overlay1)
+        }
+    }
+
+    private func pushReverbState() {
+        let rt = Int(reverbType)
+        var params: [String: Double] = ["rv_mix": rvMix]
+        switch rt {
+        case 1:
+            params["rv_size"] = rvSize; params["rv_predelay"] = rvPredelay
+            params["rv_decay"] = rvDecay; params["rv_damping"] = rvDamping
+            params["rv_diffusion"] = rvDiffusion
+            params["rv_low_cut"] = rvLowCut; params["rv_high_cut"] = rvHighCut
+        case 2:
+            params["rv_tension"] = rvTension; params["rv_decay"] = rvDecay
+            params["rv_bounce"] = rvBounce; params["rv_tone"] = rvTone
+            params["rv_damping"] = rvDamping; params["rv_drive"] = rvDrive
+        case 3:
+            params["rv_size"] = rvSize; params["rv_decay"] = rvDecay
+            params["rv_diffusion"] = rvDiffusion; params["rv_damping"] = rvDamping
+            params["rv_mod"] = rvMod
+            params["rv_low_cut"] = rvLowCut; params["rv_high_cut"] = rvHighCut
+        case 4:
+            params["rv_size"] = rvSize; params["rv_density"] = rvDensity
+            params["rv_grain"] = rvGrain; params["rv_decay"] = rvDecay
+            params["rv_pitch"] = rvPitch; params["rv_spread"] = rvSpread
+        case 5:
+            params["rv_size"] = rvSize; params["rv_decay"] = rvDecay
+            params["rv_damping"] = rvDamping; params["rv_diffusion"] = rvDiffusion
+            params["rv_mod"] = rvMod; params["rv_low_cut"] = rvLowCut
+        case 6:
+            params["rv_decay"] = rvDecay; params["rv_damping"] = rvDamping
+            params["rv_tone"] = rvTone; params["rv_modes"] = rvModes
+            params["rv_inharm"] = rvInharm; params["rv_drive"] = rvDrive
+        default: break
+        }
+        onReverbChanged(trackIndex, rt, params)
+    }
+
     private func pushState() {
         var state = FXState()
         state.filterOn = filterOn
@@ -678,5 +880,63 @@ private struct DelayObserverB: ViewModifier {
             .onChange(of: dlPreset) { pushDelayState() }
             .onChange(of: dlLoss) { pushDelayState() }
             .onChange(of: dlImpedance) { pushDelayState() }
+    }
+}
+
+// MARK: - Reverb onChange helpers
+
+private struct ReverbObserverA: ViewModifier {
+    @Binding var reverbType: Double
+    @Binding var rvSize: Double
+    @Binding var rvPredelay: Double
+    @Binding var rvDecay: Double
+    @Binding var rvDamping: Double
+    @Binding var rvDiffusion: Double
+    @Binding var rvLowCut: Double
+    @Binding var rvHighCut: Double
+    @Binding var rvMix: Double
+    let pushReverbState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: reverbType) { pushReverbState() }
+            .onChange(of: rvSize) { pushReverbState() }
+            .onChange(of: rvPredelay) { pushReverbState() }
+            .onChange(of: rvDecay) { pushReverbState() }
+            .onChange(of: rvDamping) { pushReverbState() }
+            .onChange(of: rvDiffusion) { pushReverbState() }
+            .onChange(of: rvLowCut) { pushReverbState() }
+            .onChange(of: rvHighCut) { pushReverbState() }
+            .onChange(of: rvMix) { pushReverbState() }
+    }
+}
+
+private struct ReverbObserverB: ViewModifier {
+    @Binding var rvTension: Double
+    @Binding var rvBounce: Double
+    @Binding var rvTone: Double
+    @Binding var rvDrive: Double
+    @Binding var rvMod: Double
+    @Binding var rvDensity: Double
+    @Binding var rvGrain: Double
+    @Binding var rvPitch: Double
+    @Binding var rvSpread: Double
+    @Binding var rvModes: Double
+    @Binding var rvInharm: Double
+    let pushReverbState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: rvTension) { pushReverbState() }
+            .onChange(of: rvBounce) { pushReverbState() }
+            .onChange(of: rvTone) { pushReverbState() }
+            .onChange(of: rvDrive) { pushReverbState() }
+            .onChange(of: rvMod) { pushReverbState() }
+            .onChange(of: rvDensity) { pushReverbState() }
+            .onChange(of: rvGrain) { pushReverbState() }
+            .onChange(of: rvPitch) { pushReverbState() }
+            .onChange(of: rvSpread) { pushReverbState() }
+            .onChange(of: rvModes) { pushReverbState() }
+            .onChange(of: rvInharm) { pushReverbState() }
     }
 }

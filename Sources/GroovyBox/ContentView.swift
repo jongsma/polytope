@@ -61,6 +61,9 @@ struct ContentView: View {
                             onDelayChanged: { index, type, params in
                                 engine.setTrackDelay(index: index, type: type, params: params)
                             },
+                            onReverbChanged: { index, type, params in
+                                engine.setTrackReverb(index: index, type: type, params: params)
+                            },
                             masterBusChain: engine.masterBusChain,
                             onClose: { showEditor = false }
                         )
