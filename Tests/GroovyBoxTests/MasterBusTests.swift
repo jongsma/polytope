@@ -215,6 +215,71 @@ struct MasterBusTests {
         let hasNaN = left.contains { $0.isNaN || $0.isInfinite }
         #expect(!hasNaN, "Limiter should not produce NaN/Inf")
     }
+    @Test("TapeMachine produces output at defaults")
+    func tapeMachineDefaults() {
+        let tape = TapeMachine(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "tape_drive": 1.5, "tape_sat_a": 0.5, "tape_sat_k": 1.2,
+            "tape_head_bump": 3.0, "tape_wow": 0.003, "tape_flutter": 0.001,
+            "tape_noise": 0.004, "tape_mix": 0.85, "tape_speed": 1
+        ]
+        tape.process(left: &left, right: &right, frameCount: 4096,
+                     sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01, "Output should be non-silent")
+        #expect(peak < 10, "Output should be bounded")
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
+
+    @Test("TapeMachine bypass is passthrough")
+    func tapeMachineBypass() {
+        let tape = TapeMachine(sampleRate: 44100)
+        tape.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        let origR = right
+        tape.process(left: &left, right: &right, frameCount: 4,
+                     sampleRate: 44100, params: [:])
+        for i in 0..<4 {
+            #expect(left[i] == origL[i])
+            #expect(right[i] == origR[i])
+        }
+    }
+
+    @Test("TapeMachine mix=0 is dry signal")
+    func tapeMachineDryMix() {
+        let tape = TapeMachine(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 1024)
+        var right: [Float] = Array(repeating: 0.5, count: 1024)
+        let params: [String: Double] = [
+            "tape_drive": 1.5, "tape_sat_a": 0.5, "tape_sat_k": 1.2,
+            "tape_head_bump": 3.0, "tape_wow": 0.003, "tape_flutter": 0.001,
+            "tape_noise": 0.0, "tape_mix": 0.0, "tape_speed": 1
+        ]
+        tape.process(left: &left, right: &right, frameCount: 1024,
+                     sampleRate: 44100, params: params)
+        for i in 0..<1024 {
+            #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
+        }
+    }
+
+    @Test("TapeMachine no NaN at extreme settings")
+    func tapeMachineNoNaN() {
+        let tape = TapeMachine(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "tape_drive": 4.0, "tape_sat_a": 0.1, "tape_sat_k": 5.0,
+            "tape_head_bump": 8.0, "tape_wow": 0.02, "tape_flutter": 0.01,
+            "tape_noise": 0.05, "tape_mix": 1.0, "tape_speed": 2
+        ]
+        tape.process(left: &left, right: &right, frameCount: left.count,
+                     sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
