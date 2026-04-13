@@ -481,7 +481,7 @@ struct FXPanel: View {
         case 5: // Waveguide
             KnobView(label: "FREQ", value: $dlFreq, range: 40...2000, color: color, curve: 2.0)
             presetMenu
-            KnobView(label: "LOSS", value: $dlLoss, range: 0.8...0.9999, color: color)
+            KnobView(label: "LOSS", value: $dlLoss, range: 0.8...0.9999, color: color, curve: 4.0)
             KnobView(label: "FDBK", value: $dlFeedback, range: 0...1.2, color: color)
             KnobView(label: "IMPED", value: $dlImpedance, range: 0.1...10, color: color)
             KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)

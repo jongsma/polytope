@@ -91,9 +91,13 @@ class WaveguideDelay: DelayEffect {
         // DC-block coefficient (high-pass pole near DC)
         let dcCoeff: Float = 0.9995
 
+        // Input injection gain -- boosts excitation into the network so percussive
+        // hits actually ring the modes instead of barely nudging them.
+        let inputGain: Float = 2.0
+
         for i in 0..<frameCount {
-            let inputL = left[i]
-            let inputR = right[i]
+            let inputL = left[i] * inputGain
+            let inputR = right[i] * inputGain
 
             // Read outputs from each line (at their respective lengths)
             var out = [Float](repeating: 0, count: 4)
@@ -128,15 +132,15 @@ class WaveguideDelay: DelayEffect {
             lpPrev[3] = feed3
 
             // Adaptive loss: track peak envelope of the loop and apply extra
-            // attenuation when it exceeds the target level. Fast attack, slow
-            // release so transients don't clamp everything but sustained
-            // build-up gets reined in.
+            // attenuation only when the loop is genuinely runaway-bound. Target
+            // raised to 0.95 so normal resonance passes through untouched, with
+            // gentler max attenuation (30%) so it doesn't kill sustained drones.
             let peakAbs = max(max(abs(lp0), abs(lp1)), max(abs(lp2), abs(lp3)))
             let envCoeff: Float = peakAbs > loopEnv ? 0.05 : 0.0005
             loopEnv += (peakAbs - loopEnv) * envCoeff
-            let targetLevel: Float = 0.7
+            let targetLevel: Float = 0.95
             let excess = max(0, loopEnv - targetLevel) / (1.0 - targetLevel)
-            let adaptiveGain: Float = 1.0 - min(excess, 1.0) * 0.5
+            let adaptiveGain: Float = 1.0 - min(excess, 1.0) * 0.3
 
             // Write back through soft saturation + feedback scale + adaptive loss.
             // tanhApprox keeps any single sample bounded even when feedback > 1.0.
@@ -145,9 +149,11 @@ class WaveguideDelay: DelayEffect {
             lines[2].write(tanhApprox(lp2 * feedback * adaptiveGain))
             lines[3].write(tanhApprox(lp3 * feedback * adaptiveGain))
 
-            // Mix all line outputs — average and apply drive (tanh)
-            let wetMono = (out[0] + out[1] + out[2] + out[3]) * 0.25
-            let driven = tanhApprox(wetMono * drive) / max(drive * 0.5, 1.0)
+            // Mix all line outputs. Use 0.7 instead of 0.25 so the wet signal
+            // is loud enough to hear without cranking MIX. The downstream tanh
+            // safely caps any overshoot.
+            let wetMono = (out[0] + out[1] + out[2] + out[3]) * 0.7
+            let driven = tanhApprox(wetMono * drive)
 
             // DC blocking highpass on output
             let dcInL = driven
