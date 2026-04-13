@@ -69,21 +69,19 @@ class ModalReverb: ReverbEffect {
                 // Apply inharmonicity: push higher modes upward
                 let stretch = 1.0 + inharm * 0.02 * Float(idx * idx)
                 let freq = min(Float(tone) * ratio * stretch, sr * 0.45)
-                // Decay bandwidth: T60 = Q / (pi * f), so Q = pi * f * T60
-                // Higher modes decay faster (multiply by per-mode factor)
+                // RT60 -> Q: T60 = Q / (pi * f), so Q = pi * f * T60.
+                // Higher modes decay faster (per-mode factor).
                 let idxF = Float(idx + 1)
                 let decayPerMode = Float(decayS) / idxF
-                let q = Float.pi * freq * decayPerMode
-                // BiquadFilter.bandpass enforces max(bw, 10) so pass freq/q directly;
-                // for narrow resonators the effective bw will be max(freq/q, 10)
-                let bw = freq / max(q, 0.1)
+                let q = max(Float.pi * freq * decayPerMode, 0.5)
+                let bw = freq / q
                 let fL = BiquadFilter.bandpass(center: freq, bandwidth: bw, sampleRate: sr)
                 let fR = BiquadFilter.bandpass(center: freq, bandwidth: bw, sampleRate: sr)
-                // Normalize: for constant-skirt bandpass, b0 = alpha/a0 ≈ alpha
-                // where alpha = sin(w0)/(2*Q). Scale output so peak response is ~0.5.
+                // Normalize: peak gain of constant-skirt bandpass = 1.
+                // The b0 coefficient is alpha/a0; we compensate so each mode
+                // contributes ~0.5 at its peak frequency.
                 let w0 = 2 * Float.pi * freq / sr
-                let effectiveQ = max(freq / max(bw, 10.0), 0.1)
-                let alpha = sin(w0) / (2 * effectiveQ)
+                let alpha = sin(w0) / (2 * q)
                 let normGain = min(1.0 / max(alpha, 1e-10) * 0.5, 5000.0)
                 filtersL.append(fL)
                 filtersR.append(fR)

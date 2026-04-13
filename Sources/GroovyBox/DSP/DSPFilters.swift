@@ -44,7 +44,9 @@ struct BiquadFilter {
     static func bandpass(center: Float, bandwidth: Float, sampleRate: Float) -> BiquadFilter {
         var f = BiquadFilter()
         let w0 = 2 * Float.pi * min(center, sampleRate * Const.nyquistSafety) / sampleRate
-        let bw = max(bandwidth, 10)
+        // Clamp bandwidth to a tiny minimum (0.1 Hz) -- the previous 10 Hz
+        // clamp was too aggressive and prevented narrow resonant filters.
+        let bw = max(bandwidth, 0.1)
         let q = center / bw
         let alpha = sin(w0) / (2 * max(q, 0.1))
         let a0 = 1 + alpha
