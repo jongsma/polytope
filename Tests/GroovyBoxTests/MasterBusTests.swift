@@ -280,6 +280,50 @@ struct MasterBusTests {
                      sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
+
+    @Test("TransformerSaturation produces output")
+    func transformerDefaults() {
+        let xform = TransformerSaturation(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "xform_drive": 1.8, "xform_sat": 0.4, "xform_hp": 30,
+            "xform_resonance": 0.05, "xform_harmonic": 0.3,
+            "xform_flux_leak": 0.001, "xform_mix": 0.7, "xform_core": 0
+        ]
+        xform.process(left: &left, right: &right, frameCount: 4096,
+                      sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("TransformerSaturation bypass is passthrough")
+    func transformerBypass() {
+        let xform = TransformerSaturation(sampleRate: 44100)
+        xform.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        xform.process(left: &left, right: &right, frameCount: 4,
+                      sampleRate: 44100, params: [:])
+        for i in 0..<4 { #expect(left[i] == origL[i]) }
+    }
+
+    @Test("TransformerSaturation no NaN at extreme settings")
+    func transformerNoNaN() {
+        let xform = TransformerSaturation(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "xform_drive": 4.0, "xform_sat": 1.0, "xform_hp": 120,
+            "xform_resonance": 0.3, "xform_harmonic": 1.0,
+            "xform_flux_leak": 0.05, "xform_mix": 1.0, "xform_core": 3
+        ]
+        xform.process(left: &left, right: &right, frameCount: left.count,
+                      sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
