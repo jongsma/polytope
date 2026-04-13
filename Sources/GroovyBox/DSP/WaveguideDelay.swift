@@ -25,6 +25,10 @@ class WaveguideDelay: DelayEffect {
     // Per-line attenuation per round trip (computed from decay time)
     private var lineGains: [Float] = [1, 1, 1, 1]
 
+    // High-frequency damping state per line (one-pole LP)
+    // Models air absorption -- HF dies faster than LF in real resonators.
+    private var hfState: [Float] = [0, 0, 0, 0]
+
     // DC-blocking highpass state per output channel
     private var dcPrevIn: (Float, Float) = (0, 0)
     private var dcPrevOut: (Float, Float) = (0, 0)
@@ -52,6 +56,7 @@ class WaveguideDelay: DelayEffect {
 
     func reset() {
         for i in 0..<4 { lines[i].clear() }
+        hfState = [0, 0, 0, 0]
         dcPrevIn = (0, 0)
         dcPrevOut = (0, 0)
         cachedPreset = -1
@@ -108,6 +113,12 @@ class WaveguideDelay: DelayEffect {
         // hits actually ring the modes instead of barely nudging them.
         let inputGain: Float = 2.0
 
+        // High-frequency damping coefficient. 12 kHz cutoff is gentle enough
+        // that resonances below ~5 kHz are barely affected, but HF content
+        // bleeds off naturally over time -- prevents the high-pitched squeal
+        // at long decay times.
+        let hfCoeff: Float = 1 - exp(-2 * Float.pi * 12000 / sampleRateF)
+
         for i in 0..<frameCount {
             // Keep originals for the dry side of the mix; boost only the
             // injection into the network.
@@ -140,14 +151,18 @@ class WaveguideDelay: DelayEffect {
             let feed2 = scat2 + monoIn * 0.7
             let feed3 = scat3 + inputR
 
-            // Per-line scalar attenuation (RT60-tuned per line). Gives
-            // consistent decay times across the full pitch range. The scalar
-            // gain is computed once when params change, so the per-sample cost
-            // is just one multiply per line.
-            let lp0 = feed0 * lineGains[0]
-            let lp1 = feed1 * lineGains[1]
-            let lp2 = feed2 * lineGains[2]
-            let lp3 = feed3 * lineGains[3]
+            // Per-line scalar attenuation (RT60-tuned per line) followed by a
+            // gentle one-pole HF damping. The lineGains gives consistent decay
+            // time across pitches; the HF LP makes high frequencies die faster
+            // than low ones (like real strings/tubes).
+            hfState[0] += hfCoeff * (feed0 - hfState[0])
+            hfState[1] += hfCoeff * (feed1 - hfState[1])
+            hfState[2] += hfCoeff * (feed2 - hfState[2])
+            hfState[3] += hfCoeff * (feed3 - hfState[3])
+            let lp0 = hfState[0] * lineGains[0]
+            let lp1 = hfState[1] * lineGains[1]
+            let lp2 = hfState[2] * lineGains[2]
+            let lp3 = hfState[3] * lineGains[3]
 
             // Write back. lineGains < 1 and impedance >= 1 keep the loop
             // intrinsically stable, so no tanh saturation needed here -- it
