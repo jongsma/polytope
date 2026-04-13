@@ -109,8 +109,12 @@ class WaveguideDelay: DelayEffect {
         let inputGain: Float = 2.0
 
         for i in 0..<frameCount {
-            let inputL = left[i] * inputGain
-            let inputR = right[i] * inputGain
+            // Keep originals for the dry side of the mix; boost only the
+            // injection into the network.
+            let dryL = left[i]
+            let dryR = right[i]
+            let inputL = dryL * inputGain
+            let inputR = dryR * inputGain
 
             // Read outputs from each line (at their respective lengths)
             var out = [Float](repeating: 0, count: 4)
@@ -173,8 +177,8 @@ class WaveguideDelay: DelayEffect {
             let clampedL = max(-2.0, min(2.0, rawOutL))
             let clampedR = max(-2.0, min(2.0, rawOutR))
 
-            left[i]  = inputL * (1 - mix) + clampedL * mix
-            right[i] = inputR * (1 - mix) + clampedR * mix
+            left[i]  = dryL * (1 - mix) + clampedL * mix
+            right[i] = dryR * (1 - mix) + clampedR * mix
         }
     }
 
