@@ -25,9 +25,6 @@ class WaveguideDelay: DelayEffect {
     // Per-line attenuation per round trip (computed from decay time)
     private var lineGains: [Float] = [1, 1, 1, 1]
 
-    // Adaptive loss: peak envelope of the feedback loop
-    private var loopEnv: Float = 0
-
     // DC-blocking highpass state per output channel
     private var dcPrevIn: (Float, Float) = (0, 0)
     private var dcPrevOut: (Float, Float) = (0, 0)
@@ -55,7 +52,6 @@ class WaveguideDelay: DelayEffect {
 
     func reset() {
         for i in 0..<4 { lines[i].clear() }
-        loopEnv = 0
         dcPrevIn = (0, 0)
         dcPrevOut = (0, 0)
         cachedPreset = -1
@@ -74,12 +70,10 @@ class WaveguideDelay: DelayEffect {
         let lossRaw  = max(0.8, min(0.9999, params["dl_loss"]      ?? 0.93))
         let position = (lossRaw - 0.8) / 0.1999
         let decay    = 0.1 * pow(100.0, position)
-        let impedance = Float(max(0.01, params["dl_impedance"] ?? 2.0))
-        // The waveguide uses LOSS as its only decay control. Internal feedback
-        // is hardcoded to 1.0 so each line's lineGains gives exact RT60.
-        // Soft sat in the write-back still prevents single-sample blowup if
-        // the loop gets hot from impedance asymmetry or transients.
-        let feedback: Float = 1.0
+        // Clamp impedance to >= 1.0. At impedance < 1.0 the scattering matrix
+        // has an eigenvalue > 1, making the loop unstable. The waveguide uses
+        // LOSS as its only decay control -- no feedback knob.
+        let impedance = Float(max(1.0, params["dl_impedance"] ?? 2.0))
         let drive    = Float(max(0.1, params["dl_drive"]     ?? 1.0))
         let mix      = Float(max(0, min(1, params["dl_mix"]       ?? 0.5)))
         let sr       = Double(sampleRate)
@@ -151,23 +145,14 @@ class WaveguideDelay: DelayEffect {
             let lp2 = feed2 * lineGains[2]
             let lp3 = feed3 * lineGains[3]
 
-            // Adaptive loss: track peak envelope of the loop and apply extra
-            // attenuation only when the loop is genuinely runaway-bound. Target
-            // raised to 0.95 so normal resonance passes through untouched, with
-            // gentler max attenuation (30%) so it doesn't kill sustained drones.
-            let peakAbs = max(max(abs(lp0), abs(lp1)), max(abs(lp2), abs(lp3)))
-            let envCoeff: Float = peakAbs > loopEnv ? 0.05 : 0.0005
-            loopEnv += (peakAbs - loopEnv) * envCoeff
-            let targetLevel: Float = 0.95
-            let excess = max(0, loopEnv - targetLevel) / (1.0 - targetLevel)
-            let adaptiveGain: Float = 1.0 - min(excess, 1.0) * 0.3
-
-            // Write back through soft saturation + feedback scale + adaptive loss.
-            // tanhApprox keeps any single sample bounded even when feedback > 1.0.
-            lines[0].write(tanhApprox(lp0 * feedback * adaptiveGain))
-            lines[1].write(tanhApprox(lp1 * feedback * adaptiveGain))
-            lines[2].write(tanhApprox(lp2 * feedback * adaptiveGain))
-            lines[3].write(tanhApprox(lp3 * feedback * adaptiveGain))
+            // Write back. lineGains < 1 and impedance >= 1 keep the loop
+            // intrinsically stable, so no tanh saturation needed here -- it
+            // would only attenuate the signal unnecessarily during the first
+            // few round trips before it dropped into the linear range.
+            lines[0].write(lp0)
+            lines[1].write(lp1)
+            lines[2].write(lp2)
+            lines[3].write(lp3)
 
             // Mix all 4 line outputs. With all 4 lines now active we use a
             // smaller per-line scale (0.5) but the total energy is much higher

@@ -482,7 +482,7 @@ struct FXPanel: View {
             KnobView(label: "FREQ", value: $dlFreq, range: 40...2000, color: color, curve: 2.0)
             presetMenu
             KnobView(label: "DECAY", value: $dlLoss, range: 0.8...0.9999, color: color)
-            KnobView(label: "IMPED", value: $dlImpedance, range: 0.5...4, color: color)
+            KnobView(label: "IMPED", value: $dlImpedance, range: 1...4, color: color)
             KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         default:
