@@ -51,9 +51,9 @@ struct FXPanel: View {
     @State private var dlShift: Double = 7
     @State private var dlGrain: Double = 60
     // Waveguide
-    @State private var dlFreq: Double = 220
+    @State private var dlFreq: Double = 440
     @State private var dlPreset: Double = 1
-    @State private var dlLoss: Double = 0.995
+    @State private var dlLoss: Double = 0.997  // ~2 sec decay
     @State private var dlImpedance: Double = 1.0
 
     // Tape state
