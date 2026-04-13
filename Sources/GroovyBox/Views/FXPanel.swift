@@ -53,8 +53,8 @@ struct FXPanel: View {
     // Waveguide
     @State private var dlFreq: Double = 440
     @State private var dlPreset: Double = 1
-    @State private var dlLoss: Double = 0.997  // ~2 sec decay
-    @State private var dlImpedance: Double = 1.0
+    @State private var dlLoss: Double = 0.93  // ~1 sec decay
+    @State private var dlImpedance: Double = 2.0
 
     // Tape state
     @State private var tapeBypass = false
@@ -481,9 +481,8 @@ struct FXPanel: View {
         case 5: // Waveguide
             KnobView(label: "FREQ", value: $dlFreq, range: 40...2000, color: color, curve: 2.0)
             presetMenu
-            KnobView(label: "LOSS", value: $dlLoss, range: 0.8...0.9999, color: color, curve: 4.0)
-            KnobView(label: "FDBK", value: $dlFeedback, range: 0...1.2, color: color)
-            KnobView(label: "IMPED", value: $dlImpedance, range: 0.1...10, color: color)
+            KnobView(label: "DECAY", value: $dlLoss, range: 0.8...0.9999, color: color)
+            KnobView(label: "IMPED", value: $dlImpedance, range: 0.5...4, color: color)
             KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)
             KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
         default:

@@ -25,9 +25,6 @@ class WaveguideDelay: DelayEffect {
     // Per-line attenuation per round trip (computed from decay time)
     private var lineGains: [Float] = [1, 1, 1, 1]
 
-    // High-frequency damping LP state per line
-    private var hfDampState: [Float] = [0, 0, 0, 0]
-
     // Adaptive loss: peak envelope of the feedback loop
     private var loopEnv: Float = 0
 
@@ -58,7 +55,6 @@ class WaveguideDelay: DelayEffect {
 
     func reset() {
         for i in 0..<4 { lines[i].clear() }
-        hfDampState = [0, 0, 0, 0]
         loopEnv = 0
         dcPrevIn = (0, 0)
         dcPrevOut = (0, 0)
@@ -72,13 +68,18 @@ class WaveguideDelay: DelayEffect {
                  params: [String: Double]) {
         let freq     = max(20.0, min(Double(sampleRate) / 4.0, params["dl_freq"]      ?? 440.0))
         let preset   = max(0, min(3, Int(params["dl_preset"]    ?? 1)))
-        // dl_loss is now a decay time in seconds (0.1..10), mapped from the
-        // existing UI range 0.8..0.9999 for backward compat with the knob.
-        // The math: loss=0.8 -> 0.5s, loss=0.9999 -> 10s, scaled exponentially.
-        let lossRaw  = max(0.0, min(0.9999, params["dl_loss"]      ?? 0.997))
-        let decay    = 0.1 + 9.9 * pow((lossRaw - 0.8) / 0.1999, 1.5)
-        let impedance = Float(max(0.01, params["dl_impedance"] ?? 1.0))
-        let feedback = Float(max(0.0, min(1.2, params["dl_feedback"] ?? 1.0)))
+        // dl_loss is interpreted as decay time. UI range 0.8..0.9999 maps
+        // exponentially to 0.1..10 seconds: decay = 0.1 * 100^position.
+        // This gives a smooth perceptual spread across the whole knob.
+        let lossRaw  = max(0.8, min(0.9999, params["dl_loss"]      ?? 0.93))
+        let position = (lossRaw - 0.8) / 0.1999
+        let decay    = 0.1 * pow(100.0, position)
+        let impedance = Float(max(0.01, params["dl_impedance"] ?? 2.0))
+        // The waveguide uses LOSS as its only decay control. Internal feedback
+        // is hardcoded to 1.0 so each line's lineGains gives exact RT60.
+        // Soft sat in the write-back still prevents single-sample blowup if
+        // the loop gets hot from impedance asymmetry or transients.
+        let feedback: Float = 1.0
         let drive    = Float(max(0.1, params["dl_drive"]     ?? 1.0))
         let mix      = Float(max(0, min(1, params["dl_mix"]       ?? 0.5)))
         let sr       = Double(sampleRate)
@@ -101,12 +102,7 @@ class WaveguideDelay: DelayEffect {
             }
             // Clear lines when tuning changes to avoid pitch artifacts
             for i in 0..<4 { lines[i].clear() }
-            hfDampState = [0, 0, 0, 0]
         }
-
-        // High-frequency damping coefficient (one-pole LP at ~6 kHz)
-        // Independent of decay so brightness stays consistent across freqs.
-        let hfDampCoeff: Float = 1 - exp(-2 * Float.pi * 6000 / sampleRateF)
 
         // Reflection coefficient from junction impedance
         let r = (impedance - 1.0) / (impedance + 1.0)
@@ -137,25 +133,23 @@ class WaveguideDelay: DelayEffect {
             let scat1 = out[1] - r * j2Sum
             let scat2 = out[2] - r * j2Sum
 
-            // Loss filter (one-pole LP) at terminations, plus input injection
-            // Lines 0 and 3 receive the input; all lines feed back through scattering
+            // Inject input into all 4 lines so every line carries energy.
+            // L hits lines 0+1, R hits lines 2+3 -- this maintains stereo
+            // character but ensures lines 1/2 aren't dead at impedance=1.
+            let monoIn = (inputL + inputR) * 0.5
             let feed0 = scat0 + inputL
-            let feed1 = scat1
-            let feed2 = scat2
+            let feed1 = scat1 + monoIn * 0.7
+            let feed2 = scat2 + monoIn * 0.7
             let feed3 = scat3 + inputR
 
-            // Per-line scalar attenuation (RT60-tuned per line) + one-pole HF
-            // damping at 6 kHz. The scalar gain gives consistent decay times
-            // across the full pitch range; the HF damp adds natural brightness
-            // rolloff so the network doesn't sound like a pure metallic ring.
-            hfDampState[0] += hfDampCoeff * (feed0 - hfDampState[0])
-            hfDampState[1] += hfDampCoeff * (feed1 - hfDampState[1])
-            hfDampState[2] += hfDampCoeff * (feed2 - hfDampState[2])
-            hfDampState[3] += hfDampCoeff * (feed3 - hfDampState[3])
-            let lp0 = hfDampState[0] * lineGains[0]
-            let lp1 = hfDampState[1] * lineGains[1]
-            let lp2 = hfDampState[2] * lineGains[2]
-            let lp3 = hfDampState[3] * lineGains[3]
+            // Per-line scalar attenuation (RT60-tuned per line). Gives
+            // consistent decay times across the full pitch range. The scalar
+            // gain is computed once when params change, so the per-sample cost
+            // is just one multiply per line.
+            let lp0 = feed0 * lineGains[0]
+            let lp1 = feed1 * lineGains[1]
+            let lp2 = feed2 * lineGains[2]
+            let lp3 = feed3 * lineGains[3]
 
             // Adaptive loss: track peak envelope of the loop and apply extra
             // attenuation only when the loop is genuinely runaway-bound. Target
@@ -175,11 +169,12 @@ class WaveguideDelay: DelayEffect {
             lines[2].write(tanhApprox(lp2 * feedback * adaptiveGain))
             lines[3].write(tanhApprox(lp3 * feedback * adaptiveGain))
 
-            // Mix all line outputs. Use 0.7 instead of 0.25 so the wet signal
-            // is loud enough to hear without cranking MIX. The downstream tanh
-            // safely caps any overshoot.
-            let wetMono = (out[0] + out[1] + out[2] + out[3]) * 0.7
-            let driven = tanhApprox(wetMono * drive)
+            // Mix all 4 line outputs. With all 4 lines now active we use a
+            // smaller per-line scale (0.5) but the total energy is much higher
+            // than before. Drive is purely a character control: the post-tanh
+            // makeup gain (1.4) keeps the level consistent across drive values.
+            let wetMono = (out[0] + out[1] + out[2] + out[3]) * 0.5
+            let driven = tanhApprox(wetMono * drive) * 1.4
 
             // DC blocking highpass on output
             let dcInL = driven
