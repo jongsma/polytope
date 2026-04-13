@@ -57,7 +57,7 @@ struct FXPanel: View {
     @State private var dlImpedance: Double = 2.0
 
     // Tape state
-    @State private var tapeBypass = false
+    @State private var tapeBypass = true
     @State private var tapeDrive: Double = 1.5
     @State private var tapeSatA: Double = 0.5
     @State private var tapeSatK: Double = 1.2
@@ -69,7 +69,7 @@ struct FXPanel: View {
     @State private var tapeSpeed: Double = 1
 
     // Transformer state
-    @State private var xformBypass = false
+    @State private var xformBypass = true
     @State private var xformDrive: Double = 1.8
     @State private var xformSat: Double = 0.4
     @State private var xformHP: Double = 30
@@ -80,7 +80,7 @@ struct FXPanel: View {
     @State private var xformCore: Double = 0
 
     // Valve state
-    @State private var valveBypass = false
+    @State private var valveBypass = true
     @State private var valveDrive: Double = 2.0
     @State private var valveBias: Double = 0.5
     @State private var valveSagAmt: Double = 0.3
@@ -92,7 +92,7 @@ struct FXPanel: View {
     @State private var valveTube: Double = 0
 
     // Console Bus state
-    @State private var busBypass = false
+    @State private var busBypass = true
     @State private var busSlew: Double = 0.97
     @State private var busChannels: Double = 32
     @State private var busDrive: Double = 1.06

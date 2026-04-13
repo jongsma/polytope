@@ -88,6 +88,14 @@ final class SequencerEngine: @unchecked Sendable {
             ConsoleBusAccumulation(sampleRate: Const.sampleRate),
             BusLimiter()
         ]
+        // Disable analog emulation effects by default; the user can enable
+        // them via the FX panel master section.
+        for effect in masterBusChain.effects {
+            if effect is TapeMachine || effect is TransformerSaturation
+                || effect is ValveAmplifier || effect is ConsoleBusAccumulation {
+                effect.bypass = true
+            }
+        }
 
         let maxFrames = 1024
         for t in 0..<trackBufL.count {
