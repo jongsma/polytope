@@ -24,6 +24,9 @@ class WaveguideDelay: DelayEffect {
     // One-pole LP state per line (loss filter at terminations)
     private var lpPrev: [Float] = [0, 0, 0, 0]
 
+    // Adaptive loss: peak envelope of the feedback loop
+    private var loopEnv: Float = 0
+
     // DC-blocking highpass state per output channel
     private var dcPrevIn: (Float, Float) = (0, 0)
     private var dcPrevOut: (Float, Float) = (0, 0)
@@ -49,6 +52,7 @@ class WaveguideDelay: DelayEffect {
     func reset() {
         for i in 0..<4 { lines[i].clear() }
         lpPrev = [0, 0, 0, 0]
+        loopEnv = 0
         dcPrevIn = (0, 0)
         dcPrevOut = (0, 0)
         cachedPreset = -1
@@ -123,11 +127,23 @@ class WaveguideDelay: DelayEffect {
             lpPrev[2] = feed2
             lpPrev[3] = feed3
 
-            // Write filtered+scattered signal back into each delay line, scaled by feedback
-            lines[0].write(lp0 * feedback)
-            lines[1].write(lp1 * feedback)
-            lines[2].write(lp2 * feedback)
-            lines[3].write(lp3 * feedback)
+            // Adaptive loss: track peak envelope of the loop and apply extra
+            // attenuation when it exceeds the target level. Fast attack, slow
+            // release so transients don't clamp everything but sustained
+            // build-up gets reined in.
+            let peakAbs = max(max(abs(lp0), abs(lp1)), max(abs(lp2), abs(lp3)))
+            let envCoeff: Float = peakAbs > loopEnv ? 0.05 : 0.0005
+            loopEnv += (peakAbs - loopEnv) * envCoeff
+            let targetLevel: Float = 0.7
+            let excess = max(0, loopEnv - targetLevel) / (1.0 - targetLevel)
+            let adaptiveGain: Float = 1.0 - min(excess, 1.0) * 0.5
+
+            // Write back through soft saturation + feedback scale + adaptive loss.
+            // tanhApprox keeps any single sample bounded even when feedback > 1.0.
+            lines[0].write(tanhApprox(lp0 * feedback * adaptiveGain))
+            lines[1].write(tanhApprox(lp1 * feedback * adaptiveGain))
+            lines[2].write(tanhApprox(lp2 * feedback * adaptiveGain))
+            lines[3].write(tanhApprox(lp3 * feedback * adaptiveGain))
 
             // Mix all line outputs — average and apply drive (tanh)
             let wetMono = (out[0] + out[1] + out[2] + out[3]) * 0.25
