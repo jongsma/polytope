@@ -215,6 +215,239 @@ struct MasterBusTests {
         let hasNaN = left.contains { $0.isNaN || $0.isInfinite }
         #expect(!hasNaN, "Limiter should not produce NaN/Inf")
     }
+    @Test("TapeMachine produces output at defaults")
+    func tapeMachineDefaults() {
+        let tape = TapeMachine(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "tape_drive": 1.5, "tape_sat_a": 0.5, "tape_sat_k": 1.2,
+            "tape_head_bump": 3.0, "tape_wow": 0.003, "tape_flutter": 0.001,
+            "tape_noise": 0.004, "tape_mix": 0.85, "tape_speed": 1
+        ]
+        tape.process(left: &left, right: &right, frameCount: 4096,
+                     sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01, "Output should be non-silent")
+        #expect(peak < 10, "Output should be bounded")
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
+
+    @Test("TapeMachine bypass is passthrough")
+    func tapeMachineBypass() {
+        let tape = TapeMachine(sampleRate: 44100)
+        tape.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        let origR = right
+        tape.process(left: &left, right: &right, frameCount: 4,
+                     sampleRate: 44100, params: [:])
+        for i in 0..<4 {
+            #expect(left[i] == origL[i])
+            #expect(right[i] == origR[i])
+        }
+    }
+
+    @Test("TapeMachine mix=0 is dry signal")
+    func tapeMachineDryMix() {
+        let tape = TapeMachine(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 1024)
+        var right: [Float] = Array(repeating: 0.5, count: 1024)
+        let params: [String: Double] = [
+            "tape_drive": 1.5, "tape_sat_a": 0.5, "tape_sat_k": 1.2,
+            "tape_head_bump": 3.0, "tape_wow": 0.003, "tape_flutter": 0.001,
+            "tape_noise": 0.0, "tape_mix": 0.0, "tape_speed": 1
+        ]
+        tape.process(left: &left, right: &right, frameCount: 1024,
+                     sampleRate: 44100, params: params)
+        for i in 0..<1024 {
+            #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
+        }
+    }
+
+    @Test("TapeMachine no NaN at extreme settings")
+    func tapeMachineNoNaN() {
+        let tape = TapeMachine(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "tape_drive": 4.0, "tape_sat_a": 0.1, "tape_sat_k": 5.0,
+            "tape_head_bump": 8.0, "tape_wow": 0.02, "tape_flutter": 0.01,
+            "tape_noise": 0.05, "tape_mix": 1.0, "tape_speed": 2
+        ]
+        tape.process(left: &left, right: &right, frameCount: left.count,
+                     sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
+    }
+
+    @Test("TransformerSaturation produces output")
+    func transformerDefaults() {
+        let xform = TransformerSaturation(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "xform_drive": 1.8, "xform_sat": 0.4, "xform_hp": 30,
+            "xform_resonance": 0.05, "xform_harmonic": 0.3,
+            "xform_flux_leak": 0.001, "xform_mix": 0.7, "xform_core": 0
+        ]
+        xform.process(left: &left, right: &right, frameCount: 4096,
+                      sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("TransformerSaturation bypass is passthrough")
+    func transformerBypass() {
+        let xform = TransformerSaturation(sampleRate: 44100)
+        xform.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        xform.process(left: &left, right: &right, frameCount: 4,
+                      sampleRate: 44100, params: [:])
+        for i in 0..<4 { #expect(left[i] == origL[i]) }
+    }
+
+    @Test("TransformerSaturation no NaN at extreme settings")
+    func transformerNoNaN() {
+        let xform = TransformerSaturation(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "xform_drive": 4.0, "xform_sat": 1.0, "xform_hp": 120,
+            "xform_resonance": 0.3, "xform_harmonic": 1.0,
+            "xform_flux_leak": 0.05, "xform_mix": 1.0, "xform_core": 3
+        ]
+        xform.process(left: &left, right: &right, frameCount: left.count,
+                      sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("ValveAmplifier produces output")
+    func valveDefaults() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "valve_drive": 2.0, "valve_bias": 0.5, "valve_sag_amt": 0.3,
+            "valve_sag_atk": 10, "valve_sag_rel": 250, "valve_even": 0,
+            "valve_out_gain": 0.7, "valve_mix": 0.6, "valve_tube": 0
+        ]
+        valve.process(left: &left, right: &right, frameCount: 4096,
+                      sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("ValveAmplifier bypass is passthrough")
+    func valveBypass() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        valve.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        valve.process(left: &left, right: &right, frameCount: 4,
+                      sampleRate: 44100, params: [:])
+        for i in 0..<4 { #expect(left[i] == origL[i]) }
+    }
+
+    @Test("ValveAmplifier plate sag reduces sustained gain")
+    func valveSagReduces() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        var left = [Float](repeating: 0.9, count: 8192)
+        var right = left
+        let params: [String: Double] = [
+            "valve_drive": 2.0, "valve_bias": 0.5, "valve_sag_amt": 1.0,
+            "valve_sag_atk": 10, "valve_sag_rel": 250, "valve_even": 0,
+            "valve_out_gain": 1.0, "valve_mix": 1.0, "valve_tube": 0
+        ]
+        valve.process(left: &left, right: &right, frameCount: 8192,
+                      sampleRate: 44100, params: params)
+        let head = left[100..<200].map { abs($0) }.max() ?? 0
+        let tail = left[7000..<7100].map { abs($0) }.max() ?? 0
+        #expect(tail < head * 1.1, "Sag should prevent tail from being louder than head")
+    }
+
+    @Test("ValveAmplifier no NaN at extreme settings")
+    func valveNoNaN() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "valve_drive": 6.0, "valve_bias": 0.3, "valve_sag_amt": 1.0,
+            "valve_sag_atk": 1, "valve_sag_rel": 50, "valve_even": 1.0,
+            "valve_out_gain": 2.0, "valve_mix": 1.0, "valve_tube": 4
+        ]
+        valve.process(left: &left, right: &right, frameCount: left.count,
+                      sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("ConsoleBus produces output")
+    func consoleBusDefaults() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "bus_slew": 0.97, "bus_channels": 32, "bus_drive": 1.06,
+            "bus_asym": 0.08, "bus_density": 0.005,
+            "bus_air_freq": 14000, "bus_air_gain": 1.5, "bus_mix": 1.0
+        ]
+        bus.process(left: &left, right: &right, frameCount: 4096,
+                    sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("ConsoleBus bypass is passthrough")
+    func consoleBusBypass() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        bus.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        bus.process(left: &left, right: &right, frameCount: 4,
+                    sampleRate: 44100, params: [:])
+        for i in 0..<4 { #expect(left[i] == origL[i]) }
+    }
+
+    @Test("ConsoleBus slew limiter caps sample deltas")
+    func consoleBusSlew() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        var left: [Float] = [0, 0, 0, 1, 1, 1, -1, -1]
+        var right = left
+        let params: [String: Double] = [
+            "bus_slew": 0.5, "bus_channels": 32, "bus_drive": 1.0,
+            "bus_asym": 0.0, "bus_density": 0.0,
+            "bus_air_freq": 14000, "bus_air_gain": 0.0, "bus_mix": 1.0
+        ]
+        bus.process(left: &left, right: &right, frameCount: 8,
+                    sampleRate: 44100, params: params)
+        var maxDelta: Float = 0
+        for i in 1..<8 {
+            maxDelta = max(maxDelta, abs(left[i] - left[i-1]))
+        }
+        #expect(maxDelta < 1.0, "Slew limiter should bound sample deltas")
+    }
+
+    @Test("ConsoleBus no NaN at extreme settings")
+    func consoleBusNoNaN() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "bus_slew": 0.85, "bus_channels": 64, "bus_drive": 1.3,
+            "bus_asym": 0.3, "bus_density": 0.02,
+            "bus_air_freq": 20000, "bus_air_gain": 6, "bus_mix": 1.0
+        ]
+        bus.process(left: &left, right: &right, frameCount: left.count,
+                    sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
 }
 
 class TestGainEffect: MasterBusEffect {

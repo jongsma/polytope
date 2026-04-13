@@ -1,0 +1,110 @@
+import Foundation
+import Accelerate
+
+class ValveAmplifier: MasterBusEffect {
+    let name = "Valve"
+    var bypass = false
+
+    let defaultParams: [String: Double] = [
+        "valve_drive": 2.0, "valve_bias": 0.5, "valve_sag_amt": 0.3,
+        "valve_sag_atk": 10, "valve_sag_rel": 250, "valve_even": 0.0,
+        "valve_out_gain": 0.7, "valve_mix": 0.6, "valve_tube": 0
+    ]
+
+    // Sag envelope state per channel
+    private var envL: Float = 0
+    private var envR: Float = 0
+    private var sagL: Float = 0
+    private var sagR: Float = 0
+
+    // Input/output highpass
+    private var inHPL: BiquadFilter
+    private var inHPR: BiquadFilter
+    private var outHPL: BiquadFilter
+    private var outHPR: BiquadFilter
+
+    // Tube mu presets: 12AX7, 12AU7, EF86, 6SL7, Custom
+    private static let tubeMus: [Float] = [100, 20, 200, 70, 100]
+
+    init(sampleRate: Int) {
+        let sr = Float(sampleRate)
+        inHPL = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
+        inHPR = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
+        outHPL = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
+        outHPR = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
+    }
+
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        if bypass { return }
+
+        let drive = Float(max(0.5, min(6.0, params["valve_drive"] ?? 2.0)))
+        let bias = Float(max(0.3, min(0.8, params["valve_bias"] ?? 0.5)))
+        let sagAmt = Float(max(0.0, min(1.0, params["valve_sag_amt"] ?? 0.3)))
+        let sagAtkMs = Float(max(1.0, min(50.0, params["valve_sag_atk"] ?? 10)))
+        let sagRelMs = Float(max(50.0, min(1000.0, params["valve_sag_rel"] ?? 250)))
+        let even = Float(max(0.0, min(1.0, params["valve_even"] ?? 0.0)))
+        let outGain = Float(max(0.1, min(2.0, params["valve_out_gain"] ?? 0.7)))
+        let mix = Float(max(0.0, min(1.0, params["valve_mix"] ?? 0.6)))
+        let tubeIdx = max(0, min(4, Int(params["valve_tube"] ?? 0)))
+        let mu = Self.tubeMus[tubeIdx]
+
+        let sr = Float(sampleRate)
+        let envAtk = envCoeff(timeMs: 0.5, sampleRate: sr)
+        let sagAtk = envCoeff(timeMs: sagAtkMs, sampleRate: sr)
+        let sagRel = envCoeff(timeMs: sagRelMs, sampleRate: sr)
+
+        for i in 0..<frameCount {
+            let dryL = left[i]
+            let dryR = right[i]
+
+            // Input HP
+            let hpL = inHPL.processSample(dryL)
+            let hpR = inHPR.processSample(dryR)
+
+            // Triode curve
+            let triL = triodeCurve(hpL, mu: mu, drive: drive, bias: bias)
+            let triR = triodeCurve(hpR, mu: mu, drive: drive, bias: bias)
+
+            // Plate sag envelope
+            envL += (abs(triL) - envL) * envAtk
+            envR += (abs(triR) - envR) * envAtk
+            let sagCoL: Float = envL > sagL ? sagAtk : sagRel
+            let sagCoR: Float = envR > sagR ? sagAtk : sagRel
+            sagL += (envL - sagL) * sagCoL
+            sagR += (envR - sagR) * sagCoR
+            let sagGainL = 1.0 / (1.0 + sagAmt * sagL)
+            let sagGainR = 1.0 / (1.0 + sagAmt * sagR)
+
+            var outL = triL * sagGainL * outGain
+            var outR = triR * sagGainR * outGain
+
+            // Output HP
+            outL = outHPL.processSample(outL)
+            outR = outHPR.processSample(outR)
+
+            // Even harmonic trim (mild)
+            if even > 0.01 {
+                outL = outL + even * 0.1 * (outL * outL) * (outL >= 0 ? 1 : -1)
+                outR = outR + even * 0.1 * (outR * outR) * (outR >= 0 ? 1 : -1)
+            }
+
+            // Safety clip
+            let cL = tanh(outL)
+            let cR = tanh(outR)
+
+            left[i] = dryL * (1 - mix) + cL * mix
+            right[i] = dryR * (1 - mix) + cR * mix
+        }
+    }
+
+    /// Child-Langmuir 3/2 power law triode, push-pull approximation.
+    /// pow(x, 1.5) is approximated as x * sqrt(x) for x >= 0.
+    private func triodeCurve(_ x: Float, mu: Float, drive: Float, bias: Float) -> Float {
+        let vgk = x * drive
+        let pos = max(vgk + bias / mu, 0)
+        let neg = max(-vgk + bias / mu, 0)
+        return pos * sqrt(pos) - neg * sqrt(neg)
+    }
+}

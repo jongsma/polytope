@@ -56,6 +56,37 @@ struct BiquadFilter {
         return f
     }
 
+    static func peak(freq: Float, gain_dB: Float, q: Float, sampleRate: Float) -> BiquadFilter {
+        var f = BiquadFilter()
+        let A  = pow(10, gain_dB / 40)
+        let w0 = 2 * Float.pi * min(freq, sampleRate * Const.nyquistSafety) / sampleRate
+        let alpha = sin(w0) / (2 * q)
+        let cosw0 = cos(w0)
+        let a0 = 1 + alpha / A
+        f.b0 =  (1 + alpha * A) / a0
+        f.b1 =  (-2 * cosw0)    / a0
+        f.b2 =  (1 - alpha * A) / a0
+        f.a1 =  (-2 * cosw0)    / a0
+        f.a2 =  (1 - alpha / A) / a0
+        return f
+    }
+
+    static func highShelf(freq: Float, gain_dB: Float, q: Float = 0.707, sampleRate: Float) -> BiquadFilter {
+        var f = BiquadFilter()
+        let A     = pow(10, gain_dB / 40)
+        let w0    = 2 * Float.pi * min(freq, sampleRate * Const.nyquistSafety) / sampleRate
+        let alpha = sin(w0) / (2 * q)
+        let cosw0 = cos(w0)
+        let sqA   = sqrt(A)
+        let a0    = (A + 1) - (A - 1) * cosw0 + 2 * sqA * alpha
+        f.b0 =  A * ((A + 1) + (A - 1) * cosw0 + 2 * sqA * alpha) / a0
+        f.b1 = -2 * A * ((A - 1) + (A + 1) * cosw0)                / a0
+        f.b2 =  A * ((A + 1) + (A - 1) * cosw0 - 2 * sqA * alpha)  / a0
+        f.a1 =  2 * ((A - 1) - (A + 1) * cosw0)                    / a0
+        f.a2 =  ((A + 1) - (A - 1) * cosw0 - 2 * sqA * alpha)      / a0
+        return f
+    }
+
     mutating func process(_ input: [Float]) -> [Float] {
         var output = [Float](repeating: 0, count: input.count)
         process(input, into: &output, count: input.count)

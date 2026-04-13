@@ -1,0 +1,161 @@
+import Foundation
+import Accelerate
+
+class TapeMachine: MasterBusEffect {
+    let name = "Tape"
+    var bypass = false
+
+    let defaultParams: [String: Double] = [
+        "tape_drive": 1.5, "tape_sat_a": 0.5, "tape_sat_k": 1.2,
+        "tape_head_bump": 3.0, "tape_wow": 0.003, "tape_flutter": 0.001,
+        "tape_noise": 0.004, "tape_mix": 0.85, "tape_speed": 1
+    ]
+
+    // Hysteresis state
+    private var magL: Float = 0
+    private var magR: Float = 0
+    private var hPrevL: Float = 0
+    private var hPrevR: Float = 0
+
+    // LFO phases
+    private var wowPhase: Float = 0
+    private var flutterPhase: Float = 0
+
+    // Wow/flutter circular buffers (~500ms)
+    private var bufL: CircularBuffer
+    private var bufR: CircularBuffer
+
+    // Head bump biquads
+    private var headBumpL: BiquadFilter
+    private var headBumpR: BiquadFilter
+    private var cachedBumpGain: Float = -1
+    private var cachedSpeed: Int = -1
+
+    // Input/output highpass
+    private var inHPL: BiquadFilter
+    private var inHPR: BiquadFilter
+    private var outHPL: BiquadFilter
+    private var outHPR: BiquadFilter
+
+    // Pink noise state (3-stage approximation)
+    private var pinkState: [Float] = [0, 0, 0]
+
+    init(sampleRate: Int) {
+        let sr = Float(sampleRate)
+        let maxSamples = Int(sr * 0.5) + 4
+        bufL = CircularBuffer(capacity: maxSamples)
+        bufR = CircularBuffer(capacity: maxSamples)
+        headBumpL = BiquadFilter.peak(freq: 120, gain_dB: 3, q: 1, sampleRate: sr)
+        headBumpR = BiquadFilter.peak(freq: 120, gain_dB: 3, q: 1, sampleRate: sr)
+        inHPL = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
+        inHPR = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
+        outHPL = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
+        outHPR = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
+    }
+
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        if bypass { return }
+
+        let drive = Float(max(0.5, min(4.0, params["tape_drive"] ?? 1.5)))
+        let satA = Float(max(0.1, min(2.0, params["tape_sat_a"] ?? 0.5)))
+        let satK = Float(max(0.1, min(5.0, params["tape_sat_k"] ?? 1.2)))
+        let headBumpDb = Float(max(0.0, min(8.0, params["tape_head_bump"] ?? 3.0)))
+        let wowDepth = Float(max(0.0, min(0.02, params["tape_wow"] ?? 0.003)))
+        let flutterDepth = Float(max(0.0, min(0.01, params["tape_flutter"] ?? 0.001)))
+        let noiseLevel = Float(max(0.0, min(0.05, params["tape_noise"] ?? 0.004)))
+        let mix = Float(max(0.0, min(1.0, params["tape_mix"] ?? 0.85)))
+        let speed = max(0, min(2, Int(params["tape_speed"] ?? 1)))
+
+        let sr = Float(sampleRate)
+
+        let bumpFreqs: [Float] = [60, 120, 240]
+        let wowRates: [Float] = [1.0, 0.6, 0.4]
+        let flutterRates: [Float] = [10, 12, 15]
+        let bumpFreq = bumpFreqs[speed]
+        let wowRate = wowRates[speed]
+        let flutterRate = flutterRates[speed]
+
+        if headBumpDb != cachedBumpGain || speed != cachedSpeed {
+            cachedBumpGain = headBumpDb
+            cachedSpeed = speed
+            headBumpL = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
+            headBumpR = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
+        }
+
+        let wowInc = wowRate / sr
+        let flutterInc = flutterRate / sr
+        let nominalDelay: Float = 256
+
+        for i in 0..<frameCount {
+            let dryL = left[i]
+            let dryR = right[i]
+
+            // Input HP
+            let hp1L = inHPL.processSample(dryL)
+            let hp1R = inHPR.processSample(dryR)
+
+            // Jiles-Atherton hysteresis
+            let hL = hp1L * drive
+            let hR = hp1R * drive
+            let dHL = hL - hPrevL
+            let dHR = hR - hPrevR
+            let manL = langevin(hL, a: satA)
+            let manR = langevin(hR, a: satA)
+            let deltaL: Float = dHL >= 0 ? 1.0 : -1.0
+            let deltaR: Float = dHR >= 0 ? 1.0 : -1.0
+            let denomL = satK * deltaL - 0.02 * (manL - magL)
+            let denomR = satK * deltaR - 0.02 * (manR - magR)
+            let dML: Float = abs(denomL) > 1e-6 ? (manL - magL) / denomL * dHL : 0
+            let dMR: Float = abs(denomR) > 1e-6 ? (manR - magR) / denomR * dHR : 0
+            magL += dML
+            magR += dMR
+            hPrevL = hL
+            hPrevR = hR
+
+            // Head bump
+            let bumpL = headBumpL.processSample(magL)
+            let bumpR = headBumpR.processSample(magR)
+
+            // Write into circular buffer
+            bufL.write(bumpL)
+            bufR.write(bumpR)
+
+            // Wow/flutter modulation
+            wowPhase += wowInc
+            if wowPhase >= 1 { wowPhase -= 1 }
+            flutterPhase += flutterInc
+            if flutterPhase >= 1 { flutterPhase -= 1 }
+            let wowMod = sin(2 * Float.pi * wowPhase) * wowDepth * sr
+            let flutterMod = sin(2 * Float.pi * flutterPhase) * flutterDepth * sr
+            let readOffset = max(1, nominalDelay + wowMod + flutterMod)
+            let modL = bufL.readLinear(offset: readOffset)
+            let modR = bufR.readLinear(offset: readOffset)
+
+            // Pink noise (3-stage approximation)
+            pinkState[0] = 0.99 * pinkState[0] + 0.0555 * Float.random(in: -1...1)
+            pinkState[1] = 0.96 * pinkState[1] + 0.0750 * Float.random(in: -1...1)
+            pinkState[2] = 0.85 * pinkState[2] + 0.1538 * Float.random(in: -1...1)
+            let noise = (pinkState[0] + pinkState[1] + pinkState[2]) * noiseLevel
+
+            // Output HP (DC removal)
+            let wetL = outHPL.processSample(modL + noise)
+            let wetR = outHPR.processSample(modR + noise)
+
+            // Soft clip safety
+            let cL = tanh(wetL)
+            let cR = tanh(wetR)
+
+            left[i] = dryL * (1 - mix) + cL * mix
+            right[i] = dryR * (1 - mix) + cR * mix
+        }
+    }
+
+    /// Langevin function coth(x/a) - a/x. Linear near zero.
+    private func langevin(_ x: Float, a: Float) -> Float {
+        if abs(x) < 1e-5 { return x / (3 * a) }
+        let xa = x / a
+        return 1 / tanh(xa) - a / x
+    }
+}

@@ -64,6 +64,9 @@ struct ContentView: View {
                             onReverbChanged: { index, type, params in
                                 engine.setTrackReverb(index: index, type: type, params: params)
                             },
+                            onAnalogChanged: { params in
+                                engine.setAnalogParams(params)
+                            },
                             masterBusChain: engine.masterBusChain,
                             onClose: { showEditor = false }
                         )

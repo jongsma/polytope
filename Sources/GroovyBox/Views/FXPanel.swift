@@ -9,6 +9,7 @@ struct FXPanel: View {
     let onDynamicsChanged: ([String: Double]) -> Void
     let onDelayChanged: (Int, Int, [String: Double]) -> Void
     let onReverbChanged: (Int, Int, [String: Double]) -> Void
+    let onAnalogChanged: ([String: Double]) -> Void
     let masterBusChain: MasterBusChain
 
     @State private var showMaster = false
@@ -54,6 +55,52 @@ struct FXPanel: View {
     @State private var dlPreset: Double = 1
     @State private var dlLoss: Double = 0.995
     @State private var dlImpedance: Double = 1.0
+
+    // Tape state
+    @State private var tapeBypass = false
+    @State private var tapeDrive: Double = 1.5
+    @State private var tapeSatA: Double = 0.5
+    @State private var tapeSatK: Double = 1.2
+    @State private var tapeHeadBump: Double = 3.0
+    @State private var tapeWow: Double = 0.003
+    @State private var tapeFlutter: Double = 0.001
+    @State private var tapeNoise: Double = 0.004
+    @State private var tapeMix: Double = 0.85
+    @State private var tapeSpeed: Double = 1
+
+    // Transformer state
+    @State private var xformBypass = false
+    @State private var xformDrive: Double = 1.8
+    @State private var xformSat: Double = 0.4
+    @State private var xformHP: Double = 30
+    @State private var xformResonance: Double = 0.05
+    @State private var xformHarmonic: Double = 0.3
+    @State private var xformFluxLeak: Double = 0.001
+    @State private var xformMix: Double = 0.7
+    @State private var xformCore: Double = 0
+
+    // Valve state
+    @State private var valveBypass = false
+    @State private var valveDrive: Double = 2.0
+    @State private var valveBias: Double = 0.5
+    @State private var valveSagAmt: Double = 0.3
+    @State private var valveSagAtk: Double = 10
+    @State private var valveSagRel: Double = 250
+    @State private var valveEven: Double = 0
+    @State private var valveOutGain: Double = 0.7
+    @State private var valveMix: Double = 0.6
+    @State private var valveTube: Double = 0
+
+    // Console Bus state
+    @State private var busBypass = false
+    @State private var busSlew: Double = 0.97
+    @State private var busChannels: Double = 32
+    @State private var busDrive: Double = 1.06
+    @State private var busAsym: Double = 0.08
+    @State private var busDensity: Double = 0.005
+    @State private var busAirFreq: Double = 14000
+    @State private var busAirGain: Double = 1.5
+    @State private var busMix: Double = 1.0
 
     // Reverb state
     @State private var reverbType: Double = 0
@@ -125,6 +172,36 @@ struct FXPanel: View {
                 rvDensity: $rvDensity, rvGrain: $rvGrain, rvPitch: $rvPitch,
                 rvSpread: $rvSpread, rvModes: $rvModes, rvInharm: $rvInharm,
                 pushReverbState: pushReverbState))
+            .modifier(TapeObserver(
+                tapeBypass: $tapeBypass, tapeDrive: $tapeDrive,
+                tapeSatA: $tapeSatA, tapeSatK: $tapeSatK,
+                tapeHeadBump: $tapeHeadBump, tapeWow: $tapeWow,
+                tapeFlutter: $tapeFlutter, tapeNoise: $tapeNoise,
+                tapeMix: $tapeMix, tapeSpeed: $tapeSpeed,
+                pushAnalogState: pushAnalogState))
+            .modifier(XformObserver(
+                xformBypass: $xformBypass, xformDrive: $xformDrive,
+                xformSat: $xformSat, xformHP: $xformHP,
+                xformResonance: $xformResonance, xformHarmonic: $xformHarmonic,
+                xformFluxLeak: $xformFluxLeak, xformMix: $xformMix,
+                xformCore: $xformCore,
+                pushAnalogState: pushAnalogState))
+            .modifier(ValveObserver(
+                valveBypass: $valveBypass, valveDrive: $valveDrive,
+                valveBias: $valveBias,
+                valveSagAmt: $valveSagAmt, valveSagAtk: $valveSagAtk,
+                valveSagRel: $valveSagRel,
+                valveEven: $valveEven, valveOutGain: $valveOutGain,
+                valveMix: $valveMix, valveTube: $valveTube,
+                pushAnalogState: pushAnalogState))
+            .modifier(BusObserver(
+                busBypass: $busBypass,
+                busSlew: $busSlew, busChannels: $busChannels,
+                busDrive: $busDrive, busAsym: $busAsym,
+                busDensity: $busDensity,
+                busAirFreq: $busAirFreq, busAirGain: $busAirGain,
+                busMix: $busMix,
+                pushAnalogState: pushAnalogState))
     }
 
     @ViewBuilder
@@ -208,6 +285,14 @@ struct FXPanel: View {
             if showMaster {
                 Divider().frame(height: 60)
                 DynamicsPanel(chain: masterBusChain, onChanged: onDynamicsChanged)
+                Divider().frame(height: 60)
+                tapeSection
+                Divider().frame(height: 60)
+                xformSection
+                Divider().frame(height: 60)
+                valveSection
+                Divider().frame(height: 60)
+                busSection
             }
         }
     }
@@ -776,6 +861,161 @@ struct FXPanel: View {
         onReverbChanged(trackIndex, rt, params)
     }
 
+    private func pushAnalogState() {
+        let params: [String: Double] = [
+            // Tape
+            "tape_drive": tapeDrive, "tape_sat_a": tapeSatA, "tape_sat_k": tapeSatK,
+            "tape_head_bump": tapeHeadBump, "tape_wow": tapeWow,
+            "tape_flutter": tapeFlutter, "tape_noise": tapeNoise,
+            "tape_mix": tapeMix, "tape_speed": tapeSpeed,
+            "tape_bypass": tapeBypass ? 1 : 0,
+            // Transformer
+            "xform_drive": xformDrive, "xform_sat": xformSat, "xform_hp": xformHP,
+            "xform_resonance": xformResonance, "xform_harmonic": xformHarmonic,
+            "xform_flux_leak": xformFluxLeak, "xform_mix": xformMix,
+            "xform_core": xformCore,
+            "xform_bypass": xformBypass ? 1 : 0,
+            // Valve
+            "valve_drive": valveDrive, "valve_bias": valveBias,
+            "valve_sag_amt": valveSagAmt, "valve_sag_atk": valveSagAtk,
+            "valve_sag_rel": valveSagRel, "valve_even": valveEven,
+            "valve_out_gain": valveOutGain, "valve_mix": valveMix,
+            "valve_tube": valveTube,
+            "valve_bypass": valveBypass ? 1 : 0,
+            // Console Bus
+            "bus_slew": busSlew, "bus_channels": busChannels,
+            "bus_drive": busDrive, "bus_asym": busAsym,
+            "bus_density": busDensity,
+            "bus_air_freq": busAirFreq, "bus_air_gain": busAirGain,
+            "bus_mix": busMix,
+            "bus_bypass": busBypass ? 1 : 0
+        ]
+        onAnalogChanged(params)
+    }
+
+    @ViewBuilder
+    private var tapeSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                tapeBypass.toggle()
+                pushAnalogState()
+            } label: {
+                Text(tapeBypass ? "TAPE OFF" : "TAPE")
+                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .foregroundStyle(tapeBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill(tapeBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 12) {
+                KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: GroovyTheme.accent)
+                KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: GroovyTheme.accent)
+                KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: GroovyTheme.accent)
+                KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: GroovyTheme.accent)
+                KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: GroovyTheme.accent)
+                KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: GroovyTheme.accent)
+                KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: GroovyTheme.accent)
+                KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: GroovyTheme.accent)
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var xformSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                xformBypass.toggle()
+                pushAnalogState()
+            } label: {
+                Text(xformBypass ? "XFORM OFF" : "XFORM")
+                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .foregroundStyle(xformBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill(xformBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 12) {
+                KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: GroovyTheme.accent)
+                KnobView(label: "SAT", value: $xformSat, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "HP", value: $xformHP, range: 10...120, color: GroovyTheme.accent)
+                KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: GroovyTheme.accent)
+                KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: GroovyTheme.accent)
+                KnobView(label: "MIX", value: $xformMix, range: 0...1, color: GroovyTheme.accent)
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var valveSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                valveBypass.toggle()
+                pushAnalogState()
+            } label: {
+                Text(valveBypass ? "VALVE OFF" : "VALVE")
+                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .foregroundStyle(valveBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill(valveBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 12) {
+                KnobView(label: "DRIVE", value: $valveDrive, range: 0.5...6, color: GroovyTheme.accent)
+                KnobView(label: "BIAS", value: $valveBias, range: 0.3...0.8, color: GroovyTheme.accent)
+                KnobView(label: "SAG", value: $valveSagAmt, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "SAG ATK", value: $valveSagAtk, range: 1...50, color: GroovyTheme.accent)
+                KnobView(label: "SAG REL", value: $valveSagRel, range: 50...1000, color: GroovyTheme.accent)
+                KnobView(label: "EVEN", value: $valveEven, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "OUT", value: $valveOutGain, range: 0.1...2, color: GroovyTheme.accent)
+                KnobView(label: "MIX", value: $valveMix, range: 0...1, color: GroovyTheme.accent)
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var busSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                busBypass.toggle()
+                pushAnalogState()
+            } label: {
+                Text(busBypass ? "BUS OFF" : "BUS")
+                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .foregroundStyle(busBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill(busBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 12) {
+                KnobView(label: "SLEW", value: $busSlew, range: 0.85...1, color: GroovyTheme.accent)
+                KnobView(label: "CH", value: $busChannels, range: 8...64, color: GroovyTheme.accent)
+                KnobView(label: "DRIVE", value: $busDrive, range: 1...1.3, color: GroovyTheme.accent)
+                KnobView(label: "ASYM", value: $busAsym, range: 0...0.3, color: GroovyTheme.accent)
+                KnobView(label: "DENS", value: $busDensity, range: 0...0.02, color: GroovyTheme.accent)
+                KnobView(label: "AIR FQ", value: $busAirFreq, range: 8000...20000, color: GroovyTheme.accent)
+                KnobView(label: "AIR DB", value: $busAirGain, range: -3...6, color: GroovyTheme.accent)
+                KnobView(label: "MIX", value: $busMix, range: 0...1, color: GroovyTheme.accent)
+            }
+        }
+        .fixedSize()
+    }
+
     private func pushState() {
         var state = FXState()
         state.filterOn = filterOn
@@ -938,5 +1178,115 @@ private struct ReverbObserverB: ViewModifier {
             .onChange(of: rvSpread) { pushReverbState() }
             .onChange(of: rvModes) { pushReverbState() }
             .onChange(of: rvInharm) { pushReverbState() }
+    }
+}
+
+// MARK: - Analog onChange helpers
+
+private struct TapeObserver: ViewModifier {
+    @Binding var tapeBypass: Bool
+    @Binding var tapeDrive: Double
+    @Binding var tapeSatA: Double
+    @Binding var tapeSatK: Double
+    @Binding var tapeHeadBump: Double
+    @Binding var tapeWow: Double
+    @Binding var tapeFlutter: Double
+    @Binding var tapeNoise: Double
+    @Binding var tapeMix: Double
+    @Binding var tapeSpeed: Double
+    let pushAnalogState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: tapeBypass) { pushAnalogState() }
+            .onChange(of: tapeDrive) { pushAnalogState() }
+            .onChange(of: tapeSatA) { pushAnalogState() }
+            .onChange(of: tapeSatK) { pushAnalogState() }
+            .onChange(of: tapeHeadBump) { pushAnalogState() }
+            .onChange(of: tapeWow) { pushAnalogState() }
+            .onChange(of: tapeFlutter) { pushAnalogState() }
+            .onChange(of: tapeNoise) { pushAnalogState() }
+            .onChange(of: tapeMix) { pushAnalogState() }
+            .onChange(of: tapeSpeed) { pushAnalogState() }
+    }
+}
+
+private struct XformObserver: ViewModifier {
+    @Binding var xformBypass: Bool
+    @Binding var xformDrive: Double
+    @Binding var xformSat: Double
+    @Binding var xformHP: Double
+    @Binding var xformResonance: Double
+    @Binding var xformHarmonic: Double
+    @Binding var xformFluxLeak: Double
+    @Binding var xformMix: Double
+    @Binding var xformCore: Double
+    let pushAnalogState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: xformBypass) { pushAnalogState() }
+            .onChange(of: xformDrive) { pushAnalogState() }
+            .onChange(of: xformSat) { pushAnalogState() }
+            .onChange(of: xformHP) { pushAnalogState() }
+            .onChange(of: xformResonance) { pushAnalogState() }
+            .onChange(of: xformHarmonic) { pushAnalogState() }
+            .onChange(of: xformFluxLeak) { pushAnalogState() }
+            .onChange(of: xformMix) { pushAnalogState() }
+            .onChange(of: xformCore) { pushAnalogState() }
+    }
+}
+
+private struct ValveObserver: ViewModifier {
+    @Binding var valveBypass: Bool
+    @Binding var valveDrive: Double
+    @Binding var valveBias: Double
+    @Binding var valveSagAmt: Double
+    @Binding var valveSagAtk: Double
+    @Binding var valveSagRel: Double
+    @Binding var valveEven: Double
+    @Binding var valveOutGain: Double
+    @Binding var valveMix: Double
+    @Binding var valveTube: Double
+    let pushAnalogState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: valveBypass) { pushAnalogState() }
+            .onChange(of: valveDrive) { pushAnalogState() }
+            .onChange(of: valveBias) { pushAnalogState() }
+            .onChange(of: valveSagAmt) { pushAnalogState() }
+            .onChange(of: valveSagAtk) { pushAnalogState() }
+            .onChange(of: valveSagRel) { pushAnalogState() }
+            .onChange(of: valveEven) { pushAnalogState() }
+            .onChange(of: valveOutGain) { pushAnalogState() }
+            .onChange(of: valveMix) { pushAnalogState() }
+            .onChange(of: valveTube) { pushAnalogState() }
+    }
+}
+
+private struct BusObserver: ViewModifier {
+    @Binding var busBypass: Bool
+    @Binding var busSlew: Double
+    @Binding var busChannels: Double
+    @Binding var busDrive: Double
+    @Binding var busAsym: Double
+    @Binding var busDensity: Double
+    @Binding var busAirFreq: Double
+    @Binding var busAirGain: Double
+    @Binding var busMix: Double
+    let pushAnalogState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: busBypass) { pushAnalogState() }
+            .onChange(of: busSlew) { pushAnalogState() }
+            .onChange(of: busChannels) { pushAnalogState() }
+            .onChange(of: busDrive) { pushAnalogState() }
+            .onChange(of: busAsym) { pushAnalogState() }
+            .onChange(of: busDensity) { pushAnalogState() }
+            .onChange(of: busAirFreq) { pushAnalogState() }
+            .onChange(of: busAirGain) { pushAnalogState() }
+            .onChange(of: busMix) { pushAnalogState() }
     }
 }
