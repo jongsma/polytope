@@ -80,7 +80,14 @@ final class SequencerEngine: @unchecked Sendable {
         position.sampleInStep = position.stepSamples // force immediate step boundary
         voicePool = VoicePool()
         _needsSwap = false
-        masterBusChain.effects = [BusCompressor(), BusLimiter()]
+        masterBusChain.effects = [
+            BusCompressor(),
+            TapeMachine(sampleRate: Const.sampleRate),
+            TransformerSaturation(sampleRate: Const.sampleRate),
+            ValveAmplifier(sampleRate: Const.sampleRate),
+            ConsoleBusAccumulation(sampleRate: Const.sampleRate),
+            BusLimiter()
+        ]
 
         let maxFrames = 1024
         for t in 0..<trackBufL.count {
@@ -275,6 +282,25 @@ final class SequencerEngine: @unchecked Sendable {
         let bypassed = (params["comp_bypass"] ?? 0) > 0.5
         for effect in masterBusChain.effects {
             effect.bypass = bypassed
+        }
+    }
+
+    func setAnalogParams(_ params: [String: Double]) {
+        // Merge analog params into the shared chain dict
+        for (key, value) in params {
+            masterBusChain.params[key] = value
+        }
+        // Update bypass flags on the 4 analog effects
+        for effect in masterBusChain.effects {
+            if effect is TapeMachine {
+                effect.bypass = (params["tape_bypass"] ?? 0) > 0.5
+            } else if effect is TransformerSaturation {
+                effect.bypass = (params["xform_bypass"] ?? 0) > 0.5
+            } else if effect is ValveAmplifier {
+                effect.bypass = (params["valve_bypass"] ?? 0) > 0.5
+            } else if effect is ConsoleBusAccumulation {
+                effect.bypass = (params["bus_bypass"] ?? 0) > 0.5
+            }
         }
     }
 
