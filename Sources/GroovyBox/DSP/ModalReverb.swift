@@ -21,7 +21,6 @@ class ModalReverb: ReverbEffect {
 
     private var filtersL: [BiquadFilter] = []
     private var filtersR: [BiquadFilter] = []
-    private var filterGains: [Float] = []   // per-mode gain normalization
     private var outHPL: Float = 0
     private var outHPR: Float = 0
     private var cachedPreset: Int = -1
@@ -34,7 +33,6 @@ class ModalReverb: ReverbEffect {
     func reset() {
         filtersL.removeAll()
         filtersR.removeAll()
-        filterGains.removeAll()
         outHPL = 0; outHPR = 0
         cachedPreset = -1
         cachedTone = -1
@@ -63,7 +61,6 @@ class ModalReverb: ReverbEffect {
             cachedDecay = decayS
             filtersL.removeAll()
             filtersR.removeAll()
-            filterGains.removeAll()
             let ratios = ModalReverb.modeSets[preset]
             for (idx, ratio) in ratios.enumerated() {
                 // Apply inharmonicity: push higher modes upward
@@ -77,15 +74,11 @@ class ModalReverb: ReverbEffect {
                 let bw = freq / q
                 let fL = BiquadFilter.bandpass(center: freq, bandwidth: bw, sampleRate: sr)
                 let fR = BiquadFilter.bandpass(center: freq, bandwidth: bw, sampleRate: sr)
-                // Normalize: peak gain of constant-skirt bandpass = 1.
-                // The b0 coefficient is alpha/a0; we compensate so each mode
-                // contributes ~0.5 at its peak frequency.
-                let w0 = 2 * Float.pi * freq / sr
-                let alpha = sin(w0) / (2 * q)
-                let normGain = min(1.0 / max(alpha, 1e-10) * 0.5, 5000.0)
+                // The biquad bandpass uses constant 0 dB peak gain form, so
+                // the peak response at the resonant frequency is ~1.0. No
+                // per-mode normalization needed.
                 filtersL.append(fL)
                 filtersR.append(fR)
-                filterGains.append(normGain)
             }
         }
 
@@ -99,25 +92,28 @@ class ModalReverb: ReverbEffect {
             let drivenL = tanh(dryL * drive) / drive
             let drivenR = tanh(dryR * drive) / drive
 
-            // Sum of all biquad bandpass outputs (each normalized to unity peak gain)
+            // Sum of all biquad bandpass outputs. Each mode peaks at ~1.0 at
+            // its resonant frequency in steady state, but the impulse response
+            // peak is much smaller (~alpha = sin(w0)/(2Q)). For percussive
+            // input we need a substantial makeup gain to make the modes
+            // audible; the soft clip at the end catches sustained content.
             var wetL: Float = 0
             var wetR: Float = 0
             for k in 0..<filtersL.count {
-                let g = filterGains[k]
-                wetL += filtersL[k].processSample(drivenL) * g
-                wetR += filtersR[k].processSample(drivenR) * g
+                wetL += filtersL[k].processSample(drivenL)
+                wetR += filtersR[k].processSample(drivenR)
             }
-            let modeCount = Float(max(1, filtersL.count))
-            wetL = wetL / modeCount * dampScale
-            wetR = wetR / modeCount * dampScale
+            wetL = wetL * 30.0 * dampScale
+            wetR = wetR * 30.0 * dampScale
 
             // DC removal (stored state, not fed back)
             outHPL = 0.995 * (outHPL + wetL - dryL)
             outHPR = 0.995 * (outHPR + wetR - dryR)
 
-            // Soft clip to prevent runaway at extreme settings
-            wetL = max(-2.0, min(2.0, wetL))
-            wetR = max(-2.0, min(2.0, wetR))
+            // Tanh soft clip catches the rare sustained-tone-at-resonance
+            // case where the makeup gain pushes per-mode output above unity.
+            wetL = tanh(wetL * 0.5) * 2.0
+            wetR = tanh(wetR * 0.5) * 2.0
             left[i] = dryL * (1 - mix) + wetL * mix
             right[i] = dryR * (1 - mix) + wetR * mix
         }
