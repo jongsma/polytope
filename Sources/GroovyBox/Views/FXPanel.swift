@@ -9,6 +9,7 @@ struct FXPanel: View {
     let onDynamicsChanged: ([String: Double]) -> Void
     let onDelayChanged: (Int, Int, [String: Double]) -> Void
     let onReverbChanged: (Int, Int, [String: Double]) -> Void
+    let onAnalogChanged: ([String: Double]) -> Void
     let masterBusChain: MasterBusChain
 
     @State private var showMaster = false
@@ -54,6 +55,29 @@ struct FXPanel: View {
     @State private var dlPreset: Double = 1
     @State private var dlLoss: Double = 0.995
     @State private var dlImpedance: Double = 1.0
+
+    // Tape state
+    @State private var tapeBypass = false
+    @State private var tapeDrive: Double = 1.5
+    @State private var tapeSatA: Double = 0.5
+    @State private var tapeSatK: Double = 1.2
+    @State private var tapeHeadBump: Double = 3.0
+    @State private var tapeWow: Double = 0.003
+    @State private var tapeFlutter: Double = 0.001
+    @State private var tapeNoise: Double = 0.004
+    @State private var tapeMix: Double = 0.85
+    @State private var tapeSpeed: Double = 1
+
+    // Transformer state
+    @State private var xformBypass = false
+    @State private var xformDrive: Double = 1.8
+    @State private var xformSat: Double = 0.4
+    @State private var xformHP: Double = 30
+    @State private var xformResonance: Double = 0.05
+    @State private var xformHarmonic: Double = 0.3
+    @State private var xformFluxLeak: Double = 0.001
+    @State private var xformMix: Double = 0.7
+    @State private var xformCore: Double = 0
 
     // Reverb state
     @State private var reverbType: Double = 0
@@ -125,6 +149,20 @@ struct FXPanel: View {
                 rvDensity: $rvDensity, rvGrain: $rvGrain, rvPitch: $rvPitch,
                 rvSpread: $rvSpread, rvModes: $rvModes, rvInharm: $rvInharm,
                 pushReverbState: pushReverbState))
+            .modifier(TapeObserver(
+                tapeBypass: $tapeBypass, tapeDrive: $tapeDrive,
+                tapeSatA: $tapeSatA, tapeSatK: $tapeSatK,
+                tapeHeadBump: $tapeHeadBump, tapeWow: $tapeWow,
+                tapeFlutter: $tapeFlutter, tapeNoise: $tapeNoise,
+                tapeMix: $tapeMix, tapeSpeed: $tapeSpeed,
+                pushAnalogState: pushAnalogState))
+            .modifier(XformObserver(
+                xformBypass: $xformBypass, xformDrive: $xformDrive,
+                xformSat: $xformSat, xformHP: $xformHP,
+                xformResonance: $xformResonance, xformHarmonic: $xformHarmonic,
+                xformFluxLeak: $xformFluxLeak, xformMix: $xformMix,
+                xformCore: $xformCore,
+                pushAnalogState: pushAnalogState))
     }
 
     @ViewBuilder
@@ -208,6 +246,10 @@ struct FXPanel: View {
             if showMaster {
                 Divider().frame(height: 60)
                 DynamicsPanel(chain: masterBusChain, onChanged: onDynamicsChanged)
+                Divider().frame(height: 60)
+                tapeSection
+                Divider().frame(height: 60)
+                xformSection
             }
         }
     }
@@ -776,6 +818,83 @@ struct FXPanel: View {
         onReverbChanged(trackIndex, rt, params)
     }
 
+    private func pushAnalogState() {
+        let params: [String: Double] = [
+            "tape_drive": tapeDrive, "tape_sat_a": tapeSatA, "tape_sat_k": tapeSatK,
+            "tape_head_bump": tapeHeadBump, "tape_wow": tapeWow,
+            "tape_flutter": tapeFlutter, "tape_noise": tapeNoise,
+            "tape_mix": tapeMix, "tape_speed": tapeSpeed,
+            "tape_bypass": tapeBypass ? 1 : 0,
+            "xform_drive": xformDrive, "xform_sat": xformSat, "xform_hp": xformHP,
+            "xform_resonance": xformResonance, "xform_harmonic": xformHarmonic,
+            "xform_flux_leak": xformFluxLeak, "xform_mix": xformMix,
+            "xform_core": xformCore,
+            "xform_bypass": xformBypass ? 1 : 0
+        ]
+        onAnalogChanged(params)
+    }
+
+    @ViewBuilder
+    private var tapeSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                tapeBypass.toggle()
+                pushAnalogState()
+            } label: {
+                Text(tapeBypass ? "TAPE OFF" : "TAPE")
+                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .foregroundStyle(tapeBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill(tapeBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 12) {
+                KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: GroovyTheme.accent)
+                KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: GroovyTheme.accent)
+                KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: GroovyTheme.accent)
+                KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: GroovyTheme.accent)
+                KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: GroovyTheme.accent)
+                KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: GroovyTheme.accent)
+                KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: GroovyTheme.accent)
+                KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: GroovyTheme.accent)
+            }
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var xformSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                xformBypass.toggle()
+                pushAnalogState()
+            } label: {
+                Text(xformBypass ? "XFORM OFF" : "XFORM")
+                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .foregroundStyle(xformBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 4)
+                        .fill(xformBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 12) {
+                KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: GroovyTheme.accent)
+                KnobView(label: "SAT", value: $xformSat, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "HP", value: $xformHP, range: 10...120, color: GroovyTheme.accent)
+                KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: GroovyTheme.accent)
+                KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: GroovyTheme.accent)
+                KnobView(label: "MIX", value: $xformMix, range: 0...1, color: GroovyTheme.accent)
+            }
+        }
+        .fixedSize()
+    }
+
     private func pushState() {
         var state = FXState()
         state.filterOn = filterOn
@@ -938,5 +1057,61 @@ private struct ReverbObserverB: ViewModifier {
             .onChange(of: rvSpread) { pushReverbState() }
             .onChange(of: rvModes) { pushReverbState() }
             .onChange(of: rvInharm) { pushReverbState() }
+    }
+}
+
+// MARK: - Analog onChange helpers
+
+private struct TapeObserver: ViewModifier {
+    @Binding var tapeBypass: Bool
+    @Binding var tapeDrive: Double
+    @Binding var tapeSatA: Double
+    @Binding var tapeSatK: Double
+    @Binding var tapeHeadBump: Double
+    @Binding var tapeWow: Double
+    @Binding var tapeFlutter: Double
+    @Binding var tapeNoise: Double
+    @Binding var tapeMix: Double
+    @Binding var tapeSpeed: Double
+    let pushAnalogState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: tapeBypass) { pushAnalogState() }
+            .onChange(of: tapeDrive) { pushAnalogState() }
+            .onChange(of: tapeSatA) { pushAnalogState() }
+            .onChange(of: tapeSatK) { pushAnalogState() }
+            .onChange(of: tapeHeadBump) { pushAnalogState() }
+            .onChange(of: tapeWow) { pushAnalogState() }
+            .onChange(of: tapeFlutter) { pushAnalogState() }
+            .onChange(of: tapeNoise) { pushAnalogState() }
+            .onChange(of: tapeMix) { pushAnalogState() }
+            .onChange(of: tapeSpeed) { pushAnalogState() }
+    }
+}
+
+private struct XformObserver: ViewModifier {
+    @Binding var xformBypass: Bool
+    @Binding var xformDrive: Double
+    @Binding var xformSat: Double
+    @Binding var xformHP: Double
+    @Binding var xformResonance: Double
+    @Binding var xformHarmonic: Double
+    @Binding var xformFluxLeak: Double
+    @Binding var xformMix: Double
+    @Binding var xformCore: Double
+    let pushAnalogState: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: xformBypass) { pushAnalogState() }
+            .onChange(of: xformDrive) { pushAnalogState() }
+            .onChange(of: xformSat) { pushAnalogState() }
+            .onChange(of: xformHP) { pushAnalogState() }
+            .onChange(of: xformResonance) { pushAnalogState() }
+            .onChange(of: xformHarmonic) { pushAnalogState() }
+            .onChange(of: xformFluxLeak) { pushAnalogState() }
+            .onChange(of: xformMix) { pushAnalogState() }
+            .onChange(of: xformCore) { pushAnalogState() }
     }
 }

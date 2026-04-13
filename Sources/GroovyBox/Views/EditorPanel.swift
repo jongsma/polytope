@@ -24,6 +24,7 @@ struct EditorPanel: View {
     var onDynamicsChanged: (([String: Double]) -> Void)?
     var onDelayChanged: ((Int, Int, [String: Double]) -> Void)?
     var onReverbChanged: ((Int, Int, [String: Double]) -> Void)?
+    var onAnalogChanged: (([String: Double]) -> Void)?
     var masterBusChain: MasterBusChain?
     var onClose: (() -> Void)?
     @State private var activeTab: EditorTab = .sound
@@ -195,6 +196,7 @@ struct EditorPanel: View {
                         onDynamicsChanged: onDynamicsChanged ?? { _ in },
                         onDelayChanged: onDelayChanged ?? { _, _, _ in },
                         onReverbChanged: onReverbChanged ?? { _, _, _ in },
+                        onAnalogChanged: onAnalogChanged ?? { _ in },
                         masterBusChain: masterBusChain ?? MasterBusChain()
                     )
                 }
