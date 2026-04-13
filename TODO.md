@@ -5,7 +5,7 @@
 - [x] Delay effects -- Euclidean, BBD/PT2399, Per-Band, Pitch-Shift, Waveguide Network (per-track)
 - [x] Reverb effects -- FDN, Spring, Diffusion, Granular, Plate, Modal (per-track)
 - [x] Master bus rework -- SSL-style compressor with NY parallel mix + soft-knee limiter
-- [ ] Master bus analog emulation -- Tape Machine, Transformer Saturation, Valve Amplifier, Console Bus (see MASTER_BUS_EFFECTS.md)
+- [x] Master bus analog emulation -- Tape Machine, Transformer Saturation, Valve Amplifier, Console Bus
 - [x] Delay time BPM sync -- optional tempo lock for Euclidean/BBD/Pitch-Shift with 17 divisions (simple + triplets + dotted) and live ms/division display
 
 ## v0.7 -- Apple HIG Native UI

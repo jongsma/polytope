@@ -25,6 +25,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Master bus dynamics** -- SSL-style compressor with parallel compression (NY mix) and brickwall limiter
 - **5 delay effects** -- Euclidean multi-tap, BBD/PT2399, Per-Band dispersive, Pitch-Shift shimmer, Waveguide resonator
 - **6 reverb effects** -- FDN hall, Spring, Schroeder Diffusion, Granular cloud, Dattorro Plate, Modal resonator
+- **Analog emulation on master bus** -- Tape Machine (hysteresis + wow/flutter), Transformer Saturation (flux model), Valve Amplifier (triode + plate sag), Console Bus (slew + density + air)
 - **VDSPBiquad** -- C-level block-based biquad for crackle-free filter sweeps
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
