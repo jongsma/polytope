@@ -385,6 +385,69 @@ struct MasterBusTests {
                       sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
     }
+
+    @Test("ConsoleBus produces output")
+    func consoleBusDefaults() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "bus_slew": 0.97, "bus_channels": 32, "bus_drive": 1.06,
+            "bus_asym": 0.08, "bus_density": 0.005,
+            "bus_air_freq": 14000, "bus_air_gain": 1.5, "bus_mix": 1.0
+        ]
+        bus.process(left: &left, right: &right, frameCount: 4096,
+                    sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("ConsoleBus bypass is passthrough")
+    func consoleBusBypass() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        bus.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        bus.process(left: &left, right: &right, frameCount: 4,
+                    sampleRate: 44100, params: [:])
+        for i in 0..<4 { #expect(left[i] == origL[i]) }
+    }
+
+    @Test("ConsoleBus slew limiter caps sample deltas")
+    func consoleBusSlew() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        var left: [Float] = [0, 0, 0, 1, 1, 1, -1, -1]
+        var right = left
+        let params: [String: Double] = [
+            "bus_slew": 0.5, "bus_channels": 32, "bus_drive": 1.0,
+            "bus_asym": 0.0, "bus_density": 0.0,
+            "bus_air_freq": 14000, "bus_air_gain": 0.0, "bus_mix": 1.0
+        ]
+        bus.process(left: &left, right: &right, frameCount: 8,
+                    sampleRate: 44100, params: params)
+        var maxDelta: Float = 0
+        for i in 1..<8 {
+            maxDelta = max(maxDelta, abs(left[i] - left[i-1]))
+        }
+        #expect(maxDelta < 1.0, "Slew limiter should bound sample deltas")
+    }
+
+    @Test("ConsoleBus no NaN at extreme settings")
+    func consoleBusNoNaN() {
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "bus_slew": 0.85, "bus_channels": 64, "bus_drive": 1.3,
+            "bus_asym": 0.3, "bus_density": 0.02,
+            "bus_air_freq": 20000, "bus_air_gain": 6, "bus_mix": 1.0
+        ]
+        bus.process(left: &left, right: &right, frameCount: left.count,
+                    sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
