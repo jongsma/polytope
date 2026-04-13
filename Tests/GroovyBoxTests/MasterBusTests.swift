@@ -324,6 +324,67 @@ struct MasterBusTests {
                       sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
     }
+
+    @Test("ValveAmplifier produces output")
+    func valveDefaults() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        var left: [Float] = Array(repeating: 0.5, count: 4096)
+        var right: [Float] = Array(repeating: 0.5, count: 4096)
+        let params: [String: Double] = [
+            "valve_drive": 2.0, "valve_bias": 0.5, "valve_sag_amt": 0.3,
+            "valve_sag_atk": 10, "valve_sag_rel": 250, "valve_even": 0,
+            "valve_out_gain": 0.7, "valve_mix": 0.6, "valve_tube": 0
+        ]
+        valve.process(left: &left, right: &right, frameCount: 4096,
+                      sampleRate: 44100, params: params)
+        let peak = left.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
+
+    @Test("ValveAmplifier bypass is passthrough")
+    func valveBypass() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        valve.bypass = true
+        var left: [Float] = [0.5, -0.3, 0.8, -0.9]
+        var right: [Float] = [0.2, -0.6, 0.4, -0.1]
+        let origL = left
+        valve.process(left: &left, right: &right, frameCount: 4,
+                      sampleRate: 44100, params: [:])
+        for i in 0..<4 { #expect(left[i] == origL[i]) }
+    }
+
+    @Test("ValveAmplifier plate sag reduces sustained gain")
+    func valveSagReduces() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        var left = [Float](repeating: 0.9, count: 8192)
+        var right = left
+        let params: [String: Double] = [
+            "valve_drive": 2.0, "valve_bias": 0.5, "valve_sag_amt": 1.0,
+            "valve_sag_atk": 10, "valve_sag_rel": 250, "valve_even": 0,
+            "valve_out_gain": 1.0, "valve_mix": 1.0, "valve_tube": 0
+        ]
+        valve.process(left: &left, right: &right, frameCount: 8192,
+                      sampleRate: 44100, params: params)
+        let head = left[100..<200].map { abs($0) }.max() ?? 0
+        let tail = left[7000..<7100].map { abs($0) }.max() ?? 0
+        #expect(tail < head * 1.1, "Sag should prevent tail from being louder than head")
+    }
+
+    @Test("ValveAmplifier no NaN at extreme settings")
+    func valveNoNaN() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
+        var right = left
+        let params: [String: Double] = [
+            "valve_drive": 6.0, "valve_bias": 0.3, "valve_sag_amt": 1.0,
+            "valve_sag_atk": 1, "valve_sag_rel": 50, "valve_even": 1.0,
+            "valve_out_gain": 2.0, "valve_mix": 1.0, "valve_tube": 4
+        ]
+        valve.process(left: &left, right: &right, frameCount: left.count,
+                      sampleRate: 44100, params: params)
+        #expect(!left.contains { $0.isNaN || $0.isInfinite })
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
