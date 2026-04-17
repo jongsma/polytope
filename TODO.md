@@ -69,6 +69,10 @@
 
 ---
 
+## Done (post-v0.5)
+
+- [x] Karplus extreme feedback -- ks_feedback now 0.95...1.01, new ks_loop_drive knob (asymmetric tanh inside the feedback loop, default 0.15), karplusMaxRenderRatio raised 0.25 -> 0.80 so high feedback actually rings
+
 ## Done (v0.5.0)
 
 - [x] vDSP/Accelerate throughout -- all 14 synth engines, DSP utilities, saturation, FX chain
