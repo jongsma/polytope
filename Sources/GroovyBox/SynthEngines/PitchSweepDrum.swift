@@ -6,10 +6,10 @@ struct PitchSweepDrum: SynthEngine {
     let subtitle = "Analog kick"
 
     let defaultParams: [String: Double] = [
-        "body_freq": 52, "pitch_drop": 3.8, "pitch_time": 0.038,
-        "body_decay": 0.32, "click_tone": 2800, "click_decay": 0.006,
+        "body_freq": 52, "pitch_drop": 3.0, "pitch_time": 0.038,
+        "body_decay": 0.275, "click_tone": 2800, "click_decay": 0.006,
         "click_level": 0.55, "sub_level": 0.35, "drive": 2.2,
-        "asym": 0.4, "tone_fold": 0.0, "hp_freq": 28
+        "asym": 0.0, "tone_fold": 0.0, "hp_freq": 28
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -24,15 +24,15 @@ struct PitchSweepDrum: SynthEngine {
         let n = sampleCount
 
         let bodyFreq = Float(params["body_freq"] ?? 52)
-        let pitchDrop = Float(params["pitch_drop"] ?? 3.8)
+        let pitchDrop = Float(params["pitch_drop"] ?? 3.0)
         let pitchTime = Float(max(params["pitch_time"] ?? 0.038, 0.0001))
-        let bodyDecay = Float(params["body_decay"] ?? 0.32)
+        let bodyDecay = Float(params["body_decay"] ?? 0.275)
         let clickTone = Float(params["click_tone"] ?? 2800)
         let clickDecay = Float(max(params["click_decay"] ?? 0.006, 0.0001))
-        var clickLevel = Float(params["click_level"] ?? 0.55)
+        let clickLevel = Float(params["click_level"] ?? 0.55)
         let subLevel = Float(params["sub_level"] ?? 0.35)
         let drive = Float(params["drive"] ?? 2.2)
-        let asym = Float(params["asym"] ?? 0.4)
+        let asym = Float(params["asym"] ?? 0.0)
         let toneFold = Float(params["tone_fold"] ?? 0.0)
         let hpFreq = Float(params["hp_freq"] ?? 28)
 
@@ -168,6 +168,19 @@ struct PitchSweepDrum: SynthEngine {
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
+
+        // Fade out the last 50ms to avoid a click when the buffer ends while
+        // the body envelope is still non-zero. 50ms is long enough to sound
+        // natural even when the decay hasn't fully died out.
+        let fadeLen = min(n, Int(sr * 0.05))
+        if fadeLen > 0 {
+            for i in 0..<fadeLen {
+                let t = Float(i) / Float(fadeLen)
+                let fade = 0.5 + 0.5 * cos(Float.pi * t)  // 1.0 -> 0.0
+                sig[n - fadeLen + i] *= fade
+            }
+        }
+
         normalize(&sig)
 
         return sig

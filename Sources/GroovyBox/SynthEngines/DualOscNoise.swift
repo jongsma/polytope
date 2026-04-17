@@ -7,8 +7,8 @@ struct DualOscNoise: SynthEngine {
 
     let defaultParams: [String: Double] = [
         "head_freq": 195, "head_freq2": 312, "coupling": 0.28,
-        "head_decay": 0.048, "head_ring": 0.5, "wire_decay": 0.14, "wire_mix": 0.58,
-        "wire_tone": 5800, "wire_ring": 0.5, "body_mode": 0.15, "drive": 1.6, "fold_amt": 0.2
+        "head_decay": 0.065, "head_ring": 0.5, "wire_decay": 0.22, "wire_mix": 0.58,
+        "wire_tone": 5800, "wire_ring": 0.5, "body_mode": 0.2, "drive": 1.6, "fold_amt": 0.2
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -24,11 +24,11 @@ struct DualOscNoise: SynthEngine {
         let headFreq = Float(params["head_freq"] ?? 195)
         let headFreq2 = Float(params["head_freq2"] ?? 312)
         let coupling = Float(params["coupling"] ?? 0.28)
-        let headDecay = Float(params["head_decay"] ?? 0.048)
-        let wireDecay = Float(params["wire_decay"] ?? 0.14)
+        let headDecay = Float(params["head_decay"] ?? 0.065)
+        let wireDecay = Float(params["wire_decay"] ?? 0.22)
         let wireMix = Float(params["wire_mix"] ?? 0.58)
         let wireTone = Float(params["wire_tone"] ?? 5800)
-        let bodyMode = Float(params["body_mode"] ?? 0.15)
+        let bodyMode = Float(params["body_mode"] ?? 0.2)
         let drive = Float(params["drive"] ?? 1.6)
         let foldAmt = Float(params["fold_amt"] ?? 0.2)
 
