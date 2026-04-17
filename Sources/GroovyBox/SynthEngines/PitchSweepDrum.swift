@@ -6,8 +6,8 @@ struct PitchSweepDrum: SynthEngine {
     let subtitle = "Analog kick"
 
     let defaultParams: [String: Double] = [
-        "body_freq": 52, "pitch_drop": 3.0, "pitch_time": 0.038,
-        "body_decay": 0.275, "click_tone": 2800, "click_decay": 0.006,
+        "body_freq": 52, "pitch_drop": 2.0, "pitch_time": 0.038,
+        "body_decay": 0.1625, "click_tone": 2800, "click_decay": 0.006,
         "click_level": 0.55, "sub_level": 0.35, "drive": 2.2,
         "asym": 0.0, "tone_fold": 0.0, "hp_freq": 28
     ]
@@ -24,9 +24,9 @@ struct PitchSweepDrum: SynthEngine {
         let n = sampleCount
 
         let bodyFreq = Float(params["body_freq"] ?? 52)
-        let pitchDrop = Float(params["pitch_drop"] ?? 3.0)
+        let pitchDrop = Float(params["pitch_drop"] ?? 2.0)
         let pitchTime = Float(max(params["pitch_time"] ?? 0.038, 0.0001))
-        let bodyDecay = Float(params["body_decay"] ?? 0.275)
+        let bodyDecay = Float(params["body_decay"] ?? 0.1625)
         let clickTone = Float(params["click_tone"] ?? 2800)
         let clickDecay = Float(max(params["click_decay"] ?? 0.006, 0.0001))
         let clickLevel = Float(params["click_level"] ?? 0.55)

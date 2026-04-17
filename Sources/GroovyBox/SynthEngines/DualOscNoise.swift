@@ -6,33 +6,33 @@ struct DualOscNoise: SynthEngine {
     let subtitle = "Snare wire"
 
     let defaultParams: [String: Double] = [
-        "head_freq": 195, "head_freq2": 312, "coupling": 0.28,
-        "head_decay": 0.065, "head_ring": 0.5, "wire_decay": 0.22, "wire_mix": 0.58,
-        "wire_tone": 5800, "wire_ring": 0.5, "body_mode": 0.2, "drive": 1.6, "fold_amt": 0.2
+        "head_freq": 177, "head_freq2": 286, "coupling": 0.16,
+        "head_decay": 0.016, "head_ring": 0.20, "wire_decay": 0.08, "head_wire": 0.30,
+        "wire_tone": 4500, "wire_ring": 0.18, "body_level": 0.40, "drive": 1.4, "fold_amt": 0.16
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "head_freq": 80...400, "head_freq2": 150...600, "coupling": 0...0.8,
-        "head_decay": 0.01...0.2, "head_ring": 0...1, "wire_decay": 0.04...0.5, "wire_mix": 0.1...0.9,
-        "wire_tone": 2000...12000, "wire_ring": 0...1, "body_mode": 0...1, "drive": 0.5...5, "fold_amt": 0...0.8
+        "head_decay": 0.01...0.2, "head_ring": 0...1, "wire_decay": 0.04...0.5, "head_wire": 0.1...0.9,
+        "wire_tone": 2000...12000, "wire_ring": 0...1, "body_level": 0...1, "drive": 0.5...5, "fold_amt": 0...0.8
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
-        let headFreq = Float(params["head_freq"] ?? 195)
-        let headFreq2 = Float(params["head_freq2"] ?? 312)
-        let coupling = Float(params["coupling"] ?? 0.28)
-        let headDecay = Float(params["head_decay"] ?? 0.065)
-        let wireDecay = Float(params["wire_decay"] ?? 0.22)
-        let wireMix = Float(params["wire_mix"] ?? 0.58)
-        let wireTone = Float(params["wire_tone"] ?? 5800)
-        let bodyMode = Float(params["body_mode"] ?? 0.2)
-        let drive = Float(params["drive"] ?? 1.6)
-        let foldAmt = Float(params["fold_amt"] ?? 0.2)
+        let headFreq = Float(params["head_freq"] ?? 177)
+        let headFreq2 = Float(params["head_freq2"] ?? 286)
+        let coupling = Float(params["coupling"] ?? 0.16)
+        let headDecay = Float(params["head_decay"] ?? 0.016)
+        let wireDecay = Float(params["wire_decay"] ?? 0.08)
+        let wireMix = Float(params["head_wire"] ?? 0.30)
+        let wireTone = Float(params["wire_tone"] ?? 4500)
+        let bodyMode = Float(params["body_level"] ?? 0.40)
+        let drive = Float(params["drive"] ?? 1.4)
+        let foldAmt = Float(params["fold_amt"] ?? 0.16)
 
-        let headRing = Float(params["head_ring"] ?? 0.5)
+        let headRing = Float(params["head_ring"] ?? 0.20)
         // Ring scales between tight (0.005s) and full head_decay
         let effectiveHeadDecay = 0.005 + (headDecay - 0.005) * headRing
         var headEnv = [Float](repeating: 0, count: n)
@@ -53,7 +53,10 @@ struct DualOscNoise: SynthEngine {
         // headEnv * headRaw -> head, then scale by (1 - wireMix)
         var head = [Float](repeating: 0, count: n)
         vDSP_vmul(headRaw, 1, headEnv, 1, &head, 1, vDSP_Length(n))
-        var headScale = 1.0 - wireMix
+        // Equal-power crossfade: cos/sin keeps total energy constant
+        // regardless of knob position, so volume doesn't shift as you
+        // sweep between head and wire.
+        var headScale = cos(wireMix * Float.pi * 0.5)
         vDSP_vsmul(head, 1, &headScale, &head, 1, vDSP_Length(n))
 
         // Shell body -- low thump; stays scalar (sin + exp per sample)
@@ -73,7 +76,7 @@ struct DualOscNoise: SynthEngine {
         wireNoise = bp.process(wireNoise)
 
         // Wire ring -- tonal sine that tracks wireTone; scalar loop for sin
-        let wireRing = Float(params["wire_ring"] ?? 0.5)
+        let wireRing = Float(params["wire_ring"] ?? 0.18)
         var wireEnv = [Float](repeating: 0, count: n)
         expDecayEnvelope(into: &wireEnv, count: n, decay: wireDecay, sampleRate: sampleRate)
         let ringDecay = wireDecay * 0.4
@@ -97,13 +100,14 @@ struct DualOscNoise: SynthEngine {
         vDSP_vadd(wireNoise, 1, ringSigEnv, 1, &wireSum, 1, vDSP_Length(n))
         var wire = [Float](repeating: 0, count: n)
         vDSP_vmul(wireSum, 1, wireEnv, 1, &wire, 1, vDSP_Length(n))
-        var wireMixScale = wireMix
+        var wireMixScale = sin(wireMix * Float.pi * 0.5)
         vDSP_vsmul(wire, 1, &wireMixScale, &wire, 1, vDSP_Length(n))
 
-        // Fold wire -- blend with vDSP
+        // Fold wire -- drive scales with foldAmt so the knob goes from
+        // subtle harmonic shimmer to gnarly distortion across its range.
         if foldAmt > 0.01 {
             var folded = wire
-            waveFold(&folded, drive: 1.5)
+            waveFold(&folded, drive: 1.5 + foldAmt * 4.0)
             // wire = wire * (1 - foldAmt) + folded * foldAmt
             var blend = 1.0 - foldAmt
             var foldScale = foldAmt
@@ -119,10 +123,20 @@ struct DualOscNoise: SynthEngine {
         vDSP_vadd(head, 1, body, 1, &sig, 1, vDSP_Length(n))
         vDSP_vadd(sig, 1, wire, 1, &sig, 1, vDSP_Length(n))
 
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0.2)
+        // Normalize first so the saturation always sees a consistent peak.
+        // Then saturate for character -- drive adds harmonics and compression
+        // without acting as a volume control.
         var hp = BiquadFilter.highpass(cutoff: 55, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0.2)
+
+        // Boost output so the snare penetrates the mix. The head transient
+        // dominates the peak, leaving the body/wire quiet after normalize.
+        // A 1.4x boost lets the body push through; the master bus limiter
+        // catches any overshoot.
+        var boost: Float = 1.4
+        vDSP_vsmul(sig, 1, &boost, &sig, 1, vDSP_Length(n))
 
         return sig
     }

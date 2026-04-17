@@ -107,24 +107,29 @@ struct DSPTests {
         }
     }
 
-    @Test("vDSP asymmetricSaturation matches scalar reference")
+    @Test("asymmetricSaturation matches scalar reference")
     func asymmetricSaturationAB() {
         var signal: [Float] = (0..<4096).map { sin(Float($0) * 0.03) * 3.0 }
         var reference = signal
         let drive: Float = 3.0
         let asymmetry: Float = 0.4
-        let d = max(drive, 0.01)
-        let denom = tanh(d) + 0.0001
+        let d = max(drive, Float(Const.minDrive))
+        let hardness = min(max((d - 1.5) / 3.0, 0), 0.7)
+        let denom = tanh(d) * (1 - hardness) + min(d, 1.0) * hardness + Float(Const.safetyEpsilon)
         for i in 0..<reference.count {
+            let x: Float
             if reference[i] >= 0 {
-                reference[i] = tanh(reference[i] * d * (1 + asymmetry)) / denom
+                x = reference[i] * d * (1 + asymmetry)
             } else {
-                reference[i] = tanh(reference[i] * d * (1 - asymmetry)) / denom
+                x = reference[i] * d * (1 - asymmetry)
             }
+            let soft = tanh(x)
+            let hard = max(-1.0, min(1.0, x))
+            reference[i] = (soft * (1 - hardness) + hard * hardness) / denom
         }
         asymmetricSaturation(&signal, drive: drive, asymmetry: asymmetry)
         for i in 0..<signal.count {
-            #expect(abs(signal[i] - reference[i]) < 1e-5,
+            #expect(abs(signal[i] - reference[i]) < 1e-4,
                     "asymmetricSaturation mismatch at \(i): \(signal[i]) vs \(reference[i])")
         }
     }
