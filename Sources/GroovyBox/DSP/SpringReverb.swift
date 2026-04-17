@@ -77,8 +77,9 @@ class SpringReverb: ReverbEffect {
             let dryR = right[i]
             let monoIn = (dryL + dryR) * 0.5
 
-            // Soft saturation (driver nonlinearity)
-            let saturated = tanh(monoIn * drive) / drive
+            // Soft saturation (driver nonlinearity). Drive is character, not
+            // volume -- do NOT divide by drive afterwards (see d8615e5).
+            let saturated = tanh(monoIn * drive)
 
             // Input highpass
             hpStateL = hpCoeff * (hpStateL + saturated - hpStateR)
