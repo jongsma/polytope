@@ -28,7 +28,6 @@ extension ReverbEffect {
 
 class ReverbProcessor {
     private(set) var type: Int = 0
-    var params: [String: Double] = [:]
     private var effect: ReverbEffect?
 
     func updateType(_ newType: Int, sampleRate: Int) {
@@ -45,11 +44,16 @@ class ReverbProcessor {
         }
     }
 
+    /// UI thread: push a params dict into the active effect.
+    func updateParams(_ params: [String: Double]) {
+        effect?.updateParams(params)
+    }
+
+    /// Audio thread.
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
         guard type > 0, let effect else { return }
         effect.process(left: &left, right: &right,
-                      frameCount: frameCount, sampleRate: sampleRate,
-                      params: params)
+                      frameCount: frameCount, sampleRate: sampleRate)
     }
 }

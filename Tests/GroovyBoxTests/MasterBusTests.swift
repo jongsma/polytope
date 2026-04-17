@@ -165,11 +165,11 @@ struct MasterBusTests {
     func fullChainBounded() {
         let chain = MasterBusChain()
         chain.effects = [BusCompressor(), BusLimiter()]
-        chain.params = [
+        chain.updateParams([
             "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
             "comp_release": 100, "comp_makeup": 6, "comp_mix": 1.0,
             "lim_ceiling": -0.3
-        ]
+        ])
         var left: [Float] = Array(repeating: 0.95, count: 8192)
         var right: [Float] = Array(repeating: 0.95, count: 8192)
         chain.process(left: &left, right: &right, frameCount: 8192, sampleRate: 44100)

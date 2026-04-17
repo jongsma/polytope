@@ -253,13 +253,13 @@ final class SequencerEngine: @unchecked Sendable {
     func setTrackDelay(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackDelays.count else { return }
         trackDelays[index].updateType(type, sampleRate: Const.sampleRate)
-        trackDelays[index].params = params
+        trackDelays[index].updateParams(params)
     }
 
     func setTrackReverb(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackReverbs.count else { return }
         trackReverbs[index].updateType(type, sampleRate: Const.sampleRate)
-        trackReverbs[index].params = params
+        trackReverbs[index].updateParams(params)
     }
 
     func setMasterFX(state: FXState) {
@@ -286,10 +286,7 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     func setDynamicsParams(_ params: [String: Double]) {
-        // Merge dynamics params into the shared chain dict (don't clobber analog params)
-        for (key, value) in params {
-            masterBusChain.params[key] = value
-        }
+        masterBusChain.updateParams(params)
         let bypassed = (params["comp_bypass"] ?? 0) > 0.5
         for effect in masterBusChain.effects {
             if effect is BusCompressor || effect is BusLimiter {
@@ -299,11 +296,7 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     func setAnalogParams(_ params: [String: Double]) {
-        // Merge analog params into the shared chain dict
-        for (key, value) in params {
-            masterBusChain.params[key] = value
-        }
-        // Update bypass flags on the 4 analog effects
+        masterBusChain.updateParams(params)
         for effect in masterBusChain.effects {
             if effect is TapeMachine {
                 effect.bypass = (params["tape_bypass"] ?? 0) > 0.5
