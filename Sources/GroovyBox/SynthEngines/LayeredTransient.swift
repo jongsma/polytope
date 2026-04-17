@@ -18,7 +18,7 @@ struct LayeredTransient: SynthEngine {
         "body_layers": 3...8, "body_spread": 1...80, "body_level": 0...1,
         "tone_freq": 800...3000, "tone_decay": 0.01...0.12, "tone_level": 0...1,
         "air_start": 5...80, "air_decay": 0.03...0.35, "air_color": 0...1, "air_level": 0...1,
-        "drive": 0.5...4, "fold_amt": 0...0.8
+        "drive": 0.5...6, "fold_amt": 0...0.8
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
@@ -230,10 +230,13 @@ struct LayeredTransient: SynthEngine {
             }
         }
 
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0.25)
+        // Normalize first so saturation always sees consistent peak.
+        // Drive adds character (harmonics, compression) without acting
+        // as a volume control.
         var hp = BiquadFilter.highpass(cutoff: 120, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0.25)
 
         return sig
     }
