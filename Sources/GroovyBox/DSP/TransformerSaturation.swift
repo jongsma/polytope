@@ -11,6 +11,16 @@ class TransformerSaturation: MasterBusEffect {
         "xform_flux_leak": 0.001, "xform_mix": 0.7, "xform_core": 0
     ]
 
+    // Typed params
+    private var drive: Float = 1.8
+    private var saturation: Float = 0.4
+    private var hpFreq: Double = 30
+    private var resonance: Float = 0.05
+    private var harmonic: Float = 0.3
+    private var fluxLeak: Float = 0.001
+    private var mix: Float = 0.7
+    private var core: Int = 0
+
     // Flux state per channel
     private var fluxL: Float = 0
     private var fluxR: Float = 0
@@ -39,19 +49,29 @@ class TransformerSaturation: MasterBusEffect {
         resonantR = BiquadFilter.bandpass(center: 9000, bandwidth: 3000, sampleRate: sr)
     }
 
+    func updateParams(_ params: [String: Double]) {
+        drive      = Float(max(0.5, min(4.0, params["xform_drive"] ?? 1.8)))
+        saturation = Float(max(0.0, min(1.0, params["xform_sat"] ?? 0.4)))
+        hpFreq     = params["xform_hp"] ?? 30
+        resonance  = Float(max(0.0, min(0.3, params["xform_resonance"] ?? 0.05)))
+        harmonic   = Float(max(0.0, min(1.0, params["xform_harmonic"] ?? 0.3)))
+        fluxLeak   = Float(max(0.0, min(0.05, params["xform_flux_leak"] ?? 0.001)))
+        mix        = Float(max(0.0, min(1.0, params["xform_mix"] ?? 0.7)))
+        core       = max(0, min(3, Int(params["xform_core"] ?? 0)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
+                 frameCount: Int, sampleRate: Int) {
         if bypass { return }
 
-        let drive = Float(max(0.5, min(4.0, params["xform_drive"] ?? 1.8)))
-        let saturation = Float(max(0.0, min(1.0, params["xform_sat"] ?? 0.4)))
-        let hpFreq = params["xform_hp"] ?? 30
-        let resonance = Float(max(0.0, min(0.3, params["xform_resonance"] ?? 0.05)))
-        let harmonic = Float(max(0.0, min(1.0, params["xform_harmonic"] ?? 0.3)))
-        let fluxLeak = Float(max(0.0, min(0.05, params["xform_flux_leak"] ?? 0.001)))
-        let mix = Float(max(0.0, min(1.0, params["xform_mix"] ?? 0.7)))
-        _ = max(0, min(3, Int(params["xform_core"] ?? 0)))
+        let drive = self.drive
+        let saturation = self.saturation
+        let hpFreq = self.hpFreq
+        let resonance = self.resonance
+        let harmonic = self.harmonic
+        let fluxLeak = self.fluxLeak
+        let mix = self.mix
+        _ = self.core
 
         let sr = self.sampleRate
 
@@ -116,5 +136,14 @@ class TransformerSaturation: MasterBusEffect {
     private func fluxSaturate(_ x: Float, sat: Float) -> Float {
         let x2 = x * x
         return x * (1 - sat * x2 * (1 - sat * x2 * 0.333))
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

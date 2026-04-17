@@ -11,6 +11,17 @@ class TapeMachine: MasterBusEffect {
         "tape_noise": 0.004, "tape_mix": 0.85, "tape_speed": 1
     ]
 
+    // Typed params
+    private var drive: Float = 1.5
+    private var satA: Float = 0.5
+    private var satK: Float = 1.2
+    private var headBumpDb: Float = 3.0
+    private var wowDepth: Float = 0.003
+    private var flutterDepth: Float = 0.001
+    private var noiseLevel: Float = 0.004
+    private var mix: Float = 0.85
+    private var speed: Int = 1
+
     // Hysteresis state
     private var magL: Float = 0
     private var magR: Float = 0
@@ -53,20 +64,31 @@ class TapeMachine: MasterBusEffect {
         outHPR = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
     }
 
+    func updateParams(_ params: [String: Double]) {
+        drive        = Float(max(0.5, min(4.0, params["tape_drive"] ?? 1.5)))
+        satA         = Float(max(0.1, min(2.0, params["tape_sat_a"] ?? 0.5)))
+        satK         = Float(max(0.1, min(5.0, params["tape_sat_k"] ?? 1.2)))
+        headBumpDb   = Float(max(0.0, min(8.0, params["tape_head_bump"] ?? 3.0)))
+        wowDepth     = Float(max(0.0, min(0.02, params["tape_wow"] ?? 0.003)))
+        flutterDepth = Float(max(0.0, min(0.01, params["tape_flutter"] ?? 0.001)))
+        noiseLevel   = Float(max(0.0, min(0.05, params["tape_noise"] ?? 0.004)))
+        mix          = Float(max(0.0, min(1.0, params["tape_mix"] ?? 0.85)))
+        speed        = max(0, min(2, Int(params["tape_speed"] ?? 1)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
+                 frameCount: Int, sampleRate: Int) {
         if bypass { return }
 
-        let drive = Float(max(0.5, min(4.0, params["tape_drive"] ?? 1.5)))
-        let satA = Float(max(0.1, min(2.0, params["tape_sat_a"] ?? 0.5)))
-        let satK = Float(max(0.1, min(5.0, params["tape_sat_k"] ?? 1.2)))
-        let headBumpDb = Float(max(0.0, min(8.0, params["tape_head_bump"] ?? 3.0)))
-        let wowDepth = Float(max(0.0, min(0.02, params["tape_wow"] ?? 0.003)))
-        let flutterDepth = Float(max(0.0, min(0.01, params["tape_flutter"] ?? 0.001)))
-        let noiseLevel = Float(max(0.0, min(0.05, params["tape_noise"] ?? 0.004)))
-        let mix = Float(max(0.0, min(1.0, params["tape_mix"] ?? 0.85)))
-        let speed = max(0, min(2, Int(params["tape_speed"] ?? 1)))
+        let drive = self.drive
+        let satA = self.satA
+        let satK = self.satK
+        let headBumpDb = self.headBumpDb
+        let wowDepth = self.wowDepth
+        let flutterDepth = self.flutterDepth
+        let noiseLevel = self.noiseLevel
+        let mix = self.mix
+        let speed = self.speed
 
         let sr = Float(sampleRate)
 
@@ -157,5 +179,14 @@ class TapeMachine: MasterBusEffect {
         if abs(x) < 1e-5 { return x / (3 * a) }
         let xa = x / a
         return 1 / tanh(xa) - a / x
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

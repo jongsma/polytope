@@ -9,17 +9,19 @@ class BusLimiter: MasterBusEffect {
         "lim_ceiling": -0.3
     ]
 
+    private var ceilingDb: Float = -0.3
     private var envelope: Float = 0
 
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let ceilingDb = Float(params["lim_ceiling"] ?? -0.3)
+    func updateParams(_ params: [String: Double]) {
+        ceilingDb = Float(params["lim_ceiling"] ?? -0.3)
+    }
 
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int) {
+        let ceilingDb = self.ceilingDb
         let sr = Float(sampleRate)
         let attackCoeff: Float = 1 - exp(-1 / (sr * 0.0001))
         let releaseCoeff: Float = 1 - exp(-1 / (sr * 0.050))
-
         let kneeWidth: Float = 3.0
         let kneeHalf = kneeWidth / 2
 
@@ -45,5 +47,14 @@ class BusLimiter: MasterBusEffect {
             left[i] *= gain
             right[i] *= gain
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

@@ -11,6 +11,16 @@ class ConsoleBusAccumulation: MasterBusEffect {
         "bus_air_freq": 14000, "bus_air_gain": 1.5, "bus_mix": 1.0
     ]
 
+    // Typed params
+    private var slew: Float = 0.97
+    private var channels: Int = 32
+    private var drive: Float = 1.06
+    private var asym: Float = 0.08
+    private var density: Float = 0.005
+    private var airFreq: Double = 14000
+    private var airGain: Double = 1.5
+    private var mix: Float = 1.0
+
     // Slew state per channel
     private var slewPrevL: Float = 0
     private var slewPrevR: Float = 0
@@ -31,19 +41,29 @@ class ConsoleBusAccumulation: MasterBusEffect {
         airR = BiquadFilter.highShelf(freq: 14000, gain_dB: 1.5, q: 0.707, sampleRate: sr)
     }
 
+    func updateParams(_ params: [String: Double]) {
+        slew     = Float(max(0.85, min(1.0, params["bus_slew"] ?? 0.97)))
+        channels = max(8, min(64, Int(params["bus_channels"] ?? 32)))
+        drive    = Float(max(1.0, min(1.3, params["bus_drive"] ?? 1.06)))
+        asym     = Float(max(0.0, min(0.3, params["bus_asym"] ?? 0.08)))
+        density  = Float(max(0.0, min(0.02, params["bus_density"] ?? 0.005)))
+        airFreq  = params["bus_air_freq"] ?? 14000
+        airGain  = params["bus_air_gain"] ?? 1.5
+        mix      = Float(max(0.0, min(1.0, params["bus_mix"] ?? 1.0)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
+                 frameCount: Int, sampleRate: Int) {
         if bypass { return }
 
-        let slew = Float(max(0.85, min(1.0, params["bus_slew"] ?? 0.97)))
-        let channels = max(8, min(64, Int(params["bus_channels"] ?? 32)))
-        let drive = Float(max(1.0, min(1.3, params["bus_drive"] ?? 1.06)))
-        let asym = Float(max(0.0, min(0.3, params["bus_asym"] ?? 0.08)))
-        let density = Float(max(0.0, min(0.02, params["bus_density"] ?? 0.005)))
-        let airFreq = params["bus_air_freq"] ?? 14000
-        let airGain = params["bus_air_gain"] ?? 1.5
-        let mix = Float(max(0.0, min(1.0, params["bus_mix"] ?? 1.0)))
+        let slew = self.slew
+        let channels = self.channels
+        let drive = self.drive
+        let asym = self.asym
+        let density = self.density
+        let airFreq = self.airFreq
+        let airGain = self.airGain
+        let mix = self.mix
 
         let sr = self.sampleRate
 
@@ -103,5 +123,14 @@ class ConsoleBusAccumulation: MasterBusEffect {
             left[i] = dryL * (1 - mix) + cL * mix
             right[i] = dryR * (1 - mix) + cR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

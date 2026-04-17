@@ -10,21 +10,36 @@ class BusCompressor: MasterBusEffect {
         "comp_release": 0, "comp_makeup": 0, "comp_mix": 1.0
     ]
 
+    // Typed params (atomic single-word stores on ARM64)
+    private var threshold: Float = -12
+    private var ratio: Float = 4
+    private var attackMs: Float = 3
+    private var releaseMs: Float = 0
+    private var makeupDb: Float = 0
+    private var mix: Float = 1.0
+
+    // Internal state
     private var envelope: Float = 0
     private var slowEnvelope: Float = 0
-
-    /// Current gain reduction in dB (positive = reducing). Read from UI thread.
     var gainReductionDb: Float = 0
 
+    func updateParams(_ params: [String: Double]) {
+        threshold = Float(params["comp_threshold"] ?? -12)
+        ratio     = max(Float(params["comp_ratio"] ?? 4), 1)
+        attackMs  = max(Float(params["comp_attack"] ?? 3), 0.1)
+        releaseMs = Float(params["comp_release"] ?? 0)
+        makeupDb  = Float(params["comp_makeup"] ?? 0)
+        mix       = Float(params["comp_mix"] ?? 1.0)
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let threshold = Float(params["comp_threshold"] ?? -12)
-        let ratio = max(Float(params["comp_ratio"] ?? 4), 1)
-        let attackMs = max(Float(params["comp_attack"] ?? 3), 0.1)
-        let releaseMs = Float(params["comp_release"] ?? 0)
-        let makeupDb = Float(params["comp_makeup"] ?? 0)
-        let mix = Float(params["comp_mix"] ?? 1.0)
+                 frameCount: Int, sampleRate: Int) {
+        let threshold = self.threshold
+        let ratio = self.ratio
+        let attackMs = self.attackMs
+        let releaseMs = self.releaseMs
+        let makeupDb = self.makeupDb
+        let mix = self.mix
 
         let sr = Float(sampleRate)
         let attackCoeff = 1 - exp(-1 / (sr * attackMs / 1000))
@@ -92,5 +107,14 @@ class BusCompressor: MasterBusEffect {
             vDSP_vsmul(right, 1, &wet, &right, 1, vDSP_Length(frameCount))
             vDSP_vsma(dryR, 1, &dry, right, 1, &right, 1, vDSP_Length(frameCount))
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

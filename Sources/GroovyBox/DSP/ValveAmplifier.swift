@@ -11,6 +11,17 @@ class ValveAmplifier: MasterBusEffect {
         "valve_out_gain": 0.7, "valve_mix": 0.6, "valve_tube": 0
     ]
 
+    // Typed params
+    private var drive: Float = 2.0
+    private var bias: Float = 0.5
+    private var sagAmt: Float = 0.3
+    private var sagAtkMs: Float = 10
+    private var sagRelMs: Float = 250
+    private var even: Float = 0.0
+    private var outGain: Float = 0.7
+    private var mix: Float = 0.6
+    private var tubeIdx: Int = 0
+
     // Sag envelope state per channel
     private var envL: Float = 0
     private var envR: Float = 0
@@ -34,20 +45,31 @@ class ValveAmplifier: MasterBusEffect {
         outHPR = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
     }
 
+    func updateParams(_ params: [String: Double]) {
+        drive     = Float(max(0.5, min(6.0, params["valve_drive"] ?? 2.0)))
+        bias      = Float(max(0.3, min(0.8, params["valve_bias"] ?? 0.5)))
+        sagAmt    = Float(max(0.0, min(1.0, params["valve_sag_amt"] ?? 0.3)))
+        sagAtkMs  = Float(max(1.0, min(50.0, params["valve_sag_atk"] ?? 10)))
+        sagRelMs  = Float(max(50.0, min(1000.0, params["valve_sag_rel"] ?? 250)))
+        even      = Float(max(0.0, min(1.0, params["valve_even"] ?? 0.0)))
+        outGain   = Float(max(0.1, min(2.0, params["valve_out_gain"] ?? 0.7)))
+        mix       = Float(max(0.0, min(1.0, params["valve_mix"] ?? 0.6)))
+        tubeIdx   = max(0, min(4, Int(params["valve_tube"] ?? 0)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
+                 frameCount: Int, sampleRate: Int) {
         if bypass { return }
 
-        let drive = Float(max(0.5, min(6.0, params["valve_drive"] ?? 2.0)))
-        let bias = Float(max(0.3, min(0.8, params["valve_bias"] ?? 0.5)))
-        let sagAmt = Float(max(0.0, min(1.0, params["valve_sag_amt"] ?? 0.3)))
-        let sagAtkMs = Float(max(1.0, min(50.0, params["valve_sag_atk"] ?? 10)))
-        let sagRelMs = Float(max(50.0, min(1000.0, params["valve_sag_rel"] ?? 250)))
-        let even = Float(max(0.0, min(1.0, params["valve_even"] ?? 0.0)))
-        let outGain = Float(max(0.1, min(2.0, params["valve_out_gain"] ?? 0.7)))
-        let mix = Float(max(0.0, min(1.0, params["valve_mix"] ?? 0.6)))
-        let tubeIdx = max(0, min(4, Int(params["valve_tube"] ?? 0)))
+        let drive = self.drive
+        let bias = self.bias
+        let sagAmt = self.sagAmt
+        let sagAtkMs = self.sagAtkMs
+        let sagRelMs = self.sagRelMs
+        let even = self.even
+        let outGain = self.outGain
+        let mix = self.mix
+        let tubeIdx = self.tubeIdx
         let mu = Self.tubeMus[tubeIdx]
 
         let sr = Float(sampleRate)
@@ -106,5 +128,14 @@ class ValveAmplifier: MasterBusEffect {
         let pos = max(vgk + bias / mu, 0)
         let neg = max(-vgk + bias / mu, 0)
         return pos * sqrt(pos) - neg * sqrt(neg)
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }
