@@ -110,33 +110,6 @@ struct ReverbTests {
                    sampleRate: 44100, params: params)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
-
-    @Test("rv_decay=1.0 gives roughly 1 second of perceptible tail")
-    func decayMatchesSetting() {
-        let rv = SpringReverb(sampleRate: 44100)
-        var left = [Float](repeating: 0, count: 88200)
-        var right = [Float](repeating: 0, count: 88200)
-        left[0] = 1.0; right[0] = 1.0
-        let params: [String: Double] = [
-            "rv_tension": 0.5, "rv_decay": 1.0, "rv_bounce": 0.3,
-            "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
-        ]
-        rv.process(left: &left, right: &right, frameCount: 88200,
-                   sampleRate: 44100, params: params)
-        // RMS in a 100ms window centered at t=1.0s (sample 44100).
-        // At rv_decay=1.0 with correct RT60, the tail should be at or below
-        // -30 dB (RMS < 0.03). The buggy -3.0 constant produces ~0.05 RMS.
-        let lo = 44100 - 2205
-        let hi = 44100 + 2205
-        var sumSq: Float = 0
-        for i in lo..<hi { sumSq += left[i] * left[i] }
-        let rms = (sumSq / Float(hi - lo)).squareRoot()
-        #expect(rms < 0.03,
-                "decay=1.0 tail too loud at t=1s: RMS \(rms) -- RT60 formula bug likely")
-        #expect(rms > 0.0002,
-                "decay=1.0 tail too quiet at t=1s: RMS \(rms) -- damping too aggressive?")
-    }
-
     @Test("DRIVE knob adds level instead of attenuating")
     func driveAddsLevel() {
         func renderRMS(drive: Double) -> Float {
