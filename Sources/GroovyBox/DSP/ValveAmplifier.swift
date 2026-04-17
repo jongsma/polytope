@@ -129,13 +129,4 @@ class ValveAmplifier: MasterBusEffect {
         let neg = max(-vgk + bias / mu, 0)
         return pos * sqrt(pos) - neg * sqrt(neg)
     }
-
-    // Legacy API -- removed in Phase 4.
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        updateParams(params)
-        process(left: &left, right: &right,
-                frameCount: frameCount, sampleRate: sampleRate)
-    }
 }

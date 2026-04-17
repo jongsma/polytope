@@ -180,13 +180,4 @@ class TapeMachine: MasterBusEffect {
         let xa = x / a
         return 1 / tanh(xa) - a / x
     }
-
-    // Legacy API -- removed in Phase 4.
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        updateParams(params)
-        process(left: &left, right: &right,
-                frameCount: frameCount, sampleRate: sampleRate)
-    }
 }

@@ -180,13 +180,4 @@ class PitchShiftDelay: DelayEffect {
             signal[i] = dry * (1.0 - mix) + wetSample * mix
         }
     }
-
-    // Legacy API -- removed in Phase 4.
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        updateParams(params)
-        process(left: &left, right: &right,
-                frameCount: frameCount, sampleRate: sampleRate)
-    }
 }

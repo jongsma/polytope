@@ -8,22 +8,7 @@ protocol DelayEffect: AnyObject {
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int)
 
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double])
-
     func reset()
-}
-
-extension DelayEffect {
-    func updateParams(_ params: [String: Double]) {}
-
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int) {
-        process(left: &left, right: &right,
-                frameCount: frameCount, sampleRate: sampleRate,
-                params: [:])
-    }
 }
 
 class DelayProcessor {

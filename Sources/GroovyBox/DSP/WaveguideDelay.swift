@@ -219,13 +219,4 @@ class WaveguideDelay: DelayEffect {
         let x2 = x * x
         return x * (27 + x2) / (27 + 9 * x2)
     }
-
-    // Legacy API -- removed in Phase 4.
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        updateParams(params)
-        process(left: &left, right: &right,
-                frameCount: frameCount, sampleRate: sampleRate)
-    }
 }

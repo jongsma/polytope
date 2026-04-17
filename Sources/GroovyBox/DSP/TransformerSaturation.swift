@@ -137,13 +137,4 @@ class TransformerSaturation: MasterBusEffect {
         let x2 = x * x
         return x * (1 - sat * x2 * (1 - sat * x2 * 0.333))
     }
-
-    // Legacy API -- removed in Phase 4.
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        updateParams(params)
-        process(left: &left, right: &right,
-                frameCount: frameCount, sampleRate: sampleRate)
-    }
 }

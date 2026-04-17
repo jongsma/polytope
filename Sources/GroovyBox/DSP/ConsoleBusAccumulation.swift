@@ -124,13 +124,4 @@ class ConsoleBusAccumulation: MasterBusEffect {
             right[i] = dryR * (1 - mix) + cR * mix
         }
     }
-
-    // Legacy API -- removed in Phase 4.
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        updateParams(params)
-        process(left: &left, right: &right,
-                frameCount: frameCount, sampleRate: sampleRate)
-    }
 }
