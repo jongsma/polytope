@@ -2,10 +2,28 @@ import Foundation
 
 protocol ReverbEffect: AnyObject {
     var name: String { get }
+
+    func updateParams(_ params: [String: Double])
+
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int)
+
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int,
                  params: [String: Double])
+
     func reset()
+}
+
+extension ReverbEffect {
+    func updateParams(_ params: [String: Double]) {}
+
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int) {
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate,
+                params: [:])
+    }
 }
 
 class ReverbProcessor {
