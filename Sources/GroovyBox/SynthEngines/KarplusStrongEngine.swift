@@ -7,16 +7,16 @@ struct KarplusStrongEngine: SynthEngine {
 
     let defaultParams: [String: Double] = [
         "note_hz": 65.41, "pitch_bend": 1.8, "bend_time": 0.038,
-        "ks_feedback": 0.985, "ks_brightness": 0.72, "sub_level": 0.42,
-        "sub_decay": 0.45, "body_decay": 0.30, "harmonics": 0.18,
-        "drive": 1.9, "asym": 0.35, "lp_cutoff": 1400
+        "ks_feedback": 0.985, "ks_brightness": 0.72, "ks_loop_drive": 0.15,
+        "sub_level": 0.42, "sub_decay": 0.45, "body_decay": 0.30,
+        "harmonics": 0.18, "drive": 1.9, "asym": 0.35, "lp_cutoff": 1400
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "note_hz": 20...500, "pitch_bend": 1...4, "bend_time": 0.01...0.1,
-        "ks_feedback": 0.95...0.999, "ks_brightness": 0.3...1, "sub_level": 0...0.8,
-        "sub_decay": 0.1...1, "body_decay": 0.1...0.8, "harmonics": 0...0.5,
-        "drive": 0.5...6, "asym": 0...0.8, "lp_cutoff": 200...8000
+        "ks_feedback": 0.95...1.01, "ks_brightness": 0.3...1, "ks_loop_drive": 0...1,
+        "sub_level": 0...0.8, "sub_decay": 0.1...1, "body_decay": 0.1...0.8,
+        "harmonics": 0...0.5, "drive": 0.5...6, "asym": 0...0.8, "lp_cutoff": 200...8000
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
@@ -28,6 +28,7 @@ struct KarplusStrongEngine: SynthEngine {
         let bendTime = Float(max(params["bend_time"] ?? 0.038, 0.0001))
         let ksFeedback = Float(params["ks_feedback"] ?? 0.985)
         let ksBrightness = Float(params["ks_brightness"] ?? 0.72)
+        let ksLoopDrive = Float(params["ks_loop_drive"] ?? 0.15)
         let subLevel = Float(params["sub_level"] ?? 0.42)
         let subDecay = Float(params["sub_decay"] ?? 0.45)
         let bodyDecay = Float(params["body_decay"] ?? 0.30)
@@ -61,7 +62,8 @@ struct KarplusStrongEngine: SynthEngine {
 
         // Karplus-Strong body
         var ks = karplusStrong(frequency: noteHz, sampleCount: n, sampleRate: sampleRate,
-                               feedback: ksFeedback, brightness: ksBrightness)
+                               feedback: ksFeedback, brightness: ksBrightness,
+                               loopDrive: ksLoopDrive)
         var bodyEnv = [Float](repeating: 0, count: n)
         expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
         // ks[i] *= bodyEnv[i]  (separate arrays -- no aliasing)
