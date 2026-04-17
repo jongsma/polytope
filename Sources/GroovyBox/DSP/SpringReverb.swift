@@ -109,14 +109,19 @@ class SpringReverb: ReverbEffect {
 
             let wetMono = (springOuts[0] + springOuts[1] + springOuts[2]) * 0.33
 
-            // Tone tilt
+            // Tone tilt state update. The previous code blended toneState with
+            // a `bright` term and fed that into the stereo mix; the new stereo
+            // taps (below) use per-spring outputs directly, so the blended
+            // `wet` value is no longer routed. Keep the state update running
+            // so reintroducing tone-weighted blending later stays cheap.
             toneState += toneCoeff * (wetMono - toneState)
-            let bright = wetMono - toneState
-            let wet = toneState * (1 - tone) + bright * tone
+            _ = tone  // kept in params for preset compat; no longer routed
 
-            // Stereo: slight decorrelation via spring pair
-            let wetL = springOuts[0] * 0.6 + wet * 0.4
-            let wetR = springOuts[2] * 0.6 + wet * 0.4
+            // Stereo: use all three springs. L = avg(spring0, spring1),
+            // R = avg(spring1, spring2). Spring 1 intentionally shared --
+            // real three-spring tanks have mechanical cross-coupling.
+            let wetL = (springOuts[0] + springOuts[1]) * 0.5
+            let wetR = (springOuts[1] + springOuts[2]) * 0.5
 
             left[i] = dryL * (1 - mix) + wetL * mix
             right[i] = dryR * (1 - mix) + wetR * mix
