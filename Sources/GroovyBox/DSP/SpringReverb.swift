@@ -56,9 +56,10 @@ class SpringReverb: ReverbEffect {
             lengths.map { Float($0) }.reduce(0, +)
         }.reduce(0, +) / 3.0 * tensionScale * sr / 44100
 
-        // Feedback coefficient: one application per full delay-chain round-trip
-        // Target RT60 = decayS seconds => exp(-3.0 * chainLen / (decayS * sr))
-        let feedback = exp(-3.0 * avgChainLength / (Float(decayS) * sr))
+        // Feedback coefficient: one application per full delay-chain round-trip.
+        // True RT60 (-60 dB) uses ln(1000) = 6.908; the previous -3.0 gave ~RT26
+        // and made the decay knob's perceptual range very narrow.
+        let feedback = exp(-6.908 * avgChainLength / (Float(decayS) * sr))
 
         // Input highpass (spring drivers roll off bass)
         let hpCoeff: Float = 0.98
