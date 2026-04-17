@@ -12,6 +12,15 @@ class EuclideanDelay: DelayEffect {
     private var cachedTaps: Int = 0
     private var cachedTime: Float = 0
 
+    // Typed params
+    private var steps: Int = 16
+    private var taps: Int = 5
+    private var stepMs: Float = 60
+    private var feedback: Float = 0.4
+    private var tapDecay: Float = 0.75
+    private var lpCutoff: Float = 6000
+    private var mix: Float = 0.5
+
     init(sampleRate: Int) {
         let maxSamples = Int(Float(sampleRate) * 8.0) + 1
         bufferL = CircularBuffer(capacity: maxSamples)
@@ -25,16 +34,25 @@ class EuclideanDelay: DelayEffect {
         tapOffsets = []
     }
 
+    func updateParams(_ params: [String: Double]) {
+        steps    = max(4, min(32, Int(params["dl_steps"]    ?? 16)))
+        taps     = max(1, min(16, Int(params["dl_taps"]     ?? 5)))
+        stepMs   = Float(params["dl_time"]     ?? 60)
+        feedback = Float(params["dl_feedback"] ?? 0.4)
+        tapDecay = Float(params["dl_decay"]    ?? 0.75)
+        lpCutoff = Float(params["dl_filter"]   ?? 6000)
+        mix      = Float(params["dl_mix"]      ?? 0.5)
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let steps = max(4, min(32, Int(params["dl_steps"] ?? 16)))
-        let taps = max(1, min(16, Int(params["dl_taps"] ?? 5)))
-        let stepMs = Float(params["dl_time"] ?? 60)
-        let feedback = Float(params["dl_feedback"] ?? 0.4)
-        let tapDecay = Float(params["dl_decay"] ?? 0.75)
-        let lpCutoff = Float(params["dl_filter"] ?? 6000)
-        let mix = Float(params["dl_mix"] ?? 0.5)
+                 frameCount: Int, sampleRate: Int) {
+        let steps    = self.steps
+        let taps     = self.taps
+        let stepMs   = self.stepMs
+        let feedback = self.feedback
+        let tapDecay = self.tapDecay
+        let lpCutoff = self.lpCutoff
+        let mix      = self.mix
         let sr = Float(sampleRate)
 
         if steps != cachedSteps || taps != cachedTaps || stepMs != cachedTime {
@@ -65,5 +83,14 @@ class EuclideanDelay: DelayEffect {
             left[i] = dryL * (1 - mix) + wetL * mix
             right[i] = dryR * (1 - mix) + wetR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

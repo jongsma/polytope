@@ -48,6 +48,14 @@ class WaveguideDelay: DelayEffect {
         [1.0, 1.5, 2.0, 3.0],                                                // 3: Custom (same as Fifth)
     ]
 
+    // Typed params
+    private var freqParam: Double = 440.0
+    private var preset: Int = 1
+    private var lossRaw: Double = 0.93
+    private var impedance: Float = 2.0
+    private var drive: Float = 1.0
+    private var mix: Float = 0.5
+
     init(sampleRate: Int) {
         sampleRateF = Float(sampleRate)
         maxLength = sampleRate / 20  // supports down to 20 Hz
@@ -64,24 +72,30 @@ class WaveguideDelay: DelayEffect {
         cachedDecay = -1
     }
 
+    func updateParams(_ params: [String: Double]) {
+        freqParam = max(20.0, min(Double(sampleRateF) / 4.0, params["dl_freq"]      ?? 440.0))
+        preset    = max(0, min(3, Int(params["dl_preset"]    ?? 1)))
+        lossRaw   = max(0.8, min(0.9999, params["dl_loss"]   ?? 0.93))
+        impedance = Float(max(1.0, params["dl_impedance"]    ?? 2.0))
+        drive     = Float(max(0.1, params["dl_drive"]        ?? 1.0))
+        mix       = Float(max(0, min(1, params["dl_mix"]     ?? 0.5)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let freq     = max(20.0, min(Double(sampleRate) / 4.0, params["dl_freq"]      ?? 440.0))
-        let preset   = max(0, min(3, Int(params["dl_preset"]    ?? 1)))
+                 frameCount: Int, sampleRate: Int) {
+        let freq      = self.freqParam
+        let preset    = self.preset
+        let lossRaw   = self.lossRaw
+        let impedance = self.impedance
+        let drive     = self.drive
+        let mix       = self.mix
+        let sr        = Double(sampleRate)
+
         // dl_loss is interpreted as decay time. UI range 0.8..0.9999 maps
         // exponentially to 0.1..10 seconds: decay = 0.1 * 100^position.
         // This gives a smooth perceptual spread across the whole knob.
-        let lossRaw  = max(0.8, min(0.9999, params["dl_loss"]      ?? 0.93))
         let position = (lossRaw - 0.8) / 0.1999
         let decay    = 0.1 * pow(100.0, position)
-        // Clamp impedance to >= 1.0. At impedance < 1.0 the scattering matrix
-        // has an eigenvalue > 1, making the loop unstable. The waveguide uses
-        // LOSS as its only decay control -- no feedback knob.
-        let impedance = Float(max(1.0, params["dl_impedance"] ?? 2.0))
-        let drive    = Float(max(0.1, params["dl_drive"]     ?? 1.0))
-        let mix      = Float(max(0, min(1, params["dl_mix"]       ?? 0.5)))
-        let sr       = Double(sampleRate)
 
         // Recompute line lengths and gains when preset/freq/decay changes
         if preset != cachedPreset || freq != cachedFreq || decay != cachedDecay {
@@ -204,5 +218,14 @@ class WaveguideDelay: DelayEffect {
         if x < -3 { return -1 }
         let x2 = x * x
         return x * (27 + x2) / (27 + 9 * x2)
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

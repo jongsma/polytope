@@ -48,6 +48,14 @@ class PitchShiftDelay: DelayEffect {
     private let maxCapacity: Int
     private var cachedDelay: Float = 0
 
+    // Typed params
+    private var delayMs: Float = 200
+    private var shiftSemi: Float = 0
+    private var feedback: Float = 0.5
+    private var grainMs: Float = 60
+    private var filterHz: Float = 12000
+    private var mix: Float = 0.5
+
     init(sampleRate: Int) {
         // 2 seconds maximum delay at given sample rate
         maxCapacity = sampleRate * 2
@@ -61,16 +69,24 @@ class PitchShiftDelay: DelayEffect {
         stateR.reset(delaySamples: cachedDelay)
     }
 
+    func updateParams(_ params: [String: Double]) {
+        delayMs   = Float(max(1, params["dl_time"]     ?? 200))
+        shiftSemi = Float(params["dl_shift"]           ?? 0)
+        feedback  = Float(min(0.95, max(0, params["dl_feedback"] ?? 0.5)))
+        grainMs   = Float(max(10,   params["dl_grain"] ?? 60))
+        filterHz  = Float(max(20,   params["dl_filter"] ?? 12000))
+        mix       = Float(max(0, min(1, params["dl_mix"] ?? 0.5)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let delayMs    = Float(max(1, params["dl_time"]     ?? 200))
-        let shiftSemi  = Float(params["dl_shift"]           ?? 0)
-        let feedback   = Float(min(0.95, max(0, params["dl_feedback"] ?? 0.5)))
-        let grainMs    = Float(max(10,   params["dl_grain"] ?? 60))
-        let filterHz   = Float(max(20,   params["dl_filter"] ?? 12000))
-        let mix        = Float(max(0, min(1, params["dl_mix"] ?? 0.5)))
-        let sr         = Float(sampleRate)
+                 frameCount: Int, sampleRate: Int) {
+        let delayMs   = self.delayMs
+        let shiftSemi = self.shiftSemi
+        let feedback  = self.feedback
+        let grainMs   = self.grainMs
+        let filterHz  = self.filterHz
+        let mix       = self.mix
+        let sr        = Float(sampleRate)
 
         // Derived quantities
         let ratio         = pow(2.0, shiftSemi / 12.0)  // playback speed per sample
@@ -163,5 +179,14 @@ class PitchShiftDelay: DelayEffect {
 
             signal[i] = dry * (1.0 - mix) + wetSample * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

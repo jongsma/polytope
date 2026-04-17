@@ -51,6 +51,15 @@ class PerBandDelay: DelayEffect {
     private var crossovers: [LRCrossover] = []      // one per (bands-1) crossover
     private var bands: [BandState] = []
 
+    // Typed params
+    private var n: Int = 3
+    private var baseMs: Float = 80
+    private var spreadMs: Float = 120
+    private var feedback: Float = 0.4
+    private var tilt: Float = 0.85
+    private var filterHz: Float = 5000
+    private var mix: Float = 0.5
+
     init(sampleRate: Int) {
         self.sampleRate = Float(sampleRate)
         // Allocate for max 4 bands; state initialised on first process call
@@ -65,13 +74,23 @@ class PerBandDelay: DelayEffect {
         }
     }
 
+    func updateParams(_ params: [String: Double]) {
+        n        = max(2, min(4, Int(params["dl_bands"]    ?? 3)))
+        baseMs   = Float(params["dl_base"]     ?? 80)
+        spreadMs = Float(params["dl_spread"]   ?? 120)
+        feedback = Float(params["dl_feedback"] ?? 0.4)
+        tilt     = Float(params["dl_tilt"]     ?? 0.85)
+        filterHz = Float(params["dl_filter"]   ?? 5000)
+        mix      = Float(params["dl_mix"]      ?? 0.5)
+    }
+
     // MARK: - Rebuild internal state when band count changes
 
-    private func rebuild(bandCount n: Int, maxSamples: Int) {
-        bandCount = n
-        let freqs = crossoverFreqs(for: n)
+    private func rebuild(bandCount newN: Int, maxSamples: Int) {
+        bandCount = newN
+        let freqs = crossoverFreqs(for: newN)
         crossovers = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
-        bands = (0..<n).map { _ in BandState(maxSamples: maxSamples) }
+        bands = (0..<newN).map { _ in BandState(maxSamples: maxSamples) }
     }
 
     // MARK: - Split input into N band signals using successive crossovers
@@ -92,16 +111,15 @@ class PerBandDelay: DelayEffect {
     // MARK: - DelayEffect
 
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
+                 frameCount: Int, sampleRate: Int) {
+        let n        = self.n
+        let baseMs   = self.baseMs
+        let spreadMs = self.spreadMs
+        let feedback = self.feedback
+        let tilt     = self.tilt
+        let filterHz = self.filterHz
+        let mix      = self.mix
         let sr = Float(sampleRate)
-        let n = max(2, min(4, Int(params["dl_bands"] ?? 3)))
-        let baseMs = Float(params["dl_base"] ?? 80)
-        let spreadMs = Float(params["dl_spread"] ?? 120)
-        let feedback = Float(params["dl_feedback"] ?? 0.4)
-        let tilt = Float(params["dl_tilt"] ?? 0.85)
-        let filterHz = Float(params["dl_filter"] ?? 5000)
-        let mix = Float(params["dl_mix"] ?? 0.5)
 
         let maxSamples = Int(sr * 1.5) + 1
 
@@ -157,5 +175,14 @@ class PerBandDelay: DelayEffect {
             left[frame]  = dryL * (1 - mix) + wetL * mix
             right[frame] = dryR * (1 - mix) + wetR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

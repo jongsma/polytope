@@ -51,6 +51,16 @@ class BBDDelay: DelayEffect {
         (1024, 500),   // 3: PT2399 (clock stretches further due to internal divider)
     ]
 
+    // Typed params
+    private var chip: Int = 0
+    private var delayMs: Float = 200
+    private var feedback: Float = 0.5
+    private var drive: Float = 1.0
+    private var tone: Float = 0.5
+    private var lfoRate: Float = 0
+    private var lfoDepth: Float = 0
+    private var mix: Float = 0.5
+
     init(sampleRate: Int) {
         stages = BBDDelay.chipTable[0].stages
         stateL = ChannelState(stages: stages)
@@ -62,17 +72,27 @@ class BBDDelay: DelayEffect {
         stateR.reset(stages: stages)
     }
 
+    func updateParams(_ params: [String: Double]) {
+        chip     = max(0, min(3, Int(params["dl_chip"]      ?? 0)))
+        delayMs  = Float(max(1, params["dl_time"]           ?? 200))
+        feedback = Float(min(0.98, max(0, params["dl_feedback"] ?? 0.5)))
+        drive    = Float(max(0.1, params["dl_drive"]        ?? 1.0))
+        tone     = Float(max(0, min(1, params["dl_tone"]    ?? 0.5)))
+        lfoRate  = Float(max(0, params["dl_lfo_rate"]       ?? 0))
+        lfoDepth = Float(max(0, min(0.5, params["dl_lfo_depth"] ?? 0)))
+        mix      = Float(max(0, min(1, params["dl_mix"]     ?? 0.5)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let chip = max(0, min(3, Int(params["dl_chip"] ?? 0)))
-        let delayMs = Float(max(1, params["dl_time"] ?? 200))
-        let feedback = Float(min(0.98, max(0, params["dl_feedback"] ?? 0.5)))
-        let drive = Float(max(0.1, params["dl_drive"] ?? 1.0))
-        let tone = Float(max(0, min(1, params["dl_tone"] ?? 0.5)))
-        let lfoRate = Float(max(0, params["dl_lfo_rate"] ?? 0))
-        let lfoDepth = Float(max(0, min(0.5, params["dl_lfo_depth"] ?? 0)))
-        let mix = Float(max(0, min(1, params["dl_mix"] ?? 0.5)))
+                 frameCount: Int, sampleRate: Int) {
+        let chip     = self.chip
+        let delayMs  = self.delayMs
+        let feedback = self.feedback
+        let drive    = self.drive
+        let tone     = self.tone
+        let lfoRate  = self.lfoRate
+        let lfoDepth = self.lfoDepth
+        let mix      = self.mix
         let sr = Float(sampleRate)
 
         // Re-allocate shift registers if chip changed
@@ -191,5 +211,14 @@ class BBDDelay: DelayEffect {
         if x < -3 { return -1 }
         let x2 = x * x
         return x * (27 + x2) / (27 + 9 * x2)
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }
