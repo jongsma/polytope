@@ -111,6 +111,73 @@ struct ReverbTests {
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 
+    @Test("rv_decay=1.0 gives roughly 1 second of perceptible tail")
+    func decayMatchesSetting() {
+        let rv = SpringReverb(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 88200)
+        var right = [Float](repeating: 0, count: 88200)
+        left[0] = 1.0; right[0] = 1.0
+        let params: [String: Double] = [
+            "rv_tension": 0.5, "rv_decay": 1.0, "rv_bounce": 0.3,
+            "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 88200,
+                   sampleRate: 44100, params: params)
+        // RMS in a 100ms window centered at t=1.0s (sample 44100).
+        // At rv_decay=1.0 with correct RT60, the tail should be at or below
+        // -30 dB (RMS < 0.03). The buggy -3.0 constant produces ~0.05 RMS.
+        let lo = 44100 - 2205
+        let hi = 44100 + 2205
+        var sumSq: Float = 0
+        for i in lo..<hi { sumSq += left[i] * left[i] }
+        let rms = (sumSq / Float(hi - lo)).squareRoot()
+        #expect(rms < 0.03,
+                "decay=1.0 tail too loud at t=1s: RMS \(rms) -- RT60 formula bug likely")
+        #expect(rms > 0.0002,
+                "decay=1.0 tail too quiet at t=1s: RMS \(rms) -- damping too aggressive?")
+    }
+
+    @Test("DRIVE knob adds level instead of attenuating")
+    func driveAddsLevel() {
+        func renderRMS(drive: Double) -> Float {
+            let rv = SpringReverb(sampleRate: 44100)
+            var l = [Float](repeating: 0, count: 44100)
+            var r = [Float](repeating: 0, count: 44100)
+            // Short constant-level burst so saturation has a steady peak to act on.
+            for i in 0..<100 { l[i] = 0.5; r[i] = 0.5 }
+            let p: [String: Double] = [
+                "rv_tension": 0.5, "rv_decay": 2.0, "rv_bounce": 0.3,
+                "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": drive, "rv_mix": 1.0
+            ]
+            rv.process(left: &l, right: &r, frameCount: 44100,
+                       sampleRate: 44100, params: p)
+            let sq = l.map { $0 * $0 }.reduce(0, +)
+            return (sq / Float(l.count)).squareRoot()
+        }
+        let rmsLow = renderRMS(drive: 0.5)
+        let rmsHigh = renderRMS(drive: 3.0)
+        #expect(rmsHigh > rmsLow * 1.1,
+                "drive=3.0 should produce at least as much level as drive=0.5, got \(rmsHigh) vs \(rmsLow)")
+    }
+
+    @Test("Asymmetric input produces energy in both wet channels")
+    func stereoSymmetry() {
+        let rv = SpringReverb(sampleRate: 44100)
+        var left = [Float](repeating: 0, count: 44100)
+        var right = [Float](repeating: 0, count: 44100)
+        left[0] = 1.0  // left-only impulse
+        let params: [String: Double] = [
+            "rv_tension": 0.5, "rv_decay": 2.0, "rv_bounce": 0.3,
+            "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
+        ]
+        rv.process(left: &left, right: &right, frameCount: 44100,
+                   sampleRate: 44100, params: params)
+        let leftEnergy = left.map { $0 * $0 }.reduce(0, +)
+        let rightEnergy = right.map { $0 * $0 }.reduce(0, +)
+        #expect(leftEnergy > 0.001, "Left wet should be audible: \(leftEnergy)")
+        #expect(rightEnergy > 0.001, "Right wet should be audible: \(rightEnergy)")
+    }
+
     // -- Diffusion (Schroeder) --
 
     @Test("Diffusion reverb produces decaying tail")
