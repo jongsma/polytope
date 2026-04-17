@@ -40,8 +40,9 @@ struct MasterBusTests {
             "comp_threshold": 0, "comp_ratio": 1, "comp_attack": 0.1,
             "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
         ]
+        comp.updateParams(params)
         comp.process(left: &left, right: &right, frameCount: 1024,
-                     sampleRate: 44100, params: params)
+                     sampleRate: 44100)
         for i in 512..<1024 {
             #expect(abs(left[i] - 0.5) < 0.01, "Ratio 1:1 should be near passthrough")
         }
@@ -56,8 +57,9 @@ struct MasterBusTests {
             "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
             "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
         ]
+        comp.updateParams(params)
         comp.process(left: &left, right: &right, frameCount: 4096,
-                     sampleRate: 44100, params: params)
+                     sampleRate: 44100)
         let tail = left[3000..<4096]
         let peak = tail.max() ?? 0
         #expect(peak < 0.7, "Compressor should reduce signal above threshold")
@@ -77,14 +79,16 @@ struct MasterBusTests {
         let comp4 = BusCompressor()
         var l4: [Float] = Array(repeating: 0.9, count: 4096)
         var r4: [Float] = Array(repeating: 0.9, count: 4096)
+        comp4.updateParams(params4)
         comp4.process(left: &l4, right: &r4, frameCount: 4096,
-                      sampleRate: 44100, params: params4)
+                      sampleRate: 44100)
 
         let comp20 = BusCompressor()
         var l20: [Float] = Array(repeating: 0.9, count: 4096)
         var r20: [Float] = Array(repeating: 0.9, count: 4096)
+        comp20.updateParams(params20)
         comp20.process(left: &l20, right: &r20, frameCount: 4096,
-                       sampleRate: 44100, params: params20)
+                       sampleRate: 44100)
 
         let peak4 = l4[3000..<4096].max() ?? 0
         let peak20 = l20[3000..<4096].max() ?? 0
@@ -104,14 +108,16 @@ struct MasterBusTests {
         let compFull = BusCompressor()
         var lFull: [Float] = Array(repeating: 0.9, count: 4096)
         var rFull: [Float] = Array(repeating: 0.9, count: 4096)
+        compFull.updateParams(paramsFull)
         compFull.process(left: &lFull, right: &rFull, frameCount: 4096,
-                         sampleRate: 44100, params: paramsFull)
+                         sampleRate: 44100)
 
         let compHalf = BusCompressor()
         var lHalf: [Float] = Array(repeating: 0.9, count: 4096)
         var rHalf: [Float] = Array(repeating: 0.9, count: 4096)
+        compHalf.updateParams(paramsHalf)
         compHalf.process(left: &lHalf, right: &rHalf, frameCount: 4096,
-                         sampleRate: 44100, params: paramsHalf)
+                         sampleRate: 44100)
 
         let peakFull = lFull[3000..<4096].max() ?? 0
         let peakHalf = lHalf[3000..<4096].max() ?? 0
@@ -127,8 +133,9 @@ struct MasterBusTests {
             "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
             "comp_release": 100, "comp_makeup": 12, "comp_mix": 1.0
         ]
+        comp.updateParams(params)
         comp.process(left: &left, right: &right, frameCount: 4096,
-                     sampleRate: 44100, params: params)
+                     sampleRate: 44100)
         let peak = left[3000..<4096].max() ?? 0
         #expect(peak > 0.5, "Makeup gain should boost compressed signal")
     }
@@ -139,8 +146,9 @@ struct MasterBusTests {
         var left: [Float] = Array(repeating: 0.95, count: 4096)
         var right: [Float] = Array(repeating: 0.95, count: 4096)
         let params: [String: Double] = ["lim_ceiling": -1]
+        lim.updateParams(params)
         lim.process(left: &left, right: &right, frameCount: 4096,
-                    sampleRate: 44100, params: params)
+                    sampleRate: 44100)
         let peak = left[1000..<4096].max() ?? 0
         let ceilingLinear = pow(Float(10), Float(-1.0) / 20)
         #expect(peak <= ceilingLinear + 0.02,
@@ -153,8 +161,9 @@ struct MasterBusTests {
         var left: [Float] = Array(repeating: 0.3, count: 1024)
         var right: [Float] = Array(repeating: 0.3, count: 1024)
         let params: [String: Double] = ["lim_ceiling": -0.3]
+        lim.updateParams(params)
         lim.process(left: &left, right: &right, frameCount: 1024,
-                    sampleRate: 44100, params: params)
+                    sampleRate: 44100)
         for i in 512..<1024 {
             #expect(abs(left[i] - 0.3) < 0.01,
                     "Below ceiling, signal should be unchanged")
@@ -210,8 +219,9 @@ struct MasterBusTests {
         var left: [Float] = [0, 1, -1, 0.0001, -0.0001, 10, -10]
         var right = left
         let params: [String: Double] = ["lim_ceiling": -3]
+        lim.updateParams(params)
         lim.process(left: &left, right: &right, frameCount: left.count,
-                    sampleRate: 44100, params: params)
+                    sampleRate: 44100)
         let hasNaN = left.contains { $0.isNaN || $0.isInfinite }
         #expect(!hasNaN, "Limiter should not produce NaN/Inf")
     }
@@ -225,8 +235,9 @@ struct MasterBusTests {
             "tape_head_bump": 3.0, "tape_wow": 0.003, "tape_flutter": 0.001,
             "tape_noise": 0.004, "tape_mix": 0.85, "tape_speed": 1
         ]
+        tape.updateParams(params)
         tape.process(left: &left, right: &right, frameCount: 4096,
-                     sampleRate: 44100, params: params)
+                     sampleRate: 44100)
         let peak = left.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01, "Output should be non-silent")
         #expect(peak < 10, "Output should be bounded")
@@ -242,7 +253,7 @@ struct MasterBusTests {
         let origL = left
         let origR = right
         tape.process(left: &left, right: &right, frameCount: 4,
-                     sampleRate: 44100, params: [:])
+                     sampleRate: 44100)
         for i in 0..<4 {
             #expect(left[i] == origL[i])
             #expect(right[i] == origR[i])
@@ -259,8 +270,9 @@ struct MasterBusTests {
             "tape_head_bump": 3.0, "tape_wow": 0.003, "tape_flutter": 0.001,
             "tape_noise": 0.0, "tape_mix": 0.0, "tape_speed": 1
         ]
+        tape.updateParams(params)
         tape.process(left: &left, right: &right, frameCount: 1024,
-                     sampleRate: 44100, params: params)
+                     sampleRate: 44100)
         for i in 0..<1024 {
             #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
         }
@@ -276,8 +288,9 @@ struct MasterBusTests {
             "tape_head_bump": 8.0, "tape_wow": 0.02, "tape_flutter": 0.01,
             "tape_noise": 0.05, "tape_mix": 1.0, "tape_speed": 2
         ]
+        tape.updateParams(params)
         tape.process(left: &left, right: &right, frameCount: left.count,
-                     sampleRate: 44100, params: params)
+                     sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 
@@ -291,8 +304,9 @@ struct MasterBusTests {
             "xform_resonance": 0.05, "xform_harmonic": 0.3,
             "xform_flux_leak": 0.001, "xform_mix": 0.7, "xform_core": 0
         ]
+        xform.updateParams(params)
         xform.process(left: &left, right: &right, frameCount: 4096,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let peak = left.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
@@ -306,7 +320,7 @@ struct MasterBusTests {
         var right: [Float] = [0.2, -0.6, 0.4, -0.1]
         let origL = left
         xform.process(left: &left, right: &right, frameCount: 4,
-                      sampleRate: 44100, params: [:])
+                      sampleRate: 44100)
         for i in 0..<4 { #expect(left[i] == origL[i]) }
     }
 
@@ -320,8 +334,9 @@ struct MasterBusTests {
             "xform_resonance": 0.3, "xform_harmonic": 1.0,
             "xform_flux_leak": 0.05, "xform_mix": 1.0, "xform_core": 3
         ]
+        xform.updateParams(params)
         xform.process(left: &left, right: &right, frameCount: left.count,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
     }
 
@@ -335,8 +350,9 @@ struct MasterBusTests {
             "valve_sag_atk": 10, "valve_sag_rel": 250, "valve_even": 0,
             "valve_out_gain": 0.7, "valve_mix": 0.6, "valve_tube": 0
         ]
+        valve.updateParams(params)
         valve.process(left: &left, right: &right, frameCount: 4096,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let peak = left.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
@@ -350,7 +366,7 @@ struct MasterBusTests {
         var right: [Float] = [0.2, -0.6, 0.4, -0.1]
         let origL = left
         valve.process(left: &left, right: &right, frameCount: 4,
-                      sampleRate: 44100, params: [:])
+                      sampleRate: 44100)
         for i in 0..<4 { #expect(left[i] == origL[i]) }
     }
 
@@ -364,8 +380,9 @@ struct MasterBusTests {
             "valve_sag_atk": 10, "valve_sag_rel": 250, "valve_even": 0,
             "valve_out_gain": 1.0, "valve_mix": 1.0, "valve_tube": 0
         ]
+        valve.updateParams(params)
         valve.process(left: &left, right: &right, frameCount: 8192,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let head = left[100..<200].map { abs($0) }.max() ?? 0
         let tail = left[7000..<7100].map { abs($0) }.max() ?? 0
         #expect(tail < head * 1.1, "Sag should prevent tail from being louder than head")
@@ -381,8 +398,9 @@ struct MasterBusTests {
             "valve_sag_atk": 1, "valve_sag_rel": 50, "valve_even": 1.0,
             "valve_out_gain": 2.0, "valve_mix": 1.0, "valve_tube": 4
         ]
+        valve.updateParams(params)
         valve.process(left: &left, right: &right, frameCount: left.count,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
     }
 
@@ -396,8 +414,9 @@ struct MasterBusTests {
             "bus_asym": 0.08, "bus_density": 0.005,
             "bus_air_freq": 14000, "bus_air_gain": 1.5, "bus_mix": 1.0
         ]
+        bus.updateParams(params)
         bus.process(left: &left, right: &right, frameCount: 4096,
-                    sampleRate: 44100, params: params)
+                    sampleRate: 44100)
         let peak = left.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
@@ -411,7 +430,7 @@ struct MasterBusTests {
         var right: [Float] = [0.2, -0.6, 0.4, -0.1]
         let origL = left
         bus.process(left: &left, right: &right, frameCount: 4,
-                    sampleRate: 44100, params: [:])
+                    sampleRate: 44100)
         for i in 0..<4 { #expect(left[i] == origL[i]) }
     }
 
@@ -425,8 +444,9 @@ struct MasterBusTests {
             "bus_asym": 0.0, "bus_density": 0.0,
             "bus_air_freq": 14000, "bus_air_gain": 0.0, "bus_mix": 1.0
         ]
+        bus.updateParams(params)
         bus.process(left: &left, right: &right, frameCount: 8,
-                    sampleRate: 44100, params: params)
+                    sampleRate: 44100)
         var maxDelta: Float = 0
         for i in 1..<8 {
             maxDelta = max(maxDelta, abs(left[i] - left[i-1]))
@@ -444,8 +464,9 @@ struct MasterBusTests {
             "bus_asym": 0.3, "bus_density": 0.02,
             "bus_air_freq": 20000, "bus_air_gain": 6, "bus_mix": 1.0
         ]
+        bus.updateParams(params)
         bus.process(left: &left, right: &right, frameCount: left.count,
-                    sampleRate: 44100, params: params)
+                    sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite })
     }
 }
@@ -458,9 +479,10 @@ class TestGainEffect: MasterBusEffect {
 
     init(gain: Float) { self.gain = gain }
 
+    func updateParams(_ params: [String: Double]) {}
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
+                 frameCount: Int, sampleRate: Int) {
         for i in 0..<frameCount {
             left[i] *= gain
             right[i] *= gain

@@ -71,8 +71,9 @@ struct DelayTests {
             "dl_steps": 8, "dl_taps": 3, "dl_time": 50,
             "dl_feedback": 0.4, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 1.0
         ]
+        delay.updateParams(params)
         delay.process(left: &left, right: &right, frameCount: 44100,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Euclidean delay should produce echoes")
     }
@@ -90,8 +91,10 @@ struct DelayTests {
                                      "dl_feedback": 0.3, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 1.0]
         let p7: [String: Double] = ["dl_steps": 16, "dl_taps": 7, "dl_time": 30,
                                      "dl_feedback": 0.3, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 1.0]
-        d3.process(left: &l3, right: &r3, frameCount: 22050, sampleRate: 44100, params: p3)
-        d7.process(left: &l7, right: &r7, frameCount: 22050, sampleRate: 44100, params: p7)
+        d3.updateParams(p3)
+        d3.process(left: &l3, right: &r3, frameCount: 22050, sampleRate: 44100)
+        d7.updateParams(p7)
+        d7.process(left: &l7, right: &r7, frameCount: 22050, sampleRate: 44100)
         var diff: Float = 0
         for i in 0..<22050 { diff += abs(l3[i] - l7[i]) }
         #expect(diff > 1.0, "Different tap counts should produce different patterns")
@@ -104,7 +107,8 @@ struct DelayTests {
         var right: [Float] = Array(repeating: 0.5, count: 1024)
         let params: [String: Double] = ["dl_steps": 8, "dl_taps": 3, "dl_time": 50,
                                          "dl_feedback": 0.4, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 0.0]
-        delay.process(left: &left, right: &right, frameCount: 1024, sampleRate: 44100, params: params)
+        delay.updateParams(params)
+        delay.process(left: &left, right: &right, frameCount: 1024, sampleRate: 44100)
         for i in 0..<1024 {
             #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
         }
@@ -121,8 +125,9 @@ struct DelayTests {
             "dl_tone": 0.5, "dl_lfo_rate": 0, "dl_lfo_depth": 0,
             "dl_chip": 0, "dl_mix": 1.0
         ]
+        delay.updateParams(params)
         delay.process(left: &left, right: &right, frameCount: 44100,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let tailEnergy = left[8820..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "BBD should produce echoes")
     }
@@ -135,7 +140,8 @@ struct DelayTests {
         let params: [String: Double] = ["dl_time": 10, "dl_feedback": 0.9, "dl_drive": 3,
                                          "dl_tone": 1, "dl_lfo_rate": 10, "dl_lfo_depth": 0.5,
                                          "dl_chip": 3, "dl_mix": 1.0]
-        delay.process(left: &left, right: &right, frameCount: left.count, sampleRate: 44100, params: params)
+        delay.updateParams(params)
+        delay.process(left: &left, right: &right, frameCount: left.count, sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 
@@ -149,8 +155,9 @@ struct DelayTests {
             "dl_bands": 3, "dl_base": 80, "dl_spread": 120,
             "dl_feedback": 0.45, "dl_tilt": 0.85, "dl_filter": 5000, "dl_mix": 1.0
         ]
+        delay.updateParams(params)
         delay.process(left: &left, right: &right, frameCount: 44100,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let tailEnergy = left[8820..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Per-band delay should produce echoes")
     }
@@ -168,8 +175,10 @@ struct DelayTests {
                                      "dl_feedback": 0.4, "dl_tilt": 0.85, "dl_filter": 8000, "dl_mix": 1.0]
         let p4: [String: Double] = ["dl_bands": 4, "dl_base": 50, "dl_spread": 200,
                                      "dl_feedback": 0.4, "dl_tilt": 0.85, "dl_filter": 8000, "dl_mix": 1.0]
-        d2.process(left: &l2, right: &r2, frameCount: 22050, sampleRate: 44100, params: p2)
-        d4.process(left: &l4, right: &r4, frameCount: 22050, sampleRate: 44100, params: p4)
+        d2.updateParams(p2)
+        d2.process(left: &l2, right: &r2, frameCount: 22050, sampleRate: 44100)
+        d4.updateParams(p4)
+        d4.process(left: &l4, right: &r4, frameCount: 22050, sampleRate: 44100)
         var diff: Float = 0
         for i in 0..<22050 { diff += abs(l2[i] - l4[i]) }
         #expect(diff > 1.0, "Different band counts should produce different output")
@@ -185,8 +194,9 @@ struct DelayTests {
             "dl_time": 300, "dl_shift": 7, "dl_feedback": 0.5,
             "dl_grain": 60, "dl_filter": 12000, "dl_mix": 1.0
         ]
+        delay.updateParams(params)
         delay.process(left: &left, right: &right, frameCount: 44100,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let tailEnergy = left[13230..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Pitch-shift delay should produce echoes")
     }
@@ -201,8 +211,9 @@ struct DelayTests {
             "dl_time": 200, "dl_shift": 0, "dl_feedback": 0.4,
             "dl_grain": 60, "dl_filter": 18000, "dl_mix": 1.0
         ]
+        delay.updateParams(params)
         delay.process(left: &left, right: &right, frameCount: 22050,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let echoRegion = left[8700..<8900]
         let peak = echoRegion.map { abs($0) }.max() ?? 0
         #expect(peak > 0.1, "Shift=0 should produce standard delay echo")
@@ -221,8 +232,10 @@ struct DelayTests {
                                      "dl_grain": 60, "dl_filter": 12000, "dl_mix": 1.0]
         let p12: [String: Double] = ["dl_time": 200, "dl_shift": 12, "dl_feedback": 0.4,
                                       "dl_grain": 60, "dl_filter": 12000, "dl_mix": 1.0]
-        d0.process(left: &l0, right: &r0, frameCount: 22050, sampleRate: 44100, params: p0)
-        d12.process(left: &l12, right: &r12, frameCount: 22050, sampleRate: 44100, params: p12)
+        d0.updateParams(p0)
+        d0.process(left: &l0, right: &r0, frameCount: 22050, sampleRate: 44100)
+        d12.updateParams(p12)
+        d12.process(left: &l12, right: &r12, frameCount: 22050, sampleRate: 44100)
         var diff: Float = 0
         for i in 0..<22050 { diff += abs(l0[i] - l12[i]) }
         #expect(diff > 0.5, "Octave shift should produce different output")
@@ -238,8 +251,9 @@ struct DelayTests {
             "dl_freq": 220, "dl_preset": 1, "dl_loss": 0.995,
             "dl_impedance": 1.0, "dl_drive": 1.15, "dl_mix": 1.0
         ]
+        delay.updateParams(params)
         delay.process(left: &left, right: &right, frameCount: 44100,
-                      sampleRate: 44100, params: params)
+                      sampleRate: 44100)
         let tailEnergy = left[22050..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Waveguide should produce sustained resonance")
     }
@@ -257,8 +271,10 @@ struct DelayTests {
                                      "dl_impedance": 1.0, "dl_drive": 1.0, "dl_mix": 1.0]
         let p2: [String: Double] = ["dl_freq": 220, "dl_preset": 2, "dl_loss": 0.995,
                                      "dl_impedance": 1.0, "dl_drive": 1.0, "dl_mix": 1.0]
-        d1.process(left: &l1, right: &r1, frameCount: 22050, sampleRate: 44100, params: p1)
-        d2.process(left: &l2, right: &r2, frameCount: 22050, sampleRate: 44100, params: p2)
+        d1.updateParams(p1)
+        d1.process(left: &l1, right: &r1, frameCount: 22050, sampleRate: 44100)
+        d2.updateParams(p2)
+        d2.process(left: &l2, right: &r2, frameCount: 22050, sampleRate: 44100)
         var diff: Float = 0
         for i in 0..<22050 { diff += abs(l1[i] - l2[i]) }
         #expect(diff > 1.0, "Different presets should produce different resonant character")
@@ -272,7 +288,8 @@ struct DelayTests {
         left[0] = 1.0; right[0] = 1.0
         let params: [String: Double] = ["dl_freq": 40, "dl_preset": 2, "dl_loss": 0.9999,
                                          "dl_impedance": 10, "dl_drive": 3, "dl_mix": 1.0]
-        delay.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100, params: params)
+        delay.updateParams(params)
+        delay.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 

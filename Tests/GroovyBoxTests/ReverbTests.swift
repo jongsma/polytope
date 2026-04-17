@@ -41,8 +41,9 @@ struct ReverbTests {
             "rv_damping": 0.4, "rv_diffusion": 0.65,
             "rv_low_cut": 80, "rv_high_cut": 8000, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 44100,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         let tailEnergy = left[8820..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "FDN should produce sustained reverb tail")
     }
@@ -57,8 +58,9 @@ struct ReverbTests {
             "rv_damping": 0.4, "rv_diffusion": 0.65,
             "rv_low_cut": 80, "rv_high_cut": 8000, "rv_mix": 0.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 1024,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         for i in 0..<1024 {
             #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
         }
@@ -74,8 +76,9 @@ struct ReverbTests {
             "rv_damping": 0, "rv_diffusion": 1,
             "rv_low_cut": 500, "rv_high_cut": 20000, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: left.count,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 
@@ -91,8 +94,9 @@ struct ReverbTests {
             "rv_tension": 0.5, "rv_decay": 2.0, "rv_bounce": 0.3,
             "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 44100,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Spring should produce sustained tail")
     }
@@ -106,8 +110,9 @@ struct ReverbTests {
             "rv_tension": 1.0, "rv_decay": 8.0, "rv_bounce": 1.0,
             "rv_tone": 1.0, "rv_damping": 1.0, "rv_drive": 3, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: left.count,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
     @Test("DRIVE knob adds level instead of attenuating")
@@ -122,8 +127,9 @@ struct ReverbTests {
                 "rv_tension": 0.5, "rv_decay": 2.0, "rv_bounce": 0.3,
                 "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": drive, "rv_mix": 1.0
             ]
+            rv.updateParams(p)
             rv.process(left: &l, right: &r, frameCount: 44100,
-                       sampleRate: 44100, params: p)
+                       sampleRate: 44100)
             let sq = l.map { $0 * $0 }.reduce(0, +)
             return (sq / Float(l.count)).squareRoot()
         }
@@ -143,8 +149,9 @@ struct ReverbTests {
             "rv_tension": 0.5, "rv_decay": 2.0, "rv_bounce": 0.3,
             "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 44100,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         let leftEnergy = left.map { $0 * $0 }.reduce(0, +)
         let rightEnergy = right.map { $0 * $0 }.reduce(0, +)
         #expect(leftEnergy > 0.001, "Left wet should be audible: \(leftEnergy)")
@@ -164,8 +171,9 @@ struct ReverbTests {
             "rv_damping": 0.4, "rv_mod": 0.2,
             "rv_low_cut": 80, "rv_high_cut": 10000, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 44100,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Diffusion should produce tail")
     }
@@ -180,8 +188,9 @@ struct ReverbTests {
             "rv_damping": 1.0, "rv_mod": 1.0,
             "rv_low_cut": 500, "rv_high_cut": 20000, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: left.count,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 
@@ -198,8 +207,9 @@ struct ReverbTests {
             "rv_size": 1.5, "rv_density": 0.8, "rv_grain": 120,
             "rv_decay": 3.0, "rv_pitch": 0, "rv_spread": 0.7, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 44100,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         let tailEnergy = left[20000..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Granular should produce tail")
     }
@@ -213,8 +223,9 @@ struct ReverbTests {
             "rv_size": 4.0, "rv_density": 1.0, "rv_grain": 500,
             "rv_decay": 10, "rv_pitch": 12, "rv_spread": 1.0, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 4096,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 
@@ -231,8 +242,9 @@ struct ReverbTests {
             "rv_diffusion": 0.75, "rv_mod": 0.25,
             "rv_low_cut": 100, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 44100,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Plate should produce tail")
     }
@@ -247,8 +259,9 @@ struct ReverbTests {
             "rv_diffusion": 1, "rv_mod": 1,
             "rv_low_cut": 500, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: left.count,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 
@@ -264,8 +277,9 @@ struct ReverbTests {
             "rv_decay": 2.0, "rv_damping": 0.3, "rv_tone": 200,
             "rv_modes": 0, "rv_inharm": 0.3, "rv_drive": 1.2, "rv_mix": 1.0
         ]
+        rv.updateParams(params)
         rv.process(left: &left, right: &right, frameCount: 44100,
-                   sampleRate: 44100, params: params)
+                   sampleRate: 44100)
         let tailEnergy = left[4410..<44100].map { $0 * $0 }.reduce(0, +)
         #expect(tailEnergy > 0.001, "Modal should produce ringing tail")
     }
@@ -287,8 +301,12 @@ struct ReverbTests {
             "rv_decay": 2.0, "rv_damping": 0.3, "rv_tone": 200,
             "rv_modes": 3, "rv_inharm": 0.3, "rv_drive": 1.0, "rv_mix": 1.0
         ]
-        rv0.process(left: &l0, right: &r0, frameCount: 22050, sampleRate: 44100, params: p0)
-        rv3.process(left: &l3, right: &r3, frameCount: 22050, sampleRate: 44100, params: p3)
+        rv0.updateParams(p0)
+
+        rv0.process(left: &l0, right: &r0, frameCount: 22050, sampleRate: 44100)
+        rv3.updateParams(p3)
+
+        rv3.process(left: &l3, right: &r3, frameCount: 22050, sampleRate: 44100)
         var diff: Float = 0
         for i in 0..<22050 { diff += abs(l0[i] - l3[i]) }
         #expect(diff > 1.0, "Different presets should produce different resonance")
@@ -303,7 +321,9 @@ struct ReverbTests {
             "rv_decay": 10, "rv_damping": 1, "rv_tone": 4000,
             "rv_modes": 4, "rv_inharm": 1, "rv_drive": 3, "rv_mix": 1.0
         ]
-        rv.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100, params: params)
+        rv.updateParams(params)
+
+        rv.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
 }
