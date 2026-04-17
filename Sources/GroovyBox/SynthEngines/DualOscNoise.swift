@@ -8,13 +8,17 @@ struct DualOscNoise: SynthEngine {
     let defaultParams: [String: Double] = [
         "head_freq": 177, "head_freq2": 286, "coupling": 0.16,
         "head_decay": 0.016, "head_ring": 0.20, "wire_decay": 0.08, "head_wire": 0.30,
-        "wire_tone": 4500, "wire_ring": 0.18, "body_level": 0.40, "drive": 1.4, "fold_amt": 0.16
+        "wire_tone": 4500, "wire_ring": 0.18,
+        "body_level": 0.40, "body_freq": 120, "body_decay": 0.035,
+        "drive": 1.4, "fold_amt": 0.16
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "head_freq": 80...400, "head_freq2": 150...600, "coupling": 0...0.8,
         "head_decay": 0.01...0.2, "head_ring": 0...1, "wire_decay": 0.04...0.5, "head_wire": 0.1...0.9,
-        "wire_tone": 2000...12000, "wire_ring": 0...1, "body_level": 0...1, "drive": 0.5...5, "fold_amt": 0...0.8
+        "wire_tone": 2000...12000, "wire_ring": 0...1,
+        "body_level": 0...1, "body_freq": 60...250, "body_decay": 0.01...0.12,
+        "drive": 0.5...5, "fold_amt": 0...0.8
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
@@ -59,14 +63,16 @@ struct DualOscNoise: SynthEngine {
         var headScale = cos(wireMix * Float.pi * 0.5)
         vDSP_vsmul(head, 1, &headScale, &head, 1, vDSP_Length(n))
 
-        // Shell body -- low thump; stays scalar (sin + exp per sample)
-        let bN = min(n, Int(sr * 0.12))
+        // Shell body -- tunable low thump with fundamental + harmonic
+        let bodyFreqVal = Float(params["body_freq"] ?? 120)
+        let bodyDecayVal = Float(max(params["body_decay"] ?? 0.035, 0.005))
+        let bN = min(n, Int(sr * bodyDecayVal * 4))  // render ~4x decay length
         var body = [Float](repeating: 0, count: n)
         for i in 0..<bN {
             let t = Float(i) / sr
-            let fund = sin(2 * Float.pi * 120 * t)
-            let harm = sin(2 * Float.pi * 190 * t) * 0.4
-            body[i] = (fund + harm) * exp(-t / 0.035) * bodyMode * 2.0
+            let fund = sin(2 * Float.pi * bodyFreqVal * t)
+            let harm = sin(2 * Float.pi * bodyFreqVal * 1.58 * t) * 0.4
+            body[i] = (fund + harm) * exp(-t / bodyDecayVal) * bodyMode * 2.0
         }
 
         // Wire noise -- bandpass centered on wireTone with controlled width

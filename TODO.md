@@ -25,6 +25,7 @@
 - [ ] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content
 - [ ] Mute and Solo buttons per track -- visible in the grid or mixer, standard M/S workflow
 - [ ] Custom per-track colors -- user-selectable accent color per lane
+- [ ] Knob value display -- always show current value with units (Hz, ms, dB, %) below or on hover
 - [ ] Pitch editor visibility -- show for tonal engines on any track, hide for percussion engines on bass
 - [ ] Engine picker should indicate tonal vs percussion (icon or label)
 - [ ] Track rename click target too small -- should be the whole button area, not just the text
