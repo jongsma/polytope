@@ -64,8 +64,10 @@ class SpringReverb: ReverbEffect {
         // Input highpass (spring drivers roll off bass)
         let hpCoeff: Float = 0.98
 
-        // Damping LP (lighter to preserve more energy)
-        let dampCoeff = 0.05 + damping * 0.25
+        // Damping LP. Coefficient of a one-pole filter: higher = more highs pass.
+        // The previous 0.25 scale put default damping=0.3 at ~877 Hz cutoff,
+        // muffling the tail below snare fundamentals. 0.5 lifts default to ~1.5 kHz.
+        let dampCoeff = 0.05 + damping * 0.5
 
         // Tone: blend between dark and bright
         let toneCoeff: Float = 1 - exp(-2 * Float.pi * (500 + tone * 6000) / sr)
