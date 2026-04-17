@@ -44,7 +44,7 @@ enum Const {
     static let minDecay: Float = 0.0001
 
     // MARK: - Karplus-Strong Constants
-    static let karplusMaxRenderRatio: Float = 0.25
+    static let karplusMaxRenderRatio: Float = 0.80
     static let karplusBurstMaxLen = 384
     static let karplusBrightnessCutoff: Float = 0.45
     static let karplusBurstDecayRate: Float = 3.0
