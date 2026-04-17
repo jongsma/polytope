@@ -5,7 +5,8 @@ func karplusStrong(
     sampleCount: Int,
     sampleRate: Int,
     feedback: Float = 0.99,
-    brightness: Float = 0.75
+    brightness: Float = 0.75,
+    loopDrive: Float = 0
 ) -> [Float] {
     let freq = max(frequency, 10)
     let sr = Float(sampleRate)
@@ -32,14 +33,27 @@ func karplusStrong(
     let lpCutoff = brightness * sr * Const.karplusBrightnessCutoff  // brightness 1.0 = wide open, 0.3 = dark
     var loopFilter = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr, q: 0.5)
 
+    // Pre-compute saturator constants so the hot loop doesn't recompute them.
+    let driveActive = loopDrive > 0
+    let satBias: Float = 0.25 * loopDrive
+    let satGain: Float = 1 + 4 * loopDrive
+    let satBiasTanh: Float = tanh(satBias)
+
     for i in 0..<maxRender {
         let current = delayLine[readPos]
         // Single-pole averaging + biquad for smoother roll-off
         let averaged = brightness * current + (1 - brightness) * prev
         prev = averaged
         let filtered = loopFilter.processSample(averaged)
+        var fed = filtered * feedback
+        if driveActive {
+            // Asymmetric tanh inside the feedback loop.
+            // Matches the house asymmetricSaturation shape, sample-at-a-time.
+            // Bounds loop energy so feedback >= 1.0 stays stable.
+            fed = tanh((fed + satBias) * satGain) - satBiasTanh
+        }
         output[i] = current
-        delayLine[readPos] = filtered * feedback
+        delayLine[readPos] = fed
         readPos = (readPos + 1) % delay
     }
 
