@@ -196,10 +196,10 @@ struct VosimEngine: SynthEngine {
         }
 
         // Output chain
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 
         // Scale output by 0.5 (vDSP_vsmul)
         sig.withUnsafeMutableBufferPointer { sp in

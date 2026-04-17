@@ -148,10 +148,10 @@ struct WaveguideEngine: SynthEngine {
         vDSP_vadd(wetSig, 1, drySigScaled, 1, &sig, 1, vDSP_Length(n))
 
         // Output chain
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 
         // Match output level with other engines — vDSP scalar multiply
         var half: Float = 0.5

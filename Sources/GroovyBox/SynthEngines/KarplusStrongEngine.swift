@@ -101,12 +101,12 @@ struct KarplusStrongEngine: SynthEngine {
         vDSP_vadd(sig, 1, sub, 1, &sig, 1, vDSP_Length(n))
 
         // Process
-        asymmetricSaturation(&sig, drive: drive, asymmetry: asym)
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
         lp.processInPlace(&sig, count: n)
         var hp = BiquadFilter.highpass(cutoff: 22, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: asym)
 
         return sig
     }

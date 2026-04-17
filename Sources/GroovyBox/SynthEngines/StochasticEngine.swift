@@ -141,10 +141,7 @@ struct StochasticEngine: SynthEngine {
             }
         }
 
-        // Output chain: saturation first, then fold on top
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
-
-        // Wave fold after saturation -- creates gnarly harmonics on the saturated signal
+        // Wave fold before normalize, then normalize, then saturate
         if fold > 0.01 {
             var folded = sig
             waveFold(&folded, drive: 1 + fold * 4)
@@ -157,6 +154,7 @@ struct StochasticEngine: SynthEngine {
         hp.processInPlace(&sig, count: n)
 
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 
         return sig
     }

@@ -113,10 +113,10 @@ struct FM2OpEngine: SynthEngine {
         }
 
         // Output chain
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 
         // Bring output level in line with other engines (vDSP_vsmul)
         var scale: Float = 0.45

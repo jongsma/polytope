@@ -164,8 +164,7 @@ struct PitchSweepDrum: SynthEngine {
             }
         }
 
-        // Saturation + highpass
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
+        // Highpass + fade-out + normalize + saturation
         var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
         hp.processInPlace(&sig, count: n)
 
@@ -182,6 +181,7 @@ struct PitchSweepDrum: SynthEngine {
         }
 
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 
         return sig
     }

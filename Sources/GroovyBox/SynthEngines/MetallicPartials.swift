@@ -146,10 +146,10 @@ struct MetallicPartials: SynthEngine {
         var sig = [Float](repeating: 0, count: sampleCount)
         vDSP_vadd(tonal, 1, noise, 1, &sig, 1, vDSP_Length(n))
 
-        asymmetricSaturation(&sig, drive: drive, asymmetry: 0.12)
         var hp = BiquadFilter.highpass(cutoff: max(800, baseFreq * 0.22), sampleRate: sr)
         hp.processInPlace(&sig, count: sampleCount)
         normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0.12)
 
         return sig
     }
