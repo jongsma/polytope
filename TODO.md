@@ -45,10 +45,24 @@
 - [ ] Rethink groove/shuffle engine
 - [ ] Live recording -- capture master bus output to WAV/AIFF while playing for live jam recording
 
+## v0.9 -- Beta (TestFlight)
+
+- [ ] TestFlight beta distribution -- archive, sign, upload to App Store Connect
+  - [ ] Apple Developer Program enrollment (if not already active)
+  - [ ] Bundle identifier + App Store Connect app record (com.tonefreak.groovybox or similar)
+  - [ ] Code signing with distribution certificate + provisioning profile
+  - [ ] App sandbox entitlements (audio input/output, file read/write for presets/export)
+  - [ ] App icon (1024x1024 for App Store, plus macOS icon set)
+  - [ ] Xcode archive -> upload to App Store Connect via Xcode Organizer or `xcodebuild`
+  - [ ] Internal testing group (up to 100 testers, no App Store Review needed)
+  - [ ] External testing group (up to 10,000 testers, requires Beta App Review)
+- [ ] Crash reporting -- integrate with Xcode Organizer crash logs from TestFlight builds
+- [ ] Feedback collection -- TestFlight built-in screenshot + feedback workflow
+
 ## v1.0 -- Platform
 
 - [ ] iPad layout adaptation with NavigationSplitView
-- [ ] Binary app distribution
+- [ ] App Store distribution (replaces TestFlight beta)
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
 
 ---
