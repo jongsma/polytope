@@ -72,6 +72,7 @@
 ## Done (post-v0.5)
 
 - [x] Karplus extreme feedback -- ks_feedback now 0.95...1.01, new ks_loop_drive knob (asymmetric tanh inside the feedback loop, default 0.15), karplusMaxRenderRatio raised 0.25 -> 0.80 so high feedback actually rings
+- [x] Spring reverb finetune -- fix RT60 constant (only reverb that had it wrong), widen damping lowpass range, remove drive-as-volume divide, use all three springs in L/R stereo taps
 
 ## Done (v0.5.0)
 
