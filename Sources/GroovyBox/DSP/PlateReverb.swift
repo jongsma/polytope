@@ -29,6 +29,15 @@ class PlateReverb: ReverbEffect {
     private var scaledTankApL: Int = 1800
     private var scaledTankApR: Int = 2656
 
+    // Typed params
+    private var size: Double = 1.0
+    private var decayS: Double = 2.0
+    private var damping: Float = 0.35
+    private var diffusion: Float = 0.75
+    private var mod: Float = 0.25
+    private var lowCut: Double = 100
+    private var mix: Float = 0.3
+
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
         // Input allpasses: first 4 in plateAllpassLengths
@@ -53,16 +62,25 @@ class PlateReverb: ReverbEffect {
         cachedSize = -1
     }
 
+    func updateParams(_ params: [String: Double]) {
+        size      = max(0.3, min(2.0, params["rv_size"] ?? 1.0))
+        decayS    = max(0.3, min(10.0, params["rv_decay"] ?? 2.0))
+        damping   = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.35)))
+        diffusion = max(0.0, min(1.0, Float(params["rv_diffusion"] ?? 0.75)))
+        mod       = max(0.0, min(1.0, Float(params["rv_mod"] ?? 0.25)))
+        lowCut    = max(20.0, min(500.0, params["rv_low_cut"] ?? 100))
+        mix       = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let size = max(0.3, min(2.0, params["rv_size"] ?? 1.0))
-        let decayS = max(0.3, min(10.0, params["rv_decay"] ?? 2.0))
-        let damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.35)))
-        let diffusion = max(0.0, min(1.0, Float(params["rv_diffusion"] ?? 0.75)))
-        let mod = max(0.0, min(1.0, Float(params["rv_mod"] ?? 0.25)))
-        let lowCut = max(20.0, min(500.0, params["rv_low_cut"] ?? 100))
-        let mix = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+                 frameCount: Int, sampleRate: Int) {
+        let size = self.size
+        let decayS = self.decayS
+        let damping = self.damping
+        let diffusion = self.diffusion
+        let mod = self.mod
+        let lowCut = self.lowCut
+        let mix = self.mix
 
         let sr = Float(sampleRate)
 
@@ -148,5 +166,14 @@ class PlateReverb: ReverbEffect {
             left[i] = dryL * (1 - mix) + outL * mix
             right[i] = dryR * (1 - mix) + outR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

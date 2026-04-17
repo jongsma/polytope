@@ -20,6 +20,16 @@ class FDNReverb: ReverbEffect {
     private var cachedSize: Double = -1
     private let maxLineLen: Int
 
+    // Typed params
+    private var size: Double = 1.0
+    private var predelayMs: Double = 12
+    private var decayS: Double = 2.5
+    private var damping: Float = 0.4
+    private var diffusion: Float = 0.65
+    private var lowCut: Double = 80
+    private var highCut: Double = 8000
+    private var mix: Float = 0.3
+
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
         // Max size 3x at 44100 -> biggest prime (1559) * 3 * (sr/44100)
@@ -45,17 +55,27 @@ class FDNReverb: ReverbEffect {
         cachedSize = -1
     }
 
+    func updateParams(_ params: [String: Double]) {
+        size       = max(0.1, min(3.0, params["rv_size"] ?? 1.0))
+        predelayMs = max(0.0, min(100.0, params["rv_predelay"] ?? 12))
+        decayS     = max(0.1, min(20.0, params["rv_decay"] ?? 2.5))
+        damping    = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.4)))
+        diffusion  = max(0.0, min(1.0, Float(params["rv_diffusion"] ?? 0.65)))
+        lowCut     = max(20.0, min(500.0, params["rv_low_cut"] ?? 80))
+        highCut    = max(1000.0, min(20000.0, params["rv_high_cut"] ?? 8000))
+        mix        = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let size = max(0.1, min(3.0, params["rv_size"] ?? 1.0))
-        let predelayMs = max(0.0, min(100.0, params["rv_predelay"] ?? 12))
-        let decayS = max(0.1, min(20.0, params["rv_decay"] ?? 2.5))
-        let damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.4)))
-        let diffusion = max(0.0, min(1.0, Float(params["rv_diffusion"] ?? 0.65)))
-        let lowCut = max(20.0, min(500.0, params["rv_low_cut"] ?? 80))
-        let highCut = max(1000.0, min(20000.0, params["rv_high_cut"] ?? 8000))
-        let mix = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+                 frameCount: Int, sampleRate: Int) {
+        let size = self.size
+        let predelayMs = self.predelayMs
+        let decayS = self.decayS
+        let damping = self.damping
+        let diffusion = self.diffusion
+        let lowCut = self.lowCut
+        let highCut = self.highCut
+        let mix = self.mix
 
         let sr = Float(sampleRate)
 
@@ -164,5 +184,14 @@ class FDNReverb: ReverbEffect {
             left[i] = dryL * (1 - mix) + outLPL * mix
             right[i] = dryR * (1 - mix) + outLPR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

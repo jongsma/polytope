@@ -16,6 +16,15 @@ class SpringReverb: ReverbEffect {
     // Output tone tilt
     private var toneState: Float = 0
 
+    // Typed params
+    private var tension: Float = 0.5
+    private var decayS: Double = 2.0
+    private var bounce: Float = 0.3
+    private var tone: Float = 0.55
+    private var damping: Float = 0.3
+    private var drive: Float = 1.2
+    private var mix: Float = 0.35
+
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
         springBuffers = ReverbPrimes.springAllpassLengths.map { lengths in
@@ -35,16 +44,25 @@ class SpringReverb: ReverbEffect {
         toneState = 0
     }
 
+    func updateParams(_ params: [String: Double]) {
+        tension = max(0.0, min(1.0, Float(params["rv_tension"] ?? 0.5)))
+        decayS  = max(0.5, min(8.0, params["rv_decay"] ?? 2.0))
+        bounce  = max(0.0, min(1.0, Float(params["rv_bounce"] ?? 0.3)))
+        tone    = max(0.0, min(1.0, Float(params["rv_tone"] ?? 0.55)))
+        damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.3)))
+        drive   = max(0.5, min(3.0, Float(params["rv_drive"] ?? 1.2)))
+        mix     = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.35)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let tension = max(0.0, min(1.0, Float(params["rv_tension"] ?? 0.5)))
-        let decayS = max(0.5, min(8.0, params["rv_decay"] ?? 2.0))
-        let bounce = max(0.0, min(1.0, Float(params["rv_bounce"] ?? 0.3)))
-        let tone = max(0.0, min(1.0, Float(params["rv_tone"] ?? 0.55)))
-        let damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.3)))
-        let drive = max(0.5, min(3.0, Float(params["rv_drive"] ?? 1.2)))
-        let mix = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.35)))
+                 frameCount: Int, sampleRate: Int) {
+        let tension = self.tension
+        let decayS = self.decayS
+        let bounce = self.bounce
+        let tone = self.tone
+        let damping = self.damping
+        let drive = self.drive
+        let mix = self.mix
 
         let sr = Float(sampleRate)
 
@@ -126,5 +144,14 @@ class SpringReverb: ReverbEffect {
             left[i] = dryL * (1 - mix) + wetL * mix
             right[i] = dryR * (1 - mix) + wetR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

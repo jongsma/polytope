@@ -22,6 +22,15 @@ class GranularReverb: ReverbEffect {
     private var spawnCounter: Int = 0
     private var rng: UInt32 = 1
 
+    // Typed params
+    private var sizeS: Double = 1.5
+    private var density: Float = 0.6
+    private var grainMs: Double = 120
+    private var decayS: Double = 3.0
+    private var pitchSemis: Double = 0
+    private var spread: Float = 0.7
+    private var mix: Float = 0.4
+
     init(sampleRate: Int) {
         voices = [Grain](repeating: Grain(), count: 16)
         let maxSamples = Int(Float(sampleRate) * 10.0) + 1
@@ -42,16 +51,25 @@ class GranularReverb: ReverbEffect {
         return Float(rng & 0xFFFFFF) / Float(0xFFFFFF)
     }
 
+    func updateParams(_ params: [String: Double]) {
+        sizeS      = max(0.1, min(4.0, params["rv_size"] ?? 1.5))
+        density    = max(0.0, min(1.0, Float(params["rv_density"] ?? 0.6)))
+        grainMs    = max(20.0, min(500.0, params["rv_grain"] ?? 120))
+        decayS     = max(0.5, min(10.0, params["rv_decay"] ?? 3.0))
+        pitchSemis = max(-12.0, min(12.0, params["rv_pitch"] ?? 0))
+        spread     = max(0.0, min(1.0, Float(params["rv_spread"] ?? 0.7)))
+        mix        = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.4)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let sizeS = max(0.1, min(4.0, params["rv_size"] ?? 1.5))
-        let density = max(0.0, min(1.0, Float(params["rv_density"] ?? 0.6)))
-        let grainMs = max(20.0, min(500.0, params["rv_grain"] ?? 120))
-        let decayS = max(0.5, min(10.0, params["rv_decay"] ?? 3.0))
-        let pitchSemis = max(-12.0, min(12.0, params["rv_pitch"] ?? 0))
-        let spread = max(0.0, min(1.0, Float(params["rv_spread"] ?? 0.7)))
-        let mix = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.4)))
+                 frameCount: Int, sampleRate: Int) {
+        let sizeS = self.sizeS
+        let density = self.density
+        let grainMs = self.grainMs
+        let decayS = self.decayS
+        let pitchSemis = self.pitchSemis
+        let spread = self.spread
+        let mix = self.mix
 
         let sr = Float(sampleRate)
         let grainSamples = Int(Float(grainMs) * sr / 1000)
@@ -119,5 +137,14 @@ class GranularReverb: ReverbEffect {
             left[i] = dryL * (1 - mix) + wetL * mix
             right[i] = dryR * (1 - mix) + wetR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

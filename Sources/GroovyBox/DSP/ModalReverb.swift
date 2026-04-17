@@ -28,6 +28,15 @@ class ModalReverb: ReverbEffect {
     private var cachedInharm: Float = -1
     private var cachedDecay: Double = -1
 
+    // Typed params
+    private var decayS: Double = 2.0
+    private var damping: Float = 0.3
+    private var tone: Double = 200
+    private var preset: Int = 0
+    private var inharm: Float = 0.3
+    private var drive: Float = 1.2
+    private var mix: Float = 0.3
+
     init(sampleRate: Int) {}
 
     func reset() {
@@ -40,16 +49,25 @@ class ModalReverb: ReverbEffect {
         cachedDecay = -1
     }
 
+    func updateParams(_ params: [String: Double]) {
+        decayS  = max(0.3, min(10.0, params["rv_decay"] ?? 2.0))
+        damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.3)))
+        tone    = max(20.0, min(4000.0, params["rv_tone"] ?? 200))
+        preset  = max(0, min(4, Int(params["rv_modes"] ?? 0)))
+        inharm  = max(0.0, min(1.0, Float(params["rv_inharm"] ?? 0.3)))
+        drive   = max(0.5, min(3.0, Float(params["rv_drive"] ?? 1.2)))
+        mix     = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let decayS = max(0.3, min(10.0, params["rv_decay"] ?? 2.0))
-        let damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.3)))
-        let tone = max(20.0, min(4000.0, params["rv_tone"] ?? 200))
-        let preset = max(0, min(4, Int(params["rv_modes"] ?? 0)))
-        let inharm = max(0.0, min(1.0, Float(params["rv_inharm"] ?? 0.3)))
-        let drive = max(0.5, min(3.0, Float(params["rv_drive"] ?? 1.2)))
-        let mix = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+                 frameCount: Int, sampleRate: Int) {
+        let decayS = self.decayS
+        let damping = self.damping
+        let tone = self.tone
+        let preset = self.preset
+        let inharm = self.inharm
+        let drive = self.drive
+        let mix = self.mix
 
         let sr = Float(sampleRate)
 
@@ -117,5 +135,14 @@ class ModalReverb: ReverbEffect {
             left[i] = dryL * (1 - mix) + wetL * mix
             right[i] = dryR * (1 - mix) + wetR * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }

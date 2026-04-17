@@ -22,6 +22,16 @@ class DiffusionReverb: ReverbEffect {
     private let maxCombLen: Int
     private let maxAllpassLen: Int
 
+    // Typed params
+    private var size: Double = 1.0
+    private var decayS: Double = 1.5
+    private var diffusion: Float = 0.7
+    private var damping: Float = 0.4
+    private var mod: Float = 0.2
+    private var lowCut: Double = 80
+    private var highCut: Double = 10000
+    private var mix: Float = 0.3
+
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
         maxCombLen = Int(Float(2251) * 2.0 * sr / 44100) + 16
@@ -42,17 +52,27 @@ class DiffusionReverb: ReverbEffect {
         cachedSize = -1
     }
 
+    func updateParams(_ params: [String: Double]) {
+        size      = max(0.2, min(2.0, params["rv_size"] ?? 1.0))
+        decayS    = max(0.3, min(8.0, params["rv_decay"] ?? 1.5))
+        diffusion = max(0.0, min(1.0, Float(params["rv_diffusion"] ?? 0.7)))
+        damping   = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.4)))
+        mod       = max(0.0, min(1.0, Float(params["rv_mod"] ?? 0.2)))
+        lowCut    = max(20.0, min(500.0, params["rv_low_cut"] ?? 80))
+        highCut   = max(1000.0, min(20000.0, params["rv_high_cut"] ?? 10000))
+        mix       = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+    }
+
     func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int,
-                 params: [String: Double]) {
-        let size = max(0.2, min(2.0, params["rv_size"] ?? 1.0))
-        let decayS = max(0.3, min(8.0, params["rv_decay"] ?? 1.5))
-        let diffusion = max(0.0, min(1.0, Float(params["rv_diffusion"] ?? 0.7)))
-        let damping = max(0.0, min(1.0, Float(params["rv_damping"] ?? 0.4)))
-        let mod = max(0.0, min(1.0, Float(params["rv_mod"] ?? 0.2)))
-        let lowCut = max(20.0, min(500.0, params["rv_low_cut"] ?? 80))
-        let highCut = max(1000.0, min(20000.0, params["rv_high_cut"] ?? 10000))
-        let mix = max(0.0, min(1.0, Float(params["rv_mix"] ?? 0.3)))
+                 frameCount: Int, sampleRate: Int) {
+        let size = self.size
+        let decayS = self.decayS
+        let diffusion = self.diffusion
+        let damping = self.damping
+        let mod = self.mod
+        let lowCut = self.lowCut
+        let highCut = self.highCut
+        let mix = self.mix
 
         let sr = Float(sampleRate)
 
@@ -131,5 +151,14 @@ class DiffusionReverb: ReverbEffect {
             left[i] = dryL * (1 - mix) + wet * mix
             right[i] = dryR * (1 - mix) + wet * mix
         }
+    }
+
+    // Legacy API -- removed in Phase 4.
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int,
+                 params: [String: Double]) {
+        updateParams(params)
+        process(left: &left, right: &right,
+                frameCount: frameCount, sampleRate: sampleRate)
     }
 }
