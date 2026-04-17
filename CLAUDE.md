@@ -1,0 +1,76 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+`groovy.swift` / GroovyBox -- native macOS drum machine and synthesizer (SwiftUI + AVFoundation). Pure Swift, no external dependencies. Requires macOS 14+ and Swift 6 (Xcode 16+). Swift fork of the Python-based Groovy Box; any references to Python, `pip`, or tkinter in older docs (e.g. `docs/testing.md`) are stale and do not apply to this codebase.
+
+## Build, Run, Test
+
+```bash
+swift build
+swift run                                   # launch the app
+swift test                                  # run full test suite
+swift test --filter SequencerPatternTests   # run one suite
+swift test --filter FM2OpTests.testRender   # run one test
+```
+
+There is no lint step configured. Tests live under `Tests/GroovyBoxTests/`; audio output is verified manually by running the app.
+
+## Architecture
+
+### Audio pipeline (lock-free, allocation-free)
+
+The sequencer is an `AVAudioSourceNode` render callback (`Sources/GroovyBox/Sequencer/SequencerCallback.swift`) driven by `SequencerEngine`. Inside that callback nothing may allocate, lock, bridge to Objective-C, or call into Swift runtime features that could allocate. All buffers are pre-allocated scratch buffers owned by `SequencerEngine`; all DSP uses `vDSP`/Accelerate.
+
+The callback is a **4-pass block pipeline** per audio buffer:
+
+1. **Step scan** -- advance `SequencerPosition`, detect step boundaries, trigger voices into `VoicePool`.
+2. **Voice render** -- mix active voices into per-track stereo accumulators (`trackBufL` / `trackBufR`) with per-voice pan.
+3. **Per-track FX** -- filter, bit crusher, stutter, delay, reverb (`FXState`, `DelayProcessor`, `ReverbProcessor`).
+4. **Master bus** -- sum tracks, run `MasterBusChain` (SSL-style compressor + NY parallel mix + brickwall limiter + analog saturation stages), soft clip.
+
+UI thread writes into `patternView.pending` (a `SequencerPattern`). The audio thread swaps `activePattern` at the next step boundary when `_needsSwap` is set. Pre-rendered sample buffers are produced off-thread by `SampleCache.renderAll` during `initBridge()`; the callback only *plays back* from the cache via `SampleRef` (reference-counted, zero-copy).
+
+Key invariant: **order matters in engines** -- normalize before saturation so drive changes character, not volume (see recent commit `d8615e5`). Apply this to any new engine.
+
+### Pluggable engines and generators
+
+Two protocols define the plugin surfaces:
+
+- `SynthEngine` (`Sources/GroovyBox/SynthEngines/SynthEngine.swift`) -- `render(sampleCount:sampleRate:params:) -> [Float]`, plus `defaultParams`, `paramRanges`, optional `discreteParams` for menu-style selectors. Registered in `SynthEngines.all`; default track assignments in `SynthEngines.defaultEngines`. Tonal engines read `params["note_hz"]` (set per-step by the bass pitch editor); percussion engines ignore it.
+- `RhythmGenerator` (`Sources/GroovyBox/RhythmGenerators/RhythmGenerator.swift`) -- wrapped by the `RhythmMode` enum. Multi-stem generators (Polyrhythm, Phase) return `MultiStemResult` with two sub-patterns and their OR; stems are panned L/R.
+
+When adding either, see `CONTRIBUTING.md` for the exact registration steps (enum case, picker option, controls view, tests).
+
+DSP primitives are shared in `Sources/GroovyBox/DSP/`. Prefer the `inout` variants (e.g. `expDecayEnvelope`, `pinkNoise`, `BiquadFilter`, `VDSPBiquad`) to avoid allocations. `VDSPBiquad` is the block-based biquad with explicit delay arrays -- use it for any filter whose coefficients change during a live knob drag, or sweeps will crackle.
+
+### UI
+
+SwiftUI with `@Observable`. `PatternView` is the observable projection the UI binds to; it holds `pending: SequencerPattern` and per-track `params`. `ContentView` composes `TransportBar`, `SequencerGrid`, and `EditorPanel` (algorithm picker + per-algorithm controls + `SoundEditor` + `FXPanel` + `MixerPanel`). Theme: `GroovyTheme` (Catppuccin Mocha); always use `GroovyTheme.mono()` for fonts.
+
+### Master bus chain order
+
+`MasterBusChain` runs effects in a fixed physical-signal-flow order: `Compressor -> Tape -> Transformer -> Valve -> Console Bus -> Limiter`. Preserve this ordering when editing the chain -- dynamics tame transients before coloration, limiter is always last as the safety ceiling.
+
+### Presets
+
+`Models/GroovyPreset.swift` is the Codable save format (`.groovy` JSON). `Export/` handles WAV/AIFF/MIDI export with optional per-stem and FX-bypass options.
+
+## Docs layout
+
+- `docs/engines/` -- **living reference** for synth engines, rhythm algorithms, delay, reverb, and master-bus effects. Start here when touching DSP: `SYNTH_ENGINES.md`, `RHYTHM_ALGORITHMS.md`, `DELAY_EFFECTS.md`, `REVERB_EFFECTS.md`, `MASTER_BUS_EFFECTS.md`, `NEW_SYNTH_ENGINES.md` (unimplemented engine proposals marked `[DONE]` when shipped). Keep these in sync after any DSP change.
+- `docs/*.md` -- dated historical design/plan docs (`YYYY-MM-DD-<topic>-design.md` / `-plan.md`). Useful for motivation and prior decisions; not authoritative about current code.
+- `docs/testing.md` -- current test-suite coverage map and conventions (Swift Testing).
+- Root: `README.md`, `CONTRIBUTING.md`, `TODO.md`. The engine specs in `MASTER_BUS_EFFECTS.md` / `DELAY_EFFECTS.md` / `REVERB_EFFECTS.md` show the exact protocol shape and which DSP primitives to reuse rather than reinvent -- consult before adding a new effect.
+
+## Conventions
+
+- Commit prefixes: `feat:`, `fix:`, `refactor:`, `style:`, `docs:`, `chore:`, `test:` (first line <70 chars). Squash-merge feature branches to `main`.
+- Push to `origin` (the fork), never upstream.
+- No emojis anywhere -- in code, output, or docs -- unless the user explicitly asks.
+- Design/plan docs go directly in `docs/` (not in a `docs/superpowers/` subdirectory). Engine reference docs live in `docs/engines/`.
+- When finishing a design cycle, update relevant markdown (README.md, TODO.md, and any engine doc under `docs/engines/`).
+- Prefer structs over classes for data; avoid force-unwraps except where guaranteed safe (e.g. `AVAudioFormat`).
+- The `Waveguide` engine is the quality benchmark for new engines -- A/B against it.

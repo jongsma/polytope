@@ -1,63 +1,63 @@
-# Testing — Groovy Box
+# Testing -- groovy.swift
 
-## Setup
+The test suite lives in `Tests/GroovyBoxTests/` and uses Swift Testing
+(`import Testing`, `@Suite`, `@Test`, `#expect`). One legacy XCTest placeholder
+(`GroovyBoxTests.swift`) remains; new tests should use Swift Testing.
 
-Install all dependencies including pytest:
-
-```bash
-pip install -r requirements.txt
-```
-
-## Running Tests
-
-### Full test suite
+## Running tests
 
 ```bash
-pytest tests/ -v
+swift test                                      # full suite
+swift test --filter SequencerPatternTests       # one suite
+swift test --filter FM2OpTests.testRender       # one test
+swift test --parallel                           # parallel (default for Swift Testing)
 ```
 
-### Individual test files
+Tests run against the `GroovyBox` target via `@testable import GroovyBox`, so
+internal types are reachable from test code.
 
-```bash
-pytest tests/test_synths.py -v
-pytest tests/test_sequencer.py -v
-pytest tests/test_fx.py -v
-pytest tests/test_save_menu.py -v
-pytest tests/test_audio_engine.py -v
-```
+## Coverage map
 
-### Run a specific test class or function
+Pure-logic modules are unit-tested. Audio rendering is verified by asserting
+non-silent output and correct sample counts rather than bit-exact waveforms.
 
-```bash
-pytest tests/test_synths.py::TestSynthKick -v
-pytest tests/test_synths.py::TestSynthKick::test_output_length -v
-```
+| Suite | Area | What's tested |
+|-------|------|---------------|
+| `DSPTests` | `DSP/` primitives | Biquad low/high/band-pass response, envelopes, noise, saturation, wave-fold, ramp |
+| `SynthEngineTests` | `SynthEngines/` registry | All engines registered, `defaultParams` keys match `paramRanges`, non-silent output, correct sample count |
+| `ClapEngineTests`, `FM2OpTests`, `WaveguideTests`, `VosimTests`, `PulsarTests`, `StochasticTests`, `PhaseDistTests`, `ScannedTests` | Per-engine detail | Signal-chain specifics: discrete param labels, parameter sensitivity, algorithm/waveform variations |
+| `RhythmGeneratorTests` | `RhythmGenerators/` | Known patterns (Euclidean clave/cinco/bossa, Aksak presets, Golomb rulers, cellular Wolfram rules, Fibonacci positions) |
+| `RotationTests` | Pattern rotation | Offset 0 is identity; positive/negative offsets rotate correctly on single-stem and multi-stem generators |
+| `SequencerPatternTests` | `Sequencer/` data model | Default 16 steps x 6 tracks, track manipulation, groove sample conversion |
+| `SequencerEngineTests` | Engine lifecycle | Starts not-playing, `initBridge` readiness, start/stop, pattern swap flag |
+| `EngineSelectorTests` | Track engine swapping | `TrackState` display name, changing engine clears stale params, defaults repopulate |
+| `PresetTests` | `.groovy` save/load | `RhythmMode` Codable round-trip for every mode, full session round-trip |
+| `FXTests` | Per-track FX | Filter / bit crusher / stutter produce different output from bypass, block-vs-sample equivalence |
+| `DelayTests` | `DSP/` delays | `DSPCircularBuffer` read/write, Euclidean/BBD/PerBand/PitchShift/Waveguide delay processors produce tails |
+| `ReverbTests` | `DSP/` reverbs | `ReverbPrimes` tables, FDN/Spring/Diffusion/Granular/Plate/Modal reverb tails and decay |
+| `MasterBusTests` | `DSP/MasterBusChain` | Empty chain is passthrough; compressor/limiter gain reduction; Tape/Transformer/Valve/Console saturation character |
+| `PipelineTests` | `Sequencer/SequencerCallback` | 4-pass pipeline end-to-end on a synthetic `AudioBufferList` |
+| `AudioExporterTests` | `Export/AudioExporter` | Correct sample count per tempo/steps, stem-vs-master consistency, bypass-FX option |
+| `MIDIExporterTests` | `Export/MIDIExporter` | Percussion track note mapping, variable-length quantity encoding, tempo meta event |
 
-### Filter tests by keyword
+SwiftUI views (`Views/`) are not unit-tested -- verify them by running
+`swift run` and driving the UI manually.
 
-```bash
-pytest tests/ -k "kick" -v
-pytest tests/ -k "midi" -v
-```
+## Writing new tests
 
-## Test Coverage
+1. Create `<Area>Tests.swift` (or extend an existing suite) under
+   `Tests/GroovyBoxTests/`.
+2. Use the Swift Testing form: `@Suite("Name") struct Foo { @Test(...) func bar() { #expect(...) } }`.
+3. For DSP work, assert against properties rather than bit-exact output: correct
+   length, finite samples (no NaN/Inf), non-silent peak (`peak > 0.01`),
+   parameter sensitivity (changing a knob changes the output), and RMS bounds
+   after filters.
+4. For rhythm generators, compare against a known boolean pattern -- these are
+   deterministic and easy to hand-verify.
+5. For anything that touches the audio thread, test via the public API
+   (`SequencerEngine`, `PatternView`) rather than invoking the render callback
+   directly; use `PipelineTests` as the template if you need to drive an
+   `AudioBufferList`.
 
-The test suite covers all pure-logic modules:
-
-| Module | Test file | What's tested |
-|--------|-----------|---------------|
-| `synths.py` | `test_synths.py` | All 5 synth engines, filters, envelopes, noise, distortion |
-| `sequencer.py` | `test_sequencer.py` | Pattern generation, Pattern class, render pipeline, delay |
-| `fx.py` | `test_fx.py` | Reverb IR generation, convolution, compressor, stereo mixer |
-| `save_menu.py` | `test_save_menu.py` | MIDI variable-length encoding, note events, file writing |
-| `audio_engine.py` | `test_audio_engine.py` | WAV file writing (16-bit, dithered) |
-
-GUI modules (`gui.py`, `seq_canvas.py`, `matrix_editor.py`, `knob_panel.py`, `param_panel.py`, `piano_grid.py`) are tightly coupled to tkinter and are not unit-tested.
-
-## Writing New Tests
-
-Tests follow a module-per-file structure. When adding tests:
-
-1. Add tests to the corresponding `test_<module>.py` file
-2. Use shared fixtures from `conftest.py` when appropriate
-3. Test for: correct output shape/length, dtype, no NaN/Inf, normalization bounds, parameter sensitivity
+Audio quality is verified by ear. If the output sounds like Vogon poetry,
+something has gone terribly wrong.
