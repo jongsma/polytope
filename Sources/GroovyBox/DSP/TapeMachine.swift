@@ -102,8 +102,12 @@ class TapeMachine: MasterBusEffect {
         if headBumpDb != cachedBumpGain || speed != cachedSpeed {
             cachedBumpGain = headBumpDb
             cachedSpeed = speed
-            headBumpL = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
-            headBumpR = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
+            // Preserve x1/x2/y1/y2 state across the coefficient swap so
+            // knob movement does not click. See MASTER_BUS_EFFECTS.md:156-159.
+            let newL = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
+            let newR = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
+            headBumpL.updateCoefficients(from: newL)
+            headBumpR.updateCoefficients(from: newR)
         }
 
         let wowInc = wowRate / sr
