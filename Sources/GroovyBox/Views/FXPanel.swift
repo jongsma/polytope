@@ -911,8 +911,9 @@ struct FXPanel: View {
 
             HStack(spacing: 12) {
                 KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: GroovyTheme.accent)
-                KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: GroovyTheme.accent)
-                KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: GroovyTheme.accent)
+                KnobView(label: "SPEED", value: $tapeSpeed, range: 0...2, color: GroovyTheme.accent)
+                KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: GroovyTheme.accent, curve: 2.0)
+                KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: GroovyTheme.accent, curve: 2.0)
                 KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: GroovyTheme.accent)
                 KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: GroovyTheme.accent)
                 KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: GroovyTheme.accent)
