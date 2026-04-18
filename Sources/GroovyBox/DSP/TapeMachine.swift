@@ -133,8 +133,15 @@ class TapeMachine: MasterBusEffect {
             let deltaR: Float = dHR >= 0 ? 1.0 : -1.0
             let denomL = satK * deltaL - 0.02 * (manL - magL)
             let denomR = satK * deltaR - 0.02 * (manR - magR)
-            let dML: Float = abs(denomL) > 1e-6 ? (manL - magL) / denomL * dHL : 0
-            let dMR: Float = abs(denomR) > 1e-6 ? (manR - magR) / denomR * dHR : 0
+            // Clamp magnetization update to ±0.1 per sample. Real tape
+            // magnetization cannot swing faster than ~20 samples (0.5 ms)
+            // per full ±1 excursion; the clamp only fires on transient
+            // discontinuities that would otherwise ring the head-bump
+            // biquad as audible crackle.
+            let rawDML: Float = abs(denomL) > 1e-6 ? (manL - magL) / denomL * dHL : 0
+            let rawDMR: Float = abs(denomR) > 1e-6 ? (manR - magR) / denomR * dHR : 0
+            let dML: Float = max(-0.1, min(0.1, rawDML))
+            let dMR: Float = max(-0.1, min(0.1, rawDMR))
             magL += dML
             magR += dMR
             hPrevL = hL
