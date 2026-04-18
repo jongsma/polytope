@@ -911,7 +911,7 @@ struct FXPanel: View {
 
             HStack(spacing: 12) {
                 KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: GroovyTheme.accent)
-                KnobView(label: "SPEED", value: $tapeSpeed, range: 0...2, color: GroovyTheme.accent)
+                tapeSpeedMenu
                 KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: GroovyTheme.accent, curve: 2.0)
                 KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: GroovyTheme.accent, curve: 2.0)
                 KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: GroovyTheme.accent)
@@ -922,6 +922,41 @@ struct FXPanel: View {
             }
         }
         .fixedSize()
+    }
+
+    private var tapeSpeedMenu: some View {
+        let labels = ["7.5", "15", "30"]
+        let idx = max(0, min(labels.count - 1, Int(tapeSpeed)))
+        return VStack(spacing: 6) {
+            Menu {
+                ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
+                    Button {
+                        tapeSpeed = Double(i)
+                    } label: {
+                        if i == idx {
+                            Label("\(label) ips", systemImage: "checkmark")
+                        } else {
+                            Text("\(label) ips")
+                        }
+                    }
+                }
+            } label: {
+                Text(labels[idx])
+                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .foregroundStyle(GroovyTheme.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(GroovyTheme.surface0)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            Text("SPEED")
+                .font(GroovyTheme.mono(11, weight: .semibold))
+                .foregroundStyle(GroovyTheme.overlay1)
+                .lineLimit(1)
+        }
     }
 
     @ViewBuilder
