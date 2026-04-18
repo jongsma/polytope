@@ -161,13 +161,19 @@ class TapeMachine: MasterBusEffect {
             pinkState[2] = 0.85 * pinkState[2] + 0.1538 * Float.random(in: -1...1)
             let noise = (pinkState[0] + pinkState[1] + pinkState[2]) * noiseLevel
 
-            // Output HP (DC removal)
-            let wetL = outHPL.processSample(modL + noise)
-            let wetR = outHPR.processSample(modR + noise)
+            // Output HP (DC removal) + fixed +3 dB makeup gain to compensate
+            // for Langevin's intrinsic ~3-4 dB peak reduction. Keeps
+            // bypass/enable approximately level-neutral at default params.
+            let makeupGain: Float = 1.413  // 10^(3/20)
+            let wetL = outHPL.processSample(modL + noise) * makeupGain
+            let wetR = outHPR.processSample(modR + noise) * makeupGain
 
-            // Soft clip safety
-            let cL = tanh(wetL)
-            let cR = tanh(wetR)
+            // Safety clamp -- Langevin has already saturated the signal;
+            // this only catches biquad overshoot or noise peaks. A linear
+            // clamp here preserves knob-driven dynamic range that tanh
+            // previously squashed.
+            let cL = max(-0.98, min(0.98, wetL))
+            let cR = max(-0.98, min(0.98, wetR))
 
             left[i] = dryL * (1 - mix) + cL * mix
             right[i] = dryR * (1 - mix) + cR * mix
