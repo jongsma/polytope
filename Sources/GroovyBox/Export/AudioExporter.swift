@@ -118,6 +118,141 @@ enum AudioExporter {
         return StereoBuffer(left: left, right: right, name: "mix")
     }
 
+    /// Render selected tracks through the full live FX chain. Caller
+    /// provides the engine's existing processor instances; callers are
+    /// responsible for pausing audio and resetting processor state
+    /// before/after to avoid concurrency with the live render callback.
+    /// Mirrors the pass 2-4 pipeline in SequencerCallback: per-track FX,
+    /// per-track delay, per-track reverb, sum, master FX, master bus.
+    static func renderWithFX(
+        pattern: SequencerPattern,
+        sampleCache: SampleCache,
+        trackIndices: [Int],
+        steps: Int,
+        repetitions: Int,
+        trackFX: inout [FXState],
+        trackDelays: [DelayProcessor],
+        trackReverbs: [ReverbProcessor],
+        masterFX: inout FXState,
+        masterBusChain: MasterBusChain,
+        sampleRate: Int
+    ) -> StereoBuffer {
+        let sr = sampleRate
+        let samplesPerStep = Int(round(Double(sr) * 60.0 / pattern.bpm / 4.0))
+        let totalSteps = steps * repetitions
+        let totalSamples = samplesPerStep * totalSteps
+        let stepSamples = samplesPerStep
+
+        // Per-track buffers. Dictionary keyed by track index; acceptable
+        // perf for offline export.
+        var perTrackL: [Int: [Float]] = [:]
+        var perTrackR: [Int: [Float]] = [:]
+        for idx in trackIndices {
+            perTrackL[idx] = [Float](repeating: 0, count: totalSamples)
+            perTrackR[idx] = [Float](repeating: 0, count: totalSamples)
+        }
+
+        // Voice mixing: same logic as render() but writing to the
+        // per-track buffer instead of a shared L/R.
+        for rep in 0..<repetitions {
+            let repOffset = rep * steps * samplesPerStep
+            for step in 0..<steps {
+                let stepOffset = repOffset + step * samplesPerStep
+                let grooveIdx = step % pattern.grooveOffsets.count
+                let grooveOffset = Int(pattern.grooveOffsets[grooveIdx] * Double(samplesPerStep))
+
+                for trackIdx in trackIndices {
+                    guard trackIdx < pattern.tracks.count else { continue }
+                    let track = pattern.tracks[trackIdx]
+                    if track.muted { continue }
+                    let stepIdx = step % track.steps.count
+                    if !track.steps[stepIdx] { continue }
+
+                    let sampleRef: SampleRef?
+                    if track.name == "bass" {
+                        let noteIdx = step % pattern.bassNotes.count
+                        let note = pattern.bassNotes[noteIdx]
+                        sampleRef = sampleCache.bassHitSample(for: note)
+                    } else {
+                        sampleRef = sampleCache.hitSample(for: track.name)
+                    }
+                    guard let hitSample = sampleRef else { continue }
+
+                    let velocity = track.velocities[stepIdx]
+                    let gain = track.gain
+                    let pan: Float
+                    if let stemA = track.stemA, let stemB = track.stemB {
+                        let aOn = stepIdx < stemA.count && stemA[stepIdx]
+                        let bOn = stepIdx < stemB.count && stemB[stepIdx]
+                        if aOn && bOn { pan = 0 }
+                        else if aOn { pan = -track.panSpread }
+                        else if bOn { pan = track.panSpread }
+                        else { pan = 0 }
+                    } else {
+                        pan = 0
+                    }
+                    let leftGain = min(1.0, 1.0 - pan) * velocity * gain
+                    let rightGain = min(1.0, 1.0 + pan) * velocity * gain
+
+                    let writeStart = max(0, stepOffset + grooveOffset)
+                    for s in 0..<hitSample.count {
+                        let idx = writeStart + s
+                        if idx >= totalSamples { break }
+                        perTrackL[trackIdx]![idx] += hitSample.data[s] * leftGain
+                        perTrackR[trackIdx]![idx] += hitSample.data[s] * rightGain
+                    }
+                }
+            }
+        }
+
+        // Per-track FX chain + sum to master.
+        var masterL = [Float](repeating: 0, count: totalSamples)
+        var masterR = [Float](repeating: 0, count: totalSamples)
+
+        for trackIdx in trackIndices {
+            guard trackIdx < trackFX.count else { continue }
+            var trackL = perTrackL[trackIdx]!
+            var trackR = perTrackR[trackIdx]!
+
+            FXProcessor.process(left: &trackL, right: &trackR,
+                                count: totalSamples,
+                                state: &trackFX[trackIdx],
+                                stepSamples: stepSamples)
+
+            if trackIdx < trackDelays.count {
+                trackDelays[trackIdx].process(left: &trackL, right: &trackR,
+                                              frameCount: totalSamples,
+                                              sampleRate: sr)
+            }
+            if trackIdx < trackReverbs.count {
+                trackReverbs[trackIdx].process(left: &trackL, right: &trackR,
+                                                frameCount: totalSamples,
+                                                sampleRate: sr)
+            }
+            for i in 0..<totalSamples {
+                masterL[i] += trackL[i]
+                masterR[i] += trackR[i]
+            }
+        }
+
+        // Master FX (filter/crusher/stutter).
+        FXProcessor.process(left: &masterL, right: &masterR,
+                            count: totalSamples, state: &masterFX,
+                            stepSamples: stepSamples)
+
+        // Master bus chain (dynamics + tape + sat + valve + bus + limiter).
+        masterBusChain.process(left: &masterL, right: &masterR,
+                               frameCount: totalSamples, sampleRate: sr)
+
+        // Soft clip (matches AudioExporter.render).
+        for i in 0..<totalSamples {
+            masterL[i] = tanh(masterL[i]) * Const.softClipCeiling
+            masterR[i] = tanh(masterR[i]) * Const.softClipCeiling
+        }
+
+        return StereoBuffer(left: masterL, right: masterR, name: "mix")
+    }
+
     /// Render each selected track as a separate stereo buffer.
     static func renderStems(
         pattern: SequencerPattern,
