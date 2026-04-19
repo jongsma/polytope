@@ -138,10 +138,13 @@ class ValveAmplifier: MasterBusEffect {
     /// halves conduct (hot biasing, more second harmonic).
     private func triodeCurve(_ x: Float, mu: Float, drive: Float, bias: Float) -> Float {
         let vgk = x * drive
-        // 2x scaling so the knob's range (0.3 to 0.8) maps to b = (-0.4 ... +0.6),
-        // producing audible asymmetric 2nd-harmonic content that survives the
-        // default mix=0.6 dilution on program material.
-        let b = (bias - 0.5) * 2.0
+        // 3x scaling maps the knob range (0.3 to 0.8) to b = (-0.6 ... +0.9).
+        // At the extremes this pushes the triode toward half-wave rectification
+        // (one half of the waveform is fully cut off), producing strong 2nd-
+        // harmonic content and an overtly asymmetric character. Users dial
+        // back for subtler settings. Default bias=0.5 still gives b=0 --
+        // symmetric cutoff, no change to the neutral tone.
+        let b = (bias - 0.5) * 3.0
         let pos = max(vgk + b, 0)
         let neg = max(-vgk - b, 0)
         return pos * sqrt(pos) - neg * sqrt(neg)
