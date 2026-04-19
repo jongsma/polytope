@@ -123,10 +123,16 @@ class ValveAmplifier: MasterBusEffect {
 
     /// Child-Langmuir 3/2 power law triode, push-pull approximation.
     /// pow(x, 1.5) is approximated as x * sqrt(x) for x >= 0.
+    /// Bias is centered at 0.5 (symmetric); moves the cutoff point at
+    /// audio-unit signal scale rather than triode-physical scale. At
+    /// bias=0.5 the two halves clip symmetrically; at bias=0.3 the
+    /// positive half cuts off earlier (cold biasing); at bias=0.8 both
+    /// halves conduct (hot biasing, more second harmonic).
     private func triodeCurve(_ x: Float, mu: Float, drive: Float, bias: Float) -> Float {
         let vgk = x * drive
-        let pos = max(vgk + bias / mu, 0)
-        let neg = max(-vgk + bias / mu, 0)
+        let b = bias - 0.5
+        let pos = max(vgk + b, 0)
+        let neg = max(-vgk - b, 0)
         return pos * sqrt(pos) - neg * sqrt(neg)
     }
 }
