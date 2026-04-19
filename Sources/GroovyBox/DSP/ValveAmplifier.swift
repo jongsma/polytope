@@ -96,8 +96,11 @@ class ValveAmplifier: MasterBusEffect {
             let sagCoR: Float = envR > sagR ? sagAtk : sagRel
             sagL += (envL - sagL) * sagCoL
             sagR += (envR - sagR) * sagCoR
-            let sagGainL = 1.0 / (1.0 + sagAmt * sagL)
-            let sagGainR = 1.0 / (1.0 + sagAmt * sagR)
+            // 3× multiplier gives ~-5 dB at max sagAmt with typical program
+            // levels; the previous coefficient of 1 produced only ~-2 dB,
+            // below the perceptibility threshold for "pumping" character.
+            let sagGainL = 1.0 / (1.0 + 3.0 * sagAmt * sagL)
+            let sagGainR = 1.0 / (1.0 + 3.0 * sagAmt * sagR)
 
             var outL = triL * sagGainL * outGain
             var outR = triR * sagGainR * outGain
