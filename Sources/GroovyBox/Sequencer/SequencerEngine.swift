@@ -317,4 +317,67 @@ final class SequencerEngine: @unchecked Sendable {
         sampleCache?.invalidate(track: patternView.pending.tracks[idx],
                                 userParams: patternView.params[track] ?? [:])
     }
+
+    // MARK: - Offline render (export with FX)
+
+    /// Render selected tracks with the full live FX chain applied.
+    /// Pauses the audio engine around the offline DSP so the live
+    /// render callback does not race on shared processor state; resets
+    /// per-track / master FX state before and after so any live
+    /// artifacts do not bleed into the export and playback restarts
+    /// clean.
+    ///
+    /// The caller is responsible for restarting playback (via `start()`)
+    /// if desired. Audio remains paused on return.
+    func offlineRenderWithFX(
+        pattern: SequencerPattern,
+        sampleCache: SampleCache,
+        trackIndices: [Int],
+        steps: Int,
+        repetitions: Int
+    ) -> StereoBuffer {
+        audioEngine.pause()
+        resetFXState()
+
+        let buffer = AudioExporter.renderWithFX(
+            pattern: pattern,
+            sampleCache: sampleCache,
+            trackIndices: trackIndices,
+            steps: steps,
+            repetitions: repetitions,
+            trackFX: &trackFX,
+            trackDelays: trackDelays,
+            trackReverbs: trackReverbs,
+            masterFX: &masterFX,
+            masterBusChain: masterBusChain,
+            sampleRate: Const.sampleRate
+        )
+
+        resetFXState()
+        return buffer
+    }
+
+    /// Reset per-track and master FX state (filter memory, stutter
+    /// buffers) and per-track delay / reverb internal state. Master bus
+    /// chain state is left intact -- its effects are mostly stateless
+    /// between buffers, and the compressor envelope recovers within one
+    /// buffer of live playback.
+    private func resetFXState() {
+        for i in 0..<trackFX.count {
+            trackFX[i].filterL = nil
+            trackFX[i].filterR = nil
+            trackFX[i].stutterBufferL = []
+            trackFX[i].stutterBufferR = []
+            trackFX[i].stutterPos = 0
+            trackFX[i].stutterCaptured = false
+        }
+        masterFX.filterL = nil
+        masterFX.filterR = nil
+        masterFX.stutterBufferL = []
+        masterFX.stutterBufferR = []
+        masterFX.stutterPos = 0
+        masterFX.stutterCaptured = false
+        for i in 0..<trackDelays.count { trackDelays[i].reset() }
+        for i in 0..<trackReverbs.count { trackReverbs[i].reset() }
+    }
 }
