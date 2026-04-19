@@ -79,9 +79,12 @@ class TransformerSaturation: MasterBusEffect {
 
         let sr = self.sampleRate
 
-        // Effective values after applying preset.
-        // Custom preset (hpFreq = -1) falls through to user's HP knob.
-        let effectiveHpFreq = preset.hpFreq > 0 ? preset.hpFreq : Float(hpFreq)
+        // HP is a multiplier on top of the preset's base cutoff. User's
+        // knob default (30) is neutral (1x); 60 doubles the cutoff; 15
+        // halves it. Custom preset (hpFreq = -1) uses 30 as its base so
+        // the user's knob acts as an absolute value there.
+        let presetHp: Float = preset.hpFreq > 0 ? preset.hpFreq : 30
+        let effectiveHpFreq = presetHp * (Float(hpFreq) / 30.0)
         let effectiveSat = max(0, min(1, saturation * preset.satMul))
         let effectiveHarm = harmonic * preset.harmMul
 
