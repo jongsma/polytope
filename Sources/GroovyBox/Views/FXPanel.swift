@@ -1010,7 +1010,7 @@ struct FXPanel: View {
                 xformBypass.toggle()
                 pushAnalogState()
             } label: {
-                Text(xformBypass ? "XFORM OFF" : "XFORM")
+                Text(xformBypass ? "SAT OFF" : "SAT")
                     .font(GroovyTheme.mono(11, weight: .bold))
                     .foregroundStyle(xformBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
                     .padding(.horizontal, 12)
@@ -1022,7 +1022,8 @@ struct FXPanel: View {
 
             HStack(spacing: 12) {
                 KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: GroovyTheme.accent)
-                KnobView(label: "SAT", value: $xformSat, range: 0...1, color: GroovyTheme.accent)
+                xformCoreMenu
+                KnobView(label: "AMOUNT", value: $xformSat, range: 0...1, color: GroovyTheme.accent)
                 KnobView(label: "HP", value: $xformHP, range: 10...120, color: GroovyTheme.accent)
                 KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: GroovyTheme.accent)
                 KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: GroovyTheme.accent)
@@ -1031,6 +1032,41 @@ struct FXPanel: View {
             }
         }
         .fixedSize()
+    }
+
+    private var xformCoreMenu: some View {
+        let labels = ["Neve", "API", "Vintage", "Custom"]
+        let idx = max(0, min(labels.count - 1, Int(xformCore)))
+        return VStack(spacing: 6) {
+            Menu {
+                ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
+                    Button {
+                        xformCore = Double(i)
+                    } label: {
+                        if i == idx {
+                            Label(label, systemImage: "checkmark")
+                        } else {
+                            Text(label)
+                        }
+                    }
+                }
+            } label: {
+                Text(labels[idx])
+                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .foregroundStyle(GroovyTheme.text)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(GroovyTheme.surface0)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            Text("CORE")
+                .font(GroovyTheme.mono(11, weight: .semibold))
+                .foregroundStyle(GroovyTheme.overlay1)
+                .lineLimit(1)
+        }
     }
 
     @ViewBuilder
