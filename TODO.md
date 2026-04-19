@@ -10,6 +10,7 @@
 
 ## v0.7 -- Apple HIG Native UI
 
+- [ ] UI guidelines document (`docs/UI_GUIDELINES.md`) -- living reference for contributors adding or updating UI. Capture as we redesign, not up-front. Sections: design principles (native HIG + Catppuccin personality), colour tokens (GroovyTheme accent / surface / overlay / track colours, when to use which), typography scale (semantic tiers + `@ScaledMetric`), control patterns (knob vs slider vs menu vs toggle -- which for what), spacing grid, section/panel layouts with wireframes, accessibility rules (VoiceOver labels, Reduce Motion, keyboard focus), per-track vs master state conventions, examples of right/wrong implementations from the codebase. Referenced from `CONTRIBUTING.md` and `CLAUDE.md`.
 - [ ] Native UI refresh -- adopt Apple design language while keeping Catppuccin personality
   - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
   - [ ] Use `.controlGroup` and `.bordered` button styles instead of fully custom shapes
