@@ -109,13 +109,15 @@ class ValveAmplifier: MasterBusEffect {
             outL = outHPL.processSample(outL)
             outR = outHPR.processSample(outR)
 
-            // Even harmonic trim. Coefficient 0.5 gives ~-17 dB 2nd harmonic
-            // at even=1.0 with typical outL peaks (~0.3) -- clearly audible
-            // warmth. The previous 0.1 coefficient produced ~-30 dB,
-            // barely perceptible on complex material.
+            // Even harmonic trim. outL² (no sign multiplication) is an even
+            // function of outL, so for a sine input it generates a 2nd-harmonic
+            // component (plus a DC offset removed by the outHP). Previous
+            // code multiplied by sign(outL) making the expression odd,
+            // which only added 3rd harmonic content -- exactly the wrong
+            // nonlinearity for "even harmonic trim".
             if even > 0.01 {
-                outL = outL + even * 0.5 * (outL * outL) * (outL >= 0 ? 1 : -1)
-                outR = outR + even * 0.5 * (outR * outR) * (outR >= 0 ? 1 : -1)
+                outL = outL + even * 0.5 * (outL * outL)
+                outR = outR + even * 0.5 * (outR * outR)
             }
 
             // Safety clip
