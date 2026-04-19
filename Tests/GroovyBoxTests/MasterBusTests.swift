@@ -567,6 +567,101 @@ struct MasterBusTests {
             #expect(v.isFinite, "non-finite sample at index \(i)")
         }
     }
+
+    @Test("Valve BIAS knob produces audibly different output")
+    func valveBiasAudible() {
+        let sr = 44100
+        let n = sr / 2  // 0.5 s
+        // Deterministic 440 Hz sine, peak 0.3.
+        var srcL = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let t = Float(i) / Float(sr)
+            srcL[i] = 0.3 * sin(2 * .pi * 440 * t)
+        }
+        func renderAt(bias: Double) -> [Float] {
+            let v = ValveAmplifier(sampleRate: sr)
+            var params = v.defaultParams
+            params["valve_bias"] = bias
+            v.updateParams(params)
+            var l = srcL
+            var r = srcL
+            v.process(left: &l, right: &r, frameCount: n, sampleRate: sr)
+            return l
+        }
+        let low = renderAt(bias: 0.3)
+        let high = renderAt(bias: 0.8)
+        var sumSq: Float = 0
+        for i in 0..<n {
+            let d = high[i] - low[i]
+            sumSq += d * d
+        }
+        let diffRms = (sumSq / Float(n)).squareRoot()
+        // Unfixed code produces diffRms ~0.0001 (negligible).
+        // After the fix, diffRms exceeds 0.01 easily.
+        #expect(diffRms > 0.01,
+                "BIAS sweep should produce audibly different output: diffRms = \(diffRms)")
+    }
+
+    @Test("Valve SAG knob produces at least 3 dB of gain reduction at max")
+    func valveSagAudible() {
+        let sr = 44100
+        let n = sr / 2
+        var srcL = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let t = Float(i) / Float(sr)
+            srcL[i] = 0.3 * sin(2 * .pi * 440 * t)
+        }
+        func renderRMS(sag: Double) -> Float {
+            let v = ValveAmplifier(sampleRate: sr)
+            var params = v.defaultParams
+            params["valve_sag_amt"] = sag
+            v.updateParams(params)
+            var l = srcL
+            var r = srcL
+            v.process(left: &l, right: &r, frameCount: n, sampleRate: sr)
+            var sumSq: Float = 0
+            for x in l { sumSq += x * x }
+            return (sumSq / Float(n)).squareRoot()
+        }
+        let noSag = renderRMS(sag: 0.0)
+        let maxSag = renderRMS(sag: 1.0)
+        let dbDelta = 20 * log10(noSag / maxSag)
+        // Unfixed: ~1.9 dB. Fixed: ~4.9 dB at sagL=0.25. Require >=3 dB.
+        #expect(dbDelta >= 3.0,
+                "SAG at max should reduce level by at least 3 dB: got \(dbDelta) dB (noSag=\(noSag), maxSag=\(maxSag))")
+    }
+
+    @Test("Valve EVEN knob produces audibly different output")
+    func valveEvenAudible() {
+        let sr = 44100
+        let n = sr / 2
+        var srcL = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let t = Float(i) / Float(sr)
+            srcL[i] = 0.3 * sin(2 * .pi * 440 * t)
+        }
+        func renderAt(even: Double) -> [Float] {
+            let v = ValveAmplifier(sampleRate: sr)
+            var params = v.defaultParams
+            params["valve_even"] = even
+            v.updateParams(params)
+            var l = srcL
+            var r = srcL
+            v.process(left: &l, right: &r, frameCount: n, sampleRate: sr)
+            return l
+        }
+        let off = renderAt(even: 0.0)
+        let on = renderAt(even: 1.0)
+        var sumSq: Float = 0
+        for i in 0..<n {
+            let d = on[i] - off[i]
+            sumSq += d * d
+        }
+        let diffRms = (sumSq / Float(n)).squareRoot()
+        // Unfixed: ~0.003. Fixed: ~0.015-0.02. Require >= 0.008.
+        #expect(diffRms > 0.008,
+                "EVEN at max should produce audibly different output: diffRms = \(diffRms)")
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
