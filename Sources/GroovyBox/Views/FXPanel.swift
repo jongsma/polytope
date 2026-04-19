@@ -16,45 +16,12 @@ struct FXPanel: View {
     @State private var masterBypass = false
 
     // Track FX state (local copy, pushed via callback)
-    @State private var filterOn = false
-    @State private var filterType: Double = 0
-    @State private var filterFreq: Double = 1000
-    @State private var filterRes: Double = 2.0
-    @State private var crushOn = false
-    @State private var crushRate: Double = 1
-    @State private var crushBits: Double = 16
-    @State private var stutterOn = false
-    @State private var stutterLen: Double = 4
+    // (filterOn, filterType, filterFreq, filterRes, crushOn, crushRate, crushBits, stutterOn, stutterLen now in TrackFXUIState)
 
     // Delay state
-    @State private var delayType: Double = 0
-    @State private var dlTime: Double = 60
-    @State private var dlFeedback: Double = 0.4
-    @State private var dlMix: Double = 0.5
-    // Euclidean
-    @State private var dlSteps: Double = 16
-    @State private var dlTaps: Double = 5
-    @State private var dlDecay: Double = 0.75
-    @State private var dlFilter: Double = 6000
-    // BBD
-    @State private var dlDrive: Double = 1.2
-    @State private var dlTone: Double = 0.5
-    @State private var dlLfoRate: Double = 0
-    @State private var dlLfoDepth: Double = 0
-    @State private var dlChip: Double = 0
-    // Per-Band
-    @State private var dlBands: Double = 3
-    @State private var dlBase: Double = 80
-    @State private var dlSpread: Double = 120
-    @State private var dlTilt: Double = 0.85
-    // Pitch-Shift
-    @State private var dlShift: Double = 7
-    @State private var dlGrain: Double = 60
-    // Waveguide
-    @State private var dlFreq: Double = 440
-    @State private var dlPreset: Double = 1
-    @State private var dlLoss: Double = 0.93  // ~1 sec decay
-    @State private var dlImpedance: Double = 2.0
+    // (delayType, dlTime, dlFeedback, dlMix, dlSteps, dlTaps, dlDecay, dlFilter,
+    //  dlDrive, dlTone, dlLfoRate, dlLfoDepth, dlChip, dlBands, dlBase, dlSpread, dlTilt,
+    //  dlShift, dlGrain, dlFreq, dlPreset, dlLoss, dlImpedance now in TrackFXUIState)
 
     // Tape state
     @State private var tapeBypass = true
@@ -103,74 +70,74 @@ struct FXPanel: View {
     @State private var busMix: Double = 1.0
 
     // Reverb state
-    @State private var reverbType: Double = 0
-    @State private var rvSize: Double = 1.0
-    @State private var rvPredelay: Double = 12
-    @State private var rvDecay: Double = 2.5
-    @State private var rvDamping: Double = 0.4
-    @State private var rvDiffusion: Double = 0.65
-    @State private var rvLowCut: Double = 80
-    @State private var rvHighCut: Double = 8000
-    @State private var rvMix: Double = 0.3
-    @State private var rvTension: Double = 0.5
-    @State private var rvBounce: Double = 0.3
-    @State private var rvTone: Double = 0.55
-    @State private var rvDrive: Double = 1.2
-    @State private var rvMod: Double = 0.2
-    @State private var rvDensity: Double = 0.6
-    @State private var rvGrain: Double = 120
-    @State private var rvPitch: Double = 0
-    @State private var rvSpread: Double = 0.7
-    @State private var rvModes: Double = 0
-    @State private var rvInharm: Double = 0.3
+    // (reverbType, rvSize, rvPredelay, rvDecay, rvDamping, rvDiffusion, rvLowCut, rvHighCut, rvMix,
+    //  rvTension, rvBounce, rvTone, rvDrive, rvMod, rvDensity, rvGrain, rvPitch, rvSpread,
+    //  rvModes, rvInharm now in TrackFXUIState)
 
     // Delay BPM sync state
-    @State private var dlSyncEuclid: Bool = false
-    @State private var dlDivEuclid: Double = 5   // default 1/8
-    @State private var dlSyncBBD: Bool = false
-    @State private var dlDivBBD: Double = 5
-    @State private var dlSyncPitch: Bool = false
-    @State private var dlDivPitch: Double = 5
+    // (dlSyncEuclid, dlDivEuclid, dlSyncBBD, dlDivBBD, dlSyncPitch, dlDivPitch now in TrackFXUIState)
 
     private var color: Color { GroovyTheme.trackColor(track) }
 
+    /// Produces a two-way SwiftUI Binding to a specific field of the
+    /// current track's `TrackFXUIState`, backed by PatternView. Reads
+    /// and writes are automatically scoped to whichever track is
+    /// currently selected -- switching tracks re-points every binding.
+    private func trackBinding<T>(_ keyPath: WritableKeyPath<TrackFXUIState, T>) -> Binding<T> {
+        Binding(
+            get: { patternView.trackFX(track)[keyPath: keyPath] },
+            set: { newValue in
+                var state = patternView.trackFX(track)
+                state[keyPath: keyPath] = newValue
+                patternView.setTrackFX(track, state)
+            }
+        )
+    }
+
     var body: some View {
         panelContent
-            .onChange(of: filterFreq) { pushState() }
-            .onChange(of: filterRes) { pushState() }
-            .onChange(of: filterType) { pushState() }
-            .onChange(of: crushRate) { pushState() }
-            .onChange(of: crushBits) { pushState() }
-            .onChange(of: stutterLen) { pushState() }
+            .onChange(of: patternView.trackFX(track).filterFreq) { pushState() }
+            .onChange(of: patternView.trackFX(track).filterRes) { pushState() }
+            .onChange(of: patternView.trackFX(track).filterType) { pushState() }
+            .onChange(of: patternView.trackFX(track).crushRate) { pushState() }
+            .onChange(of: patternView.trackFX(track).crushBits) { pushState() }
+            .onChange(of: patternView.trackFX(track).stutterLen) { pushState() }
             .modifier(DelayObserverA(
-                delayType: $delayType, dlTime: $dlTime, dlFeedback: $dlFeedback,
-                dlMix: $dlMix, dlSteps: $dlSteps, dlTaps: $dlTaps,
-                dlDecay: $dlDecay, dlFilter: $dlFilter,
+                delayType: trackBinding(\.delayType), dlTime: trackBinding(\.dlTime),
+                dlFeedback: trackBinding(\.dlFeedback), dlMix: trackBinding(\.dlMix),
+                dlSteps: trackBinding(\.dlSteps), dlTaps: trackBinding(\.dlTaps),
+                dlDecay: trackBinding(\.dlDecay), dlFilter: trackBinding(\.dlFilter),
                 pushDelayState: pushDelayState))
             .modifier(DelayObserverB(
-                dlDrive: $dlDrive, dlTone: $dlTone,
-                dlLfoRate: $dlLfoRate, dlLfoDepth: $dlLfoDepth,
-                dlChip: $dlChip, dlBands: $dlBands,
-                dlBase: $dlBase, dlSpread: $dlSpread, dlTilt: $dlTilt,
-                dlShift: $dlShift, dlGrain: $dlGrain, dlFreq: $dlFreq,
-                dlPreset: $dlPreset, dlLoss: $dlLoss, dlImpedance: $dlImpedance,
+                dlDrive: trackBinding(\.dlDrive), dlTone: trackBinding(\.dlTone),
+                dlLfoRate: trackBinding(\.dlLfoRate), dlLfoDepth: trackBinding(\.dlLfoDepth),
+                dlChip: trackBinding(\.dlChip), dlBands: trackBinding(\.dlBands),
+                dlBase: trackBinding(\.dlBase), dlSpread: trackBinding(\.dlSpread),
+                dlTilt: trackBinding(\.dlTilt), dlShift: trackBinding(\.dlShift),
+                dlGrain: trackBinding(\.dlGrain), dlFreq: trackBinding(\.dlFreq),
+                dlPreset: trackBinding(\.dlPreset), dlLoss: trackBinding(\.dlLoss),
+                dlImpedance: trackBinding(\.dlImpedance),
                 pushDelayState: pushDelayState))
             .modifier(DelayObserverC(
-                dlSyncEuclid: $dlSyncEuclid, dlDivEuclid: $dlDivEuclid,
-                dlSyncBBD: $dlSyncBBD, dlDivBBD: $dlDivBBD,
-                dlSyncPitch: $dlSyncPitch, dlDivPitch: $dlDivPitch,
+                dlSyncEuclid: trackBinding(\.dlSyncEuclid), dlDivEuclid: trackBinding(\.dlDivEuclid),
+                dlSyncBBD: trackBinding(\.dlSyncBBD), dlDivBBD: trackBinding(\.dlDivBBD),
+                dlSyncPitch: trackBinding(\.dlSyncPitch), dlDivPitch: trackBinding(\.dlDivPitch),
                 bpm: patternView.bpm,
                 pushDelayState: pushDelayState))
             .modifier(ReverbObserverA(
-                reverbType: $reverbType, rvSize: $rvSize, rvPredelay: $rvPredelay,
-                rvDecay: $rvDecay, rvDamping: $rvDamping, rvDiffusion: $rvDiffusion,
-                rvLowCut: $rvLowCut, rvHighCut: $rvHighCut, rvMix: $rvMix,
+                reverbType: trackBinding(\.reverbType), rvSize: trackBinding(\.rvSize),
+                rvPredelay: trackBinding(\.rvPredelay), rvDecay: trackBinding(\.rvDecay),
+                rvDamping: trackBinding(\.rvDamping), rvDiffusion: trackBinding(\.rvDiffusion),
+                rvLowCut: trackBinding(\.rvLowCut), rvHighCut: trackBinding(\.rvHighCut),
+                rvMix: trackBinding(\.rvMix),
                 pushReverbState: pushReverbState))
             .modifier(ReverbObserverB(
-                rvTension: $rvTension, rvBounce: $rvBounce, rvTone: $rvTone,
-                rvDrive: $rvDrive, rvMod: $rvMod,
-                rvDensity: $rvDensity, rvGrain: $rvGrain, rvPitch: $rvPitch,
-                rvSpread: $rvSpread, rvModes: $rvModes, rvInharm: $rvInharm,
+                rvTension: trackBinding(\.rvTension), rvBounce: trackBinding(\.rvBounce),
+                rvTone: trackBinding(\.rvTone), rvDrive: trackBinding(\.rvDrive),
+                rvMod: trackBinding(\.rvMod), rvDensity: trackBinding(\.rvDensity),
+                rvGrain: trackBinding(\.rvGrain), rvPitch: trackBinding(\.rvPitch),
+                rvSpread: trackBinding(\.rvSpread), rvModes: trackBinding(\.rvModes),
+                rvInharm: trackBinding(\.rvInharm),
                 pushReverbState: pushReverbState))
             .modifier(TapeObserver(
                 tapeBypass: $tapeBypass, tapeDrive: $tapeDrive,
@@ -301,44 +268,61 @@ struct FXPanel: View {
     private var filterSection: some View {
         VStack(spacing: 8) {
             Button {
-                filterOn.toggle()
+                var st = patternView.trackFX(track)
+                st.filterOn.toggle()
+                patternView.setTrackFX(track, st)
                 pushState()
             } label: {
                 Text("FILTER")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(filterOn ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(patternView.trackFX(track).filterOn ? GroovyTheme.base : GroovyTheme.overlay1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(filterOn ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).filterOn ? color : GroovyTheme.surface0))
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "FREQ", value: $filterFreq, range: 20...20000, color: color, curve: 2.0)
-                KnobView(label: "RES", value: $filterRes, range: 0.5...20, color: color)
+                KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0)
+                KnobView(label: "RES", value: trackBinding(\.filterRes), range: 0.5...20, color: color)
 
                 VStack(spacing: 6) {
                     Menu {
-                        Button { filterType = 0; pushState() } label: {
+                        Button {
+                            var st = patternView.trackFX(track)
+                            st.filterType = 0
+                            patternView.setTrackFX(track, st)
+                            pushState()
+                        } label: {
                             HStack {
                                 Text("Lowpass")
-                                if Int(filterType) == 0 { Image(systemName: "checkmark") }
+                                if Int(patternView.trackFX(track).filterType) == 0 { Image(systemName: "checkmark") }
                             }
                         }
-                        Button { filterType = 1; pushState() } label: {
+                        Button {
+                            var st = patternView.trackFX(track)
+                            st.filterType = 1
+                            patternView.setTrackFX(track, st)
+                            pushState()
+                        } label: {
                             HStack {
                                 Text("Highpass")
-                                if Int(filterType) == 1 { Image(systemName: "checkmark") }
+                                if Int(patternView.trackFX(track).filterType) == 1 { Image(systemName: "checkmark") }
                             }
                         }
-                        Button { filterType = 2; pushState() } label: {
+                        Button {
+                            var st = patternView.trackFX(track)
+                            st.filterType = 2
+                            patternView.setTrackFX(track, st)
+                            pushState()
+                        } label: {
                             HStack {
                                 Text("Bandpass")
-                                if Int(filterType) == 2 { Image(systemName: "checkmark") }
+                                if Int(patternView.trackFX(track).filterType) == 2 { Image(systemName: "checkmark") }
                             }
                         }
                     } label: {
-                        Text(["LP", "HP", "BP"][Int(filterType)])
+                        Text(["LP", "HP", "BP"][Int(patternView.trackFX(track).filterType)])
                             .font(GroovyTheme.mono(11, weight: .semibold))
                             .foregroundStyle(GroovyTheme.text)
                             .padding(.horizontal, 10)
@@ -361,21 +345,23 @@ struct FXPanel: View {
     private var crushSection: some View {
         VStack(spacing: 8) {
             Button {
-                crushOn.toggle()
+                var st = patternView.trackFX(track)
+                st.crushOn.toggle()
+                patternView.setTrackFX(track, st)
                 pushState()
             } label: {
                 Text("CRUSH")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(crushOn ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(patternView.trackFX(track).crushOn ? GroovyTheme.base : GroovyTheme.overlay1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(crushOn ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).crushOn ? color : GroovyTheme.surface0))
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "RATE", value: $crushRate, range: 1...44, color: color)
-                KnobView(label: "BITS", value: $crushBits, range: 1...16, color: color)
+                KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color)
+                KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color)
             }
         }
     }
@@ -384,19 +370,21 @@ struct FXPanel: View {
     private var stutterSection: some View {
         VStack(spacing: 8) {
             Button {
-                stutterOn.toggle()
+                var st = patternView.trackFX(track)
+                st.stutterOn.toggle()
+                patternView.setTrackFX(track, st)
                 pushState()
             } label: {
                 Text("STUTTER")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(stutterOn ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(patternView.trackFX(track).stutterOn ? GroovyTheme.base : GroovyTheme.overlay1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(stutterOn ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).stutterOn ? color : GroovyTheme.surface0))
             }
             .buttonStyle(.plain)
 
-            KnobView(label: "LEN", value: $stutterLen, range: 1...16, color: color)
+            KnobView(label: "LEN", value: trackBinding(\.stutterLen), range: 1...16, color: color)
         }
     }
 
@@ -404,36 +392,54 @@ struct FXPanel: View {
     private var delaySection: some View {
         VStack(spacing: 8) {
             Menu {
-                Button { delayType = 0; pushDelayState() } label: {
-                    HStack { Text("Off"); if Int(delayType) == 0 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.delayType = 0
+                    patternView.setTrackFX(track, st); pushDelayState()
+                } label: {
+                    HStack { Text("Off"); if Int(patternView.trackFX(track).delayType) == 0 { Image(systemName: "checkmark") } }
                 }
-                Button { delayType = 1; pushDelayState() } label: {
-                    HStack { Text("Euclidean"); if Int(delayType) == 1 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.delayType = 1
+                    patternView.setTrackFX(track, st); pushDelayState()
+                } label: {
+                    HStack { Text("Euclidean"); if Int(patternView.trackFX(track).delayType) == 1 { Image(systemName: "checkmark") } }
                 }
-                Button { delayType = 2; pushDelayState() } label: {
-                    HStack { Text("BBD"); if Int(delayType) == 2 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.delayType = 2
+                    patternView.setTrackFX(track, st); pushDelayState()
+                } label: {
+                    HStack { Text("BBD"); if Int(patternView.trackFX(track).delayType) == 2 { Image(systemName: "checkmark") } }
                 }
-                Button { delayType = 3; pushDelayState() } label: {
-                    HStack { Text("Per-Band"); if Int(delayType) == 3 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.delayType = 3
+                    patternView.setTrackFX(track, st); pushDelayState()
+                } label: {
+                    HStack { Text("Per-Band"); if Int(patternView.trackFX(track).delayType) == 3 { Image(systemName: "checkmark") } }
                 }
-                Button { delayType = 4; pushDelayState() } label: {
-                    HStack { Text("Pitch-Shift"); if Int(delayType) == 4 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.delayType = 4
+                    patternView.setTrackFX(track, st); pushDelayState()
+                } label: {
+                    HStack { Text("Pitch-Shift"); if Int(patternView.trackFX(track).delayType) == 4 { Image(systemName: "checkmark") } }
                 }
-                Button { delayType = 5; pushDelayState() } label: {
-                    HStack { Text("Waveguide"); if Int(delayType) == 5 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.delayType = 5
+                    patternView.setTrackFX(track, st); pushDelayState()
+                } label: {
+                    HStack { Text("Waveguide"); if Int(patternView.trackFX(track).delayType) == 5 { Image(systemName: "checkmark") } }
                 }
             } label: {
-                Text(["DELAY", "EUCLID", "BBD", "BAND", "PITCH", "WGUIDE"][Int(delayType)])
+                Text(["DELAY", "EUCLID", "BBD", "BAND", "PITCH", "WGUIDE"][Int(patternView.trackFX(track).delayType)])
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(Int(delayType) > 0 ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(Int(patternView.trackFX(track).delayType) > 0 ? GroovyTheme.base : GroovyTheme.overlay1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(delayType) > 0 ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).delayType) > 0 ? color : GroovyTheme.surface0))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
 
-            if Int(delayType) > 0 {
+            if Int(patternView.trackFX(track).delayType) > 0 {
                 HStack(spacing: 12) {
                     delayKnobs
                 }
@@ -444,47 +450,47 @@ struct FXPanel: View {
 
     @ViewBuilder
     private var delayKnobs: some View {
-        let dt = Int(delayType)
+        let dt = Int(patternView.trackFX(track).delayType)
         switch dt {
         case 1: // Euclidean
-            KnobView(label: "STEPS", value: $dlSteps, range: 4...32, color: color)
-            KnobView(label: "TAPS", value: $dlTaps, range: 1...16, color: color)
+            KnobView(label: "STEPS", value: trackBinding(\.dlSteps), range: 4...32, color: color)
+            KnobView(label: "TAPS", value: trackBinding(\.dlTaps), range: 1...16, color: color)
             euclidTimeControl
-            KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.9, color: color)
-            KnobView(label: "DECAY", value: $dlDecay, range: 0.3...1, color: color)
-            KnobView(label: "FILTER", value: $dlFilter, range: 500...18000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color)
+            KnobView(label: "DECAY", value: trackBinding(\.dlDecay), range: 0.3...1, color: color)
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
         case 2: // BBD
             bbdTimeControl
-            KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.9, color: color)
-            KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)
-            KnobView(label: "TONE", value: $dlTone, range: 0...1, color: color)
-            KnobView(label: "LFO RT", value: $dlLfoRate, range: 0...10, color: color)
-            KnobView(label: "LFO DP", value: $dlLfoDepth, range: 0...0.5, color: color)
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color)
+            KnobView(label: "DRIVE", value: trackBinding(\.dlDrive), range: 0.5...3, color: color)
+            KnobView(label: "TONE", value: trackBinding(\.dlTone), range: 0...1, color: color)
+            KnobView(label: "LFO RT", value: trackBinding(\.dlLfoRate), range: 0...10, color: color)
+            KnobView(label: "LFO DP", value: trackBinding(\.dlLfoDepth), range: 0...0.5, color: color)
             chipMenu
-            KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
         case 3: // Per-Band
             bandsMenu
-            KnobView(label: "BASE", value: $dlBase, range: 10...1000, color: color, curve: 2.0)
-            KnobView(label: "SPREAD", value: $dlSpread, range: 0...500, color: color)
-            KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.85, color: color)
-            KnobView(label: "TILT", value: $dlTilt, range: 0.5...1.5, color: color)
-            KnobView(label: "FILTER", value: $dlFilter, range: 500...18000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
+            KnobView(label: "BASE", value: trackBinding(\.dlBase), range: 10...1000, color: color, curve: 2.0)
+            KnobView(label: "SPREAD", value: trackBinding(\.dlSpread), range: 0...500, color: color)
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color)
+            KnobView(label: "TILT", value: trackBinding(\.dlTilt), range: 0.5...1.5, color: color)
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
         case 4: // Pitch-Shift
             pitchTimeControl
             shiftMenu
-            KnobView(label: "FDBK", value: $dlFeedback, range: 0...0.85, color: color)
-            KnobView(label: "GRAIN", value: $dlGrain, range: 20...120, color: color)
-            KnobView(label: "FILTER", value: $dlFilter, range: 1000...20000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color)
+            KnobView(label: "GRAIN", value: trackBinding(\.dlGrain), range: 20...120, color: color)
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 1000...20000, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
         case 5: // Waveguide
-            KnobView(label: "FREQ", value: $dlFreq, range: 40...2000, color: color, curve: 2.0)
+            KnobView(label: "FREQ", value: trackBinding(\.dlFreq), range: 40...2000, color: color, curve: 2.0)
             presetMenu
-            KnobView(label: "DECAY", value: $dlLoss, range: 0.8...0.9999, color: color)
-            KnobView(label: "IMPED", value: $dlImpedance, range: 1...4, color: color)
-            KnobView(label: "DRIVE", value: $dlDrive, range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: $dlMix, range: 0...1, color: color)
+            KnobView(label: "DECAY", value: trackBinding(\.dlLoss), range: 0.8...0.9999, color: color)
+            KnobView(label: "IMPED", value: trackBinding(\.dlImpedance), range: 1...4, color: color)
+            KnobView(label: "DRIVE", value: trackBinding(\.dlDrive), range: 0.5...3, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
         default:
             EmptyView()
         }
@@ -508,52 +514,52 @@ struct FXPanel: View {
 
     private var euclidTimeControl: some View {
         HStack(spacing: 4) {
-            if dlSyncEuclid {
+            if patternView.trackFX(track).dlSyncEuclid {
                 KnobView(
                     label: "TIME",
-                    displayLabel: DelayDivision.label(index: Int(dlDivEuclid), bpm: patternView.bpm),
-                    value: $dlDivEuclid,
+                    displayLabel: DelayDivision.label(index: Int(patternView.trackFX(track).dlDivEuclid), bpm: patternView.bpm),
+                    value: trackBinding(\.dlDivEuclid),
                     range: 0...Double(DelayDivision.all.count - 1),
                     color: color
                 )
             } else {
-                KnobView(label: "TIME", value: $dlTime, range: 10...250, color: color)
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...250, color: color)
             }
-            syncToggle(isOn: $dlSyncEuclid)
+            syncToggle(isOn: trackBinding(\.dlSyncEuclid))
         }
     }
 
     private var bbdTimeControl: some View {
         HStack(spacing: 4) {
-            if dlSyncBBD {
+            if patternView.trackFX(track).dlSyncBBD {
                 KnobView(
                     label: "TIME",
-                    displayLabel: DelayDivision.label(index: Int(dlDivBBD), bpm: patternView.bpm),
-                    value: $dlDivBBD,
+                    displayLabel: DelayDivision.label(index: Int(patternView.trackFX(track).dlDivBBD), bpm: patternView.bpm),
+                    value: trackBinding(\.dlDivBBD),
                     range: 0...Double(DelayDivision.all.count - 1),
                     color: color
                 )
             } else {
-                KnobView(label: "TIME", value: $dlTime, range: 10...1365, color: color, curve: 2.0)
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...1365, color: color, curve: 2.0)
             }
-            syncToggle(isOn: $dlSyncBBD)
+            syncToggle(isOn: trackBinding(\.dlSyncBBD))
         }
     }
 
     private var pitchTimeControl: some View {
         HStack(spacing: 4) {
-            if dlSyncPitch {
+            if patternView.trackFX(track).dlSyncPitch {
                 KnobView(
                     label: "TIME",
-                    displayLabel: DelayDivision.label(index: Int(dlDivPitch), bpm: patternView.bpm),
-                    value: $dlDivPitch,
+                    displayLabel: DelayDivision.label(index: Int(patternView.trackFX(track).dlDivPitch), bpm: patternView.bpm),
+                    value: trackBinding(\.dlDivPitch),
                     range: 0...Double(DelayDivision.all.count - 1),
                     color: color
                 )
             } else {
-                KnobView(label: "TIME", value: $dlTime, range: 10...2000, color: color, curve: 2.0)
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...2000, color: color, curve: 2.0)
             }
-            syncToggle(isOn: $dlSyncPitch)
+            syncToggle(isOn: trackBinding(\.dlSyncPitch))
         }
     }
 
@@ -561,12 +567,15 @@ struct FXPanel: View {
         VStack(spacing: 6) {
             Menu {
                 ForEach(Array(["MN3005", "MN3205", "SAD1024", "PT2399"].enumerated()), id: \.offset) { idx, name in
-                    Button { dlChip = Double(idx); pushDelayState() } label: {
-                        HStack { Text(name); if Int(dlChip) == idx { Image(systemName: "checkmark") } }
+                    Button {
+                        var st = patternView.trackFX(track); st.dlChip = Double(idx)
+                        patternView.setTrackFX(track, st); pushDelayState()
+                    } label: {
+                        HStack { Text(name); if Int(patternView.trackFX(track).dlChip) == idx { Image(systemName: "checkmark") } }
                     }
                 }
             } label: {
-                Text(["MN3005", "MN3205", "SAD1024", "PT2399"][Int(dlChip)])
+                Text(["MN3005", "MN3205", "SAD1024", "PT2399"][Int(patternView.trackFX(track).dlChip)])
                     .font(GroovyTheme.mono(11, weight: .semibold))
                     .foregroundStyle(GroovyTheme.text)
                     .padding(.horizontal, 10)
@@ -586,12 +595,15 @@ struct FXPanel: View {
         VStack(spacing: 6) {
             Menu {
                 ForEach(2...4, id: \.self) { n in
-                    Button { dlBands = Double(n); pushDelayState() } label: {
-                        HStack { Text("\(n)"); if Int(dlBands) == n { Image(systemName: "checkmark") } }
+                    Button {
+                        var st = patternView.trackFX(track); st.dlBands = Double(n)
+                        patternView.setTrackFX(track, st); pushDelayState()
+                    } label: {
+                        HStack { Text("\(n)"); if Int(patternView.trackFX(track).dlBands) == n { Image(systemName: "checkmark") } }
                     }
                 }
             } label: {
-                Text("\(Int(dlBands))")
+                Text("\(Int(patternView.trackFX(track).dlBands))")
                     .font(GroovyTheme.mono(11, weight: .semibold))
                     .foregroundStyle(GroovyTheme.text)
                     .padding(.horizontal, 10)
@@ -611,12 +623,15 @@ struct FXPanel: View {
         VStack(spacing: 6) {
             Menu {
                 ForEach(-24...24, id: \.self) { st in
-                    Button { dlShift = Double(st); pushDelayState() } label: {
-                        HStack { Text("\(st > 0 ? "+" : "")\(st) st"); if Int(dlShift) == st { Image(systemName: "checkmark") } }
+                    Button {
+                        var fxSt = patternView.trackFX(track); fxSt.dlShift = Double(st)
+                        patternView.setTrackFX(track, fxSt); pushDelayState()
+                    } label: {
+                        HStack { Text("\(st > 0 ? "+" : "")\(st) st"); if Int(patternView.trackFX(track).dlShift) == st { Image(systemName: "checkmark") } }
                     }
                 }
             } label: {
-                Text("\(Int(dlShift) > 0 ? "+" : "")\(Int(dlShift)) st")
+                Text("\(Int(patternView.trackFX(track).dlShift) > 0 ? "+" : "")\(Int(patternView.trackFX(track).dlShift)) st")
                     .font(GroovyTheme.mono(11, weight: .semibold))
                     .foregroundStyle(GroovyTheme.text)
                     .padding(.horizontal, 10)
@@ -636,12 +651,15 @@ struct FXPanel: View {
         VStack(spacing: 6) {
             Menu {
                 ForEach(Array(["Unison", "Fifth", "Metal", "Custom"].enumerated()), id: \.offset) { idx, name in
-                    Button { dlPreset = Double(idx); pushDelayState() } label: {
-                        HStack { Text(name); if Int(dlPreset) == idx { Image(systemName: "checkmark") } }
+                    Button {
+                        var st = patternView.trackFX(track); st.dlPreset = Double(idx)
+                        patternView.setTrackFX(track, st); pushDelayState()
+                    } label: {
+                        HStack { Text(name); if Int(patternView.trackFX(track).dlPreset) == idx { Image(systemName: "checkmark") } }
                     }
                 }
             } label: {
-                Text(["Unison", "Fifth", "Metal", "Custom"][Int(dlPreset)])
+                Text(["Unison", "Fifth", "Metal", "Custom"][Int(patternView.trackFX(track).dlPreset)])
                     .font(GroovyTheme.mono(11, weight: .semibold))
                     .foregroundStyle(GroovyTheme.text)
                     .padding(.horizontal, 10)
@@ -658,39 +676,40 @@ struct FXPanel: View {
     }
 
     private func pushDelayState() {
-        let dt = Int(delayType)
-        var params: [String: Double] = ["dl_mix": dlMix]
+        let st = patternView.trackFX(track)
+        let dt = Int(st.delayType)
+        var params: [String: Double] = ["dl_mix": st.dlMix]
         switch dt {
         case 1:
-            params["dl_steps"] = dlSteps; params["dl_taps"] = dlTaps
-            params["dl_time"] = dlSyncEuclid
-                ? DelayDivision.msAt(index: Int(dlDivEuclid), bpm: patternView.bpm)
-                : dlTime
-            params["dl_feedback"] = dlFeedback
-            params["dl_decay"] = dlDecay; params["dl_filter"] = dlFilter
+            params["dl_steps"] = st.dlSteps; params["dl_taps"] = st.dlTaps
+            params["dl_time"] = st.dlSyncEuclid
+                ? DelayDivision.msAt(index: Int(st.dlDivEuclid), bpm: patternView.bpm)
+                : st.dlTime
+            params["dl_feedback"] = st.dlFeedback
+            params["dl_decay"] = st.dlDecay; params["dl_filter"] = st.dlFilter
         case 2:
-            params["dl_time"] = dlSyncBBD
-                ? DelayDivision.msAt(index: Int(dlDivBBD), bpm: patternView.bpm)
-                : dlTime
-            params["dl_feedback"] = dlFeedback
-            params["dl_drive"] = dlDrive; params["dl_tone"] = dlTone
-            params["dl_lfo_rate"] = dlLfoRate; params["dl_lfo_depth"] = dlLfoDepth
-            params["dl_chip"] = dlChip
+            params["dl_time"] = st.dlSyncBBD
+                ? DelayDivision.msAt(index: Int(st.dlDivBBD), bpm: patternView.bpm)
+                : st.dlTime
+            params["dl_feedback"] = st.dlFeedback
+            params["dl_drive"] = st.dlDrive; params["dl_tone"] = st.dlTone
+            params["dl_lfo_rate"] = st.dlLfoRate; params["dl_lfo_depth"] = st.dlLfoDepth
+            params["dl_chip"] = st.dlChip
         case 3:
-            params["dl_bands"] = dlBands; params["dl_base"] = dlBase
-            params["dl_spread"] = dlSpread; params["dl_feedback"] = dlFeedback
-            params["dl_tilt"] = dlTilt; params["dl_filter"] = dlFilter
+            params["dl_bands"] = st.dlBands; params["dl_base"] = st.dlBase
+            params["dl_spread"] = st.dlSpread; params["dl_feedback"] = st.dlFeedback
+            params["dl_tilt"] = st.dlTilt; params["dl_filter"] = st.dlFilter
         case 4:
-            params["dl_time"] = dlSyncPitch
-                ? DelayDivision.msAt(index: Int(dlDivPitch), bpm: patternView.bpm)
-                : dlTime
-            params["dl_shift"] = dlShift
-            params["dl_feedback"] = dlFeedback; params["dl_grain"] = dlGrain
-            params["dl_filter"] = dlFilter
+            params["dl_time"] = st.dlSyncPitch
+                ? DelayDivision.msAt(index: Int(st.dlDivPitch), bpm: patternView.bpm)
+                : st.dlTime
+            params["dl_shift"] = st.dlShift
+            params["dl_feedback"] = st.dlFeedback; params["dl_grain"] = st.dlGrain
+            params["dl_filter"] = st.dlFilter
         case 5:
-            params["dl_freq"] = dlFreq; params["dl_preset"] = dlPreset
-            params["dl_loss"] = dlLoss; params["dl_feedback"] = dlFeedback
-            params["dl_impedance"] = dlImpedance; params["dl_drive"] = dlDrive
+            params["dl_freq"] = st.dlFreq; params["dl_preset"] = st.dlPreset
+            params["dl_loss"] = st.dlLoss; params["dl_feedback"] = st.dlFeedback
+            params["dl_impedance"] = st.dlImpedance; params["dl_drive"] = st.dlDrive
         default: break
         }
         onDelayChanged(trackIndex, dt, params)
@@ -700,39 +719,60 @@ struct FXPanel: View {
     private var reverbSection: some View {
         VStack(spacing: 8) {
             Menu {
-                Button { reverbType = 0; pushReverbState() } label: {
-                    HStack { Text("Off"); if Int(reverbType) == 0 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.reverbType = 0
+                    patternView.setTrackFX(track, st); pushReverbState()
+                } label: {
+                    HStack { Text("Off"); if Int(patternView.trackFX(track).reverbType) == 0 { Image(systemName: "checkmark") } }
                 }
-                Button { reverbType = 1; pushReverbState() } label: {
-                    HStack { Text("FDN"); if Int(reverbType) == 1 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.reverbType = 1
+                    patternView.setTrackFX(track, st); pushReverbState()
+                } label: {
+                    HStack { Text("FDN"); if Int(patternView.trackFX(track).reverbType) == 1 { Image(systemName: "checkmark") } }
                 }
-                Button { reverbType = 2; pushReverbState() } label: {
-                    HStack { Text("Spring"); if Int(reverbType) == 2 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.reverbType = 2
+                    patternView.setTrackFX(track, st); pushReverbState()
+                } label: {
+                    HStack { Text("Spring"); if Int(patternView.trackFX(track).reverbType) == 2 { Image(systemName: "checkmark") } }
                 }
-                Button { reverbType = 3; pushReverbState() } label: {
-                    HStack { Text("Diffusion"); if Int(reverbType) == 3 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.reverbType = 3
+                    patternView.setTrackFX(track, st); pushReverbState()
+                } label: {
+                    HStack { Text("Diffusion"); if Int(patternView.trackFX(track).reverbType) == 3 { Image(systemName: "checkmark") } }
                 }
-                Button { reverbType = 4; pushReverbState() } label: {
-                    HStack { Text("Granular"); if Int(reverbType) == 4 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.reverbType = 4
+                    patternView.setTrackFX(track, st); pushReverbState()
+                } label: {
+                    HStack { Text("Granular"); if Int(patternView.trackFX(track).reverbType) == 4 { Image(systemName: "checkmark") } }
                 }
-                Button { reverbType = 5; pushReverbState() } label: {
-                    HStack { Text("Plate"); if Int(reverbType) == 5 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.reverbType = 5
+                    patternView.setTrackFX(track, st); pushReverbState()
+                } label: {
+                    HStack { Text("Plate"); if Int(patternView.trackFX(track).reverbType) == 5 { Image(systemName: "checkmark") } }
                 }
-                Button { reverbType = 6; pushReverbState() } label: {
-                    HStack { Text("Modal"); if Int(reverbType) == 6 { Image(systemName: "checkmark") } }
+                Button {
+                    var st = patternView.trackFX(track); st.reverbType = 6
+                    patternView.setTrackFX(track, st); pushReverbState()
+                } label: {
+                    HStack { Text("Modal"); if Int(patternView.trackFX(track).reverbType) == 6 { Image(systemName: "checkmark") } }
                 }
             } label: {
-                Text(["REVERB", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][Int(reverbType)])
+                Text(["REVERB", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][Int(patternView.trackFX(track).reverbType)])
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(Int(reverbType) > 0 ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(Int(patternView.trackFX(track).reverbType) > 0 ? GroovyTheme.base : GroovyTheme.overlay1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(reverbType) > 0 ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).reverbType) > 0 ? color : GroovyTheme.surface0))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
 
-            if Int(reverbType) > 0 {
+            if Int(patternView.trackFX(track).reverbType) > 0 {
                 HStack(spacing: 12) {
                     reverbKnobs
                 }
@@ -743,58 +783,58 @@ struct FXPanel: View {
 
     @ViewBuilder
     private var reverbKnobs: some View {
-        let rt = Int(reverbType)
+        let rt = Int(patternView.trackFX(track).reverbType)
         switch rt {
         case 1: // FDN
-            KnobView(label: "SIZE", value: $rvSize, range: 0.1...3.0, color: color)
-            KnobView(label: "PREDLY", value: $rvPredelay, range: 0...100, color: color)
-            KnobView(label: "DECAY", value: $rvDecay, range: 0.1...20, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
-            KnobView(label: "DIFF", value: $rvDiffusion, range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: $rvLowCut, range: 20...500, color: color, curve: 2.0)
-            KnobView(label: "HICUT", value: $rvHighCut, range: 1000...20000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...3.0, color: color)
+            KnobView(label: "PREDLY", value: trackBinding(\.rvPredelay), range: 0...100, color: color)
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.1...20, color: color, curve: 2.0)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0)
+            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
         case 2: // Spring
-            KnobView(label: "TENS", value: $rvTension, range: 0...1, color: color)
-            KnobView(label: "DECAY", value: $rvDecay, range: 0.5...8, color: color, curve: 2.0)
-            KnobView(label: "BOUNCE", value: $rvBounce, range: 0...1, color: color)
-            KnobView(label: "TONE", value: $rvTone, range: 0...1, color: color)
-            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
-            KnobView(label: "DRIVE", value: $rvDrive, range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+            KnobView(label: "TENS", value: trackBinding(\.rvTension), range: 0...1, color: color)
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...8, color: color, curve: 2.0)
+            KnobView(label: "BOUNCE", value: trackBinding(\.rvBounce), range: 0...1, color: color)
+            KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 0...1, color: color)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
         case 3: // Diffusion
-            KnobView(label: "SIZE", value: $rvSize, range: 0.2...2.0, color: color)
-            KnobView(label: "DECAY", value: $rvDecay, range: 0.3...8, color: color, curve: 2.0)
-            KnobView(label: "DIFF", value: $rvDiffusion, range: 0...1, color: color)
-            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
-            KnobView(label: "MOD", value: $rvMod, range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: $rvLowCut, range: 20...500, color: color, curve: 2.0)
-            KnobView(label: "HICUT", value: $rvHighCut, range: 1000...20000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.2...2.0, color: color)
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...8, color: color, curve: 2.0)
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0)
+            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
         case 4: // Granular
-            KnobView(label: "SIZE", value: $rvSize, range: 0.1...4.0, color: color)
-            KnobView(label: "DENS", value: $rvDensity, range: 0...1, color: color)
-            KnobView(label: "GRAIN", value: $rvGrain, range: 20...500, color: color)
-            KnobView(label: "DECAY", value: $rvDecay, range: 0.5...10, color: color, curve: 2.0)
-            KnobView(label: "PITCH", value: $rvPitch, range: -12...12, color: color)
-            KnobView(label: "SPRD", value: $rvSpread, range: 0...1, color: color)
-            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...4.0, color: color)
+            KnobView(label: "DENS", value: trackBinding(\.rvDensity), range: 0...1, color: color)
+            KnobView(label: "GRAIN", value: trackBinding(\.rvGrain), range: 20...500, color: color)
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...10, color: color, curve: 2.0)
+            KnobView(label: "PITCH", value: trackBinding(\.rvPitch), range: -12...12, color: color)
+            KnobView(label: "SPRD", value: trackBinding(\.rvSpread), range: 0...1, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
         case 5: // Plate
-            KnobView(label: "SIZE", value: $rvSize, range: 0.3...2.0, color: color)
-            KnobView(label: "DECAY", value: $rvDecay, range: 0.3...10, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
-            KnobView(label: "DIFF", value: $rvDiffusion, range: 0...1, color: color)
-            KnobView(label: "MOD", value: $rvMod, range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: $rvLowCut, range: 20...500, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.3...2.0, color: color)
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color)
+            KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
         case 6: // Modal
-            KnobView(label: "DECAY", value: $rvDecay, range: 0.3...10, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: $rvDamping, range: 0...1, color: color)
-            KnobView(label: "TONE", value: $rvTone, range: 20...4000, color: color, curve: 2.0)
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 20...4000, color: color, curve: 2.0)
             modesMenu
-            KnobView(label: "INHRM", value: $rvInharm, range: 0...1, color: color)
-            KnobView(label: "DRIVE", value: $rvDrive, range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: $rvMix, range: 0...1, color: color)
+            KnobView(label: "INHRM", value: trackBinding(\.rvInharm), range: 0...1, color: color)
+            KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
         default:
             EmptyView()
         }
@@ -804,12 +844,15 @@ struct FXPanel: View {
         VStack(spacing: 6) {
             Menu {
                 ForEach(Array(["Bell", "Bar", "Plate", "Cymbal", "Custom"].enumerated()), id: \.offset) { idx, name in
-                    Button { rvModes = Double(idx); pushReverbState() } label: {
-                        HStack { Text(name); if Int(rvModes) == idx { Image(systemName: "checkmark") } }
+                    Button {
+                        var st = patternView.trackFX(track); st.rvModes = Double(idx)
+                        patternView.setTrackFX(track, st); pushReverbState()
+                    } label: {
+                        HStack { Text(name); if Int(patternView.trackFX(track).rvModes) == idx { Image(systemName: "checkmark") } }
                     }
                 }
             } label: {
-                Text(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(rvModes)])
+                Text(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(patternView.trackFX(track).rvModes)])
                     .font(GroovyTheme.mono(11, weight: .semibold))
                     .foregroundStyle(GroovyTheme.text)
                     .padding(.horizontal, 10)
@@ -826,35 +869,36 @@ struct FXPanel: View {
     }
 
     private func pushReverbState() {
-        let rt = Int(reverbType)
-        var params: [String: Double] = ["rv_mix": rvMix]
+        let st = patternView.trackFX(track)
+        let rt = Int(st.reverbType)
+        var params: [String: Double] = ["rv_mix": st.rvMix]
         switch rt {
         case 1:
-            params["rv_size"] = rvSize; params["rv_predelay"] = rvPredelay
-            params["rv_decay"] = rvDecay; params["rv_damping"] = rvDamping
-            params["rv_diffusion"] = rvDiffusion
-            params["rv_low_cut"] = rvLowCut; params["rv_high_cut"] = rvHighCut
+            params["rv_size"] = st.rvSize; params["rv_predelay"] = st.rvPredelay
+            params["rv_decay"] = st.rvDecay; params["rv_damping"] = st.rvDamping
+            params["rv_diffusion"] = st.rvDiffusion
+            params["rv_low_cut"] = st.rvLowCut; params["rv_high_cut"] = st.rvHighCut
         case 2:
-            params["rv_tension"] = rvTension; params["rv_decay"] = rvDecay
-            params["rv_bounce"] = rvBounce; params["rv_tone"] = rvTone
-            params["rv_damping"] = rvDamping; params["rv_drive"] = rvDrive
+            params["rv_tension"] = st.rvTension; params["rv_decay"] = st.rvDecay
+            params["rv_bounce"] = st.rvBounce; params["rv_tone"] = st.rvTone
+            params["rv_damping"] = st.rvDamping; params["rv_drive"] = st.rvDrive
         case 3:
-            params["rv_size"] = rvSize; params["rv_decay"] = rvDecay
-            params["rv_diffusion"] = rvDiffusion; params["rv_damping"] = rvDamping
-            params["rv_mod"] = rvMod
-            params["rv_low_cut"] = rvLowCut; params["rv_high_cut"] = rvHighCut
+            params["rv_size"] = st.rvSize; params["rv_decay"] = st.rvDecay
+            params["rv_diffusion"] = st.rvDiffusion; params["rv_damping"] = st.rvDamping
+            params["rv_mod"] = st.rvMod
+            params["rv_low_cut"] = st.rvLowCut; params["rv_high_cut"] = st.rvHighCut
         case 4:
-            params["rv_size"] = rvSize; params["rv_density"] = rvDensity
-            params["rv_grain"] = rvGrain; params["rv_decay"] = rvDecay
-            params["rv_pitch"] = rvPitch; params["rv_spread"] = rvSpread
+            params["rv_size"] = st.rvSize; params["rv_density"] = st.rvDensity
+            params["rv_grain"] = st.rvGrain; params["rv_decay"] = st.rvDecay
+            params["rv_pitch"] = st.rvPitch; params["rv_spread"] = st.rvSpread
         case 5:
-            params["rv_size"] = rvSize; params["rv_decay"] = rvDecay
-            params["rv_damping"] = rvDamping; params["rv_diffusion"] = rvDiffusion
-            params["rv_mod"] = rvMod; params["rv_low_cut"] = rvLowCut
+            params["rv_size"] = st.rvSize; params["rv_decay"] = st.rvDecay
+            params["rv_damping"] = st.rvDamping; params["rv_diffusion"] = st.rvDiffusion
+            params["rv_mod"] = st.rvMod; params["rv_low_cut"] = st.rvLowCut
         case 6:
-            params["rv_decay"] = rvDecay; params["rv_damping"] = rvDamping
-            params["rv_tone"] = rvTone; params["rv_modes"] = rvModes
-            params["rv_inharm"] = rvInharm; params["rv_drive"] = rvDrive
+            params["rv_decay"] = st.rvDecay; params["rv_damping"] = st.rvDamping
+            params["rv_tone"] = st.rvTone; params["rv_modes"] = st.rvModes
+            params["rv_inharm"] = st.rvInharm; params["rv_drive"] = st.rvDrive
         default: break
         }
         onReverbChanged(trackIndex, rt, params)
@@ -1052,17 +1096,18 @@ struct FXPanel: View {
     }
 
     private func pushState() {
+        let fx = patternView.trackFX(track)
         var state = FXState()
-        state.filterOn = filterOn
-        state.filterType = Int(filterType)
-        state.filterFreq = Float(filterFreq)
-        state.filterRes = Float(filterRes)
+        state.filterOn = fx.filterOn
+        state.filterType = Int(fx.filterType)
+        state.filterFreq = Float(fx.filterFreq)
+        state.filterRes = Float(fx.filterRes)
         state.recalculateFilter(sampleRate: Float(Const.sampleRate))
-        state.crushOn = crushOn
-        state.crushRate = Int(crushRate)
-        state.crushBits = Int(crushBits)
-        state.stutterOn = stutterOn
-        state.stutterLen = Int(stutterLen)
+        state.crushOn = fx.crushOn
+        state.crushRate = Int(fx.crushRate)
+        state.crushBits = Int(fx.crushBits)
+        state.stutterOn = fx.stutterOn
+        state.stutterLen = Int(fx.stutterLen)
 
         if showMaster {
             onMasterFXChanged(state)
