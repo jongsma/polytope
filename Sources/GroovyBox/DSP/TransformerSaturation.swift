@@ -36,6 +36,9 @@ class TransformerSaturation: MasterBusEffect {
     private var resonantR: BiquadFilter
 
     private var cachedHP: Double = -1
+    private var cachedCore: Int = -1
+    private var cachedResFreq: Float = -1
+    private var cachedHarmCenter: Float = -1
     private let sampleRate: Float
 
     init(sampleRate: Int) {
@@ -71,14 +74,41 @@ class TransformerSaturation: MasterBusEffect {
         let harmonic = self.harmonic
         let fluxLeak = self.fluxLeak
         let mix = self.mix
-        _ = self.core
+        let core = max(0, min(Self.corePresets.count - 1, self.core))
+        let preset = Self.corePresets[core]
 
         let sr = self.sampleRate
 
-        if hpFreq != cachedHP {
-            cachedHP = hpFreq
-            hpL = BiquadFilter.highpass(cutoff: Float(hpFreq), sampleRate: sr)
-            hpR = BiquadFilter.highpass(cutoff: Float(hpFreq), sampleRate: sr)
+        // Effective values after applying preset.
+        // Custom preset (hpFreq = -1) falls through to user's HP knob.
+        let effectiveHpFreq = preset.hpFreq > 0 ? preset.hpFreq : Float(hpFreq)
+        let effectiveSat = max(0, min(1, saturation * preset.satMul))
+        let effectiveHarm = harmonic * preset.harmMul
+
+        // Rebuild HP biquad when effective cutoff changes.
+        // updateCoefficients preserves filter state so preset switches
+        // do not click.
+        if Double(effectiveHpFreq) != cachedHP {
+            cachedHP = Double(effectiveHpFreq)
+            let newL = BiquadFilter.highpass(cutoff: effectiveHpFreq, sampleRate: sr)
+            let newR = BiquadFilter.highpass(cutoff: effectiveHpFreq, sampleRate: sr)
+            hpL.updateCoefficients(from: newL)
+            hpR.updateCoefficients(from: newR)
+        }
+
+        // Rebuild resonant + harmonic biquads when preset changes.
+        if core != cachedCore {
+            cachedCore = core
+            cachedResFreq = preset.resFreq
+            cachedHarmCenter = preset.harmCenter
+            let rL = BiquadFilter.bandpass(center: preset.resFreq, bandwidth: 3000, sampleRate: sr)
+            let rR = BiquadFilter.bandpass(center: preset.resFreq, bandwidth: 3000, sampleRate: sr)
+            let hL = BiquadFilter.bandpass(center: preset.harmCenter, bandwidth: 600, sampleRate: sr)
+            let hR = BiquadFilter.bandpass(center: preset.harmCenter, bandwidth: 600, sampleRate: sr)
+            resonantL.updateCoefficients(from: rL)
+            resonantR.updateCoefficients(from: rR)
+            harmonicL.updateCoefficients(from: hL)
+            harmonicR.updateCoefficients(from: hR)
         }
 
         let dt: Float = 1.0 / sr
@@ -95,9 +125,9 @@ class TransformerSaturation: MasterBusEffect {
             fluxL += hp1L * dt
             fluxR += hp1R * dt
 
-            // Saturate flux (polynomial even-harmonic curve)
-            fluxL = fluxSaturate(fluxL, sat: saturation)
-            fluxR = fluxSaturate(fluxR, sat: saturation)
+            // Saturate flux with preset-scaled depth.
+            fluxL = fluxSaturate(fluxL, sat: effectiveSat)
+            fluxR = fluxSaturate(fluxR, sat: effectiveSat)
 
             // Differentiate back to voltage (multiply by sr cancels dt)
             var outL = (fluxL - fluxPrevL) * sr
@@ -109,17 +139,21 @@ class TransformerSaturation: MasterBusEffect {
             fluxL *= (1 - fluxLeak)
             fluxR *= (1 - fluxLeak)
 
-            // Even-harmonic shelf boost
+            // Even-harmonic shelf boost with preset-scaled trim.
+            // Coefficient 1.5 (was 0.5) so the knob has audible reach
+            // at typical master-bus levels.
             let harmL = harmonicL.processSample(outL)
             let harmR = harmonicR.processSample(outR)
-            outL += harmL * harmonic * 0.5
-            outR += harmR * harmonic * 0.5
+            outL += harmL * effectiveHarm * 1.5
+            outR += harmR * effectiveHarm * 1.5
 
-            // Self-resonance injection when level high
-            if abs(outL) > 0.7 {
+            // Self-resonance injection when level high.
+            // Threshold 0.3 (was 0.7) so resonance fires at real master-
+            // bus program levels instead of only on extreme peaks.
+            if abs(outL) > 0.3 {
                 outL += resonantL.processSample(outL) * resonance
             }
-            if abs(outR) > 0.7 {
+            if abs(outR) > 0.3 {
                 outR += resonantR.processSample(outR) * resonance
             }
 
@@ -137,4 +171,16 @@ class TransformerSaturation: MasterBusEffect {
         let x2 = x * x
         return x * (1 - sat * x2 * (1 - sat * x2 * 0.333))
     }
+
+    /// Core preset table.
+    /// Each tuple: (saturationMul, hpFreq, resonantFreq, harmMul, harmCenter).
+    /// Index: 0=Neve, 1=API, 2=Vintage, 3=Custom.
+    /// For Custom, hpFreq of -1 means "use the user's xform_hp knob".
+    private static let corePresets: [(satMul: Float, hpFreq: Float, resFreq: Float,
+                                       harmMul: Float, harmCenter: Float)] = [
+        (1.0, 30,  9000,  1.0, 400),   // 0: Neve -- warm, generous 2nd
+        (0.7, 50, 12000,  0.6, 300),   // 1: API -- punchy, tighter LF
+        (1.4, 20,  7000,  1.3, 500),   // 2: Vintage -- more colour, rounder top
+        (1.0, -1,  9000,  1.0, 400),   // 3: Custom -- hpFreq=-1 means use knob
+    ]
 }
