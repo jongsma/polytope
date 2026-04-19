@@ -125,9 +125,15 @@ class TransformerSaturation: MasterBusEffect {
             fluxL += hp1L * dt
             fluxR += hp1R * dt
 
-            // Saturate flux with preset-scaled depth.
-            fluxL = fluxSaturate(fluxL, sat: effectiveSat)
-            fluxR = fluxSaturate(fluxR, sat: effectiveSat)
+            // Pre-scale flux into the polynomial's bite zone (flux magnitudes
+            // at typical audio levels are ~0.001-0.01 but the fluxSaturate
+            // curve only bends meaningfully above ~0.3). Scale up before
+            // saturation, scale back afterwards -- the nonlinearity now
+            // engages on real-world signals. fluxScale=150 maps 0.003 peak
+            // flux into ~0.45 for the polynomial.
+            let fluxScale: Float = 150
+            fluxL = fluxSaturate(fluxL * fluxScale, sat: effectiveSat) / fluxScale
+            fluxR = fluxSaturate(fluxR * fluxScale, sat: effectiveSat) / fluxScale
 
             // Differentiate back to voltage (multiply by sr cancels dt)
             var outL = (fluxL - fluxPrevL) * sr
