@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct ExportView: View {
     let patternView: PatternView
     let sampleCache: SampleCache?
+    let engine: SequencerEngine
     @Binding var isPresented: Bool
 
     @State private var selectedTracks: Set<Int> = Set(0..<Const.tracks.count)
@@ -170,6 +171,7 @@ struct ExportView: View {
         }
 
         if exportMode == "Stems" {
+            // Stems are always dry regardless of bypassFX.
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
@@ -195,13 +197,24 @@ struct ExportView: View {
             panel.title = "Export Audio"
             guard panel.runModal() == .OK, let url = panel.url else { return }
 
-            let buffer = AudioExporter.render(
-                pattern: patternView.pending,
-                sampleCache: cache,
-                trackIndices: indices,
-                steps: steps,
-                repetitions: repetitions
-            )
+            let buffer: StereoBuffer
+            if bypassFX {
+                buffer = AudioExporter.render(
+                    pattern: patternView.pending,
+                    sampleCache: cache,
+                    trackIndices: indices,
+                    steps: steps,
+                    repetitions: repetitions
+                )
+            } else {
+                buffer = engine.offlineRenderWithFX(
+                    pattern: patternView.pending,
+                    sampleCache: cache,
+                    trackIndices: indices,
+                    steps: steps,
+                    repetitions: repetitions
+                )
+            }
             try? AudioExporter.write(buffer: buffer, to: url, format: audioFormat)
         }
 

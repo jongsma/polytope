@@ -87,6 +87,7 @@ struct ContentView: View {
             ExportView(
                 patternView: engine.patternView,
                 sampleCache: engine.sampleCache,
+                engine: engine,
                 isPresented: $showExport
             )
         }
