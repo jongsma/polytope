@@ -78,6 +78,7 @@
 - [x] Tape knob UI fixes -- add SPEED as a 3-value menu (7.5/15/30 ips, was missing from the UI), apply curve: 2.0 to SAT A and SAT K so knob travel concentrates in the audible zone
 - [x] Valve knob responsiveness -- BIAS now measurably shifts harmonic balance (was near-zero across knob due to `bias/mu` scaling; centered at 0.5 with 3x signal-scale mapping), SAG gain reduction 3x for audible pumping, EVEN now generates real 2nd-harmonic content (was outL²*sign → odd function generating 3rd harmonic, corrected to outL²), safety clamp changed from tanh to hard clip at 0.98 so asymmetric BIAS peaks survive the limiter
 - [x] Per-track FX UI state -- fix state bleed in FXPanel by moving per-track delay/reverb/filter/crusher/stutter UI state from @State into a per-track dict on PatternView; master-bus state stays as @State
+- [x] SAT (was XFORM) master effect -- wire up CORE preset table so Neve/API/Vintage/Custom are audibly distinct, surface CORE as a discrete menu, rename button to SAT and SAT knob to AMOUNT, pre-scale flux 150x so AMOUNT bites at real audio levels, HP now a multiplier on preset base (works on all presets), widen RESO bandpass 3000->6000 and raise injection 3x, bump HARM coefficient 0.5->1.5 for audible reach
 
 ## Done (v0.5.0)
 
