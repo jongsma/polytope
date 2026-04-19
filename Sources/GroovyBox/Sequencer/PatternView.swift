@@ -17,6 +17,12 @@ final class PatternView: @unchecked Sendable {
     var params: [String: [String: Double]] = [:]
     var paramRanges: [String: [String: ClosedRange<Double>]] = [:]
 
+    /// Per-track FX panel UI state (filter/crusher/stutter, delay +
+    /// knobs, reverb + knobs). Keyed by track name to match the
+    /// existing `params` / `paramRanges` conventions. Populated lazily
+    /// via `trackFX(_:)`.
+    var trackFXUIState: [String: TrackFXUIState] = [:]
+
     init(_ pattern: SequencerPattern = SequencerPattern()) {
         self.pending = pattern
         _snapshot.withLock { $0 = pattern }
@@ -394,5 +400,20 @@ final class PatternView: @unchecked Sendable {
                 setGain(track: name, gain: Float(val))
             }
         }
+    }
+
+    // MARK: - Track FX UI state accessors
+
+    /// Returns the current UI state for the given track. If no entry
+    /// exists yet, returns a default-initialised `TrackFXUIState` so
+    /// callers always get a valid struct.
+    func trackFX(_ track: String) -> TrackFXUIState {
+        trackFXUIState[track] ?? TrackFXUIState()
+    }
+
+    /// Persists the given UI state for the track. Used by FXPanel
+    /// bindings.
+    func setTrackFX(_ track: String, _ state: TrackFXUIState) {
+        trackFXUIState[track] = state
     }
 }
