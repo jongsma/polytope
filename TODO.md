@@ -77,6 +77,7 @@
 - [x] Tape machine finetune -- remove redundant tanh limiter (was dropping ~2 dB + flattening knob sweeps), add +3 dB makeup gain to compensate for Langevin saturation, preserve head-bump biquad state on knob touch (kills click), clamp Jiles-Atherton per-sample update (kills transient crackle)
 - [x] Tape knob UI fixes -- add SPEED as a 3-value menu (7.5/15/30 ips, was missing from the UI), apply curve: 2.0 to SAT A and SAT K so knob travel concentrates in the audible zone
 - [x] Valve knob responsiveness -- BIAS now measurably shifts harmonic balance (was near-zero across knob due to `bias/mu` scaling; centered at 0.5 with 3x signal-scale mapping), SAG gain reduction 3x for audible pumping, EVEN now generates real 2nd-harmonic content (was outL²*sign → odd function generating 3rd harmonic, corrected to outL²), safety clamp changed from tanh to hard clip at 0.98 so asymmetric BIAS peaks survive the limiter
+- [x] Per-track FX UI state -- fix state bleed in FXPanel by moving per-track delay/reverb/filter/crusher/stutter UI state from @State into a per-track dict on PatternView; master-bus state stays as @State
 
 ## Done (v0.5.0)
 
