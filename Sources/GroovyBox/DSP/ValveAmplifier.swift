@@ -111,13 +111,13 @@ class ValveAmplifier: MasterBusEffect {
 
             // Even harmonic trim. outL² (no sign multiplication) is an even
             // function of outL, so for a sine input it generates a 2nd-harmonic
-            // component (plus a DC offset removed by the outHP). Previous
-            // code multiplied by sign(outL) making the expression odd,
-            // which only added 3rd harmonic content -- exactly the wrong
-            // nonlinearity for "even harmonic trim".
+            // component (plus a DC offset removed by the outHP). Coefficient
+            // 1.0 puts max even at ~-16 dB below fundamental on typical
+            // program material -- clearly audible tube warmth. Previous 0.5
+            // was at -22 dB; user reported it as too subtle.
             if even > 0.01 {
-                outL = outL + even * 0.5 * (outL * outL)
-                outR = outR + even * 0.5 * (outR * outR)
+                outL = outL + even * 1.0 * (outL * outL)
+                outR = outR + even * 1.0 * (outR * outR)
             }
 
             // Safety clip
