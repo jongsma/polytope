@@ -40,4 +40,10 @@ class DelayProcessor {
         effect.process(left: &left, right: &right,
                       frameCount: frameCount, sampleRate: sampleRate)
     }
+
+    /// Clear all internal DSP state on the inner effect (delay lines,
+    /// filter memory, LFO phase). Used before/after offline export.
+    func reset() {
+        effect?.reset()
+    }
 }

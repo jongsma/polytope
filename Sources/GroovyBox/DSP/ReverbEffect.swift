@@ -41,4 +41,11 @@ class ReverbProcessor {
         effect.process(left: &left, right: &right,
                       frameCount: frameCount, sampleRate: sampleRate)
     }
+
+    /// Clear all internal DSP state on the inner effect (delay lines,
+    /// reverb feedback buffers, envelope followers). Used before/after
+    /// offline export.
+    func reset() {
+        effect?.reset()
+    }
 }
