@@ -120,9 +120,11 @@ class ValveAmplifier: MasterBusEffect {
                 outR = outR + even * 1.0 * (outR * outR)
             }
 
-            // Safety clip
-            let cL = tanh(outL)
-            let cR = tanh(outR)
+            // Safety clamp -- hard limit at 0.98 preserves asymmetric peaks
+            // (especially from off-center BIAS) instead of squashing them
+            // through a tanh curve. Same pattern used by TapeMachine.
+            let cL = max(-0.98, min(0.98, outL))
+            let cR = max(-0.98, min(0.98, outR))
 
             left[i] = dryL * (1 - mix) + cL * mix
             right[i] = dryR * (1 - mix) + cR * mix
