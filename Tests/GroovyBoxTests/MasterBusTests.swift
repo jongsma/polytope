@@ -662,6 +662,73 @@ struct MasterBusTests {
         #expect(diffRms > 0.008,
                 "EVEN at max should produce audibly different output: diffRms = \(diffRms)")
     }
+
+    @Test("xform CORE selects audibly distinct presets")
+    func xformCoreSelectsPreset() {
+        let sr = 44100
+        let n = sr / 2  // 0.5 s
+        var srcL = [Float](repeating: 0, count: n)
+        for i in 0..<n {
+            let t = Float(i) / Float(sr)
+            // Include some low content so bass-first saturation engages.
+            srcL[i] = 0.4 * sin(2 * .pi * 60 * t) + 0.2 * sin(2 * .pi * 440 * t)
+        }
+        func renderAt(core: Double) -> [Float] {
+            let x = TransformerSaturation(sampleRate: sr)
+            var params = x.defaultParams
+            params["xform_core"] = core
+            params["xform_drive"] = 2.5  // push it a little so preset coloration surfaces
+            x.updateParams(params)
+            var l = srcL
+            var r = srcL
+            x.process(left: &l, right: &r, frameCount: n, sampleRate: sr)
+            return l
+        }
+        let a = renderAt(core: 0)   // Neve
+        let b = renderAt(core: 1)   // API
+        let c = renderAt(core: 2)   // Vintage
+
+        func rmsDiff(_ x: [Float], _ y: [Float]) -> Float {
+            var s: Float = 0
+            for i in 0..<x.count { let d = x[i] - y[i]; s += d * d }
+            return (s / Float(x.count)).squareRoot()
+        }
+        let ab = rmsDiff(a, b)
+        let ac = rmsDiff(a, c)
+        let bc = rmsDiff(b, c)
+        // Before the fix, all three renders are identical -> diffs are 0.
+        // After the fix, each preset has distinct saturation / harmonic /
+        // resonance character so pairwise RMS differences exceed 0.005.
+        #expect(ab > 0.005, "Neve vs API too similar: rmsDiff \(ab)")
+        #expect(ac > 0.005, "Neve vs Vintage too similar: rmsDiff \(ac)")
+        #expect(bc > 0.005, "API vs Vintage too similar: rmsDiff \(bc)")
+    }
+
+    @Test("xform stays finite at extreme params across all presets")
+    func xformNoNaNAcrossPresets() {
+        let sr = 44100
+        let n = 4410
+        for coreInt in 0...3 {
+            let core = Double(coreInt)
+            let x = TransformerSaturation(sampleRate: sr)
+            var params = x.defaultParams
+            params["xform_core"] = core
+            params["xform_drive"] = 4.0
+            params["xform_sat"] = 1.0
+            params["xform_resonance"] = 0.3
+            params["xform_harmonic"] = 1.0
+            x.updateParams(params)
+            var l = [Float](repeating: 0, count: n)
+            var r = [Float](repeating: 0, count: n)
+            for i in 0..<n {
+                let t = Float(i) / Float(sr)
+                l[i] = 0.8 * sin(2 * .pi * 440 * t)
+                r[i] = l[i]
+            }
+            x.process(left: &l, right: &r, frameCount: n, sampleRate: sr)
+            for v in l { #expect(v.isFinite, "non-finite at core=\(core)") }
+        }
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
