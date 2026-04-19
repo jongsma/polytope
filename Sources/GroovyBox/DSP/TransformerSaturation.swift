@@ -104,8 +104,8 @@ class TransformerSaturation: MasterBusEffect {
             cachedCore = core
             cachedResFreq = preset.resFreq
             cachedHarmCenter = preset.harmCenter
-            let rL = BiquadFilter.bandpass(center: preset.resFreq, bandwidth: 3000, sampleRate: sr)
-            let rR = BiquadFilter.bandpass(center: preset.resFreq, bandwidth: 3000, sampleRate: sr)
+            let rL = BiquadFilter.bandpass(center: preset.resFreq, bandwidth: 6000, sampleRate: sr)
+            let rR = BiquadFilter.bandpass(center: preset.resFreq, bandwidth: 6000, sampleRate: sr)
             let hL = BiquadFilter.bandpass(center: preset.harmCenter, bandwidth: 600, sampleRate: sr)
             let hR = BiquadFilter.bandpass(center: preset.harmCenter, bandwidth: 600, sampleRate: sr)
             resonantL.updateCoefficients(from: rL)
@@ -156,14 +156,16 @@ class TransformerSaturation: MasterBusEffect {
             outL += harmL * effectiveHarm * 1.5
             outR += harmR * effectiveHarm * 1.5
 
-            // Self-resonance injection when level high.
-            // Threshold 0.3 (was 0.7) so resonance fires at real master-
-            // bus program levels instead of only on extreme peaks.
+            // Self-resonance injection when level high. Coefficient 3.0
+            // (was implicit 1.0) so at max reso=0.3 the injected band
+            // reaches 0.9x the bandpass output -- perceptibly bright.
+            // Threshold 0.3 so resonance fires at real master-bus program
+            // levels, not only on extreme peaks.
             if abs(outL) > 0.3 {
-                outL += resonantL.processSample(outL) * resonance
+                outL += resonantL.processSample(outL) * resonance * 3.0
             }
             if abs(outR) > 0.3 {
-                outR += resonantR.processSample(outR) * resonance
+                outR += resonantR.processSample(outR) * resonance * 3.0
             }
 
             // Safety clip
