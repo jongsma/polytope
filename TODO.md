@@ -77,6 +77,16 @@
 - [ ] App Store distribution (replaces TestFlight beta)
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
 
+## v1.x -- midi out
+- [ ] use the plugins sequence as midi fx 
+
+## vx.x -- port to other formats and cross platforms (a concept)
+- [ ] VST3 | macOS (intel/arm)
+- [ ] CLAP | macOS (intel/arm)
+- [ ] VST3 | windows | linux
+- [ ] LV2  | linux
+
+      
 ---
 
 ## Done (post-v0.5)
