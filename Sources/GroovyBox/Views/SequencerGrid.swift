@@ -5,6 +5,9 @@ struct SequencerGrid: View {
     let selectedTrack: String
     let currentStep: Int
     let onSelectTrack: (String) -> Void
+    let cursorStep: Int
+    let cursorVisible: Bool
+    let onCellClick: (String, Int) -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -32,7 +35,10 @@ struct SequencerGrid: View {
                     patternView: patternView,
                     isSelected: track == selectedTrack,
                     currentStep: currentStep,
-                    onSelect: { onSelectTrack(track) }
+                    onSelect: { onSelectTrack(track) },
+                    cursorStep: cursorStep,
+                    cursorVisible: cursorVisible,
+                    onCellClick: { step in onCellClick(track, step) }
                 )
                 .padding(.vertical, 2)
             }

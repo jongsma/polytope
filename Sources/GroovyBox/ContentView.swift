@@ -7,6 +7,8 @@ struct ContentView: View {
     @State private var selectedTrack = "kick"
     @State private var showEditor = false
     @State private var showExport = false
+    @State private var cursorStep: Int = 0
+    @FocusState private var gridFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.theme) private var theme
 
@@ -37,8 +39,46 @@ struct ContentView: View {
                         onSelectTrack: { track in
                             selectedTrack = track
                             showEditor = true
+                        },
+                        cursorStep: cursorStep,
+                        cursorVisible: gridFocused,
+                        onCellClick: { track, step in
+                            selectedTrack = track
+                            cursorStep = step
                         }
                     )
+                    .focusable(true)
+                    .focused($gridFocused)
+                    .defaultFocus($gridFocused, true)
+                    .onKeyPress(.upArrow) {
+                        selectedTrack = KeyboardNavigation.wrappedTrack(
+                            current: selectedTrack, delta: -1, tracks: Const.tracks)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow) {
+                        selectedTrack = KeyboardNavigation.wrappedTrack(
+                            current: selectedTrack, delta: 1, tracks: Const.tracks)
+                        return .handled
+                    }
+                    .onKeyPress(.leftArrow) {
+                        cursorStep = KeyboardNavigation.wrappedIndex(
+                            current: cursorStep, delta: -1, count: Const.steps)
+                        return .handled
+                    }
+                    .onKeyPress(.rightArrow) {
+                        cursorStep = KeyboardNavigation.wrappedIndex(
+                            current: cursorStep, delta: 1, count: Const.steps)
+                        return .handled
+                    }
+                    .onKeyPress(.return) {
+                        let mode = engine.patternView.rhythmMode(for: selectedTrack)
+                        if case .manual = mode {
+                            engine.patternView.toggleStep(track: selectedTrack, step: cursorStep)
+                        } else if case .phase = mode {
+                            engine.patternView.togglePhaseSource(track: selectedTrack, step: cursorStep)
+                        }
+                        return .handled
+                    }
 
                     if showEditor {
                         EditorPanel(
@@ -95,6 +135,18 @@ struct ContentView: View {
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
         .onAppear {
             engine.initBridge()
+        }
+        .onKeyPress(.escape) {
+            if showExport {
+                showExport = false
+                gridFocused = true
+                return .handled
+            } else if showEditor {
+                showEditor = false
+                gridFocused = true
+                return .handled
+            }
+            return .ignored
         }
     }
 

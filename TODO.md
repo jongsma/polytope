@@ -27,7 +27,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Dynamic Type support -- create semantic font size tiers that scale
   - [ ] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
   - [ ] Use `@ScaledMetric` for padding and spacing values
-- [ ] Keyboard shortcuts -- Cmd+Space for play/stop, arrow keys for track navigation
+- [x] Keyboard shortcuts -- Space play/stop, arrow keys navigate grid + Return toggles cursor, Cmd+S/O/E, Escape cascade. Spec: `docs/plans/2026-04-20-keyboard-shortcuts-design.md`.
 - [ ] Focus management -- proper keyboard navigation through grid and editor
 - [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
 - [ ] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content

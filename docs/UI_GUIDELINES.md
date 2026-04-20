@@ -170,17 +170,39 @@ Wireframes and layout rules for:
 
 ## Accessibility
 
-*To be captured during v0.7 redesign.*
-
-Minimum rules the redesign must preserve or add:
+Minimum rules the v0.7 redesign must preserve:
 
 - **VoiceOver labels** on every interactive control. Custom knobs expose value + units via `.accessibilityValue`.
 - **Adjustable actions** for knobs and sliders so VoiceOver users can change values.
-- **Reduce Motion** suppresses non-essential animation (step playhead pulse, knob decoration, transitions). It does not suppress the functional playhead indicator.
-- **Keyboard focus** moves predictably through the grid, editor, and transport. Cmd+Space toggles play/stop; arrow keys navigate steps.
+- **Reduce Motion** suppresses non-essential animation (step playhead pulse, knob decoration, transitions). The functional playhead indicator stays visible.
+- **Keyboard focus** moves predictably through the grid, editor, and transport.
 - **Contrast** -- every theme variant passes WCAG AA against its background in the active appearance.
 
-The existing codebase already has partial coverage (VoiceOver labels on the grid, Reduce Motion on the playhead). The v0.7 audit captures what is missing.
+### Keyboard shortcut convention
+
+Window-level shortcuts that sit on `Button`s in the primary UI:
+
+- `Space` (no modifier) -- primary transport action (play/stop). Attached via `.keyboardShortcut(.space, modifiers: [])` on the play `Button`. Text fields retain spacebar for text input when focused; the shortcut only fires when focus is not in a text field.
+- `Cmd+S`, `Cmd+O`, `Cmd+E` -- file actions on their respective buttons. Cmd-modified shortcuts fire even from text fields (standard macOS behaviour).
+
+Grid-scoped shortcuts that live on `ContentView` via `.onKeyPress` with `@FocusState`-gated routing:
+
+- `Up` / `Down` -- cycle selected track (wraps).
+- `Left` / `Right` -- move step cursor within the selected track's row (wraps).
+- `Return` -- mirror mouse-click at the cursor cell: toggle for `manual` rhythm mode, toggle phase source for `phase` mode, no-op for algorithmic modes.
+
+Window-level shortcut that cascades through overlays:
+
+- `Escape` -- close the topmost overlay. Cascade: Export sheet > Editor panel > no-op. Both close branches set `gridFocused = true` to re-arm grid keyboard after the overlay closes. OS-modal panels (`NSOpenPanel` / `NSSavePanel`) handle Escape themselves before the cascade sees it.
+
+When adding a new shortcut:
+
+1. Prefer `.keyboardShortcut(_:modifiers:)` on an existing `Button` so the shortcut auto-respects the SwiftUI focus chain.
+2. Use `.onKeyPress` only when the behaviour does not correspond to a visible button (e.g. navigation, cascade dismissal).
+3. Plain-key shortcuts (no modifier) are reserved for transport and navigation. Everything else needs `Cmd` or `Cmd+Shift`.
+4. Register grid-scoped shortcuts behind `@FocusState` so they do not fire when focus is in the editor panel or a text field.
+
+Use `.defaultFocus(_:value:)` to establish the initial focus target on window appearance -- the primary editing surface (the sequencer grid) is the default focus target for this app.
 
 ---
 

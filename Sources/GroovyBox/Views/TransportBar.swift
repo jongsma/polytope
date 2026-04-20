@@ -34,6 +34,7 @@ struct TransportBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Save preset")
+                .keyboardShortcut("s", modifiers: .command)
 
                 Button {
                     onOpen?()
@@ -48,6 +49,7 @@ struct TransportBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open preset")
+                .keyboardShortcut("o", modifiers: .command)
 
                 Button {
                     onExport?()
@@ -62,6 +64,7 @@ struct TransportBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Export pattern")
+                .keyboardShortcut("e", modifiers: .command)
             }
 
             // Groove selector
@@ -123,6 +126,7 @@ struct TransportBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isPlaying ? "Stop" : "Play")
+            .keyboardShortcut(.space, modifiers: [])
 
             // Randomize removed -- see TODO for controlled randomization plans
         }

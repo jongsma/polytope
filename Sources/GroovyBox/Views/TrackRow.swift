@@ -6,6 +6,9 @@ struct TrackRow: View {
     let isSelected: Bool
     let currentStep: Int
     let onSelect: () -> Void
+    let cursorStep: Int
+    let cursorVisible: Bool
+    let onCellClick: (Int) -> Void
 
     @Environment(\.theme) private var theme
 
@@ -59,7 +62,10 @@ struct TrackRow: View {
                         color: trackColor,
                         isMultiStem: isMultiStem,
                         stemAOn: stemAOn,
-                        stemBOn: stemBOn
+                        stemBOn: stemBOn,
+                        isCursor: isSelected && step == cursorStep,
+                        cursorVisible: cursorVisible,
+                        cursorColor: theme.accent
                     ) {
                         let mode = patternView.rhythmMode(for: track)
                         if case .manual = mode {
@@ -67,6 +73,7 @@ struct TrackRow: View {
                         } else if case .phase = mode {
                             patternView.togglePhaseSource(track: track, step: step)
                         }
+                        onCellClick(step)
                     }
                 }
             }
@@ -84,6 +91,9 @@ struct MultiStepCell: View {
     let isMultiStem: Bool
     let stemAOn: Bool
     let stemBOn: Bool
+    let isCursor: Bool
+    let cursorVisible: Bool
+    let cursorColor: Color
     let onToggle: () -> Void
 
     var body: some View {
@@ -93,6 +103,13 @@ struct MultiStepCell: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 8)
                         .strokeBorder(borderColor, lineWidth: borderWidth)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(
+                            isCursor && cursorVisible ? cursorColor : Color.clear,
+                            lineWidth: 1.5
+                        )
                 )
         }
         .buttonStyle(.plain)
