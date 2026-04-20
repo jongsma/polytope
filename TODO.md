@@ -84,7 +84,9 @@
 - [ ] VST3 | macOS (intel/arm)
 - [ ] CLAP | macOS (intel/arm)
 - [ ] VST3 | windows | linux
+- [ ] CLAP | windows | linux
 - [ ] LV2  | linux
+
 
       
 ---
