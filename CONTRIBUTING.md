@@ -137,10 +137,21 @@ Audio output testing is manual -- run `swift run` and listen. If the output soun
 ## Code Style
 
 - Follow existing patterns in the codebase
-- Use `GroovyTheme.mono()` for fonts, theme colors for UI
+- For UI, follow `docs/UI_GUIDELINES.md` -- it is the authoritative reference for colour tokens, theming, control patterns, spacing, and accessibility. When your change establishes a new UI convention, update that doc in the same PR.
 - No force-unwraps except where guaranteed safe (e.g. AVAudioFormat)
 - Prefer value types (structs) over classes for data
 - Keep files focused -- one responsibility per file
+
+---
+
+## Adding a new theme variant
+
+1. Add a case to `ThemeVariant` in `Sources/GroovyBox/Theme/Theme.swift` and fill in its `displayName`.
+2. Add a branch to `ThemeVariant.makeTheme()` returning a `Theme` with the palette (accent, destructive, and six track colours).
+3. Add a test row in `Tests/GroovyBoxTests/ThemeTests.swift` with `#expect` calls on the canonical hex values, following the existing Mocha / Latte examples.
+4. The `View > Theme` menu (and eventually the Preferences picker) list variants via `ThemeVariant.allCases`, so no UI plumbing is needed.
+
+Palette choices for new themes: theme only overrides accent and track colours. Chrome stays OS-driven. Keep track-colour contrast within WCAG AA against both light and dark `controlBackgroundColor`.
 
 ---
 

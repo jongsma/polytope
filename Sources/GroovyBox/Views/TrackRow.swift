@@ -7,7 +7,9 @@ struct TrackRow: View {
     let currentStep: Int
     let onSelect: () -> Void
 
-    private var trackColor: Color { GroovyTheme.trackColor(track) }
+    @Environment(\.theme) private var theme
+
+    private var trackColor: Color { theme.trackColor(track) }
     private var label: String { patternView.displayName(for: track) }
 
     private var algorithmBadge: String? {
@@ -25,11 +27,11 @@ struct TrackRow: View {
                 VStack(spacing: 2) {
                     Text(label)
                         .font(GroovyTheme.mono(14, weight: .bold))
-                        .foregroundStyle(isSelected ? GroovyTheme.base : trackColor)
+                        .foregroundStyle(isSelected ? .black : trackColor)
                     if let badge = algorithmBadge {
                         Text(badge)
                             .font(GroovyTheme.mono(8, weight: .semibold))
-                            .foregroundStyle(isSelected ? GroovyTheme.base.opacity(0.7) : GroovyTheme.overlay0)
+                            .foregroundStyle(isSelected ? Color.black.opacity(0.7) : Color.secondary.opacity(0.6))
                     }
                 }
                 .frame(width: 68)
@@ -98,7 +100,9 @@ struct MultiStepCell: View {
 
     private var fillColor: Color {
         if !isActive {
-            return isBeat ? GroovyTheme.padBeat : GroovyTheme.padInactive
+            return isBeat
+                ? Color.primary.opacity(0.16)
+                : Color.primary.opacity(0.08)
         }
         if isMultiStem {
             if stemAOn && stemBOn {
@@ -112,7 +116,7 @@ struct MultiStepCell: View {
 
     private var borderColor: Color {
         if isCurrent {
-            return GroovyTheme.text.opacity(0.5)
+            return Color.primary.opacity(0.5)
         }
         if isMultiStem && isActive && stemAOn && stemBOn {
             return Color.white.opacity(0.3)

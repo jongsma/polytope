@@ -8,12 +8,13 @@ struct TransportBar: View {
     var onSave: (() -> Void)?
     var onOpen: (() -> Void)?
     var onExport: (() -> Void)?
+    @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(spacing: 16) {
             Text("GROOVY.SWIFT")
                 .font(GroovyTheme.mono(20, weight: .heavy))
-                .foregroundStyle(GroovyTheme.accent)
+                .foregroundStyle(theme.accent)
                 .tracking(3)
 
             Spacer()
@@ -25,10 +26,10 @@ struct TransportBar: View {
                 } label: {
                     Text("SAVE")
                         .font(GroovyTheme.mono(12, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(GroovyTheme.mantle)
+                        .background(.regularMaterial)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
@@ -39,10 +40,10 @@ struct TransportBar: View {
                 } label: {
                     Text("OPEN")
                         .font(GroovyTheme.mono(12, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(GroovyTheme.mantle)
+                        .background(.regularMaterial)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
@@ -53,10 +54,10 @@ struct TransportBar: View {
                 } label: {
                     Text("EXPORT")
                         .font(GroovyTheme.mono(12, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(GroovyTheme.mantle)
+                        .background(.regularMaterial)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
@@ -74,14 +75,14 @@ struct TransportBar: View {
                 HStack(spacing: 8) {
                     Text("GRV")
                         .font(GroovyTheme.mono(14))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(.secondary)
                     Text(patternView.groove)
                         .font(GroovyTheme.mono(16, weight: .semibold))
-                        .foregroundStyle(GroovyTheme.text)
+                        .foregroundStyle(.primary)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(GroovyTheme.mantle)
+                .background(.regularMaterial)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .menuStyle(.borderlessButton)
@@ -96,28 +97,28 @@ struct TransportBar: View {
             HStack(spacing: 8) {
                 Image(systemName: "speaker.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(GroovyTheme.overlay1)
+                    .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
                 Slider(value: $masterVolume, in: 0...1)
                     .frame(width: 80)
-                    .tint(GroovyTheme.overlay1)
+                    .tint(.secondary)
                     .accessibilityLabel("Master volume")
                     .accessibilityValue("\(Int(masterVolume * 100))%")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(GroovyTheme.mantle)
+            .background(.regularMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             // Play button
             Button(action: onPlayToggle) {
                 Circle()
-                    .fill(isPlaying ? GroovyTheme.destructive : GroovyTheme.bass)
+                    .fill(isPlaying ? theme.destructive : theme.bass)
                     .frame(width: 48, height: 48)
                     .overlay {
                         Image(systemName: isPlaying ? "stop.fill" : "play.fill")
                             .font(.system(size: 18))
-                            .foregroundStyle(GroovyTheme.base)
+                            .foregroundStyle(.black)
                     }
             }
             .buttonStyle(.plain)

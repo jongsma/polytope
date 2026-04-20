@@ -8,10 +8,11 @@ struct ContentView: View {
     @State private var showEditor = false
     @State private var showExport = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.theme) private var theme
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            GroovyTheme.base.ignoresSafeArea()
+            Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
 
             if engine.isReady {
                 VStack(spacing: 0) {
@@ -79,7 +80,7 @@ struct ContentView: View {
                         .controlSize(.regular)
                     Text("Initializing...")
                         .font(GroovyTheme.mono(14))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(.secondary)
                 }
             }
         }

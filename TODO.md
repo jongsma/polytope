@@ -8,10 +8,17 @@
 - [x] Master bus analog emulation -- Tape Machine, Transformer Saturation, Valve Amplifier, Console Bus
 - [x] Delay time BPM sync -- optional tempo lock for Euclidean/BBD/Pitch-Shift with 17 divisions (simple + triplets + dotted) and live ms/division display
 
-## v0.7 -- Apple HIG Native UI
+## v0.7 -- Native UI + Liquid Glass
 
-- [ ] UI guidelines document (`docs/UI_GUIDELINES.md`) -- living reference for contributors adding or updating UI. Capture as we redesign, not up-front. Sections: design principles (native HIG + Catppuccin personality), colour tokens (GroovyTheme accent / surface / overlay / track colours, when to use which), typography scale (semantic tiers + `@ScaledMetric`), control patterns (knob vs slider vs menu vs toggle -- which for what), spacing grid, section/panel layouts with wireframes, accessibility rules (VoiceOver labels, Reduce Motion, keyboard focus), per-track vs master state conventions, examples of right/wrong implementations from the codebase. Referenced from `CONTRIBUTING.md` and `CLAUDE.md`.
-- [ ] Native UI refresh -- adopt Apple design language while keeping Catppuccin personality
+Direction: drop the Catppuccin-first personality. Default chrome follows the OS (dark/light) with Liquid Glass surfaces on macOS 26+, falling back to `.regularMaterial` / `.ultraThinMaterial` on macOS 14/15. Catppuccin palettes move into an optional theme switcher.
+
+- [ ] UI guidelines document (`docs/UI_GUIDELINES.md`) -- living reference for contributors adding or updating UI. Capture as we redesign, not up-front. Sections: design principles (native HIG, Liquid Glass where available, OS-follow light/dark), colour tokens (semantic system colours + theme accent, when to use which), theme system (default System theme + Catppuccin Latte/Frappé/Macchiato/Mocha as opt-in), typography scale (semantic tiers + `@ScaledMetric`), control patterns (knob vs slider vs menu vs toggle -- which for what), spacing grid, section/panel layouts with wireframes, accessibility rules (VoiceOver labels, Reduce Motion, keyboard focus), per-track vs master state conventions, examples of right/wrong implementations from the codebase. Referenced from `CONTRIBUTING.md` and `CLAUDE.md`.
+- [ ] Native UI refresh -- adopt Apple design language, OS-native dark/light mode, Liquid Glass on macOS 26+
+  - [ ] Deployment target stays macOS 14+; gate Liquid Glass behind `@available(macOS 26, *)` with material fallbacks (`.regularMaterial`, `.ultraThinMaterial`) on 14/15
+  - [x] Theme foundation -- introduce `Theme` struct + `@Environment(\.theme)`, define System (Pure HIG) + Catppuccin Latte/Frappé/Macchiato/Mocha palettes, migrate core views (ContentView, SequencerGrid, TrackRow, TransportBar, GroovyBoxApp root), temporary `View > Theme` debug submenu. Spec: `docs/plans/2026-04-20-native-theme-foundation-design.md`.
+  - [ ] Migrate remaining views to `@Environment(\.theme)` as each v0.7 sub-project touches its panel -- `EditorPanel`, `FXPanel`, `MixerPanel`, `SoundEditor`, `KnobView`, `BassPitchEditor`, `BPMControl`, `AlgorithmPicker`, `DynamicsPanel`, `AlgorithmControls/*`, `ExportView`. Until migrated, these panels stay on legacy `GroovyTheme` constants and do not respond to theme switching.
+  - [ ] Delete `Sources/GroovyBox/Theme/GroovyTheme.swift` -- final cleanup step, bundled into the PR that migrates the last remaining view. Also remove the temporary `View > Theme` debug submenu once the preferences window ships.
+  - [ ] Theme switcher -- "System" (default) plus Catppuccin Latte / Frappé / Macchiato / Mocha as selectable palettes; persist in preferences; apply as an accent + track-colour override only, not a full chrome repaint
   - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
   - [ ] Use `.controlGroup` and `.bordered` button styles instead of fully custom shapes
   - [ ] Adopt `.inspector` or `.sheet` for editor panel instead of custom overlay
@@ -36,7 +43,7 @@
 - [ ] FM 4-operator engine -- extend 2-op with DX7-style algorithms, full TX81Z 8 waveforms, engine grouping sub-menu
 - [ ] Expert mode toggle -- preference that gates advanced controls so casual beatmakers get a simpler surface while synth nerds can reveal everything. Candidates to hide in non-expert mode: master-bus analog section (TAPE/SAT/VALVE/BUS) with a single "Character" preset picker as the simple alternative, SAT CORE / AMOUNT / HP / RESO / HARM / LEAK (keep DRIVE + MIX), VALVE BIAS / SAG ATK / SAG REL / EVEN / OUT_GAIN / TUBE preset, tape SAT_A / SAT_K / FLUT / NOISE / SPEED, synth-engine per-param knobs (collapse to a single "Tone" macro or hide behind a disclosure), rhythm-generator advanced params (keep Euclidean k/n, hide Aksak blocks / Cellular rule / Golomb order / Polyrhythm stems / Phase source / Drunk density). Leave transport, step grid, track select, rename, mute/solo, MIX panel, per-track DELAY+REVERB type + MIX, compressor DRIVE / MIX, limiter CEILING, and the algorithm picker always visible. Persist preference across launches.
 - [ ] Preferences window -- standard Cmd+, app preferences for persistent defaults. Sections:
-  - General: expert mode toggle (see above), startup behavior (blank pattern / last pattern / default preset), theme accent colour.
+  - General: expert mode toggle (see above), startup behavior (blank pattern / last pattern / default preset), theme (System / Catppuccin Latte / Frappé / Macchiato / Mocha), accent colour override.
   - Session defaults: default BPM, groove style, step count (16/32/64), master volume.
   - Per-track defaults: default synth engine per lane (overrides SynthEngines.defaultEngines), default gain, default pan spread, default timbre drift.
   - Audio: sample rate (read-only info for now), output device picker (future), safety-clip ceiling.

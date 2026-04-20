@@ -5,6 +5,7 @@ struct SequencerGrid: View {
     let selectedTrack: String
     let currentStep: Int
     let onSelectTrack: (String) -> Void
+    @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -14,8 +15,10 @@ struct SequencerGrid: View {
                 ForEach(0..<Const.steps, id: \.self) { step in
                     RoundedRectangle(cornerRadius: 2)
                         .fill(step == currentStep
-                              ? GroovyTheme.accent
-                              : (step % 4 == 0 ? GroovyTheme.surface0 : GroovyTheme.padInactive))
+                              ? theme.accent
+                              : (step % 4 == 0
+                                 ? Color.primary.opacity(0.16)
+                                 : Color.primary.opacity(0.08)))
                         .frame(height: 4)
                 }
             }
