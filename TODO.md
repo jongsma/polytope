@@ -1,13 +1,5 @@
 # TODO
 
-## v0.6 -- Effects
-
-- [x] Delay effects -- Euclidean, BBD/PT2399, Per-Band, Pitch-Shift, Waveguide Network (per-track)
-- [x] Reverb effects -- FDN, Spring, Diffusion, Granular, Plate, Modal (per-track)
-- [x] Master bus rework -- SSL-style compressor with NY parallel mix + soft-knee limiter
-- [x] Master bus analog emulation -- Tape Machine, Transformer Saturation, Valve Amplifier, Console Bus
-- [x] Delay time BPM sync -- optional tempo lock for Euclidean/BBD/Pitch-Shift with 17 divisions (simple + triplets + dotted) and live ms/division display
-
 ## v0.7 -- Native UI + Liquid Glass
 
 Direction: drop the Catppuccin-first personality. Default chrome follows the OS (dark/light) with Liquid Glass surfaces on macOS 26+, falling back to `.regularMaterial` / `.ultraThinMaterial` on macOS 14/15. Catppuccin palettes move into an optional theme switcher.
@@ -15,7 +7,6 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] UI guidelines document (`docs/UI_GUIDELINES.md`) -- living reference for contributors adding or updating UI. Capture as we redesign, not up-front. Sections: design principles (native HIG, Liquid Glass where available, OS-follow light/dark), colour tokens (semantic system colours + theme accent, when to use which), theme system (default System theme + Catppuccin Latte/Frappé/Macchiato/Mocha as opt-in), typography scale (semantic tiers + `@ScaledMetric`), control patterns (knob vs slider vs menu vs toggle -- which for what), spacing grid, section/panel layouts with wireframes, accessibility rules (VoiceOver labels, Reduce Motion, keyboard focus), per-track vs master state conventions, examples of right/wrong implementations from the codebase. Referenced from `CONTRIBUTING.md` and `CLAUDE.md`.
 - [ ] Native UI refresh -- adopt Apple design language, OS-native dark/light mode, Liquid Glass on macOS 26+
   - [ ] Deployment target stays macOS 14+; gate Liquid Glass behind `@available(macOS 26, *)` with material fallbacks (`.regularMaterial`, `.ultraThinMaterial`) on 14/15
-  - [x] Theme foundation -- introduce `Theme` struct + `@Environment(\.theme)`, define System (Pure HIG) + Catppuccin Latte/Frappé/Macchiato/Mocha palettes, migrate core views (ContentView, SequencerGrid, TrackRow, TransportBar, GroovyBoxApp root), temporary `View > Theme` debug submenu. Spec: `docs/plans/2026-04-20-native-theme-foundation-design.md`.
   - [ ] Migrate remaining views to `@Environment(\.theme)` as each v0.7 sub-project touches its panel -- `EditorPanel`, `FXPanel`, `MixerPanel`, `SoundEditor`, `KnobView`, `BassPitchEditor`, `BPMControl`, `AlgorithmPicker`, `DynamicsPanel`, `AlgorithmControls/*`, `ExportView`. Until migrated, these panels stay on legacy `GroovyTheme` constants and do not respond to theme switching.
   - [ ] Delete `Sources/GroovyBox/Theme/GroovyTheme.swift` -- final cleanup step, bundled into the PR that migrates the last remaining view. Also remove the temporary `View > Theme` debug submenu once the preferences window ships.
   - [ ] Theme switcher -- "System" (default) plus Catppuccin Latte / Frappé / Macchiato / Mocha as selectable palettes; persist in preferences; apply as an accent + track-colour override only, not a full chrome repaint
@@ -27,7 +18,6 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Dynamic Type support -- create semantic font size tiers that scale
   - [ ] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
   - [ ] Use `@ScaledMetric` for padding and spacing values
-- [x] Keyboard shortcuts -- Space play/stop, arrow keys navigate grid + Return toggles cursor, Cmd+S/O/E, Escape cascade. Spec: `docs/plans/2026-04-20-keyboard-shortcuts-design.md`.
 - [ ] Focus management -- proper keyboard navigation through grid and editor
 - [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
 - [ ] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content
@@ -97,6 +87,19 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 
       
 ---
+
+## Done (post-v0.6)
+
+- [x] v0.7 theme foundation -- introduce `Theme` struct + `@Environment(\.theme)`, define System (Pure HIG) + Catppuccin Latte/Frappé/Macchiato/Mocha palettes, migrate core views (ContentView, SequencerGrid, TrackRow, TransportBar, GroovyBoxApp root), temporary `View > Theme` debug submenu. Spec: `docs/plans/2026-04-20-native-theme-foundation-design.md`.
+- [x] v0.7 keyboard shortcuts -- Space play/stop, arrow keys navigate grid + Return toggles cursor, Cmd+S/O/E, Escape cascade. Spec: `docs/plans/2026-04-20-keyboard-shortcuts-design.md`.
+
+## Done (v0.6.0)
+
+- [x] Delay effects -- Euclidean, BBD/PT2399, Per-Band, Pitch-Shift, Waveguide Network (per-track)
+- [x] Reverb effects -- FDN, Spring, Diffusion, Granular, Plate, Modal (per-track)
+- [x] Master bus rework -- SSL-style compressor with NY parallel mix + soft-knee limiter
+- [x] Master bus analog emulation -- Tape Machine, Transformer Saturation, Valve Amplifier, Console Bus
+- [x] Delay time BPM sync -- optional tempo lock for Euclidean/BBD/Pitch-Shift with 17 divisions (simple + triplets + dotted) and live ms/division display
 
 ## Done (post-v0.5)
 
