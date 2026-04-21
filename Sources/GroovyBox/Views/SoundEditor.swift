@@ -8,6 +8,7 @@ struct SoundEditor: View {
 
     @State private var editingName = false
     @State private var nameText = ""
+    @State private var renameHovering = false
     @FocusState private var nameFieldFocused: Bool
 
     private var trackColor: Color { GroovyTheme.trackColor(track) }
@@ -39,20 +40,25 @@ struct SoundEditor: View {
                         nameText = patternView.displayName(for: track)
                         editingName = true
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 6) {
                             Text(patternView.displayName(for: track))
                                 .font(GroovyTheme.mono(14, weight: .bold))
                                 .foregroundStyle(trackColor)
                             Image(systemName: "pencil")
-                                .font(.system(size: 10))
-                                .foregroundStyle(GroovyTheme.overlay0)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(renameHovering ? Color.primary.opacity(0.08) : Color.clear)
+                        )
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Rename track")
+                    .onHover { renameHovering = $0 }
                 }
 
                 // Engine picker
