@@ -47,6 +47,9 @@ struct SoundEditor: View {
                                 .font(.system(size: 10))
                                 .foregroundStyle(GroovyTheme.overlay0)
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Rename track")
