@@ -48,6 +48,7 @@ struct ContentView: View {
                         }
                     )
                     .focusable(true)
+                    .focusEffectDisabled()
                     .focused($gridFocused)
                     .defaultFocus($gridFocused, true)
                     .onKeyPress(.upArrow) {
