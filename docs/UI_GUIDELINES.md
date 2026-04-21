@@ -166,6 +166,8 @@ Wireframes and layout rules for:
 - FX panel (collapsible effect groups).
 - Preferences window (standard sections).
 
+The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example of the v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
+
 ---
 
 ## Accessibility

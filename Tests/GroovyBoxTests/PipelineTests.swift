@@ -71,6 +71,7 @@ struct PipelineTests {
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
 
+        let meterState = MeterState()
         Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
             sequencerRender(
                 buffer: ablPtr, frameCount: frameCount,
@@ -85,7 +86,8 @@ struct PipelineTests {
                 trackBufR: &trackBufR, tempBuf: &tempBuf,
                 panBufL: &panBufL, panBufR: &panBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
-                fadeRamp: fadeRamp
+                fadeRamp: fadeRamp,
+                meterState: meterState
             )
 
             var peak: Float = 0
@@ -175,6 +177,7 @@ struct PipelineTests {
         cache.renderAll(tracks: pattern.tracks,
                         userParams: ["kick": PitchSweepDrum().defaultParams])
 
+        let meterState = MeterState()
         for block in 0..<100 {
             Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
                 sequencerRender(
@@ -190,7 +193,8 @@ struct PipelineTests {
                     trackBufR: &trackBufR, tempBuf: &tempBuf,
                     panBufL: &panBufL, panBufR: &panBufR,
                     masterL: &masterBufL, masterR: &masterBufR,
-                    fadeRamp: fadeRamp
+                    fadeRamp: fadeRamp,
+                    meterState: meterState
                 )
             }
             #expect(voicePool.activeCount < VoicePool.maxVoices,
@@ -234,6 +238,7 @@ struct PipelineTests {
             var masterBufR = [Float](repeating: 0, count: frameCount)
             var trackDelays = (0..<tc).map { _ in DelayProcessor() }
             var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
+            let meterState = MeterState()
 
             var peak: Float = 0
             for _ in 0..<blocks {
@@ -251,7 +256,8 @@ struct PipelineTests {
                         trackBufR: &trackBufR, tempBuf: &tempBuf,
                         panBufL: &panBufL, panBufR: &panBufR,
                         masterL: &masterBufL, masterR: &masterBufR,
-                        fadeRamp: fadeRamp
+                        fadeRamp: fadeRamp,
+                        meterState: meterState
                     )
                     for i in 0..<frameCount { peak = max(peak, abs(leftPtr[i])) }
                 }

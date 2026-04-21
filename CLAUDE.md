@@ -48,7 +48,7 @@ DSP primitives are shared in `Sources/GroovyBox/DSP/`. Prefer the `inout` varian
 
 ### UI
 
-SwiftUI with `@Observable`. `PatternView` is the observable projection the UI binds to; it holds `pending: SequencerPattern` and per-track `params`. `ContentView` composes `TransportBar`, `SequencerGrid`, and `EditorPanel` (algorithm picker + per-algorithm controls + `SoundEditor` + `FXPanel` + `MixerPanel`). Theme: `GroovyTheme` (Catppuccin Mocha); always use `GroovyTheme.mono()` for fonts.
+SwiftUI with `@Observable`. `PatternView` is the observable projection the UI binds to; it holds `pending: SequencerPattern` and per-track `params`. `ContentView` composes `TransportBar`, `SequencerGrid`, and `EditorPanel` (algorithm picker + per-algorithm controls + `SoundEditor` + `FXPanel`). The mixer lives in a standalone `Window` scene (`Views/Mixer/MixerWindow.swift`) toggled via Cmd+Shift+M. Theme: `GroovyTheme` (Catppuccin Mocha) is legacy for un-migrated panels; new views use `@Environment(\.theme)` + semantic system colours. Always use `GroovyTheme.mono()` for fonts (typography migration is a separate v0.7 sub-project).
 
 ### Master bus chain order
 

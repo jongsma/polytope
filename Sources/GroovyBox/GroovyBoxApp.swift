@@ -9,6 +9,8 @@ struct GroovyBoxApp: App {
         ThemeVariant(rawValue: themeRawValue) ?? .system
     }
 
+    @State private var engine = SequencerEngine()
+
     init() {
         // Ensure the app is a regular foreground app that receives keyboard input.
         // Without this, launching via `swift run` leaves keyboard focus in the terminal.
@@ -21,15 +23,28 @@ struct GroovyBoxApp: App {
     }
 
     var body: some Scene {
+        let theme = selectedVariant.makeTheme()
+
         WindowGroup {
-            ContentView()
+            ContentView(engine: engine)
                 .frame(minWidth: 1080, minHeight: 760)
-                .environment(\.theme, selectedVariant.makeTheme())
+                .environment(\.theme, theme)
+                .preferredColorScheme(theme.preferredColorScheme)
         }
         .defaultSize(width: 1300, height: 880)
         .commands {
             ThemeMenuCommands(themeRawValue: $themeRawValue)
         }
+
+        Window("Mixer", id: "mixer") {
+            MixerWindow(engine: engine)
+                .environment(\.theme, theme)
+                .preferredColorScheme(theme.preferredColorScheme)
+                .frame(minWidth: 520, minHeight: 320)
+        }
+        .defaultSize(width: 560, height: 420)
+        .windowResizability(.contentMinSize)
+        .keyboardShortcut("m", modifiers: [.command, .shift])
     }
 }
 

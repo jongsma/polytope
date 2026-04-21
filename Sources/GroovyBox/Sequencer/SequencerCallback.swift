@@ -148,7 +148,8 @@ func sequencerRender(
     panBufR: inout [Float],
     masterL: inout [Float],
     masterR: inout [Float],
-    fadeRamp: [Float]
+    fadeRamp: [Float],
+    meterState: MeterState
 ) {
     let ablPointer = UnsafeMutableAudioBufferListPointer(buffer)
     guard ablPointer.count >= 2 else { return }
@@ -268,6 +269,17 @@ func sequencerRender(
                                     frameCount: frameCount, sampleRate: Const.sampleRate)
         }
 
+        // Per-track peak (post-FX, post-delay, post-reverb). Mono-max of L/R.
+        var lPeak: Float = 0
+        var rPeak: Float = 0
+        trackBufL[t].withUnsafeBufferPointer { buf in
+            vDSP_maxmgv(buf.baseAddress!, 1, &lPeak, vDSP_Length(frameCount))
+        }
+        trackBufR[t].withUnsafeBufferPointer { buf in
+            vDSP_maxmgv(buf.baseAddress!, 1, &rPeak, vDSP_Length(frameCount))
+        }
+        meterState.writePeak(index: t, value: max(lPeak, rPeak))
+
         trackBufL[t].withUnsafeBufferPointer { src in
             masterL.withUnsafeMutableBufferPointer { dst in
                 vDSP_vadd(src.baseAddress!, 1, dst.baseAddress!, 1,
@@ -288,6 +300,18 @@ func sequencerRender(
 
     masterBusChain.process(left: &masterL, right: &masterR,
                            frameCount: frameCount, sampleRate: Const.sampleRate)
+
+    // Master stereo peak (post-bus-chain).
+    var masterLeftPeak: Float = 0
+    var masterRightPeak: Float = 0
+    masterL.withUnsafeBufferPointer { buf in
+        vDSP_maxmgv(buf.baseAddress!, 1, &masterLeftPeak, vDSP_Length(frameCount))
+    }
+    masterR.withUnsafeBufferPointer { buf in
+        vDSP_maxmgv(buf.baseAddress!, 1, &masterRightPeak, vDSP_Length(frameCount))
+    }
+    meterState.writePeak(index: MeterState.masterLeftIndex, value: masterLeftPeak)
+    meterState.writePeak(index: MeterState.masterRightIndex, value: masterRightPeak)
 
     // Copy to output
     _ = masterL.withUnsafeBufferPointer { src in

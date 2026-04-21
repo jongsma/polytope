@@ -277,8 +277,14 @@ groovy.swift/
 │   │   ├── KnobView.swift
 │   │   ├── SoundEditor.swift
 │   │   ├── FXPanel.swift
-│   │   ├── MixerPanel.swift
-│   │   └── BassPitchEditor.swift
+│   │   ├── BassPitchEditor.swift
+│   │   └── Mixer/                       # Standalone Mixer window (Cmd+Shift+M)
+│   │       ├── MixerWindow.swift
+│   │       ├── ChannelStrip.swift
+│   │       ├── MasterStrip.swift
+│   │       ├── VerticalFader.swift
+│   │       ├── MeterView.swift
+│   │       └── PanSpreadIndicator.swift
 │   ├── Export/
 │   │   ├── AudioExporter.swift          # WAV/AIFF export with stems
 │   │   ├── MIDIExporter.swift           # MIDI file export

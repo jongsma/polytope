@@ -9,6 +9,7 @@ struct TransportBar: View {
     var onOpen: (() -> Void)?
     var onExport: (() -> Void)?
     @Environment(\.theme) private var theme
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         HStack(spacing: 16) {
@@ -66,6 +67,20 @@ struct TransportBar: View {
                 .accessibilityLabel("Export pattern")
                 .keyboardShortcut("e", modifiers: .command)
             }
+
+            Button {
+                openWindow(id: "mixer")
+            } label: {
+                Text("MIXER")
+                    .font(GroovyTheme.mono(12, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open mixer")
 
             // Groove selector
             Menu {

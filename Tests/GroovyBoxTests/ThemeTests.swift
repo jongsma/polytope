@@ -99,6 +99,23 @@ struct ThemeTests {
         #expect(mocha.accent != latte.accent)
     }
 
+    @Test("Catppuccin base hex backgrounds match canonical values")
+    func catppuccinBackgrounds() {
+        #expect(ThemeVariant.catppuccinLatte.makeTheme().background == Color(hex: "eff1f5"))
+        #expect(ThemeVariant.catppuccinFrappe.makeTheme().background == Color(hex: "303446"))
+        #expect(ThemeVariant.catppuccinMacchiato.makeTheme().background == Color(hex: "24273a"))
+        #expect(ThemeVariant.catppuccinMocha.makeTheme().background == Color(hex: "1e1e2e"))
+    }
+
+    @Test("Catppuccin Mocha / Frappé / Macchiato prefer dark; Latte prefers light; System follows OS")
+    func preferredColorSchemes() {
+        #expect(ThemeVariant.system.makeTheme().preferredColorScheme == nil)
+        #expect(ThemeVariant.catppuccinLatte.makeTheme().preferredColorScheme == .light)
+        #expect(ThemeVariant.catppuccinFrappe.makeTheme().preferredColorScheme == .dark)
+        #expect(ThemeVariant.catppuccinMacchiato.makeTheme().preferredColorScheme == .dark)
+        #expect(ThemeVariant.catppuccinMocha.makeTheme().preferredColorScheme == .dark)
+    }
+
     @Test("Environment default theme is the System variant")
     func environmentDefault() {
         let env = EnvironmentValues()

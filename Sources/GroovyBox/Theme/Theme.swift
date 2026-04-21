@@ -30,6 +30,16 @@ struct Theme: Equatable, Sendable {
     let openhat: Color
     let clap: Color
     let bass: Color
+    /// Preferred system appearance for this theme. `nil` = follow OS.
+    /// Catppuccin variants are complete colour schemes designed around a
+    /// fixed background shade, so we force the matching ColorScheme on
+    /// their selection rather than letting the chrome fight the palette.
+    let preferredColorScheme: ColorScheme?
+    /// Primary window / panel background. System uses the semantic
+    /// windowBackgroundColor so the app tracks OS appearance. Catppuccin
+    /// variants use their canonical "base" hex so the palette lands as
+    /// intended without a generic macOS dark/light underneath.
+    let background: Color
 
     func trackColor(_ trackId: String) -> Color {
         switch trackId {
@@ -57,7 +67,9 @@ extension ThemeVariant {
                 hihat: .cyan,
                 openhat: .blue,
                 clap: .purple,
-                bass: .green
+                bass: .green,
+                preferredColorScheme: nil,
+                background: Color(nsColor: .windowBackgroundColor)
             )
         case .catppuccinMocha:
             return Theme(
@@ -69,7 +81,9 @@ extension ThemeVariant {
                 hihat: Color(hex: "89dceb"),
                 openhat: Color(hex: "74c7ec"),
                 clap: Color(hex: "cba6f7"),
-                bass: Color(hex: "a6e3a1")
+                bass: Color(hex: "a6e3a1"),
+                preferredColorScheme: .dark,
+                background: Color(hex: "1e1e2e")
             )
         case .catppuccinMacchiato:
             return Theme(
@@ -81,7 +95,9 @@ extension ThemeVariant {
                 hihat: Color(hex: "91d7e3"),
                 openhat: Color(hex: "7dc4e4"),
                 clap: Color(hex: "c6a0f6"),
-                bass: Color(hex: "a6da95")
+                bass: Color(hex: "a6da95"),
+                preferredColorScheme: .dark,
+                background: Color(hex: "24273a")
             )
         case .catppuccinFrappe:
             return Theme(
@@ -93,7 +109,9 @@ extension ThemeVariant {
                 hihat: Color(hex: "99d1db"),
                 openhat: Color(hex: "85c1dc"),
                 clap: Color(hex: "ca9ee6"),
-                bass: Color(hex: "a6d189")
+                bass: Color(hex: "a6d189"),
+                preferredColorScheme: .dark,
+                background: Color(hex: "303446")
             )
         case .catppuccinLatte:
             return Theme(
@@ -105,8 +123,24 @@ extension ThemeVariant {
                 hihat: Color(hex: "04a5e5"),
                 openhat: Color(hex: "209fb5"),
                 clap: Color(hex: "8839ef"),
-                bass: Color(hex: "40a02b")
+                bass: Color(hex: "40a02b"),
+                preferredColorScheme: .light,
+                background: Color(hex: "eff1f5")
             )
+        }
+    }
+}
+
+extension Theme {
+    /// ShapeStyle variant of `background` for `.background(...)` call-sites
+    /// that want `.regularMaterial` translucency on System but a solid
+    /// themed fill on Catppuccin variants.
+    var panelBackground: AnyShapeStyle {
+        switch variant {
+        case .system:
+            return AnyShapeStyle(.regularMaterial)
+        default:
+            return AnyShapeStyle(background)
         }
     }
 }

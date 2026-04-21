@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ContentView: View {
-    @State private var engine = SequencerEngine()
+    @Bindable var engine: SequencerEngine
     @State private var selectedTrack = "kick"
     @State private var showEditor = false
     @State private var showExport = false
@@ -14,7 +14,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+            theme.background.ignoresSafeArea()
 
             if engine.isReady {
                 VStack(spacing: 0) {

@@ -2,13 +2,11 @@ import SwiftUI
 
 enum EditorTab: String, CaseIterable {
     case sound = "SOUND"
-    case mix = "MIX"
     case fx = "FX"
 
     var color: Color {
         switch self {
         case .sound: return GroovyTheme.accent
-        case .mix: return GroovyTheme.hihat
         case .fx: return GroovyTheme.clap
         }
     }
@@ -184,8 +182,6 @@ struct EditorPanel: View {
                         onParamsChanged: onParamsChanged,
                         onEngineChanged: onEngineChanged
                     )
-                case .mix:
-                    MixerPanel(patternView: patternView)
                 case .fx:
                     FXPanel(
                         track: selectedTrack,

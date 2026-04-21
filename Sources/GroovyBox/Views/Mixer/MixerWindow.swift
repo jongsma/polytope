@@ -1,0 +1,40 @@
+import SwiftUI
+
+/// Contents of the standalone Mixer window scene. Hosts 6 ChannelStrips +
+/// a MasterStrip. Starts/stops the 30 Hz polling on appear/disappear so
+/// the Timer doesn't run when the window is hidden.
+struct MixerWindow: View {
+    @Bindable var engine: SequencerEngine
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Const.tracks.indices, id: \.self) { idx in
+                ChannelStrip(
+                    patternView: engine.patternView,
+                    trackId: Const.tracks[idx],
+                    meterValues: engine.mixerViewState.trackMeters[idx]
+                )
+            }
+
+            Divider()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 20)
+
+            MasterStrip(
+                masterVolume: Binding(
+                    get: { engine.masterVolume },
+                    set: { engine.masterVolume = $0 }
+                ),
+                leftMeter: engine.mixerViewState.masterLeft,
+                rightMeter: engine.mixerViewState.masterRight
+            )
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.panelBackground)
+        .onAppear { engine.mixerViewState.start() }
+        .onDisappear { engine.mixerViewState.stop() }
+    }
+}

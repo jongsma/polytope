@@ -26,6 +26,13 @@ final class SequencerEngine: @unchecked Sendable {
     private var panBufR = [Float](repeating: 0, count: 1024)
     private var masterL = [Float](repeating: 0, count: 1024)
     private var masterR = [Float](repeating: 0, count: 1024)
+
+    // Lock-free per-track peak levels published from the audio callback.
+    let meterState = MeterState()
+
+    // UI-side smoothed meter values; observed by MixerWindow.
+    let mixerViewState: MixerViewState
+
     private var fadeRamp: [Float] = {
         let count = VoicePool.fadeSamples
         return (0..<count).map { Float(count - $0) / Float(count) }
@@ -49,6 +56,7 @@ final class SequencerEngine: @unchecked Sendable {
 
     init() {
         self.patternView = PatternView()
+        self.mixerViewState = MixerViewState(meterState: meterState)
     }
 
     /// Initialize synth engines, load defaults, pre-render all samples.
@@ -144,7 +152,8 @@ final class SequencerEngine: @unchecked Sendable {
                 panBufR: &self.panBufR,
                 masterL: &self.masterL,
                 masterR: &self.masterR,
-                fadeRamp: self.fadeRamp
+                fadeRamp: self.fadeRamp,
+                meterState: self.meterState
             )
 
             if !swap {
@@ -180,6 +189,7 @@ final class SequencerEngine: @unchecked Sendable {
         }
         sourceNode = nil
         currentStep = -1
+        meterState.resetAll()
     }
 
     func togglePlayback() {

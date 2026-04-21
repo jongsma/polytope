@@ -21,7 +21,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [ ] Use `@ScaledMetric` for padding and spacing values
 - [ ] Focus management -- proper keyboard navigation through grid and editor
 - [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
-- [ ] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content
+- [x] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content. Standalone Window (Cmd+Shift+M) with vertical faders, post-fader dB peak meters + peak-hold, stem-spread indicator on Phase / Polyrhythm tracks, master strip with stereo meter. Spec: `docs/plans/2026-04-21-mixer-window-design.md`.
 - [ ] Mute and Solo buttons per track -- visible in the grid or mixer, standard M/S workflow
 - [ ] Custom per-track colors -- user-selectable accent color per lane
 - [ ] Knob value display -- always show current value with units (Hz, ms, dB, %) below or on hover
@@ -39,7 +39,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - Per-track defaults: default synth engine per lane (overrides SynthEngines.defaultEngines), default gain, default pan spread, default timbre drift.
   - Audio: sample rate (read-only info for now), output device picker (future), safety-clip ceiling.
   - Export: default format (WAV 16 / WAV 24 / AIFF / MIDI), default mode (Mix / Stems), default BYPASS FX state, default folder.
-  - Accessibility: Reduce Motion passthrough, knob drag sensitivity, double-click-to-reset on/off.
+  - Accessibility: Reduce Motion passthrough, knob drag sensitivity, double-click-to-reset on/off, mixer peak-hold duration (seconds the peak-hold marker stays at the captured peak before releasing; default 2.0, range 0.5...5.0; key `com.tonefreak.groovybox.preferences.peakHoldSeconds`; live-read by `MixerViewState`).
   - Store via `UserDefaults` keyed under `com.tonefreak.groovybox.preferences.*`. Expose a `Preferences` @Observable singleton read at app launch to seed `SequencerEngine` defaults, `PatternView` initial state, and `ExportView` state. Preferences persist across app launches.
 
 ## v0.8 -- Polish + Features
@@ -54,6 +54,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Tap-tempo control
 - [ ] Rethink groove/shuffle engine
 - [ ] Live recording -- capture master bus output to WAV/AIFF while playing for live jam recording
+- [ ] Per-track static pan for single-stem tracks -- new `pan: Float` per `TrackState` (range -1...1, default 0), wire through `SequencerCallback` (single-stem voice trigger currently hardcodes `pan: 0` at `SequencerCallback.swift:227`), expose as a pan knob above the fader in the mixer's `ChannelStrip`. Multi-stem tracks continue to use `panSpread`; the two are mutually exclusive per track.
 
 ## v0.9 -- Beta (TestFlight)
 
