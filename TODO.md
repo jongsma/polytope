@@ -25,11 +25,12 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Custom per-track colors -- user-selectable accent color per lane
 - [ ] Knob value display -- always show current value with units (Hz, ms, dB, %) below or on hover
 - [ ] Pitch editor visibility -- show for tonal engines on any track, hide for percussion engines on bass
-- [ ] Engine picker should indicate tonal vs percussion (icon or label)
-- [ ] Track rename click target too small -- should be the whole button area, not just the text
+- [x] Engine picker should indicate tonal vs percussion (icon or label)
+- [x] Track rename click target too small -- should be the whole button area, not just the text
 - [ ] Collapsible FX sections -- hide inactive effect groups to reduce scrolling, expand on tap
+- [ ] Always show selected reverb/delay type -- surface the active delay and reverb type on the FX panel (near MIX knob) and/or track row so the selection is visible without opening the Menu
 - [ ] Pitch editor UX -- click to enable step + set note, double-click to disable. Align with step grid above
-- [ ] Stutter FX -- display current division label (1/4, 1/8, 1/16, etc.) next to LEN knob
+- [x] Stutter FX -- display current division label (1/4, 1/8, 1/16, etc.) next to LEN knob
 - [ ] FM 4-operator engine -- extend 2-op with DX7-style algorithms, full TX81Z 8 waveforms, engine grouping sub-menu
 - [ ] Expert mode toggle -- preference that gates advanced controls so casual beatmakers get a simpler surface while synth nerds can reveal everything. Candidates to hide in non-expert mode: master-bus analog section (TAPE/SAT/VALVE/BUS) with a single "Character" preset picker as the simple alternative, SAT CORE / AMOUNT / HP / RESO / HARM / LEAK (keep DRIVE + MIX), VALVE BIAS / SAG ATK / SAG REL / EVEN / OUT_GAIN / TUBE preset, tape SAT_A / SAT_K / FLUT / NOISE / SPEED, synth-engine per-param knobs (collapse to a single "Tone" macro or hide behind a disclosure), rhythm-generator advanced params (keep Euclidean k/n, hide Aksak blocks / Cellular rule / Golomb order / Polyrhythm stems / Phase source / Drunk density). Leave transport, step grid, track select, rename, mute/solo, MIX panel, per-track DELAY+REVERB type + MIX, compressor DRIVE / MIX, limiter CEILING, and the algorithm picker always visible. Persist preference across launches.
 - [ ] Preferences window -- standard Cmd+, app preferences for persistent defaults. Sections:
