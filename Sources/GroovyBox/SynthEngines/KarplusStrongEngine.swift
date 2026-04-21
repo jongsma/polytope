@@ -4,6 +4,7 @@ import Accelerate
 struct KarplusStrongEngine: SynthEngine {
     let name = "KarplusStrong"
     let subtitle = "Plucked string"
+    let isTonal = true
 
     let defaultParams: [String: Double] = [
         "note_hz": 65.41, "pitch_bend": 1.8, "bend_time": 0.038,

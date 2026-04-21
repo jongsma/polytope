@@ -4,6 +4,7 @@ import Foundation
 struct ScannedEngine: SynthEngine {
     let name = "Scanned"
     let subtitle = "Mass-spring network"
+    let isTonal = true
 
     let defaultParams: [String: Double] = [
         "sc_pitch": 150, "sc_shape": 0, "sc_masses": 32,

@@ -61,10 +61,14 @@ struct SoundEditor: View {
                         Button {
                             onEngineChanged?(track, engine)
                         } label: {
-                            HStack {
-                                Text(engine.name)
-                                Text("-- \(engine.subtitle)")
-                                    .foregroundStyle(.secondary)
+                            Label {
+                                HStack {
+                                    Text(engine.name)
+                                    Text("-- \(engine.subtitle)")
+                                        .foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: engine.isTonal ? "pianokeys" : "drum")
                             }
                         }
                     }

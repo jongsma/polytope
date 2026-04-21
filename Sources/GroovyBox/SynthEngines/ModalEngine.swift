@@ -4,6 +4,7 @@ import Foundation
 struct ModalEngine: SynthEngine {
     let name = "Modal"
     let subtitle = "Struck resonance"
+    let isTonal = true
 
     let defaultParams: [String: Double] = [
         "strike_freq": 440, "strike_decay": 0.008, "strike_level": 0.7,

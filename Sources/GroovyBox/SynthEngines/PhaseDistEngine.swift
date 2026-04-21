@@ -3,6 +3,7 @@ import Foundation
 struct PhaseDistEngine: SynthEngine {
     let name = "PhaseDist"
     let subtitle = "CZ-style phase dist"
+    let isTonal = true
 
     let defaultParams: [String: Double] = [
         "pd_pitch": 220, "pd_wave1": 0, "pd_dist1": 0.5, "pd_dist_decay": 0.3,

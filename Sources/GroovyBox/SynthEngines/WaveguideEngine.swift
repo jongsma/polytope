@@ -4,6 +4,7 @@ import Foundation
 struct WaveguideEngine: SynthEngine {
     let name = "Waveguide"
     let subtitle = "Bidirectional delay"
+    let isTonal = true
 
     let defaultParams: [String: Double] = [
         "wg_pitch": 220, "wg_excite": 0, "wg_excite_time": 0.005,

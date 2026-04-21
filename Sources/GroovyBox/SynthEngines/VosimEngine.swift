@@ -4,6 +4,7 @@ import Foundation
 struct VosimEngine: SynthEngine {
     let name = "VOSIM"
     let subtitle = "Vocal formant"
+    let isTonal = true
 
     let defaultParams: [String: Double] = [
         "vo_pitch": 120, "vo_formant1": 800, "vo_formant2": 1200,

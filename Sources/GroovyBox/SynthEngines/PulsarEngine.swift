@@ -4,6 +4,7 @@ import Accelerate
 struct PulsarEngine: SynthEngine {
     let name = "Pulsar"
     let subtitle = "Periodic burst"
+    let isTonal = true
 
     let defaultParams: [String: Double] = [
         "pu_pitch": 150, "pu_duty": 0.4, "pu_shape": 0,
