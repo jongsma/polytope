@@ -29,8 +29,24 @@ struct SoundEditor: View {
                             patternView.setDisplayName(track: track, name: nameText)
                             editingName = false
                         }
+                        .onKeyPress(.escape) {
+                            // Cancel rename without saving. .handled blocks the
+                            // window-level escape cascade in ContentView so it
+                            // doesn't also close the editor panel.
+                            editingName = false
+                            return .handled
+                        }
                         .onExitCommand {
                             editingName = false
+                        }
+                        .onChange(of: nameFieldFocused) { _, focused in
+                            // Commit on focus loss (click outside) -- only if
+                            // we're still in edit mode (i.e., not already
+                            // cancelled by Escape or submitted by Return).
+                            if !focused && editingName {
+                                patternView.setDisplayName(track: track, name: nameText)
+                                editingName = false
+                            }
                         }
                         .onAppear {
                             nameFieldFocused = true
