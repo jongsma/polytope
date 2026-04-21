@@ -384,8 +384,31 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
-            KnobView(label: "LEN", value: trackBinding(\.stutterLen), range: 1...16, color: color)
+            KnobView(
+                label: "LEN",
+                displayLabel: stutterDivisionLabel(Int(patternView.trackFX(track).stutterLen)),
+                value: trackBinding(\.stutterLen),
+                range: 1...16,
+                color: color
+            )
         }
+    }
+
+    /// Musical-fraction label for the stutter length knob (1 step = 1/16, 2 = 1/8, etc.).
+    /// Reduces N/16 to lowest terms via gcd.
+    private func stutterDivisionLabel(_ len: Int) -> String {
+        let n = max(1, min(16, len))
+        let g = gcd(n, 16)
+        return "\(n / g)/\(16 / g)"
+    }
+
+    private func gcd(_ a: Int, _ b: Int) -> Int {
+        var x = a
+        var y = b
+        while y != 0 {
+            (x, y) = (y, x % y)
+        }
+        return x
     }
 
     @ViewBuilder
