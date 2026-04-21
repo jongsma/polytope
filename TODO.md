@@ -8,6 +8,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Native UI refresh -- adopt Apple design language, OS-native dark/light mode, Liquid Glass on macOS 26+
   - [ ] Deployment target stays macOS 14+; gate Liquid Glass behind `@available(macOS 26, *)` with material fallbacks (`.regularMaterial`, `.ultraThinMaterial`) on 14/15
   - [ ] Migrate remaining views to `@Environment(\.theme)` as each v0.7 sub-project touches its panel -- `EditorPanel`, `FXPanel`, `MixerPanel`, `SoundEditor`, `KnobView`, `BassPitchEditor`, `BPMControl`, `AlgorithmPicker`, `DynamicsPanel`, `AlgorithmControls/*`, `ExportView`. Until migrated, these panels stay on legacy `GroovyTheme` constants and do not respond to theme switching.
+    - [ ] As part of the `SoundEditor` migration, redo the track-rename hit target + hover affordance. The state machine (Return commits, Escape cancels, click-outside commits) already works; only the visual pill is parked because `Color.primary.opacity(0.08)` renders as invisible dark-on-dark against the legacy `GroovyTheme.base` chrome in OS light mode. Needs themed chrome to land the pill correctly.
   - [ ] Delete `Sources/GroovyBox/Theme/GroovyTheme.swift` -- final cleanup step, bundled into the PR that migrates the last remaining view. Also remove the temporary `View > Theme` debug submenu once the preferences window ships.
   - [ ] Theme switcher -- "System" (default) plus Catppuccin Latte / Frappé / Macchiato / Mocha as selectable palettes; persist in preferences; apply as an accent + track-colour override only, not a full chrome repaint
   - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
@@ -26,7 +27,6 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Knob value display -- always show current value with units (Hz, ms, dB, %) below or on hover
 - [ ] Pitch editor visibility -- show for tonal engines on any track, hide for percussion engines on bass
 - [x] Engine picker should indicate tonal vs percussion (icon or label)
-- [x] Track rename click target too small -- should be the whole button area, not just the text
 - [ ] Collapsible FX sections -- hide inactive effect groups to reduce scrolling, expand on tap
 - [ ] Always show selected reverb/delay type -- surface the active delay and reverb type on the FX panel (near MIX knob) and/or track row so the selection is visible without opening the Menu
 - [ ] Pitch editor UX -- click to enable step + set note, double-click to disable. Align with step grid above
