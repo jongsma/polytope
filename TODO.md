@@ -75,6 +75,10 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] iPad layout adaptation with NavigationSplitView
 - [ ] App Store distribution (replaces TestFlight beta)
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
+- [ ] Companion website -- marketing / landing page with App Store links (macOS first, iPad when v1.0 lands), screenshots, feature highlights, link to the repo and the user manual.
+- [ ] Community + integrations
+  - [ ] Matrix.org server on `matrix.codeberg.org` -- create a `#groovy-box` room (or similar) for user and contributor chat.
+  - [ ] Codeberg <> Matrix integration -- wire the Codeberg repo so issue / PR activity posts to the Matrix room (webhook or the official Codeberg-Matrix bridge if available).
 
 ## v1.x -- midi out
 - [ ] use the plugins sequence as midi fx 
