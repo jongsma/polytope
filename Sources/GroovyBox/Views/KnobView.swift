@@ -68,12 +68,12 @@ struct KnobView: View {
                 // empty string still occupies a line; opacity hides it when
                 // no value is supplied.
                 Text(displayLabel ?? " ")
-                    .font(GroovyTheme.mono(9, weight: .semibold))
+                    .font(.mono(9, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .opacity(displayLabel == nil ? 0 : 1)
                 Text(label)
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineLimit(1)
             }

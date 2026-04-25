@@ -120,7 +120,7 @@ struct ContentView: View {
                     ProgressView()
                         .controlSize(.regular)
                     Text("Initializing...")
-                        .font(GroovyTheme.mono(14))
+                        .font(.mono(14))
                         .foregroundStyle(.secondary)
                 }
             }

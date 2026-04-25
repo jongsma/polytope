@@ -216,7 +216,7 @@ struct FXPanel: View {
                 showMaster = false
             } label: {
                 Text("TRACK")
-                    .font(GroovyTheme.mono(13, weight: .bold))
+                    .font(.mono(13, weight: .bold))
                     .foregroundStyle(!showMaster ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -232,7 +232,7 @@ struct FXPanel: View {
                 showMaster = true
             } label: {
                 Text("MASTER")
-                    .font(GroovyTheme.mono(13, weight: .bold))
+                    .font(.mono(13, weight: .bold))
                     .foregroundStyle(showMaster ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -254,7 +254,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text("BYPASS")
-                    .font(GroovyTheme.mono(13, weight: .bold))
+                    .font(.mono(13, weight: .bold))
                     .foregroundStyle(masterBypass ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -314,7 +314,7 @@ struct FXPanel: View {
                 pushState()
             } label: {
                 Text("FILTER")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(patternView.trackFX(track).filterOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -363,7 +363,7 @@ struct FXPanel: View {
                         }
                     } label: {
                         Text(["LP", "HP", "BP"][Int(patternView.trackFX(track).filterType)])
-                            .font(GroovyTheme.mono(11, weight: .semibold))
+                            .font(.mono(11, weight: .semibold))
                             .foregroundStyle(Color.primary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
@@ -375,7 +375,7 @@ struct FXPanel: View {
                     .fixedSize()
 
                     Text("TYPE")
-                        .font(GroovyTheme.mono(11, weight: .semibold))
+                        .font(.mono(11, weight: .semibold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                 }
                 .frame(width: KnobView.slotWidth)
@@ -393,7 +393,7 @@ struct FXPanel: View {
                 pushState()
             } label: {
                 Text("CRUSH")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(patternView.trackFX(track).crushOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -418,7 +418,7 @@ struct FXPanel: View {
                 pushState()
             } label: {
                 Text("STUTTER")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(patternView.trackFX(track).stutterOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -495,7 +495,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text(["DELAY", "EUCLID", "BBD", "BAND", "PITCH", "WGUIDE"][Int(patternView.trackFX(track).delayType)])
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(Int(patternView.trackFX(track).delayType) > 0 ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -511,7 +511,7 @@ struct FXPanel: View {
                 }
             } else {
                 Text("OFF")
-                    .font(GroovyTheme.mono(13, weight: .semibold))
+                    .font(.mono(13, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.25))
                     .frame(width: 120, height: 80)
             }
@@ -573,7 +573,7 @@ struct FXPanel: View {
             pushDelayState()
         } label: {
             Text("SYNC")
-                .font(GroovyTheme.mono(9, weight: .bold))
+                .font(.mono(9, weight: .bold))
                 .foregroundStyle(isOn.wrappedValue ? .black : Color.secondary.opacity(0.6))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -647,7 +647,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text(["MN3005", "MN3205", "SAD1024", "PT2399"][Int(patternView.trackFX(track).dlChip)])
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -658,7 +658,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("CHIP")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -676,7 +676,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text("\(Int(patternView.trackFX(track).dlBands))")
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -687,7 +687,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("BANDS")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -705,7 +705,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text("\(Int(patternView.trackFX(track).dlShift) > 0 ? "+" : "")\(Int(patternView.trackFX(track).dlShift)) st")
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -716,7 +716,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("SHIFT")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -734,7 +734,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text(["Unison", "Fifth", "Metal", "Custom"][Int(patternView.trackFX(track).dlPreset)])
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -745,7 +745,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("PRESET")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -838,7 +838,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text(["REVERB", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][Int(patternView.trackFX(track).reverbType)])
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(Int(patternView.trackFX(track).reverbType) > 0 ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -854,7 +854,7 @@ struct FXPanel: View {
                 }
             } else {
                 Text("OFF")
-                    .font(GroovyTheme.mono(13, weight: .semibold))
+                    .font(.mono(13, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.25))
                     .frame(width: 120, height: 80)
             }
@@ -934,7 +934,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(patternView.trackFX(track).rvModes)])
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -945,7 +945,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("MODES")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -1026,7 +1026,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(tapeBypass ? "TAPE OFF" : "TAPE")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(tapeBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -1068,7 +1068,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text(labels[idx])
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -1080,7 +1080,7 @@ struct FXPanel: View {
             .fixedSize()
 
             Text("SPEED")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }
@@ -1094,7 +1094,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(xformBypass ? "SAT OFF" : "SAT")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(xformBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -1135,7 +1135,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text(labels[idx])
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -1147,7 +1147,7 @@ struct FXPanel: View {
             .fixedSize()
 
             Text("CORE")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }
@@ -1161,7 +1161,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(valveBypass ? "VALVE OFF" : "VALVE")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(valveBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -1192,7 +1192,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(busBypass ? "BUS OFF" : "BUS")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(busBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)

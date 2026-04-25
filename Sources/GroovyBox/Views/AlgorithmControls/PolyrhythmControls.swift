@@ -20,7 +20,7 @@ struct PolyrhythmControls: View {
             HStack(spacing: 24) {
                 VStack(spacing: 4) {
                     Text("STEM A")
-                        .font(GroovyTheme.mono(11, weight: .bold))
+                        .font(.mono(11, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     HStack(spacing: 12) {
                         KnobView(label: "K1", value: $k1, range: 0...Double(patternView.stepCount), color: color)
@@ -30,7 +30,7 @@ struct PolyrhythmControls: View {
 
                 VStack(spacing: 4) {
                     Text("STEM B")
-                        .font(GroovyTheme.mono(11, weight: .bold))
+                        .font(.mono(11, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     HStack(spacing: 12) {
                         KnobView(label: "K2", value: $k2, range: 0...Double(patternView.stepCount), color: color)

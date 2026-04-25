@@ -15,7 +15,7 @@ struct GolombControls: View {
             KnobView(label: "ORDER", value: $order, range: 4...8, color: color)
 
             Text("Order \(Int(order)) Golomb ruler")
-                .font(GroovyTheme.mono(12))
+                .font(.mono(12))
                 .foregroundStyle(Color.secondary.opacity(0.6))
 
             KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)

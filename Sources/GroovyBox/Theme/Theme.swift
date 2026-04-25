@@ -173,3 +173,19 @@ extension EnvironmentValues {
         set { self[ThemeEnvironmentKey.self] = newValue }
     }
 }
+
+extension Color {
+    /// Initialise from a hex string like "fab387". Used by the Catppuccin
+    /// theme palettes; not for use in views (per UI_GUIDELINES.md, every
+    /// `Color(hex: "...")` call in a view is a bug -- views consume the
+    /// theme via `@Environment(\.theme)` instead).
+    init(hex: String) {
+        let hex = hex.trimmingCharacters(in: .alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        let r = Double((int >> 16) & 0xFF) / 255.0
+        let g = Double((int >> 8) & 0xFF) / 255.0
+        let b = Double(int & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b)
+    }
+}

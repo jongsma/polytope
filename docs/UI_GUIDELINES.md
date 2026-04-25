@@ -117,11 +117,12 @@ A few choices made during Task 8 (TransportBar migration) worth recording so fut
 
 The theme only overrides accent and track colours; chrome (backgrounds, text, materials) always comes from semantic system tokens.
 
-### Legacy `GroovyTheme`
+### Where the helpers live
 
-`Sources/GroovyBox/Theme/GroovyTheme.swift` is legacy. After the editor panel migration (2026-04-24), only `ExportView` still references it. The `Color(hex:)` extension lives in this file and is also reused by `Theme.swift`; both move together when the file is deleted. The follow-up PR migrates `ExportView` and deletes `GroovyTheme.swift`.
+`Sources/GroovyBox/Theme/GroovyTheme.swift` was deleted on 2026-04-25 once `ExportView` migrated. Two pieces it owned were salvaged:
 
-The `GroovyTheme.mono(size:weight:)` font helper is NOT legacy -- typography is a separate v0.7 sub-project and still uses this helper. Only the colour constants are legacy.
+- **`Font.mono(_:weight:)`** -- moved into `Sources/GroovyBox/Theme/Typography.swift` as a `Font` extension. Call sites read as `.font(.mono(13, weight: .bold))` (Swift type-infers the `Font` namespace from `.font(_:)`). Stays in place until the v0.7 typography sub-project replaces direct font calls with semantic tiers.
+- **`Color.init(hex:)`** -- moved into `Sources/GroovyBox/Theme/Theme.swift`. Used by the Catppuccin theme palettes and not for use in views (every `Color(hex: "...")` call in a view is a bug; views consume the theme via `@Environment(\.theme)`).
 
 ---
 
@@ -129,7 +130,7 @@ The `GroovyTheme.mono(size:weight:)` font helper is NOT legacy -- typography is 
 
 *To be captured during v0.7 redesign.*
 
-Direction: define semantic tiers (`title`, `section`, `control`, `value`, `caption`, `monoValue`) and map them to sizes via `@ScaledMetric` so Dynamic Type scales the UI. The 16-step grid stays fixed-pitch by design; everything else scales. Today all text goes through `GroovyTheme.mono(size:weight:)` -- that helper will be replaced by semantic modifiers.
+Direction: define semantic tiers (`title`, `section`, `control`, `value`, `caption`, `monoValue`) and map them to sizes via `@ScaledMetric` so Dynamic Type scales the UI. The 16-step grid stays fixed-pitch by design; everything else scales. Today all text goes through `.mono(size:weight:)` -- that helper will be replaced by semantic modifiers.
 
 ---
 
@@ -154,7 +155,7 @@ The app has two distinct pill recipes. Pick the one that matches your control's 
 
 ```swift
 Text(label)
-    .font(GroovyTheme.mono(13, weight: .bold))
+    .font(.mono(13, weight: .bold))
     .foregroundStyle(isActive ? .black : Color.secondary)
     .padding(.horizontal, 16)
     .padding(.vertical, 8)
@@ -172,7 +173,7 @@ Reference call sites: `EditorPanel.swift` track chips and right-side tabs.
 
 ```swift
 Text(label)
-    .font(GroovyTheme.mono(11, weight: .bold))
+    .font(.mono(11, weight: .bold))
     .foregroundStyle(isOn ? .black : Color.secondary.opacity(0.6))
     .padding(.horizontal, 12)
     .padding(.vertical, 4)
@@ -208,10 +209,10 @@ Menu {
 } label: {
     HStack(spacing: 8) {
         Text("PREFIX")
-            .font(GroovyTheme.mono(11, weight: .semibold))
+            .font(.mono(11, weight: .semibold))
             .foregroundStyle(Color.secondary)
         Text(currentValue.uppercased())
-            .font(GroovyTheme.mono(13, weight: .bold))
+            .font(.mono(13, weight: .bold))
             .foregroundStyle(Color.primary)
         Image(systemName: "chevron.down")
             .font(.system(size: 10))
@@ -286,7 +287,7 @@ Use a `Button` for on/off toggles, a `Menu` for type selection. Both styled iden
 
 ```swift
 Text(label)
-    .font(GroovyTheme.mono(11, weight: .bold))
+    .font(.mono(11, weight: .bold))
     .foregroundStyle(isActive ? .black : Color.secondary.opacity(0.6))
     .padding(.horizontal, 12)
     .padding(.vertical, 4)
@@ -309,7 +310,7 @@ VStack(spacing: 6) {
     Menu { ... } label: { typeChipLabel }
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
     Text("TYPE")
-        .font(GroovyTheme.mono(11, weight: .semibold))
+        .font(.mono(11, weight: .semibold))
         .foregroundStyle(Color.secondary.opacity(0.6))
 }
 .frame(width: KnobView.slotWidth)
@@ -323,7 +324,7 @@ When a section is off and has no knobs to show, emit a centred placeholder inste
 
 ```swift
 Text("OFF")
-    .font(GroovyTheme.mono(13, weight: .semibold))
+    .font(.mono(13, weight: .semibold))
     .foregroundStyle(Color.secondary.opacity(0.25))
     .frame(width: 120, height: 80)
 ```
@@ -407,7 +408,7 @@ Right/wrong pairs captured from real PRs.
 **Wrong:**
 
 ```swift
-Circle().fill(GroovyTheme.accent)
+Circle().fill(Color(hex: "fab387"))
 ```
 
 **Right:**
@@ -421,14 +422,14 @@ struct PlayButton: View {
 }
 ```
 
-`GroovyTheme.accent` is a hard-coded Catppuccin Mocha hex. `theme.accent` follows the user's chosen theme and picks up `Color.accentColor` under the default System theme.
+A hard-coded hex pins the colour to one variant. `theme.accent` follows the user's chosen theme and picks up `Color.accentColor` under the default System theme.
 
 ### Panel background
 
 **Wrong:**
 
 ```swift
-.background(GroovyTheme.mantle)
+.background(theme.mantle)   // for an outermost window / sheet chrome
 ```
 
 **Right:**
@@ -437,14 +438,14 @@ struct PlayButton: View {
 .background(.regularMaterial)
 ```
 
-Chrome neutrals are semantic -- they follow OS light/dark, not the theme.
+Chrome neutrals are semantic -- they follow OS light/dark, not the theme. Use `theme.mantle` only for nested panel cards inside an already-themed surface (see "Nested panel chrome" below).
 
 ### Nested panel chrome
 
 **Wrong:**
 
 ```swift
-.background(GroovyTheme.surface0)   // or Color.secondary.opacity(0.06)
+.background(Color(hex: "313244"))   // hard-coded Mocha surface0
 ```
 
 **Right:**

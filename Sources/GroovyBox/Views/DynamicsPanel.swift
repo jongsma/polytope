@@ -27,7 +27,7 @@ struct DynamicsPanel: View {
                 pushParams()
             } label: {
                 Text("DYNAMICS")
-                    .font(GroovyTheme.mono(11, weight: .bold))
+                    .font(.mono(11, weight: .bold))
                     .foregroundStyle(bypassed ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -38,7 +38,7 @@ struct DynamicsPanel: View {
 
             HStack(alignment: .top, spacing: 12) {
                 Text("COMP")
-                    .font(GroovyTheme.mono(9, weight: .semibold))
+                    .font(.mono(9, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
@@ -62,7 +62,7 @@ struct DynamicsPanel: View {
                 Divider()
 
                 Text("LIM")
-                    .font(GroovyTheme.mono(9, weight: .semibold))
+                    .font(.mono(9, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
@@ -98,7 +98,7 @@ struct DynamicsPanel: View {
                 }
             }
             Text("GR")
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
         .frame(width: 20)

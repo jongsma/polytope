@@ -16,14 +16,14 @@ struct BassPitchEditor: View {
                         .fill(theme.bass)
                         .frame(width: 8, height: 8)
                     Text("BASS PITCH")
-                        .font(GroovyTheme.mono(16, weight: .bold))
+                        .font(.mono(16, weight: .bold))
                         .foregroundStyle(theme.bass)
                 }
 
                 Spacer()
 
                 Text("RANGE")
-                    .font(GroovyTheme.mono(13))
+                    .font(.mono(13))
                     .foregroundStyle(Color.secondary)
 
                 HStack(spacing: 4) {
@@ -32,7 +32,7 @@ struct BassPitchEditor: View {
                             selectedOctave = octave
                         } label: {
                             Text("C\(octave)-B\(octave)")
-                                .font(GroovyTheme.mono(14, weight: octave == selectedOctave ? .bold : .semibold))
+                                .font(.mono(14, weight: octave == selectedOctave ? .bold : .semibold))
                                 .foregroundStyle(octave == selectedOctave ? .black : Color.secondary)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
@@ -49,7 +49,7 @@ struct BassPitchEditor: View {
                     fillAllWithLastNote()
                 } label: {
                     Text("FILL ALL")
-                        .font(GroovyTheme.mono(14, weight: .semibold))
+                        .font(.mono(14, weight: .semibold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -68,7 +68,7 @@ struct BassPitchEditor: View {
                 VStack(spacing: 0) {
                     ForEach(noteNames.reversed(), id: \.self) { note in
                         Text(note)
-                            .font(GroovyTheme.mono(13, weight: .semibold))
+                            .font(.mono(13, weight: .semibold))
                             .foregroundStyle(Color.secondary)
                             .frame(maxHeight: .infinity)
                     }
@@ -138,7 +138,7 @@ struct PitchSlider: View {
                         .position(x: geo.size.width / 2, y: thumbY)
                         .overlay(
                             Text(noteName)
-                                .font(GroovyTheme.mono(15, weight: .heavy))
+                                .font(.mono(15, weight: .heavy))
                                 .foregroundStyle(.black)
                                 .position(x: geo.size.width / 2, y: thumbY)
                         )

@@ -22,7 +22,7 @@ struct SoundEditor: View {
                 // Track name field
                 if editingName {
                     TextField("Name", text: $nameText)
-                        .font(GroovyTheme.mono(14, weight: .bold))
+                        .font(.mono(14, weight: .bold))
                         .foregroundStyle(trackColor)
                         .frame(width: 100)
                         .textFieldStyle(.roundedBorder)
@@ -61,7 +61,7 @@ struct SoundEditor: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text(patternView.displayName(for: track))
-                                .font(GroovyTheme.mono(14, weight: .bold))
+                                .font(.mono(14, weight: .bold))
                                 .foregroundStyle(trackColor)
                             Image(systemName: "pencil")
                                 .font(.system(size: 11))
@@ -93,7 +93,7 @@ struct SoundEditor: View {
                             let grouped = groupedParams(params)
                             ForEach(Array(grouped.enumerated()), id: \.offset) { _, group in
                                 Text(group.label)
-                                    .font(GroovyTheme.mono(10, weight: .bold))
+                                    .font(.mono(10, weight: .bold))
                                     .foregroundStyle(trackColor.opacity(0.6))
                                     .rotationEffect(.degrees(-90))
                                     .fixedSize()
@@ -127,7 +127,7 @@ struct SoundEditor: View {
                         .padding(.vertical, 16)
                     } else {
                         Text("No parameters")
-                            .font(GroovyTheme.mono(14))
+                            .font(.mono(14))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                             .frame(maxWidth: .infinity)
                             .padding()
@@ -227,7 +227,7 @@ struct SoundEditor: View {
                 }
             } label: {
                 Text(selectedLabel)
-                    .font(GroovyTheme.mono(11, weight: .semibold))
+                    .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -242,7 +242,7 @@ struct SoundEditor: View {
             .buttonStyle(.plain)
 
             Text(displayLabel(key))
-                .font(GroovyTheme.mono(11, weight: .semibold))
+                .font(.mono(11, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }

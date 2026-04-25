@@ -12,7 +12,7 @@ struct FibonacciControls: View {
     var body: some View {
         HStack(spacing: 12) {
             Text("Beats at Fibonacci positions: 0, 1, 2, 3, 5, 8, 13")
-                .font(GroovyTheme.mono(13))
+                .font(.mono(13))
                 .foregroundStyle(Color.secondary.opacity(0.6))
 
             KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)

@@ -14,21 +14,23 @@ struct ExportView: View {
     @State private var exportMode: String = "Mix"
     @State private var bypassFX: Bool = false
 
+    @Environment(\.theme) private var theme
+
     private let formats = ["WAV 16-bit", "WAV 24-bit", "AIFF 16-bit", "AIFF 24-bit", "MIDI"]
     private let modes = ["Mix", "Stems"]
 
     var body: some View {
         VStack(spacing: 16) {
             Text("EXPORT")
-                .font(GroovyTheme.mono(18, weight: .bold))
-                .foregroundStyle(GroovyTheme.accent)
+                .font(.mono(18, weight: .bold))
+                .foregroundStyle(theme.accent)
 
             // Track selection
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("TRACKS")
-                        .font(GroovyTheme.mono(12, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .font(.mono(12, weight: .bold))
+                        .foregroundStyle(Color.secondary.opacity(0.6))
                     Spacer()
                     Button {
                         if selectedTracks.count == Const.tracks.count {
@@ -38,8 +40,8 @@ struct ExportView: View {
                         }
                     } label: {
                         Text(selectedTracks.count == Const.tracks.count ? "NONE" : "ALL")
-                            .font(GroovyTheme.mono(11, weight: .bold))
-                            .foregroundStyle(GroovyTheme.overlay1)
+                            .font(.mono(11, weight: .bold))
+                            .foregroundStyle(Color.secondary.opacity(0.6))
                     }
                     .buttonStyle(.plain)
                 }
@@ -47,19 +49,19 @@ struct ExportView: View {
                 HStack(spacing: 8) {
                     ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, track in
                         let isSelected = selectedTracks.contains(idx)
-                        let color = GroovyTheme.trackColor(track)
+                        let color = theme.trackColor(track)
                         Button {
                             if isSelected { selectedTracks.remove(idx) }
                             else { selectedTracks.insert(idx) }
                         } label: {
                             Text(patternView.displayName(for: track))
-                                .font(GroovyTheme.mono(11, weight: .bold))
-                                .foregroundStyle(isSelected ? GroovyTheme.base : color)
+                                .font(.mono(11, weight: .bold))
+                                .foregroundStyle(isSelected ? .black : color)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .background(
                                     RoundedRectangle(cornerRadius: 6)
-                                        .fill(isSelected ? color : GroovyTheme.surface0)
+                                        .fill(isSelected ? color : Color.primary.opacity(0.08))
                                 )
                         }
                         .buttonStyle(.plain)
@@ -72,8 +74,8 @@ struct ExportView: View {
                 // Format
                 VStack(alignment: .leading, spacing: 4) {
                     Text("FORMAT")
-                        .font(GroovyTheme.mono(10, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .font(.mono(10, weight: .bold))
+                        .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $format) {
                         ForEach(formats, id: \.self) { Text($0) }
                     }
@@ -83,8 +85,8 @@ struct ExportView: View {
                 // Steps
                 VStack(alignment: .leading, spacing: 4) {
                     Text("STEPS")
-                        .font(GroovyTheme.mono(10, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .font(.mono(10, weight: .bold))
+                        .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $steps) {
                         Text("16").tag(16)
                         Text("32").tag(32)
@@ -96,8 +98,8 @@ struct ExportView: View {
                 // Repetitions
                 VStack(alignment: .leading, spacing: 4) {
                     Text("REPEAT")
-                        .font(GroovyTheme.mono(10, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .font(.mono(10, weight: .bold))
+                        .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $repetitions) {
                         ForEach(1...16, id: \.self) { Text("\($0)x").tag($0) }
                     }
@@ -107,8 +109,8 @@ struct ExportView: View {
                 // Export mode
                 VStack(alignment: .leading, spacing: 4) {
                     Text("MODE")
-                        .font(GroovyTheme.mono(10, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .font(.mono(10, weight: .bold))
+                        .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $exportMode) {
                         ForEach(modes, id: \.self) { Text($0) }
                     }
@@ -119,8 +121,8 @@ struct ExportView: View {
                 if format != "MIDI" {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("BYPASS FX")
-                            .font(GroovyTheme.mono(10, weight: .bold))
-                            .foregroundStyle(GroovyTheme.overlay1)
+                            .font(.mono(10, weight: .bold))
+                            .foregroundStyle(Color.secondary.opacity(0.6))
                         Toggle("", isOn: $bypassFX)
                             .toggleStyle(.switch)
                             .labelsHidden()
@@ -134,7 +136,7 @@ struct ExportView: View {
                     isPresented = false
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
 
                 Button("Export") {
                     performExport()
@@ -144,7 +146,7 @@ struct ExportView: View {
             }
         }
         .padding(24)
-        .background(GroovyTheme.mantle)
+        .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .frame(width: 700)
     }

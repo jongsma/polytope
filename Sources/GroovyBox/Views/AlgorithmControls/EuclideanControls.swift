@@ -27,7 +27,7 @@ struct EuclideanControls: View {
                         applyGenerator()
                     } label: {
                         Text(name)
-                            .font(GroovyTheme.mono(10, weight: .semibold))
+                            .font(.mono(10, weight: .semibold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)

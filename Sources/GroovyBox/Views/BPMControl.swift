@@ -13,12 +13,12 @@ struct BPMControl: View {
     var body: some View {
         HStack(spacing: 8) {
             Text("BPM")
-                .font(GroovyTheme.mono(14))
+                .font(.mono(14))
                 .foregroundStyle(.secondary)
 
             if isEditing {
                 TextField("", text: $editText)
-                    .font(GroovyTheme.mono(16, weight: .semibold))
+                    .font(.mono(16, weight: .semibold))
                     .foregroundStyle(theme.hihat)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 40)
@@ -33,7 +33,7 @@ struct BPMControl: View {
                     }
             } else {
                 Text("\(Int(bpm))")
-                    .font(GroovyTheme.mono(16, weight: .semibold))
+                    .font(.mono(16, weight: .semibold))
                     .foregroundStyle(theme.hihat)
                     .onTapGesture {
                         editText = "\(Int(bpm))"

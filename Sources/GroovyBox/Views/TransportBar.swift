@@ -14,7 +14,7 @@ struct TransportBar: View {
     var body: some View {
         HStack(spacing: 16) {
             Text("GROOVY.SWIFT")
-                .font(GroovyTheme.mono(20, weight: .heavy))
+                .font(.mono(20, weight: .heavy))
                 .foregroundStyle(theme.accent)
                 .tracking(3)
 
@@ -26,7 +26,7 @@ struct TransportBar: View {
                     onSave?()
                 } label: {
                     Text("SAVE")
-                        .font(GroovyTheme.mono(12, weight: .bold))
+                        .font(.mono(12, weight: .bold))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -41,7 +41,7 @@ struct TransportBar: View {
                     onOpen?()
                 } label: {
                     Text("OPEN")
-                        .font(GroovyTheme.mono(12, weight: .bold))
+                        .font(.mono(12, weight: .bold))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -56,7 +56,7 @@ struct TransportBar: View {
                     onExport?()
                 } label: {
                     Text("EXPORT")
-                        .font(GroovyTheme.mono(12, weight: .bold))
+                        .font(.mono(12, weight: .bold))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -72,7 +72,7 @@ struct TransportBar: View {
                 openWindow(id: "mixer")
             } label: {
                 Text("MIXER")
-                    .font(GroovyTheme.mono(12, weight: .bold))
+                    .font(.mono(12, weight: .bold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -92,10 +92,10 @@ struct TransportBar: View {
             } label: {
                 HStack(spacing: 8) {
                     Text("GRV")
-                        .font(GroovyTheme.mono(14))
+                        .font(.mono(14))
                         .foregroundStyle(.secondary)
                     Text(patternView.groove)
-                        .font(GroovyTheme.mono(16, weight: .semibold))
+                        .font(.mono(16, weight: .semibold))
                         .foregroundStyle(.primary)
                 }
                 .padding(.horizontal, 14)

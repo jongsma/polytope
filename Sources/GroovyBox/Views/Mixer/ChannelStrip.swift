@@ -17,7 +17,7 @@ struct ChannelStrip: View {
             // as the selected-track chip in the main grid (see
             // UI_GUIDELINES.md "Foreground contrast on themed fills").
             Text(Const.trackLabels[trackId] ?? trackId.uppercased())
-                .font(GroovyTheme.mono(14, weight: .bold))
+                .font(.mono(14, weight: .bold))
                 .foregroundStyle(.black)
                 .lineLimit(1)
                 .padding(.horizontal, 10)
@@ -66,7 +66,7 @@ struct ChannelStrip: View {
 
             // dB readout
             Text(dbLabel)
-                .font(GroovyTheme.mono(12))
+                .font(.mono(12))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }

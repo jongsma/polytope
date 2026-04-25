@@ -29,11 +29,11 @@ struct TrackRow: View {
             Button(action: onSelect) {
                 VStack(spacing: 2) {
                     Text(label)
-                        .font(GroovyTheme.mono(14, weight: .bold))
+                        .font(.mono(14, weight: .bold))
                         .foregroundStyle(isSelected ? .black : trackColor)
                     if let badge = algorithmBadge {
                         Text(badge)
-                            .font(GroovyTheme.mono(8, weight: .semibold))
+                            .font(.mono(8, weight: .semibold))
                             .foregroundStyle(isSelected ? Color.black.opacity(0.7) : Color.secondary.opacity(0.6))
                     }
                 }
