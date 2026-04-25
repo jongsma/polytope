@@ -6,6 +6,7 @@ struct TrackState {
     var velocities: [Float]
     var gain: Float
     var muted: Bool
+    var soloed: Bool
     var rhythmMode: RhythmMode
     var engine: any SynthEngine
     var manualSteps: [Bool]
@@ -27,6 +28,7 @@ struct TrackState {
         self.velocities = [Float](repeating: 1.0, count: stepCount)
         self.gain = 1.0
         self.muted = false
+        self.soloed = false
         self.rhythmMode = .manual
         self.engine = SynthEngines.defaultEngines[name] ?? PitchSweepDrum()
         self.manualSteps = [Bool](repeating: false, count: stepCount)
@@ -88,6 +90,19 @@ struct SequencerPattern {
 
     func trackIndex(for name: String) -> Int? {
         tracks.firstIndex { $0.name == name }
+    }
+
+    /// True if at least one track has solo enabled. When any track is
+    /// soloed, only soloed (and unmuted) tracks remain audible.
+    var anyTrackSoloed: Bool {
+        tracks.contains { $0.soloed }
+    }
+
+    /// Audibility check for the audio render thread. A track plays when
+    /// it isn't muted and either no solo is active or it is itself soloed.
+    func isAudible(_ track: TrackState) -> Bool {
+        guard !track.muted else { return false }
+        return !anyTrackSoloed || track.soloed
     }
 
     private func resized<T>(_ array: [T], to count: Int, default value: T) -> [T] {

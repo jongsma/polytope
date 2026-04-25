@@ -186,7 +186,7 @@ func sequencerRender(
 
             for trackIdx in 0..<pattern.tracks.count {
                 let track = pattern.tracks[trackIdx]
-                if track.muted { continue }
+                if !pattern.isAudible(track) { continue }
                 if !track.steps[position.step] { continue }
 
                 let sample: SampleRef

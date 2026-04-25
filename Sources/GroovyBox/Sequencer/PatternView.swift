@@ -127,6 +127,34 @@ final class PatternView: @unchecked Sendable {
         needsSwap = true
     }
 
+    func isMuted(track: String) -> Bool {
+        guard let idx = pending.trackIndex(for: track) else { return false }
+        return pending.tracks[idx].muted
+    }
+
+    func toggleMuted(track: String) {
+        setMuted(track: track, muted: !isMuted(track: track))
+    }
+
+    func setSoloed(track: String, soloed: Bool) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].soloed = soloed
+        needsSwap = true
+    }
+
+    func isSoloed(track: String) -> Bool {
+        guard let idx = pending.trackIndex(for: track) else { return false }
+        return pending.tracks[idx].soloed
+    }
+
+    func toggleSoloed(track: String) {
+        setSoloed(track: track, soloed: !isSoloed(track: track))
+    }
+
+    var anyTrackSoloed: Bool {
+        pending.anyTrackSoloed
+    }
+
     func setGroove(_ name: String) {
         pending.setGroove(name)
         needsSwap = true
@@ -304,6 +332,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].velocities = trackPreset.velocities
             pending.tracks[idx].gain = trackPreset.gain
             pending.tracks[idx].muted = trackPreset.muted
+            pending.tracks[idx].soloed = trackPreset.soloed
             pending.tracks[idx].patternOffset = trackPreset.patternOffset
             pending.tracks[idx].panSpread = trackPreset.panSpread
             pending.tracks[idx].timbreDrift = trackPreset.timbreDrift

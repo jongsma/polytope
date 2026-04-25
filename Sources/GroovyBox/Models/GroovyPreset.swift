@@ -15,6 +15,7 @@ struct TrackPreset: Codable {
     var velocities: [Float]
     var gain: Float
     var muted: Bool
+    var soloed: Bool
     var patternOffset: Int
     var panSpread: Float
     var timbreDrift: Float
@@ -24,7 +25,7 @@ struct TrackPreset: Codable {
     var displayName: String?
 
     init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
-         patternOffset: Int, panSpread: Float, timbreDrift: Float,
+         soloed: Bool = false, patternOffset: Int, panSpread: Float, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
          engineName: String, displayName: String? = nil) {
         self.name = name
@@ -32,6 +33,7 @@ struct TrackPreset: Codable {
         self.velocities = velocities
         self.gain = gain
         self.muted = muted
+        self.soloed = soloed
         self.patternOffset = patternOffset
         self.panSpread = panSpread
         self.timbreDrift = timbreDrift
@@ -48,6 +50,8 @@ struct TrackPreset: Codable {
         velocities = try c.decode([Float].self, forKey: .velocities)
         gain = try c.decode(Float.self, forKey: .gain)
         muted = try c.decode(Bool.self, forKey: .muted)
+        // soloed was added later; older presets don't carry it.
+        soloed = try c.decodeIfPresent(Bool.self, forKey: .soloed) ?? false
         patternOffset = try c.decode(Int.self, forKey: .patternOffset)
         panSpread = try c.decode(Float.self, forKey: .panSpread)
         timbreDrift = try c.decode(Float.self, forKey: .timbreDrift)
@@ -138,6 +142,7 @@ extension GroovyPreset {
                     velocities: track.velocities,
                     gain: track.gain,
                     muted: track.muted,
+                    soloed: track.soloed,
                     patternOffset: track.patternOffset,
                     panSpread: track.panSpread,
                     timbreDrift: track.timbreDrift,
