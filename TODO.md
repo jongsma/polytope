@@ -47,6 +47,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 
 - [ ] Modulation system -- LFOs, Sample & Hold, envelope followers to modulate synth params (especially waveguide!)
 - [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice
+- [ ] Extend Drunk mode beyond the pattern to the sound. The `DrunkGenerator` currently only randomises step placement; have it also nudge per-hit synth params (pitch, decay, drive, brightness -- engine-dependent) by a small amount each trigger so the sound itself drifts the way the rhythm does. New `soundDrift: Float` (0...1) param on `DrunkControls` to scale the per-hit deviation; when 0 the sound stays locked to the engine's current params (today's behaviour). Avoid full re-rendering -- modulate at voice-trigger time so it stays cheap. Same drifting principle could later generalise to other rhythm modes via a shared "Humanise sound" toggle.
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
 - [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
 - [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
