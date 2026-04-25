@@ -323,7 +323,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0)
+                KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz")
                 KnobView(label: "RES", value: trackBinding(\.filterRes), range: 0.5...20, color: color)
 
                 VStack(spacing: 6) {
@@ -403,7 +403,7 @@ struct FXPanel: View {
 
             HStack(spacing: 12) {
                 KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color)
-                KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color)
+                KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color, unit: "bit")
             }
         }
     }
@@ -529,8 +529,8 @@ struct FXPanel: View {
             euclidTimeControl
             KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color)
             KnobView(label: "DECAY", value: trackBinding(\.dlDecay), range: 0.3...1, color: color)
-            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 2: // BBD
             bbdTimeControl
             KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color)
@@ -539,29 +539,29 @@ struct FXPanel: View {
             KnobView(label: "LFO RT", value: trackBinding(\.dlLfoRate), range: 0...10, color: color)
             KnobView(label: "LFO DP", value: trackBinding(\.dlLfoDepth), range: 0...0.5, color: color)
             chipMenu
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 3: // Per-Band
             bandsMenu
             KnobView(label: "BASE", value: trackBinding(\.dlBase), range: 10...1000, color: color, curve: 2.0)
             KnobView(label: "SPREAD", value: trackBinding(\.dlSpread), range: 0...500, color: color)
             KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color)
             KnobView(label: "TILT", value: trackBinding(\.dlTilt), range: 0.5...1.5, color: color)
-            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 4: // Pitch-Shift
             pitchTimeControl
             shiftMenu
             KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color)
             KnobView(label: "GRAIN", value: trackBinding(\.dlGrain), range: 20...120, color: color)
-            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 1000...20000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 1000...20000, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 5: // Waveguide
-            KnobView(label: "FREQ", value: trackBinding(\.dlFreq), range: 40...2000, color: color, curve: 2.0)
+            KnobView(label: "FREQ", value: trackBinding(\.dlFreq), range: 40...2000, color: color, curve: 2.0, unit: "Hz")
             presetMenu
             KnobView(label: "DECAY", value: trackBinding(\.dlLoss), range: 0.8...0.9999, color: color)
             KnobView(label: "IMPED", value: trackBinding(\.dlImpedance), range: 1...4, color: color)
             KnobView(label: "DRIVE", value: trackBinding(\.dlDrive), range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         default:
             EmptyView()
         }
@@ -594,7 +594,7 @@ struct FXPanel: View {
                     color: color
                 )
             } else {
-                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...250, color: color)
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...250, color: color, unit: "ms")
             }
             syncToggle(isOn: trackBinding(\.dlSyncEuclid))
         }
@@ -611,7 +611,7 @@ struct FXPanel: View {
                     color: color
                 )
             } else {
-                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...1365, color: color, curve: 2.0)
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...1365, color: color, curve: 2.0, unit: "ms")
             }
             syncToggle(isOn: trackBinding(\.dlSyncBBD))
         }
@@ -628,7 +628,7 @@ struct FXPanel: View {
                     color: color
                 )
             } else {
-                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...2000, color: color, curve: 2.0)
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...2000, color: color, curve: 2.0, unit: "ms")
             }
             syncToggle(isOn: trackBinding(\.dlSyncPitch))
         }
@@ -868,30 +868,30 @@ struct FXPanel: View {
         switch rt {
         case 1: // FDN
             KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...3.0, color: color)
-            KnobView(label: "PREDLY", value: trackBinding(\.rvPredelay), range: 0...100, color: color)
+            KnobView(label: "PREDLY", value: trackBinding(\.rvPredelay), range: 0...100, color: color, unit: "ms")
             KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.1...20, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
-            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0)
-            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 2: // Spring
             KnobView(label: "TENS", value: trackBinding(\.rvTension), range: 0...1, color: color)
             KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...8, color: color, curve: 2.0)
             KnobView(label: "BOUNCE", value: trackBinding(\.rvBounce), range: 0...1, color: color)
             KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 0...1, color: color)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
             KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 3: // Diffusion
             KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.2...2.0, color: color)
             KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...8, color: color, curve: 2.0)
-            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
             KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0)
-            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 4: // Granular
             KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...4.0, color: color)
             KnobView(label: "DENS", value: trackBinding(\.rvDensity), range: 0...1, color: color)
@@ -899,23 +899,23 @@ struct FXPanel: View {
             KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...10, color: color, curve: 2.0)
             KnobView(label: "PITCH", value: trackBinding(\.rvPitch), range: -12...12, color: color)
             KnobView(label: "SPRD", value: trackBinding(\.rvSpread), range: 0...1, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 5: // Plate
             KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.3...2.0, color: color)
             KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
-            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100)
             KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         case 6: // Modal
             KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color)
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
             KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 20...4000, color: color, curve: 2.0)
             modesMenu
             KnobView(label: "INHRM", value: trackBinding(\.rvInharm), range: 0...1, color: color)
             KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color)
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
         default:
             EmptyView()
         }

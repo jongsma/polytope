@@ -14,6 +14,14 @@ struct KnobView: View {
     let color: Color
     /// Curve exponent: 1.0 = linear, >1 = more resolution at low end (good for decay/time params)
     var curve: Double = 1.0
+    /// Optional unit suffix for the auto-formatted value readout
+    /// ("Hz", "ms", "dB", "%"). Ignored when an explicit `displayLabel`
+    /// is provided.
+    var unit: String? = nil
+    /// Multiplier applied before formatting -- useful when a 0...1
+    /// binding should display as 0...100 (`unit: "%"`, `valueScale: 100`).
+    /// Ignored when an explicit `displayLabel` is provided.
+    var valueScale: Double = 1
 
     @State private var dragStartValue: Double?
 
@@ -63,15 +71,16 @@ struct KnobView: View {
             }
 
             VStack(spacing: 1) {
-                // Always reserve the displayLabel slot so knobs with and
-                // without displayLabels share the same overall height. The
-                // empty string still occupies a line; opacity hides it when
-                // no value is supplied.
-                Text(displayLabel ?? " ")
+                // Always-on value readout above the param label. The
+                // caller-supplied `displayLabel` (e.g. STUTTER's "1/4"
+                // musical fraction) wins; otherwise the current value is
+                // formatted with magnitude-aware decimals plus the
+                // optional `unit` suffix.
+                Text(resolvedValueLabel)
                     .font(.mono(9, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
-                    .opacity(displayLabel == nil ? 0 : 1)
+                    .monospacedDigit()
                 Text(label)
                     .font(.mono(11, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.6))
@@ -91,6 +100,29 @@ struct KnobView: View {
             @unknown default: break
             }
         }
+    }
+
+    /// Text shown above the parameter label. Caller-supplied
+    /// `displayLabel` wins; otherwise the current value (scaled by
+    /// `valueScale`) is formatted with magnitude-aware decimals -- "1.2k"
+    /// for >= 1000, integer for >= 100, one decimal for >= 10, two
+    /// decimals below. The optional `unit` is appended.
+    private var resolvedValueLabel: String {
+        if let displayLabel { return displayLabel }
+        let scaled = value * valueScale
+        let absVal = abs(scaled)
+        let formatted: String
+        if absVal >= 1000 {
+            formatted = String(format: "%.1fk", scaled / 1000)
+        } else if absVal >= 100 {
+            formatted = String(format: "%.0f", scaled)
+        } else if absVal >= 10 {
+            formatted = String(format: "%.1f", scaled)
+        } else {
+            formatted = String(format: "%.2f", scaled)
+        }
+        if let unit { return formatted + unit }
+        return formatted
     }
 
     /// Normalize value to 0-1, applying curve (inverse power)

@@ -45,17 +45,17 @@ struct DynamicsPanel: View {
                     .frame(width: 14)
 
                 KnobView(label: "THRESH", value: $threshold,
-                         range: -40...0, color: theme.accent)
+                         range: -40...0, color: theme.accent, unit: "dB")
                 KnobView(label: "RATIO", value: $ratio,
-                         range: 1...20, color: theme.accent)
+                         range: 1...20, color: theme.accent, unit: ":1")
                 KnobView(label: "ATTACK", value: $attack,
-                         range: 0.1...30, color: theme.accent)
+                         range: 0.1...30, color: theme.accent, unit: "ms")
                 KnobView(label: "RELEASE", value: $release,
-                         range: 0...1200, color: theme.accent)
+                         range: 0...1200, color: theme.accent, unit: "ms")
                 KnobView(label: "MAKEUP", value: $makeup,
-                         range: 0...20, color: theme.accent)
+                         range: 0...20, color: theme.accent, unit: "dB")
                 KnobView(label: "MIX", value: $mix,
-                         range: 0...1, color: theme.accent)
+                         range: 0...1, color: theme.accent, unit: "%", valueScale: 100)
 
                 grMeter
 
@@ -69,7 +69,7 @@ struct DynamicsPanel: View {
                     .frame(width: 14)
 
                 KnobView(label: "CEILING", value: $ceiling,
-                         range: -3...0, color: theme.accent)
+                         range: -3...0, color: theme.accent, unit: "dB")
             }
         }
         .fixedSize()

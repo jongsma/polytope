@@ -23,7 +23,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [x] Move MIX panel to transport bar -- mixer is a global control, not per-track editor content. Standalone Window (Cmd+Shift+M) with vertical faders, post-fader dB peak meters + peak-hold, stem-spread indicator on Phase / Polyrhythm tracks, master strip with stereo meter. Spec: `docs/plans/2026-04-21-mixer-window-design.md`.
 - [x] Mute and Solo buttons per track -- M / S chip pair lives on each `ChannelStrip` in the Mixer window. Mute uses `theme.destructive`, solo uses `.yellow`. Standard solo semantics: when any track is soloed, only soloed (and unmuted) tracks remain audible; silenced tracks dim their fader + dB readout. State persists in `.groovy` presets. Future: surface inline in the main sequencer grid too.
 - [ ] Custom per-track colors -- user-selectable accent color per lane
-- [ ] Knob value display -- always show current value with units (Hz, ms, dB, %) below or on hover
+- [x] Knob value display -- KnobView now always shows the current value above the param label, with magnitude-aware decimals ("1.2k" for >=1000, integer for >=100, one decimal for >=10, two decimals below). Optional `unit` and `valueScale` parameters wire up units (Hz, ms, dB, %, etc.). FX panel and DynamicsPanel knobs have units; engine-specific knobs in SoundEditor will get unit hints when the engine-param API surfaces unit metadata. Caller-supplied `displayLabel` (e.g. STUTTER's "1/4" musical fraction) still wins.
 - [ ] Pitch editor visibility -- show for tonal engines on any track, hide for percussion engines on bass
 - [x] Engine picker should indicate tonal vs percussion (icon or label)
 - [ ] Collapsible FX sections -- hide inactive effect groups to reduce scrolling, expand on tap
