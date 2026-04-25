@@ -8,13 +8,15 @@ struct GolombControls: View {
     @State private var order: Double = 5
     @State private var rotate: Double = 0
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 12) {
             KnobView(label: "ORDER", value: $order, range: 4...8, color: color)
 
             Text("Order \(Int(order)) Golomb ruler")
                 .font(GroovyTheme.mono(12))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
 
             KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
         }

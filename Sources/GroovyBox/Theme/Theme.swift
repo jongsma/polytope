@@ -40,6 +40,14 @@ struct Theme: Equatable, Sendable {
     /// variants use their canonical "base" hex so the palette lands as
     /// intended without a generic macOS dark/light underneath.
     let background: Color
+    /// One shade deeper than `background`. Secondary panel fills, nested
+    /// card backgrounds, tab bar strips. Corresponds to Catppuccin's
+    /// "mantle" layer.
+    let mantle: Color
+    /// Deepest visible chrome (one step darker than `mantle`):
+    /// pressed-state button fills, inset text fields. Corresponds to
+    /// Catppuccin's "crust" layer.
+    let crust: Color
 
     func trackColor(_ trackId: String) -> Color {
         switch trackId {
@@ -69,7 +77,9 @@ extension ThemeVariant {
                 clap: .purple,
                 bass: .green,
                 preferredColorScheme: nil,
-                background: Color(nsColor: .windowBackgroundColor)
+                background: Color(nsColor: .windowBackgroundColor),
+                mantle: Color.secondary.opacity(0.08),
+                crust: Color.secondary.opacity(0.15)
             )
         case .catppuccinMocha:
             return Theme(
@@ -83,7 +93,9 @@ extension ThemeVariant {
                 clap: Color(hex: "cba6f7"),
                 bass: Color(hex: "a6e3a1"),
                 preferredColorScheme: .dark,
-                background: Color(hex: "1e1e2e")
+                background: Color(hex: "1e1e2e"),
+                mantle: Color(hex: "181825"),
+                crust: Color(hex: "11111b")
             )
         case .catppuccinMacchiato:
             return Theme(
@@ -97,7 +109,9 @@ extension ThemeVariant {
                 clap: Color(hex: "c6a0f6"),
                 bass: Color(hex: "a6da95"),
                 preferredColorScheme: .dark,
-                background: Color(hex: "24273a")
+                background: Color(hex: "24273a"),
+                mantle: Color(hex: "1e2030"),
+                crust: Color(hex: "181926")
             )
         case .catppuccinFrappe:
             return Theme(
@@ -111,7 +125,9 @@ extension ThemeVariant {
                 clap: Color(hex: "ca9ee6"),
                 bass: Color(hex: "a6d189"),
                 preferredColorScheme: .dark,
-                background: Color(hex: "303446")
+                background: Color(hex: "303446"),
+                mantle: Color(hex: "292c3c"),
+                crust: Color(hex: "232634")
             )
         case .catppuccinLatte:
             return Theme(
@@ -125,7 +141,9 @@ extension ThemeVariant {
                 clap: Color(hex: "8839ef"),
                 bass: Color(hex: "40a02b"),
                 preferredColorScheme: .light,
-                background: Color(hex: "eff1f5")
+                background: Color(hex: "eff1f5"),
+                mantle: Color(hex: "e6e9ef"),
+                crust: Color(hex: "dce0e8")
             )
         }
     }

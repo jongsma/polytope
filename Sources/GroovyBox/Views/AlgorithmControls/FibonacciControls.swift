@@ -7,11 +7,13 @@ struct FibonacciControls: View {
 
     @State private var rotate: Double = 0
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 12) {
             Text("Beats at Fibonacci positions: 0, 1, 2, 3, 5, 8, 13")
                 .font(GroovyTheme.mono(13))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
 
             KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
         }

@@ -8,8 +8,10 @@ struct DrunkControls: View {
     @State private var density: Double = 0.4
     @State private var rotate: Double = 0
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 12) {
             KnobView(label: "DENSITY", value: $density, range: 0...1, color: color)
 
             Button {
@@ -17,9 +19,9 @@ struct DrunkControls: View {
             } label: {
                 Text("REROLL")
                     .font(GroovyTheme.mono(13, weight: .bold))
-                    .foregroundStyle(GroovyTheme.base)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
                     .background(RoundedRectangle(cornerRadius: 8).fill(color))
             }
             .buttonStyle(.plain)

@@ -11,7 +11,7 @@ struct PhaseControls: View {
     @State private var rotate: Double = 0
 
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 12) {
             KnobView(label: "OFFSET", value: $offset,
                      range: 0...Double(patternView.stepCount - 1), color: color)
             KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)

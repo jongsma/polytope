@@ -249,11 +249,12 @@ final class SequencerEngine: @unchecked Sendable {
         trackFX[index].crushOn = state.crushOn
         trackFX[index].crushRate = state.crushRate
         trackFX[index].crushBits = state.crushBits
-        // Reset stutter capture when length changes so new division takes effect
+        // Reset stutter capture when length changes so new division takes
+        // effect. Clear the capture count only; never reassign the buffer
+        // array from the UI thread (that races with the audio callback).
         if state.stutterLen != trackFX[index].stutterLen {
             trackFX[index].stutterCaptured = false
-            trackFX[index].stutterBufferL = []
-            trackFX[index].stutterBufferR = []
+            trackFX[index].stutterCaptureCount = 0
             trackFX[index].stutterPos = 0
         }
         trackFX[index].stutterOn = state.stutterOn
@@ -287,8 +288,7 @@ final class SequencerEngine: @unchecked Sendable {
         masterFX.crushBits = state.crushBits
         if state.stutterLen != masterFX.stutterLen {
             masterFX.stutterCaptured = false
-            masterFX.stutterBufferL = []
-            masterFX.stutterBufferR = []
+            masterFX.stutterCaptureCount = 0
             masterFX.stutterPos = 0
         }
         masterFX.stutterOn = state.stutterOn
@@ -376,15 +376,13 @@ final class SequencerEngine: @unchecked Sendable {
         for i in 0..<trackFX.count {
             trackFX[i].filterL = nil
             trackFX[i].filterR = nil
-            trackFX[i].stutterBufferL = []
-            trackFX[i].stutterBufferR = []
+            trackFX[i].stutterCaptureCount = 0
             trackFX[i].stutterPos = 0
             trackFX[i].stutterCaptured = false
         }
         masterFX.filterL = nil
         masterFX.filterR = nil
-        masterFX.stutterBufferL = []
-        masterFX.stutterBufferR = []
+        masterFX.stutterCaptureCount = 0
         masterFX.stutterPos = 0
         masterFX.stutterCaptured = false
         for i in 0..<trackDelays.count { trackDelays[i].reset() }

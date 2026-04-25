@@ -121,4 +121,22 @@ struct ThemeTests {
         let env = EnvironmentValues()
         #expect(env.theme.variant == .system)
     }
+
+    // System mantle/crust use adaptive Color.secondary.opacity(...) and
+    // aren't equality-testable headlessly; only Catppuccin hexes are checked.
+    @Test("Catppuccin mantle hexes match canonical palette values")
+    func catppuccinMantles() {
+        #expect(ThemeVariant.catppuccinLatte.makeTheme().mantle == Color(hex: "e6e9ef"))
+        #expect(ThemeVariant.catppuccinFrappe.makeTheme().mantle == Color(hex: "292c3c"))
+        #expect(ThemeVariant.catppuccinMacchiato.makeTheme().mantle == Color(hex: "1e2030"))
+        #expect(ThemeVariant.catppuccinMocha.makeTheme().mantle == Color(hex: "181825"))
+    }
+
+    @Test("Catppuccin crust hexes match canonical palette values")
+    func catppuccinCrusts() {
+        #expect(ThemeVariant.catppuccinLatte.makeTheme().crust == Color(hex: "dce0e8"))
+        #expect(ThemeVariant.catppuccinFrappe.makeTheme().crust == Color(hex: "232634"))
+        #expect(ThemeVariant.catppuccinMacchiato.makeTheme().crust == Color(hex: "181926"))
+        #expect(ThemeVariant.catppuccinMocha.makeTheme().crust == Color(hex: "11111b"))
+    }
 }

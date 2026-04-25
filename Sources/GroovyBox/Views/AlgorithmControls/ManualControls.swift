@@ -7,13 +7,15 @@ struct ManualControls: View {
 
     @State private var rotate: Double = 0
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(spacing: 12) {
             KnobView(label: "ROTATE", value: $rotate, range: 0...Double(max(patternView.stepCount - 1, 1)), color: color)
 
             Text("Tap steps to toggle")
                 .font(GroovyTheme.mono(13))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)

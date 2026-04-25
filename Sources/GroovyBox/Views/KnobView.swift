@@ -1,6 +1,12 @@
 import SwiftUI
 
 struct KnobView: View {
+    /// Standard knob slot width used across the editor. Any view that
+    /// replaces a knob in a row (discrete-param menu, type chip, etc.)
+    /// should constrain itself to this so the horizontal rhythm stays
+    /// uniform. Circle diameter is 56pt; 4pt padding each side.
+    static let slotWidth: CGFloat = 64
+
     let label: String
     var displayLabel: String? = nil
     @Binding var value: Double
@@ -16,7 +22,7 @@ struct KnobView: View {
             ZStack {
                 Circle()
                     .trim(from: 0.15, to: 0.85)
-                    .stroke(GroovyTheme.surface0, lineWidth: 3)
+                    .stroke(Color.secondary.opacity(0.2), lineWidth: 3)
                     .rotationEffect(.degrees(90))
 
                 Circle()
@@ -27,7 +33,9 @@ struct KnobView: View {
                 Circle()
                     .fill(
                         RadialGradient(
-                            colors: [GroovyTheme.surface0, GroovyTheme.padInactive],
+                            // Outer stop is 0.15 (not 0.08 from the global migration map) to compensate
+                            // for gradient blending; keeps the knob cap visibly dimensional.
+                            colors: [Color.secondary.opacity(0.2), Color.primary.opacity(0.15)],
                             center: .init(x: 0.35, y: 0.35),
                             startRadius: 0,
                             endRadius: 28
@@ -55,18 +63,22 @@ struct KnobView: View {
             }
 
             VStack(spacing: 1) {
-                if let displayLabel {
-                    Text(displayLabel)
-                        .font(GroovyTheme.mono(9, weight: .semibold))
-                        .foregroundStyle(GroovyTheme.text)
-                        .lineLimit(1)
-                }
+                // Always reserve the displayLabel slot so knobs with and
+                // without displayLabels share the same overall height. The
+                // empty string still occupies a line; opacity hides it when
+                // no value is supplied.
+                Text(displayLabel ?? " ")
+                    .font(GroovyTheme.mono(9, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .opacity(displayLabel == nil ? 0 : 1)
                 Text(label)
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.overlay1)
+                    .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineLimit(1)
             }
         }
+        .frame(width: Self.slotWidth)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(String(format: "%.0f%%", normalizedValue * 100))

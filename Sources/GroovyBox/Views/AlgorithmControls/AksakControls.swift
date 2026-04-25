@@ -8,6 +8,8 @@ struct AksakControls: View {
     @State private var groups: [Int] = [3, 2, 2]
     @State private var rotate: Double = 0
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
         VStack(spacing: 12) {
             Text(formula)
@@ -22,7 +24,7 @@ struct AksakControls: View {
                     } label: {
                         Text("\(g)")
                             .font(GroovyTheme.mono(14, weight: .bold))
-                            .foregroundStyle(GroovyTheme.base)
+                            .foregroundStyle(.black)
                             .frame(width: 32, height: 32)
                             .background(RoundedRectangle(cornerRadius: 6).fill(color))
                     }
@@ -30,17 +32,20 @@ struct AksakControls: View {
                 }
             }
 
-            HStack(spacing: 12) {
+            HStack(spacing: 6) {
                 Button {
                     groups.append(2)
                     applyGenerator()
                 } label: {
                     Text("+2")
                         .font(GroovyTheme.mono(13, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(Color.secondary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(GroovyTheme.surface0))
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.primary.opacity(0.08))
+                        )
                 }
                 .buttonStyle(.plain)
 
@@ -50,10 +55,13 @@ struct AksakControls: View {
                 } label: {
                     Text("+3")
                         .font(GroovyTheme.mono(13, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(Color.secondary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(GroovyTheme.surface0))
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(Color.primary.opacity(0.08))
+                        )
                 }
                 .buttonStyle(.plain)
             }
@@ -66,10 +74,10 @@ struct AksakControls: View {
                     } label: {
                         Text(name)
                             .font(GroovyTheme.mono(10, weight: .semibold))
-                            .foregroundStyle(GroovyTheme.overlay1)
+                            .foregroundStyle(Color.secondary.opacity(0.6))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(GroovyTheme.surface0))
+                            .background(RoundedRectangle(cornerRadius: 4).fill(theme.crust))
                     }
                     .buttonStyle(.plain)
                 }

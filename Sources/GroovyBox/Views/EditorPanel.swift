@@ -3,13 +3,6 @@ import SwiftUI
 enum EditorTab: String, CaseIterable {
     case sound = "SOUND"
     case fx = "FX"
-
-    var color: Color {
-        switch self {
-        case .sound: return GroovyTheme.accent
-        case .fx: return GroovyTheme.clap
-        }
-    }
 }
 
 struct EditorPanel: View {
@@ -28,9 +21,21 @@ struct EditorPanel: View {
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
     @State private var showAlgorithm = false
+    @Environment(\.theme) private var theme
 
     private var currentAlgorithmName: String {
         patternView.rhythmMode(for: selectedTrack).name
+    }
+
+    /// True when the selected track's rhythm mode depends on the mini step
+    /// lane for clarity (manual editing, phase shifting visualisation, or
+    /// polyrhythm stem comparison). Algorithmic modes hide the lane to
+    /// reduce vertical clutter -- the algorithm controls are the source of
+    /// truth there, not the read-only output preview.
+    private var showStepLane: Bool {
+        let mode = patternView.rhythmMode(for: selectedTrack)
+        if case .manual = mode { return true }
+        return mode.isMultiStem
     }
 
     var body: some View {
@@ -39,14 +44,14 @@ struct EditorPanel: View {
             HStack {
                 Spacer()
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(GroovyTheme.surface1)
+                    .fill(theme.mantle)
                     .frame(width: 40, height: 4)
                 Spacer()
                 if let onClose = onClose {
                     Button(action: onClose) {
                         Image(systemName: "xmark")
                             .font(GroovyTheme.mono(14, weight: .bold))
-                            .foregroundStyle(GroovyTheme.overlay1)
+                            .foregroundStyle(Color.secondary.opacity(0.6))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -63,7 +68,7 @@ struct EditorPanel: View {
                 HStack(spacing: 6) {
                     ForEach(Const.tracks, id: \.self) { track in
                         let label = patternView.displayName(for: track)
-                        let color = GroovyTheme.trackColor(track)
+                        let color = theme.trackColor(track)
                         let isActive = track == selectedTrack
 
                         Button {
@@ -72,12 +77,12 @@ struct EditorPanel: View {
                         } label: {
                             Text(label)
                                 .font(GroovyTheme.mono(13, weight: .bold))
-                                .foregroundStyle(isActive ? GroovyTheme.base : color)
+                                .foregroundStyle(isActive ? .black : color)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8)
-                                        .fill(isActive ? color : GroovyTheme.padInactive)
+                                        .fill(isActive ? color : Color.primary.opacity(0.08))
                                 )
                         }
                         .buttonStyle(.plain)
@@ -86,40 +91,42 @@ struct EditorPanel: View {
 
                 Spacer()
 
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
                     if selectedTrack == "bass" {
                         Button {
                             showPitch.toggle()
                             showAlgorithm = false
                         } label: {
                             Text("PITCH")
-                                .font(GroovyTheme.mono(12, weight: .bold))
-                                .foregroundStyle(showPitch ? GroovyTheme.base : GroovyTheme.surface1)
-                                .padding(.horizontal, 14)
+                                .font(GroovyTheme.mono(13, weight: .bold))
+                                .foregroundStyle(showPitch ? .black : Color.secondary)
+                                .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .fill(showPitch ? GroovyTheme.bass : Color.clear)
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(showPitch ? theme.bass : Color.primary.opacity(0.08))
                                 )
                         }
                         .buttonStyle(.plain)
                     }
 
-                    // Algorithm tab (dynamic name)
+                    // Rhythm tab toggles the per-algorithm controls panel.
+                    // Selection lives in the rhythm pulldown below; this is
+                    // just the show/hide affordance for the controls.
                     Button {
                         showAlgorithm.toggle()
                         showPitch = false
                     } label: {
-                        Text(currentAlgorithmName.uppercased())
-                            .font(GroovyTheme.mono(12, weight: .bold))
-                            .foregroundStyle(showAlgorithm ? GroovyTheme.base : GroovyTheme.surface1)
-                            .padding(.horizontal, 14)
+                        Text("RHYTHM")
+                            .font(GroovyTheme.mono(13, weight: .bold))
+                            .foregroundStyle(showAlgorithm ? .black : Color.secondary)
+                            .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .background(
-                                RoundedRectangle(cornerRadius: 6)
+                                RoundedRectangle(cornerRadius: 8)
                                     .fill(showAlgorithm
-                                          ? GroovyTheme.trackColor(selectedTrack)
-                                          : Color.clear)
+                                          ? theme.trackColor(selectedTrack)
+                                          : Color.primary.opacity(0.08))
                             )
                     }
                     .buttonStyle(.plain)
@@ -131,19 +138,19 @@ struct EditorPanel: View {
                             showAlgorithm = false
                         } label: {
                             Text(tab.rawValue)
-                                .font(GroovyTheme.mono(12, weight: .bold))
+                                .font(GroovyTheme.mono(13, weight: .bold))
                                 .foregroundStyle(
                                     activeTab == tab && !showPitch && !showAlgorithm
-                                    ? GroovyTheme.base
-                                    : GroovyTheme.surface1
+                                    ? .black
+                                    : Color.secondary
                                 )
-                                .padding(.horizontal, 14)
+                                .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 6)
+                                    RoundedRectangle(cornerRadius: 8)
                                         .fill(activeTab == tab && !showPitch && !showAlgorithm
-                                              ? GroovyTheme.trackColor(selectedTrack)
-                                              : Color.clear)
+                                              ? theme.trackColor(selectedTrack)
+                                              : Color.primary.opacity(0.08))
                                 )
                         }
                         .buttonStyle(.plain)
@@ -153,19 +160,24 @@ struct EditorPanel: View {
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
 
-            // Algorithm picker (always visible)
-            AlgorithmPicker(
-                selectedTrack: selectedTrack,
-                patternView: patternView,
-                trackColor: GroovyTheme.trackColor(selectedTrack)
-            )
+            // Rhythm + engine selection pulldowns
+            HStack(spacing: 8) {
+                rhythmMenu
+                engineMenu
+                Spacer()
+            }
             .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            .padding(.bottom, 12)
 
-            // Step rows for selected track
-            editorStepRows
-                .padding(.horizontal, 24)
-                .padding(.bottom, 8)
+            // Step rows: only shown for rhythm modes that genuinely depend
+            // on the lane -- manual (editing surface), phase (source/shift/
+            // result), polyrhythm (stem A/B/result). Algorithmic modes hide
+            // it since the mini grid is just read-only output preview there.
+            if showStepLane {
+                editorStepRows
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 16)
+            }
 
             // Tab content
             if showPitch && selectedTrack == "bass" {
@@ -198,13 +210,13 @@ struct EditorPanel: View {
                 }
             }
         }
-        .background(GroovyTheme.mantle)
+        .background(theme.mantle)
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
     @ViewBuilder
     private var algorithmControlsView: some View {
-        let color = GroovyTheme.trackColor(selectedTrack)
+        let color = theme.trackColor(selectedTrack)
         switch patternView.rhythmMode(for: selectedTrack) {
         case .manual:
             ManualControls(track: selectedTrack, patternView: patternView, color: color)
@@ -229,7 +241,7 @@ struct EditorPanel: View {
 
     @ViewBuilder
     private var editorStepRows: some View {
-        let color = GroovyTheme.trackColor(selectedTrack)
+        let color = theme.trackColor(selectedTrack)
         let mode = patternView.rhythmMode(for: selectedTrack)
         let isManual = { if case .manual = mode { return true } else { return false } }()
 
@@ -267,7 +279,7 @@ struct EditorPanel: View {
         HStack(spacing: 4) {
             Text(label)
                 .font(GroovyTheme.mono(9, weight: .bold))
-                .foregroundStyle(GroovyTheme.overlay1.opacity(opacity))
+                .foregroundStyle(Color.secondary.opacity(0.6 * opacity))
                 .frame(width: 56, alignment: .trailing)
 
             ForEach(0..<min(steps.count, Const.steps), id: \.self) { step in
@@ -285,7 +297,7 @@ struct EditorPanel: View {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(isOn
                               ? color.opacity(0.4 * opacity + 0.6 * opacity)
-                              : GroovyTheme.padInactive.opacity(0.5 + 0.5 * opacity))
+                              : Color.primary.opacity(0.08 * (0.5 + 0.5 * opacity)))
                         .frame(height: 20)
                 }
                 .buttonStyle(.plain)
@@ -304,5 +316,142 @@ struct EditorPanel: View {
         case "bass": return "BAS"
         default: return track.uppercased()
         }
+    }
+
+    // MARK: - Pulldown menus
+
+    @ViewBuilder
+    private var rhythmMenu: some View {
+        Menu {
+            ForEach(rhythmOptions) { opt in
+                Button {
+                    patternView.setRhythmMode(track: selectedTrack, mode: opt.mode)
+                } label: {
+                    Label {
+                        Text(opt.label)
+                    } icon: {
+                        if rhythmModeId(patternView.rhythmMode(for: selectedTrack)) == opt.id {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            pulldownLabel(prefix: "RHYTHM",
+                          value: humanise(currentAlgorithmName))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Select rhythm generator")
+    }
+
+    @ViewBuilder
+    private var engineMenu: some View {
+        Menu {
+            ForEach(Array(SynthEngines.all.enumerated()), id: \.offset) { _, engine in
+                Button {
+                    onEngineChanged?(selectedTrack, engine)
+                } label: {
+                    Label {
+                        HStack {
+                            Text(humanise(engine.name))
+                            Text("-- \(engine.subtitle)")
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: engine.isTonal ? "pianokeys" : "drum")
+                    }
+                }
+            }
+        } label: {
+            pulldownLabel(prefix: "ENGINE",
+                          value: humanise(patternView.engineName(for: selectedTrack)))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Select synth engine")
+    }
+
+    /// Split CamelCase identifiers into space-separated words for display.
+    /// "PitchSweepDrum" -> "Pitch Sweep Drum"; "FM2Op" -> "FM2 Op";
+    /// "VOSIM" stays "VOSIM"; already-spaced names ("Drunk Drummer") pass
+    /// through unchanged.
+    private func humanise(_ raw: String) -> String {
+        raw
+            .replacingOccurrences(of: "([a-z])([A-Z])",
+                                  with: "$1 $2",
+                                  options: .regularExpression)
+            .replacingOccurrences(of: "([A-Z]+\\d*)([A-Z][a-z])",
+                                  with: "$1 $2",
+                                  options: .regularExpression)
+    }
+
+    private func pulldownLabel(prefix: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(prefix)
+                .font(GroovyTheme.mono(11, weight: .semibold))
+                .foregroundStyle(Color.secondary)
+            Text(value)
+                .font(GroovyTheme.mono(13, weight: .bold))
+                .foregroundStyle(Color.primary)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 10))
+                .foregroundStyle(Color.secondary.opacity(0.6))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.primary.opacity(0.08))
+        )
+    }
+
+    // Stable identifier for the rhythm modes used by the pulldown's checkmark.
+    private func rhythmModeId(_ mode: RhythmMode) -> String {
+        switch mode {
+        case .manual: return "manual"
+        case .euclidean: return "euclidean"
+        case .aksak: return "aksak"
+        case .phase: return "phase"
+        case .polyrhythm: return "poly"
+        case .drunk: return "drunk"
+        case .golomb: return "golomb"
+        case .fibonacci: return "fib"
+        case .cellular: return "cell"
+        }
+    }
+
+    private struct RhythmOption: Identifiable {
+        let id: String
+        let label: String
+        let mode: RhythmMode
+    }
+
+    private var rhythmOptions: [RhythmOption] {
+        let steps = patternView.stepCount
+        return [
+            RhythmOption(id: "manual", label: "Manual", mode: .manual),
+            RhythmOption(id: "euclidean", label: "Euclidean",
+                         mode: .euclidean(EuclideanGenerator(k: 3, n: steps))),
+            RhythmOption(id: "aksak", label: "Aksak",
+                         mode: .aksak(AksakGenerator(groups: [3, 2, 2], totalSteps: steps))),
+            RhythmOption(id: "phase", label: "Phase",
+                         mode: .phase(PhaseGenerator(
+                            source: patternView.steps(for: selectedTrack),
+                            offset: 0))),
+            RhythmOption(id: "poly", label: "Poly",
+                         mode: .polyrhythm(PolyrhythmGenerator(
+                            k1: 3, n1: steps, k2: 4, n2: steps))),
+            RhythmOption(id: "drunk", label: "Drunk",
+                         mode: .drunk(DrunkGenerator(density: 0.4, totalSteps: steps))),
+            RhythmOption(id: "golomb", label: "Golomb",
+                         mode: .golomb(GolombGenerator(order: 5, totalSteps: steps))),
+            RhythmOption(id: "fib", label: "Fib",
+                         mode: .fibonacci),
+            RhythmOption(id: "cell", label: "Cell",
+                         mode: .cellular(CellularGenerator(rule: 90, totalSteps: steps))),
+        ]
     }
 }

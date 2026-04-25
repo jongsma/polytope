@@ -77,7 +77,9 @@ struct FXPanel: View {
     // Delay BPM sync state
     // (dlSyncEuclid, dlDivEuclid, dlSyncBBD, dlDivBBD, dlSyncPitch, dlDivPitch now in TrackFXUIState)
 
-    private var color: Color { GroovyTheme.trackColor(track) }
+    @Environment(\.theme) private var theme
+
+    private var color: Color { theme.trackColor(track) }
 
     /// Produces a two-way SwiftUI Binding to a specific field of the
     /// current track's `TrackFXUIState`, backed by PatternView. Reads
@@ -173,28 +175,56 @@ struct FXPanel: View {
 
     @ViewBuilder
     private var panelContent: some View {
-        VStack(spacing: 12) {
-            modeToggleBar
+        HStack(alignment: .top, spacing: 12) {
+            modeAndBypassStack
+                .padding(.leading, 24)
+                .padding(.vertical, 16)
+
+            Divider()
+
             ScrollView(.horizontal, showsIndicators: true) {
                 fxScrollContent
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 16)
+                    .padding(.trailing, 32)
+            }
+            // Right-edge fade hints "more →" when content overflows the
+            // viewport. Always-applied gradient that fades to the panel
+            // background; with 32pt trailing padding inside the scroll, the
+            // fade lands on empty padding when content fits (invisible) and
+            // on actual content when it overflows (visible cue).
+            .overlay(alignment: .trailing) {
+                LinearGradient(
+                    colors: [Color.clear, theme.mantle],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 32)
+                .allowsHitTesting(false)
             }
         }
+        // Lock the row's vertical size to its natural content height.
+        // Without this, the inner ScrollView's vertical flexibility leaks
+        // up and the HStack stretches to fill whatever the editor offers,
+        // leaving empty chrome below the section knobs.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
-    private var modeToggleBar: some View {
-        HStack {
+    private var modeAndBypassStack: some View {
+        VStack(spacing: 6) {
             Button {
                 showMaster = false
             } label: {
                 Text("TRACK")
-                    .font(GroovyTheme.mono(12, weight: .bold))
-                    .foregroundStyle(!showMaster ? GroovyTheme.base : GroovyTheme.overlay1)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(!showMaster ? color : Color.clear))
+                    .font(GroovyTheme.mono(13, weight: .bold))
+                    .foregroundStyle(!showMaster ? .black : Color.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(!showMaster ? color : Color.primary.opacity(0.08))
+                    )
             }
             .buttonStyle(.plain)
 
@@ -202,15 +232,17 @@ struct FXPanel: View {
                 showMaster = true
             } label: {
                 Text("MASTER")
-                    .font(GroovyTheme.mono(12, weight: .bold))
-                    .foregroundStyle(showMaster ? GroovyTheme.base : GroovyTheme.overlay1)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(showMaster ? GroovyTheme.accent : Color.clear))
+                    .font(GroovyTheme.mono(13, weight: .bold))
+                    .foregroundStyle(showMaster ? .black : Color.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(showMaster ? theme.accent : Color.primary.opacity(0.08))
+                    )
             }
             .buttonStyle(.plain)
-
-            Spacer()
 
             Button {
                 masterBypass.toggle()
@@ -222,43 +254,51 @@ struct FXPanel: View {
                 }
             } label: {
                 Text("BYPASS")
-                    .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(masterBypass ? GroovyTheme.destructive : GroovyTheme.overlay0)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(masterBypass ? GroovyTheme.surface0 : Color.clear))
+                    .font(GroovyTheme.mono(13, weight: .bold))
+                    .foregroundStyle(masterBypass ? .black : Color.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(masterBypass ? theme.destructive : Color.primary.opacity(0.08))
+                    )
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 24)
+        .fixedSize()
     }
 
     @ViewBuilder
     private var fxScrollContent: some View {
-        HStack(spacing: 24) {
+        // .top alignment keeps every section's pill row at the same Y; the
+        // dividers expand to the tallest section's height so short/disabled
+        // sections (e.g. delay or reverb set to Off) don't collapse toward
+        // the middle of the row.
+        HStack(alignment: .top, spacing: 24) {
             filterSection
-            Divider().frame(height: 60)
+            Divider()
             crushSection
-            Divider().frame(height: 60)
+            Divider()
             stutterSection
             if !showMaster {
-                Divider().frame(height: 60)
+                Divider()
                 delaySection
             }
             if !showMaster {
-                Divider().frame(height: 60)
+                Divider()
                 reverbSection
             }
             if showMaster {
-                Divider().frame(height: 60)
+                Divider()
                 DynamicsPanel(chain: masterBusChain, onChanged: onDynamicsChanged)
-                Divider().frame(height: 60)
+                Divider()
                 tapeSection
-                Divider().frame(height: 60)
+                Divider()
                 xformSection
-                Divider().frame(height: 60)
+                Divider()
                 valveSection
-                Divider().frame(height: 60)
+                Divider()
                 busSection
             }
         }
@@ -275,10 +315,10 @@ struct FXPanel: View {
             } label: {
                 Text("FILTER")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(patternView.trackFX(track).filterOn ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(patternView.trackFX(track).filterOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).filterOn ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).filterOn ? color : theme.crust))
             }
             .buttonStyle(.plain)
 
@@ -324,19 +364,21 @@ struct FXPanel: View {
                     } label: {
                         Text(["LP", "HP", "BP"][Int(patternView.trackFX(track).filterType)])
                             .font(GroovyTheme.mono(11, weight: .semibold))
-                            .foregroundStyle(GroovyTheme.text)
+                            .foregroundStyle(Color.primary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(GroovyTheme.surface0)
+                            .background(theme.crust)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .fixedSize()
 
                     Text("TYPE")
                         .font(GroovyTheme.mono(11, weight: .semibold))
-                        .foregroundStyle(GroovyTheme.overlay1)
+                        .foregroundStyle(Color.secondary.opacity(0.6))
                 }
+                .frame(width: KnobView.slotWidth)
             }
         }
     }
@@ -352,10 +394,10 @@ struct FXPanel: View {
             } label: {
                 Text("CRUSH")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(patternView.trackFX(track).crushOn ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(patternView.trackFX(track).crushOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).crushOn ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).crushOn ? color : theme.crust))
             }
             .buttonStyle(.plain)
 
@@ -377,10 +419,10 @@ struct FXPanel: View {
             } label: {
                 Text("STUTTER")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(patternView.trackFX(track).stutterOn ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(patternView.trackFX(track).stutterOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).stutterOn ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).stutterOn ? color : theme.crust))
             }
             .buttonStyle(.plain)
 
@@ -454,18 +496,24 @@ struct FXPanel: View {
             } label: {
                 Text(["DELAY", "EUCLID", "BBD", "BAND", "PITCH", "WGUIDE"][Int(patternView.trackFX(track).delayType)])
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(Int(patternView.trackFX(track).delayType) > 0 ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(Int(patternView.trackFX(track).delayType) > 0 ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).delayType) > 0 ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).delayType) > 0 ? color : theme.crust))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
 
             if Int(patternView.trackFX(track).delayType) > 0 {
                 HStack(spacing: 12) {
                     delayKnobs
                 }
+            } else {
+                Text("OFF")
+                    .font(GroovyTheme.mono(13, weight: .semibold))
+                    .foregroundStyle(Color.secondary.opacity(0.25))
+                    .frame(width: 120, height: 80)
             }
         }
         .fixedSize()
@@ -526,11 +574,11 @@ struct FXPanel: View {
         } label: {
             Text("SYNC")
                 .font(GroovyTheme.mono(9, weight: .bold))
-                .foregroundStyle(isOn.wrappedValue ? GroovyTheme.base : GroovyTheme.overlay1)
+                .foregroundStyle(isOn.wrappedValue ? .black : Color.secondary.opacity(0.6))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 3)
-                    .fill(isOn.wrappedValue ? color : GroovyTheme.surface0))
+                    .fill(isOn.wrappedValue ? color : theme.crust))
         }
         .buttonStyle(.plain)
     }
@@ -600,17 +648,18 @@ struct FXPanel: View {
             } label: {
                 Text(["MN3005", "MN3205", "SAD1024", "PT2399"][Int(patternView.trackFX(track).dlChip)])
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
             Text("CHIP")
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
 
@@ -628,17 +677,18 @@ struct FXPanel: View {
             } label: {
                 Text("\(Int(patternView.trackFX(track).dlBands))")
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
             Text("BANDS")
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
 
@@ -656,17 +706,18 @@ struct FXPanel: View {
             } label: {
                 Text("\(Int(patternView.trackFX(track).dlShift) > 0 ? "+" : "")\(Int(patternView.trackFX(track).dlShift)) st")
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
             Text("SHIFT")
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
 
@@ -684,17 +735,18 @@ struct FXPanel: View {
             } label: {
                 Text(["Unison", "Fifth", "Metal", "Custom"][Int(patternView.trackFX(track).dlPreset)])
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
             Text("PRESET")
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
 
@@ -787,18 +839,24 @@ struct FXPanel: View {
             } label: {
                 Text(["REVERB", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][Int(patternView.trackFX(track).reverbType)])
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(Int(patternView.trackFX(track).reverbType) > 0 ? GroovyTheme.base : GroovyTheme.overlay1)
+                    .foregroundStyle(Int(patternView.trackFX(track).reverbType) > 0 ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).reverbType) > 0 ? color : GroovyTheme.surface0))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).reverbType) > 0 ? color : theme.crust))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
 
             if Int(patternView.trackFX(track).reverbType) > 0 {
                 HStack(spacing: 12) {
                     reverbKnobs
                 }
+            } else {
+                Text("OFF")
+                    .font(GroovyTheme.mono(13, weight: .semibold))
+                    .foregroundStyle(Color.secondary.opacity(0.25))
+                    .frame(width: 120, height: 80)
             }
         }
         .fixedSize()
@@ -877,17 +935,18 @@ struct FXPanel: View {
             } label: {
                 Text(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(patternView.trackFX(track).rvModes)])
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
             Text("MODES")
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
 
@@ -968,24 +1027,24 @@ struct FXPanel: View {
             } label: {
                 Text(tapeBypass ? "TAPE OFF" : "TAPE")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(tapeBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .foregroundStyle(tapeBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 4)
-                        .fill(tapeBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+                        .fill(tapeBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: GroovyTheme.accent)
+                KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: theme.accent)
                 tapeSpeedMenu
-                KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: GroovyTheme.accent, curve: 2.0)
-                KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: GroovyTheme.accent, curve: 2.0)
-                KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: GroovyTheme.accent)
-                KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: GroovyTheme.accent)
-                KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: GroovyTheme.accent)
-                KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: GroovyTheme.accent)
-                KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: theme.accent, curve: 2.0)
+                KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: theme.accent, curve: 2.0)
+                KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: theme.accent)
+                KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: theme.accent)
+                KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: theme.accent)
+                KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: theme.accent)
+                KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: theme.accent)
             }
         }
         .fixedSize()
@@ -1010,18 +1069,19 @@ struct FXPanel: View {
             } label: {
                 Text(labels[idx])
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
 
             Text("SPEED")
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }
     }
@@ -1035,23 +1095,23 @@ struct FXPanel: View {
             } label: {
                 Text(xformBypass ? "SAT OFF" : "SAT")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(xformBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .foregroundStyle(xformBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 4)
-                        .fill(xformBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+                        .fill(xformBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: GroovyTheme.accent)
+                KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: theme.accent)
                 xformCoreMenu
-                KnobView(label: "AMOUNT", value: $xformSat, range: 0...1, color: GroovyTheme.accent)
-                KnobView(label: "HP", value: $xformHP, range: 10...120, color: GroovyTheme.accent)
-                KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: GroovyTheme.accent)
-                KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: GroovyTheme.accent)
-                KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: GroovyTheme.accent)
-                KnobView(label: "MIX", value: $xformMix, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "AMOUNT", value: $xformSat, range: 0...1, color: theme.accent)
+                KnobView(label: "HP", value: $xformHP, range: 10...120, color: theme.accent)
+                KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: theme.accent)
+                KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: theme.accent)
+                KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: theme.accent)
+                KnobView(label: "MIX", value: $xformMix, range: 0...1, color: theme.accent)
             }
         }
         .fixedSize()
@@ -1076,18 +1136,19 @@ struct FXPanel: View {
             } label: {
                 Text(labels[idx])
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .fixedSize()
 
             Text("CORE")
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }
     }
@@ -1101,23 +1162,23 @@ struct FXPanel: View {
             } label: {
                 Text(valveBypass ? "VALVE OFF" : "VALVE")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(valveBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .foregroundStyle(valveBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 4)
-                        .fill(valveBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+                        .fill(valveBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "DRIVE", value: $valveDrive, range: 0.5...6, color: GroovyTheme.accent)
-                KnobView(label: "BIAS", value: $valveBias, range: 0.3...0.8, color: GroovyTheme.accent)
-                KnobView(label: "SAG", value: $valveSagAmt, range: 0...1, color: GroovyTheme.accent)
-                KnobView(label: "SAG ATK", value: $valveSagAtk, range: 1...50, color: GroovyTheme.accent)
-                KnobView(label: "SAG REL", value: $valveSagRel, range: 50...1000, color: GroovyTheme.accent)
-                KnobView(label: "EVEN", value: $valveEven, range: 0...1, color: GroovyTheme.accent)
-                KnobView(label: "OUT", value: $valveOutGain, range: 0.1...2, color: GroovyTheme.accent)
-                KnobView(label: "MIX", value: $valveMix, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "DRIVE", value: $valveDrive, range: 0.5...6, color: theme.accent)
+                KnobView(label: "BIAS", value: $valveBias, range: 0.3...0.8, color: theme.accent)
+                KnobView(label: "SAG", value: $valveSagAmt, range: 0...1, color: theme.accent)
+                KnobView(label: "SAG ATK", value: $valveSagAtk, range: 1...50, color: theme.accent)
+                KnobView(label: "SAG REL", value: $valveSagRel, range: 50...1000, color: theme.accent)
+                KnobView(label: "EVEN", value: $valveEven, range: 0...1, color: theme.accent)
+                KnobView(label: "OUT", value: $valveOutGain, range: 0.1...2, color: theme.accent)
+                KnobView(label: "MIX", value: $valveMix, range: 0...1, color: theme.accent)
             }
         }
         .fixedSize()
@@ -1132,23 +1193,23 @@ struct FXPanel: View {
             } label: {
                 Text(busBypass ? "BUS OFF" : "BUS")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(busBypass ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .foregroundStyle(busBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 4)
-                        .fill(busBypass ? GroovyTheme.surface0 : GroovyTheme.accent))
+                        .fill(busBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
 
             HStack(spacing: 12) {
-                KnobView(label: "SLEW", value: $busSlew, range: 0.85...1, color: GroovyTheme.accent)
-                KnobView(label: "CH", value: $busChannels, range: 8...64, color: GroovyTheme.accent)
-                KnobView(label: "DRIVE", value: $busDrive, range: 1...1.3, color: GroovyTheme.accent)
-                KnobView(label: "ASYM", value: $busAsym, range: 0...0.3, color: GroovyTheme.accent)
-                KnobView(label: "DENS", value: $busDensity, range: 0...0.02, color: GroovyTheme.accent)
-                KnobView(label: "AIR FQ", value: $busAirFreq, range: 8000...20000, color: GroovyTheme.accent)
-                KnobView(label: "AIR DB", value: $busAirGain, range: -3...6, color: GroovyTheme.accent)
-                KnobView(label: "MIX", value: $busMix, range: 0...1, color: GroovyTheme.accent)
+                KnobView(label: "SLEW", value: $busSlew, range: 0.85...1, color: theme.accent)
+                KnobView(label: "CH", value: $busChannels, range: 8...64, color: theme.accent)
+                KnobView(label: "DRIVE", value: $busDrive, range: 1...1.3, color: theme.accent)
+                KnobView(label: "ASYM", value: $busAsym, range: 0...0.3, color: theme.accent)
+                KnobView(label: "DENS", value: $busDensity, range: 0...0.02, color: theme.accent)
+                KnobView(label: "AIR FQ", value: $busAirFreq, range: 8000...20000, color: theme.accent)
+                KnobView(label: "AIR DB", value: $busAirGain, range: -3...6, color: theme.accent)
+                KnobView(label: "MIX", value: $busMix, range: 0...1, color: theme.accent)
             }
         }
         .fixedSize()

@@ -55,6 +55,9 @@ Read from `@Environment(\.theme) var theme` and use the matching property. The `
 - `theme.accent` -- primary app tint
 - `theme.destructive` -- delete / stop / negative actions (currently used for the playing state of the transport play button; acceptable carry-over, revisit when a future `alert` / `recording` token is added)
 - `theme.kick` / `.snare` / `.hihat` / `.openhat` / `.clap` / `.bass` -- per-track lane colours
+- `theme.background` -- outermost window / primary panel backdrop.
+- `theme.mantle` -- secondary panel fills, nested cards, tab bar backgrounds. One "shade" deeper than `theme.background`.
+- `theme.crust` -- deepest chrome. Pressed-state button fills, inset text fields, the darkest surface visible. Two shades deeper than `theme.background`.
 - `theme.trackColor(trackId)` -- convenience lookup by the string id used in `Const.tracks`
 
 #### Foreground contrast on themed fills
@@ -116,7 +119,7 @@ The theme only overrides accent and track colours; chrome (backgrounds, text, ma
 
 ### Legacy `GroovyTheme`
 
-`Sources/GroovyBox/Theme/GroovyTheme.swift` is legacy. It stays in place while v0.7 sub-projects migrate panel by panel. New code and redesigned panels use `@Environment(\.theme)` exclusively. The last view migration deletes `GroovyTheme.swift` entirely.
+`Sources/GroovyBox/Theme/GroovyTheme.swift` is legacy. After the editor panel migration (2026-04-24), only `ExportView` still references it. The `Color(hex:)` extension lives in this file and is also reused by `Theme.swift`; both move together when the file is deleted. The follow-up PR migrates `ExportView` and deletes `GroovyTheme.swift`.
 
 The `GroovyTheme.mono(size:weight:)` font helper is NOT legacy -- typography is a separate v0.7 sub-project and still uses this helper. Only the colour constants are legacy.
 
@@ -143,6 +146,93 @@ The decision we need to make per parameter: knob vs slider vs stepper vs menu vs
 
 The custom `KnobView` stays available for controls where circular drag is genuinely better, but it should become the exception, not the rule.
 
+### Pill buttons
+
+The app has two distinct pill recipes. Pick the one that matches your control's role -- don't invent a third size.
+
+**Selector pill** -- the default for any picker / selector / toggle button at the editor or transport level. Track chips, editor tab buttons (PITCH, algorithm name, SOUND, FX), and any future top-level navigation pill all use this recipe. New buttons should default to this style.
+
+```swift
+Text(label)
+    .font(GroovyTheme.mono(13, weight: .bold))
+    .foregroundStyle(isActive ? .black : Color.secondary)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
+    .background(
+        RoundedRectangle(cornerRadius: 8)
+            .fill(isActive ? activeColor : Color.primary.opacity(0.08))
+    )
+```
+
+`activeColor` is a themed fill -- usually `theme.trackColor(track)` (per-track buttons), `theme.bass` / `theme.accent` (mode-specific), or another semantic theme token. `.foregroundStyle(.black)` pairs with a pastel themed fill (see "Foreground contrast on themed fills" in the colour tokens section); for inactive state, the muted `Color.primary.opacity(0.08)` pill is always visible -- never `Color.clear`. Group selector pills in `HStack(spacing: 6)`.
+
+Reference call sites: `EditorPanel.swift` track chips and right-side tabs.
+
+**Section title pill** -- denser, used only inside the Section row pattern as a section header / on-off toggle. Smaller font, tighter padding, shallower corner radius:
+
+```swift
+Text(label)
+    .font(GroovyTheme.mono(11, weight: .bold))
+    .foregroundStyle(isOn ? .black : Color.secondary.opacity(0.6))
+    .padding(.horizontal, 12)
+    .padding(.vertical, 4)
+    .background(
+        RoundedRectangle(cornerRadius: 4)
+            .fill(isOn ? color : theme.crust)
+    )
+```
+
+Reference call sites: `FXPanel.swift` per-section toggles (FILTER, CRUSH, STUTTER, etc.).
+
+Don't mix the two: section row headers stay on the smaller recipe, navigation / picker buttons stay on the selector pill.
+
+### Pulldown menu
+
+Use this when the control needs to show a current value and a list of options. The recipe stays consistent with the Selector pill -- same height, same corner radius, same muted neutral background -- so a row of pulldowns and a row of selector pills can sit next to each other without visual drift.
+
+```swift
+Menu {
+    ForEach(options) { opt in
+        Button {
+            select(opt)
+        } label: {
+            Label {
+                Text(opt.label)
+            } icon: {
+                if opt.id == currentId {
+                    Image(systemName: "checkmark")
+                }
+            }
+        }
+    }
+} label: {
+    HStack(spacing: 8) {
+        Text("PREFIX")
+            .font(GroovyTheme.mono(11, weight: .semibold))
+            .foregroundStyle(Color.secondary)
+        Text(currentValue.uppercased())
+            .font(GroovyTheme.mono(13, weight: .bold))
+            .foregroundStyle(Color.primary)
+        Image(systemName: "chevron.down")
+            .font(.system(size: 10))
+            .foregroundStyle(Color.secondary.opacity(0.6))
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
+    .background(
+        RoundedRectangle(cornerRadius: 8)
+            .fill(Color.primary.opacity(0.08))
+    )
+}
+.menuStyle(.button)
+.buttonStyle(.plain)
+.fixedSize()
+```
+
+The prefix is a small leading label that names the control (RHYTHM, ENGINE, GRV, etc.); the value is the current selection in bold. Always pair `.menuStyle(.button)` with `.buttonStyle(.plain)` -- the default `.borderlessButton` strips the custom background.
+
+Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor header twin pulldowns.
+
 ---
 
 ## Spacing grid
@@ -155,18 +245,103 @@ Direction: adopt a 4 pt grid with named tokens (`Spacing.xs`, `.sm`, `.md`, `.lg
 
 ## Section and panel layouts
 
-*To be captured during v0.7 redesign.*
+### Section row (reference pattern)
 
-Wireframes and layout rules for:
+A *section row* lays out several peer sections horizontally: per-track FX effects, sound-editor engine panes, dynamics sub-stages, etc. The FX panel row is the reference implementation (`FXPanel.fxScrollContent`).
+
+Every section in a row has the same three-part shape: a **title pill** at the top, an optional **content block** below it (knobs, controls), and uniform spacing so every pill lands on the same horizontal line regardless of whether its content is present.
+
+**Outer row:**
+
+```swift
+HStack(alignment: .top, spacing: 24) {
+    sectionA
+    Divider()
+    sectionB
+    Divider()
+    sectionC
+}
+```
+
+- `alignment: .top` is required -- without it variable-height sections (e.g. a disabled pulldown with no content) land their centres at the middle of the row instead of their pills at the top.
+- `Divider()` carries no `.frame(height:)` -- it spans the full row height as a clean column separator.
+- `spacing: 24` between sections.
+
+**Each section:**
+
+```swift
+VStack(spacing: 8) {
+    titlePill
+    content          // knobs, controls, or OFF placeholder
+}
+.fixedSize()
+```
+
+- `spacing: 8` between the pill and the content.
+- `.fixedSize()` on the outer VStack so the section hugs its content horizontally.
+
+**Title pill:**
+
+Use a `Button` for on/off toggles, a `Menu` for type selection. Both styled identically:
+
+```swift
+Text(label)
+    .font(GroovyTheme.mono(11, weight: .bold))
+    .foregroundStyle(isActive ? .black : Color.secondary.opacity(0.6))
+    .padding(.horizontal, 12)
+    .padding(.vertical, 4)
+    .background(
+        RoundedRectangle(cornerRadius: 4)
+            .fill(isActive ? color : theme.crust)
+    )
+```
+
+For menus add `.menuStyle(.button).buttonStyle(.plain)` -- **do not** use `.menuStyle(.borderlessButton)`, which strips the custom background and leaves only invisible label text on dark chrome. See `FXPanel:335` and similar call sites.
+
+**Content block:**
+
+Knobs / controls sit inside an `HStack(spacing: 12)`. Use `KnobView` for continuous parameters (until the typography / control redesign lands -- see the "Control patterns" section TODO).
+
+Every slot in a knob row is **`KnobView.slotWidth` wide** (`64pt`). `KnobView` applies this frame internally, so knob-only rows are uniform automatically. Any other control that sits in a knob row -- a discrete-param menu, a type chip, a small custom selector -- must constrain its own outer container:
+
+```swift
+VStack(spacing: 6) {
+    Menu { ... } label: { typeChipLabel }
+        .menuStyle(.button).buttonStyle(.plain).fixedSize()
+    Text("TYPE")
+        .font(GroovyTheme.mono(11, weight: .semibold))
+        .foregroundStyle(Color.secondary.opacity(0.6))
+}
+.frame(width: KnobView.slotWidth)
+```
+
+Without this the chip's natural width bleeds into the HStack's rhythm and adjacent knobs end up at uneven visual distances. See `FXPanel` filter section and `SoundEditor.discreteParamMenu` for the reference call sites.
+
+**Disabled state:**
+
+When a section is off and has no knobs to show, emit a centred placeholder instead of leaving a gap:
+
+```swift
+Text("OFF")
+    .font(GroovyTheme.mono(13, weight: .semibold))
+    .foregroundStyle(Color.secondary.opacity(0.25))
+    .frame(width: 120, height: 80)
+```
+
+This keeps the section's footprint roughly consistent with its enabled neighbours so the row doesn't visually collapse asymmetrically.
+
+### Other panel layouts
+
+*Still to be captured during v0.7 redesign:*
 
 - Transport bar (toolbar vs in-window).
 - Sequencer grid (fixed pitch, track list on the left).
 - Editor panel (inspector vs sheet vs inline).
 - Mixer panel (global, moves out of editor into the transport area).
-- FX panel (collapsible effect groups).
+- FX panel (collapsible effect groups — extends the section-row pattern).
 - Preferences window (standard sections).
 
-The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example of the v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
+The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example for the broader v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
 
 ---
 
@@ -263,6 +438,23 @@ struct PlayButton: View {
 ```
 
 Chrome neutrals are semantic -- they follow OS light/dark, not the theme.
+
+### Nested panel chrome
+
+**Wrong:**
+
+```swift
+.background(GroovyTheme.surface0)   // or Color.secondary.opacity(0.06)
+```
+
+**Right:**
+
+```swift
+.background(theme.crust)            // for clearly-pronounced nested cards
+.background(Color.secondary.opacity(0.06))  // for subtle row strips only
+```
+
+Use `theme.crust` when the nested chrome should read as a distinct deeper surface (Catppuccin's signature layered look). Reserve `Color.secondary.opacity(0.06)` for truly subtle accents like beat-group row strips.
 
 ### Foreground contrast on a themed fill
 

@@ -19,10 +19,14 @@ struct FXState {
     var crushCounter: Int = 0
 
     // Stutter
+    // Buffers are pre-allocated at fixed capacity so the audio thread can
+    // never trigger an Array realloc. The UI thread signals "re-capture"
+    // by clearing stutterCaptureCount rather than re-assigning the array.
     var stutterOn: Bool = false
     var stutterLen: Int = 4
-    var stutterBufferL: [Float] = []
-    var stutterBufferR: [Float] = []
+    var stutterBufferL: [Float] = Array(repeating: 0, count: Const.maxStutterSamples)
+    var stutterBufferR: [Float] = Array(repeating: 0, count: Const.maxStutterSamples)
+    var stutterCaptureCount: Int = 0
     var stutterPos: Int = 0
     var stutterCaptured: Bool = false
 
@@ -86,22 +90,51 @@ enum FXProcessor {
     static func applyStutter(left: inout [Float], right: inout [Float], count: Int,
                               state: inout FXState, stepSamples: Int) {
         guard state.stutterOn else { return }
-        let stutterSamples = stepSamples * state.stutterLen
+        let stutterSamples = min(stepSamples * state.stutterLen, state.stutterBufferL.count)
+        guard stutterSamples > 0 else { return }
+        // Short linear crossfade at both loop boundaries: kills the step
+        // discontinuity that clicks hard on sustained/sine-heavy material.
+        // Clamped to half the loop so the two fades never overlap.
+        let xfade = min(64, stutterSamples / 2)
         for i in 0..<count {
+            // End of loop: drop back into capture so the next cycle mirrors
+            // the most recent live audio. Lets engine / sound-param changes
+            // propagate within ~2 loop lengths instead of latching forever.
+            if state.stutterCaptured && state.stutterPos >= stutterSamples {
+                state.stutterCaptured = false
+                state.stutterCaptureCount = 0
+                state.stutterPos = 0
+            }
             if !state.stutterCaptured {
-                if state.stutterBufferL.count < stutterSamples {
-                    state.stutterBufferL.append(left[i])
-                    state.stutterBufferR.append(right[i])
+                if state.stutterCaptureCount < stutterSamples {
+                    state.stutterBufferL[state.stutterCaptureCount] = left[i]
+                    state.stutterBufferR[state.stutterCaptureCount] = right[i]
+                    state.stutterCaptureCount += 1
                     continue
                 } else {
                     state.stutterCaptured = true
                     state.stutterPos = 0
                 }
             }
-            guard !state.stutterBufferL.isEmpty else { continue }
-            let idx = state.stutterPos % state.stutterBufferL.count
-            left[i] = state.stutterBufferL[idx]
-            right[i] = state.stutterBufferR[idx]
+            let liveL = left[i]
+            let liveR = right[i]
+            let bufL = state.stutterBufferL[state.stutterPos]
+            let bufR = state.stutterBufferR[state.stutterPos]
+            if xfade > 0 && state.stutterPos < xfade {
+                // Loop start: fade live -> buffer.
+                let t = Float(state.stutterPos) / Float(xfade)
+                left[i] = (1 - t) * liveL + t * bufL
+                right[i] = (1 - t) * liveR + t * bufR
+            } else if xfade > 0 && stutterSamples - state.stutterPos <= xfade {
+                // Loop end: fade buffer -> live so the next capture block
+                // lines up with no step.
+                let t = Float(stutterSamples - state.stutterPos) / Float(xfade)
+                left[i] = t * bufL + (1 - t) * liveL
+                right[i] = t * bufR + (1 - t) * liveR
+            } else {
+                left[i] = bufL
+                right[i] = bufR
+            }
             state.stutterPos += 1
         }
     }

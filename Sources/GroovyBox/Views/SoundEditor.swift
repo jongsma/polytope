@@ -6,11 +6,14 @@ struct SoundEditor: View {
     var onParamsChanged: ((String, [String: Double]) -> Void)?
     var onEngineChanged: ((String, any SynthEngine) -> Void)?
 
+    @Environment(\.theme) private var theme
+
     @State private var editingName = false
+    @State private var renameHovering = false
     @State private var nameText = ""
     @FocusState private var nameFieldFocused: Bool
 
-    private var trackColor: Color { GroovyTheme.trackColor(track) }
+    private var trackColor: Color { theme.trackColor(track) }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -51,61 +54,32 @@ struct SoundEditor: View {
                             nameFieldFocused = true
                         }
                 } else {
-                    // Rename hit target + hover affordance parked pending
-                    // editor panel theme migration (see TODO.md). Reverted to
-                    // the pre-migration minimal form so we don't ship a
-                    // Color.primary.opacity(0.08) pill that's invisible on
-                    // the legacy dark Mocha chrome in light OS mode.
                     Button {
                         nameText = patternView.displayName(for: track)
                         editingName = true
+                        renameHovering = false
                     } label: {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 6) {
                             Text(patternView.displayName(for: track))
                                 .font(GroovyTheme.mono(14, weight: .bold))
                                 .foregroundStyle(trackColor)
                             Image(systemName: "pencil")
-                                .font(.system(size: 10))
-                                .foregroundStyle(GroovyTheme.overlay0)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(renameHovering ? Color.primary.opacity(0.08) : Color.clear)
+                                .animation(.easeInOut(duration: 0.12), value: renameHovering)
+                        )
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Rename track")
+                    .onHover { renameHovering = $0 }
                 }
-
-                // Engine picker
-                Menu {
-                    ForEach(Array(SynthEngines.all.enumerated()), id: \.offset) { _, engine in
-                        Button {
-                            onEngineChanged?(track, engine)
-                        } label: {
-                            Label {
-                                HStack {
-                                    Text(engine.name)
-                                    Text("-- \(engine.subtitle)")
-                                        .foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                Image(systemName: engine.isTonal ? "pianokeys" : "drum")
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(patternView.engineName(for: track))
-                            .font(GroovyTheme.mono(12, weight: .semibold))
-                            .foregroundStyle(GroovyTheme.text)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10))
-                            .foregroundStyle(GroovyTheme.overlay1)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .menuStyle(.borderlessButton)
-                .accessibilityLabel("Select synth engine")
 
                 Spacer()
             }
@@ -154,7 +128,7 @@ struct SoundEditor: View {
                     } else {
                         Text("No parameters")
                             .font(GroovyTheme.mono(14))
-                            .foregroundStyle(GroovyTheme.overlay1)
+                            .foregroundStyle(Color.secondary.opacity(0.6))
                             .frame(maxWidth: .infinity)
                             .padding()
                     }
@@ -254,20 +228,25 @@ struct SoundEditor: View {
             } label: {
                 Text(selectedLabel)
                     .font(GroovyTheme.mono(11, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.text)
+                    .foregroundStyle(Color.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .truncationMode(.tail)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(GroovyTheme.surface0)
+                    .frame(maxWidth: .infinity)
+                    .background(theme.crust)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            .menuStyle(.button)
+            .buttonStyle(.plain)
 
             Text(displayLabel(key))
                 .font(GroovyTheme.mono(11, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay1)
+                .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }
+        .frame(width: KnobView.slotWidth)
     }
 
     private func curveForParam(_ key: String) -> Double {

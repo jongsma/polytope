@@ -18,6 +18,8 @@ struct DynamicsPanel: View {
     private let ledCount = 12
     private let maxGR: Float = 24
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
         VStack(spacing: 8) {
             Button {
@@ -26,48 +28,48 @@ struct DynamicsPanel: View {
             } label: {
                 Text("DYNAMICS")
                     .font(GroovyTheme.mono(11, weight: .bold))
-                    .foregroundStyle(bypassed ? GroovyTheme.overlay1 : GroovyTheme.base)
+                    .foregroundStyle(bypassed ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 4).fill(
-                        bypassed ? GroovyTheme.surface0 : GroovyTheme.accent))
+                        bypassed ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
 
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
                 Text("COMP")
                     .font(GroovyTheme.mono(9, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.overlay0)
+                    .foregroundStyle(Color.secondary.opacity(0.6))
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
                     .frame(width: 14)
 
                 KnobView(label: "THRESH", value: $threshold,
-                         range: -40...0, color: GroovyTheme.accent)
+                         range: -40...0, color: theme.accent)
                 KnobView(label: "RATIO", value: $ratio,
-                         range: 1...20, color: GroovyTheme.accent)
+                         range: 1...20, color: theme.accent)
                 KnobView(label: "ATTACK", value: $attack,
-                         range: 0.1...30, color: GroovyTheme.accent)
+                         range: 0.1...30, color: theme.accent)
                 KnobView(label: "RELEASE", value: $release,
-                         range: 0...1200, color: GroovyTheme.accent)
+                         range: 0...1200, color: theme.accent)
                 KnobView(label: "MAKEUP", value: $makeup,
-                         range: 0...20, color: GroovyTheme.accent)
+                         range: 0...20, color: theme.accent)
                 KnobView(label: "MIX", value: $mix,
-                         range: 0...1, color: GroovyTheme.accent)
+                         range: 0...1, color: theme.accent)
 
                 grMeter
 
-                Divider().frame(height: 60)
+                Divider()
 
                 Text("LIM")
                     .font(GroovyTheme.mono(9, weight: .semibold))
-                    .foregroundStyle(GroovyTheme.overlay0)
+                    .foregroundStyle(Color.secondary.opacity(0.6))
                     .rotationEffect(.degrees(-90))
                     .fixedSize()
                     .frame(width: 14)
 
                 KnobView(label: "CEILING", value: $ceiling,
-                         range: -3...0, color: GroovyTheme.accent)
+                         range: -3...0, color: theme.accent)
             }
         }
         .fixedSize()
@@ -85,25 +87,27 @@ struct DynamicsPanel: View {
 
     // GR meter: LEDs light from top down like an SSL GR needle.
     private var grMeter: some View {
-        VStack(spacing: 2) {
-            Text("GR")
-                .font(GroovyTheme.mono(8, weight: .semibold))
-                .foregroundStyle(GroovyTheme.overlay0)
-            ForEach(0..<ledCount, id: \.self) { i in
-                let ledDb = maxGR * Float(i + 1) / Float(ledCount)
-                let lit = grDb >= ledDb
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(lit ? ledColor(ledDb) : GroovyTheme.surface0)
-                    .frame(width: 14, height: 3)
+        VStack(spacing: 6) {
+            VStack(spacing: 2) {
+                ForEach(0..<ledCount, id: \.self) { i in
+                    let ledDb = maxGR * Float(i + 1) / Float(ledCount)
+                    let lit = grDb >= ledDb
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(lit ? ledColor(ledDb) : theme.crust)
+                        .frame(width: 14, height: 3)
+                }
             }
+            Text("GR")
+                .font(GroovyTheme.mono(11, weight: .semibold))
+                .foregroundStyle(Color.secondary.opacity(0.6))
         }
         .frame(width: 20)
     }
 
     private func ledColor(_ db: Float) -> Color {
-        if db > 18 { return GroovyTheme.destructive }
+        if db > 18 { return theme.destructive }
         if db > 10 { return .orange }
-        return GroovyTheme.accent
+        return theme.accent
     }
 
     private func pushParams() {

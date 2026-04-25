@@ -9,9 +9,11 @@ struct EuclideanControls: View {
     @State private var n: Double = 8
     @State private var rotate: Double = 0
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
         VStack(spacing: 16) {
-            HStack(spacing: 24) {
+            HStack(spacing: 12) {
                 KnobView(label: "BEATS (K)", value: $k, range: 0...Double(patternView.stepCount), color: color)
                 KnobView(label: "STEPS (N)", value: $n, range: 1...Double(Const.maxSteps), color: color)
                 KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
@@ -26,10 +28,10 @@ struct EuclideanControls: View {
                     } label: {
                         Text(name)
                             .font(GroovyTheme.mono(10, weight: .semibold))
-                            .foregroundStyle(GroovyTheme.overlay1)
+                            .foregroundStyle(Color.secondary.opacity(0.6))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(GroovyTheme.surface0))
+                            .background(RoundedRectangle(cornerRadius: 4).fill(theme.crust))
                     }
                     .buttonStyle(.plain)
                 }

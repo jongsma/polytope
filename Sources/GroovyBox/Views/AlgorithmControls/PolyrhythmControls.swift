@@ -13,14 +13,16 @@ struct PolyrhythmControls: View {
     @State private var timbreDrift: Double = 0.15
     @State private var rotate: Double = 0
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
         VStack(spacing: 16) {
-            HStack(spacing: 32) {
+            HStack(spacing: 24) {
                 VStack(spacing: 4) {
                     Text("STEM A")
                         .font(GroovyTheme.mono(11, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
-                    HStack(spacing: 16) {
+                        .foregroundStyle(Color.secondary.opacity(0.6))
+                    HStack(spacing: 12) {
                         KnobView(label: "K1", value: $k1, range: 0...Double(patternView.stepCount), color: color)
                         KnobView(label: "N1", value: $n1, range: 1...Double(Const.maxSteps), color: color)
                     }
@@ -29,15 +31,15 @@ struct PolyrhythmControls: View {
                 VStack(spacing: 4) {
                     Text("STEM B")
                         .font(GroovyTheme.mono(11, weight: .bold))
-                        .foregroundStyle(GroovyTheme.overlay1)
-                    HStack(spacing: 16) {
+                        .foregroundStyle(Color.secondary.opacity(0.6))
+                    HStack(spacing: 12) {
                         KnobView(label: "K2", value: $k2, range: 0...Double(patternView.stepCount), color: color)
                         KnobView(label: "N2", value: $n2, range: 1...Double(Const.maxSteps), color: color)
                     }
                 }
             }
 
-            HStack(spacing: 24) {
+            HStack(spacing: 12) {
                 KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
                 KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
                 KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)

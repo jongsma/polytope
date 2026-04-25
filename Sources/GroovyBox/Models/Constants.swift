@@ -34,6 +34,12 @@ enum Const {
     ]
 
     // MARK: - DSP Constants
+    /// Pre-allocated stutter buffer capacity, in samples per channel.
+    /// Caps the maximum stutter-loop duration: `stutterLen * stepSamples`
+    /// is clamped to this. 176400 == 4 s at 44.1 kHz, which covers the
+    /// full 16-step divide at 60 BPM and a ~half loop at 30 BPM.
+    static let maxStutterSamples: Int = 176400
+
     static let softClipCeiling: Float = 0.98
     static let butterworthQ: Float = 0.707
     static let nyquistSafety: Float = 0.49
