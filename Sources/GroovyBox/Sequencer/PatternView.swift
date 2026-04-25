@@ -384,6 +384,14 @@ final class PatternView: @unchecked Sendable {
         return pending.tracks[idx].engine.name
     }
 
+    /// True when the selected track's current synth engine is tonal (i.e.
+    /// reads `params["note_hz"]` and benefits from per-step pitch control).
+    /// Used to gate the PITCH tab visibility in the editor.
+    func isTonalEngine(for track: String) -> Bool {
+        guard let idx = pending.trackIndex(for: track) else { return false }
+        return pending.tracks[idx].engine.isTonal
+    }
+
     func discreteParams(for track: String) -> [String: [String]] {
         guard let idx = pending.trackIndex(for: track) else { return [:] }
         return pending.tracks[idx].engine.discreteParams

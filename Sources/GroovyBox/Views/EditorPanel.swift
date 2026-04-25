@@ -92,7 +92,11 @@ struct EditorPanel: View {
                 Spacer()
 
                 HStack(spacing: 6) {
-                    if selectedTrack == "bass" {
+                    // PITCH tab is bass-only for now (bassNotes is the only
+                    // per-step note array in the data model). Hidden when
+                    // the bass engine is percussion -- nothing for the
+                    // pitch editor to drive there.
+                    if selectedTrack == "bass" && patternView.isTonalEngine(for: selectedTrack) {
                         Button {
                             showPitch.toggle()
                             showAlgorithm = false
@@ -180,7 +184,8 @@ struct EditorPanel: View {
             }
 
             // Tab content
-            if showPitch && selectedTrack == "bass" {
+            if showPitch && selectedTrack == "bass"
+                && patternView.isTonalEngine(for: selectedTrack) {
                 BassPitchEditor(patternView: patternView)
                     .frame(height: 300)
             } else if showAlgorithm {

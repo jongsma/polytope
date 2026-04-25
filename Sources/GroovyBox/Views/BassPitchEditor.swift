@@ -86,6 +86,14 @@ struct BassPitchEditor: View {
                             noteNames: noteNames,
                             onNoteChanged: { newNote in
                                 patternView.setBassNote(step: step, note: newNote)
+                            },
+                            onActivate: {
+                                if !isActive {
+                                    patternView.setStep(track: "bass", step: step, active: true)
+                                }
+                            },
+                            onDeactivate: {
+                                patternView.setStep(track: "bass", step: step, active: false)
                             }
                         )
                     }
@@ -115,6 +123,8 @@ struct PitchSlider: View {
     let octave: Int
     let noteNames: [String]
     let onNoteChanged: (String) -> Void
+    let onActivate: () -> Void
+    let onDeactivate: () -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -144,8 +154,12 @@ struct PitchSlider: View {
                         )
                 }
             }
+            // Click / drag anywhere on the slider sets the note AND
+            // activates the step. Avoids the two-action chore of toggling
+            // the step in the main grid first, then nudging the pitch.
+            // Double-click disables the step.
+            .contentShape(Rectangle())
             .gesture(
-                isActive ?
                 DragGesture(minimumDistance: 0)
                     .onChanged { drag in
                         let y = drag.location.y
@@ -153,9 +167,12 @@ struct PitchSlider: View {
                         let clamped = max(0, min(noteCount - 1, index))
                         let newNote = "\(noteNames[clamped])\(octave)"
                         onNoteChanged(newNote)
+                        onActivate()
                     }
-                : nil
             )
+            .onTapGesture(count: 2) {
+                onDeactivate()
+            }
         }
     }
 
