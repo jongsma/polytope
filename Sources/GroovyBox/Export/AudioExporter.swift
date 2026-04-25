@@ -70,10 +70,10 @@ enum AudioExporter {
 
                     // Get sample
                     let sampleRef: SampleRef?
-                    if track.name == "bass" {
-                        let noteIdx = step % pattern.bassNotes.count
-                        let note = pattern.bassNotes[noteIdx]
-                        sampleRef = sampleCache.bassHitSample(for: note)
+                    if track.engine.isTonal {
+                        let noteIdx = step % track.notes.count
+                        let note = track.notes[noteIdx]
+                        sampleRef = sampleCache.tonalHitSample(for: track.name, note: note)
                     } else {
                         sampleRef = sampleCache.hitSample(for: track.name)
                     }
@@ -169,10 +169,10 @@ enum AudioExporter {
                     if !track.steps[stepIdx] { continue }
 
                     let sampleRef: SampleRef?
-                    if track.name == "bass" {
-                        let noteIdx = step % pattern.bassNotes.count
-                        let note = pattern.bassNotes[noteIdx]
-                        sampleRef = sampleCache.bassHitSample(for: note)
+                    if track.engine.isTonal {
+                        let noteIdx = step % track.notes.count
+                        let note = track.notes[noteIdx]
+                        sampleRef = sampleCache.tonalHitSample(for: track.name, note: note)
                     } else {
                         sampleRef = sampleCache.hitSample(for: track.name)
                     }

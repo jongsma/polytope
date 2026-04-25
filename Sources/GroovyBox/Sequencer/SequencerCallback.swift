@@ -190,9 +190,9 @@ func sequencerRender(
                 if !track.steps[position.step] { continue }
 
                 let sample: SampleRef
-                if trackIdx == pattern.bassTrackIndex {
-                    let note = pattern.bassNotes[position.step]
-                    guard let s = sampleCache.bassHitSample(for: note) else { continue }
+                if track.engine.isTonal {
+                    let note = track.notes[position.step]
+                    guard let s = sampleCache.tonalHitSample(for: track.name, note: note) else { continue }
                     sample = s
                 } else {
                     guard let s = sampleCache.hitSample(for: track.name) else { continue }

@@ -36,9 +36,9 @@ struct SequencerPatternTests {
         for track in pattern.tracks {
             #expect(track.steps.count == 32)
             #expect(track.velocities.count == 32)
+            #expect(track.notes.count == 32)
         }
         #expect(pattern.grooveOffsets.count == 32)
-        #expect(pattern.bassNotes.count == 32)
     }
 
     @Test("Voice pool starts with all voices inactive")

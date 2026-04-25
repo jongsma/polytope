@@ -52,16 +52,16 @@ enum MIDIExporter {
 
                 // Determine MIDI note
                 let noteHz: Double?
-                if track.name == "bass" {
-                    let noteIdx = step % pattern.bassNotes.count
-                    noteHz = Const.bassNotes[pattern.bassNotes[noteIdx]]
+                if track.engine.isTonal {
+                    let noteIdx = step % track.notes.count
+                    noteHz = Const.bassNotes[track.notes[noteIdx]]
                 } else {
                     noteHz = nil
                 }
                 let note = midiNote(for: track.name, noteHz: noteHz)
 
                 // Channel: 10 (0x09) for percussion, 1 (0x00) for tonal
-                let channel: UInt8 = (track.name != "bass") ? 0x09 : 0x00
+                let channel: UInt8 = track.engine.isTonal ? 0x00 : 0x09
 
                 // Note on
                 events.append(MIDIEvent(tick: tick, status: 0x90 | channel, data1: note, data2: velocity))

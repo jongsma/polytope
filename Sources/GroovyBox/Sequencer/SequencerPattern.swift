@@ -16,6 +16,11 @@ struct TrackState {
     var stemB: [Bool]?
     var patternOffset: Int
     var displayName: String?
+    /// Per-step note for tonal engines. Populated for every track even
+    /// when the engine is percussion (so flipping the engine to tonal
+    /// without losing pitch state works), but only the audio thread
+    /// reads it when `engine.isTonal` is true.
+    var notes: [String]
 
     var label: String {
         if let dn = displayName, !dn.isEmpty { return dn }
@@ -38,6 +43,7 @@ struct TrackState {
         self.stemB = nil
         self.patternOffset = 0
         self.displayName = nil
+        self.notes = [String](repeating: "C2", count: stepCount)
     }
 }
 
@@ -47,9 +53,7 @@ struct SequencerPattern {
     var bpm: Double
     var grooveOffsets: [Double]
     var grooveOffsetSamples: [Int] = []
-    var bassNotes: [String]
     var groove: String
-    var bassTrackIndex: Int = -1
 
     init(stepCount: Int = 16) {
         self.stepCount = stepCount
@@ -57,9 +61,7 @@ struct SequencerPattern {
         self.bpm = 120.0
         self.grooveOffsets = Const.grooveStyles["Swing 65%"]
             ?? [Double](repeating: 0.0, count: stepCount)
-        self.bassNotes = [String](repeating: "C2", count: stepCount)
         self.groove = "Swing 65%"
-        self.bassTrackIndex = Const.tracks.firstIndex(of: "bass") ?? -1
     }
 
     /// Recompute groove offset sample counts for the current BPM.
@@ -74,9 +76,9 @@ struct SequencerPattern {
         for i in 0..<tracks.count {
             tracks[i].steps = resized(tracks[i].steps, to: clamped, default: false)
             tracks[i].velocities = resized(tracks[i].velocities, to: clamped, default: 1.0)
+            tracks[i].notes = resized(tracks[i].notes, to: clamped, default: "C2")
         }
         grooveOffsets = resized(grooveOffsets, to: clamped, default: 0.0)
-        bassNotes = resized(bassNotes, to: clamped, default: "C2")
     }
 
     mutating func setGroove(_ name: String) {

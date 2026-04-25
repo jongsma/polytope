@@ -59,9 +59,19 @@ final class PatternView: @unchecked Sendable {
         set { pending.bpm = newValue; needsSwap = true }
     }
     var groove: String { pending.groove }
-    var bassNotes: [String] {
-        get { pending.bassNotes }
-        set { pending.bassNotes = newValue; needsSwap = true }
+
+    /// Per-step note string for `track`. Defaults to all "C2" until the
+    /// pitch editor writes to it.
+    func notes(for track: String) -> [String] {
+        guard let idx = pending.trackIndex(for: track) else { return [] }
+        return pending.tracks[idx].notes
+    }
+
+    func setNote(track: String, step: Int, note: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        guard step >= 0 && step < pending.tracks[idx].notes.count else { return }
+        pending.tracks[idx].notes[step] = note
+        needsSwap = true
     }
 
     // MARK: - Track accessors
@@ -165,10 +175,6 @@ final class PatternView: @unchecked Sendable {
         needsSwap = true
     }
 
-    func setBassNote(step: Int, note: String) {
-        pending.bassNotes[step] = note
-        needsSwap = true
-    }
 
     func clearTrack(_ track: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
@@ -324,13 +330,20 @@ final class PatternView: @unchecked Sendable {
         pending.bpm = preset.bpm
         pending.setGroove(preset.groove)
         pending.setStepCount(preset.stepCount)
-        pending.bassNotes = preset.bassNotes
 
         for trackPreset in preset.tracks {
             guard let idx = pending.trackIndex(for: trackPreset.name) else { continue }
             pending.tracks[idx].steps = trackPreset.steps
             pending.tracks[idx].velocities = trackPreset.velocities
             pending.tracks[idx].gain = trackPreset.gain
+            // Per-track notes: TrackPreset's `notes` if present, else fall
+            // back to the legacy top-level `bassNotes` for the bass track,
+            // else default ("C2", ...).
+            if !trackPreset.notes.isEmpty {
+                pending.tracks[idx].notes = trackPreset.notes
+            } else if trackPreset.name == "bass", let legacy = preset.bassNotes {
+                pending.tracks[idx].notes = legacy
+            }
             pending.tracks[idx].muted = trackPreset.muted
             pending.tracks[idx].soloed = trackPreset.soloed
             pending.tracks[idx].patternOffset = trackPreset.patternOffset

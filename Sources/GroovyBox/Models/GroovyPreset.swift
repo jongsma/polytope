@@ -5,7 +5,10 @@ struct GroovyPreset: Codable {
     var bpm: Double
     var groove: String
     var stepCount: Int
-    var bassNotes: [String]
+    /// Legacy top-level bass notes -- still decoded for backward compat
+    /// with pre-2026-04-26 presets, but new presets store per-track notes
+    /// inside each `TrackPreset.notes`.
+    var bassNotes: [String]?
     var tracks: [TrackPreset]
 }
 
@@ -16,6 +19,7 @@ struct TrackPreset: Codable {
     var gain: Float
     var muted: Bool
     var soloed: Bool
+    var notes: [String]
     var patternOffset: Int
     var panSpread: Float
     var timbreDrift: Float
@@ -25,7 +29,8 @@ struct TrackPreset: Codable {
     var displayName: String?
 
     init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
-         soloed: Bool = false, patternOffset: Int, panSpread: Float, timbreDrift: Float,
+         soloed: Bool = false, notes: [String] = [], patternOffset: Int,
+         panSpread: Float, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
          engineName: String, displayName: String? = nil) {
         self.name = name
@@ -34,6 +39,7 @@ struct TrackPreset: Codable {
         self.gain = gain
         self.muted = muted
         self.soloed = soloed
+        self.notes = notes
         self.patternOffset = patternOffset
         self.panSpread = panSpread
         self.timbreDrift = timbreDrift
@@ -50,8 +56,11 @@ struct TrackPreset: Codable {
         velocities = try c.decode([Float].self, forKey: .velocities)
         gain = try c.decode(Float.self, forKey: .gain)
         muted = try c.decode(Bool.self, forKey: .muted)
-        // soloed was added later; older presets don't carry it.
+        // soloed and notes were added later; older presets don't carry
+        // them. Empty notes triggers the legacy bassNotes fallback in
+        // PatternView.loadPreset.
         soloed = try c.decodeIfPresent(Bool.self, forKey: .soloed) ?? false
+        notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
         patternOffset = try c.decode(Int.self, forKey: .patternOffset)
         panSpread = try c.decode(Float.self, forKey: .panSpread)
         timbreDrift = try c.decode(Float.self, forKey: .timbreDrift)
@@ -134,7 +143,7 @@ extension GroovyPreset {
             bpm: pattern.bpm,
             groove: pattern.groove,
             stepCount: pattern.stepCount,
-            bassNotes: pattern.bassNotes,
+            bassNotes: nil,
             tracks: pattern.tracks.map { track in
                 TrackPreset(
                     name: track.name,
@@ -143,6 +152,7 @@ extension GroovyPreset {
                     gain: track.gain,
                     muted: track.muted,
                     soloed: track.soloed,
+                    notes: track.notes,
                     patternOffset: track.patternOffset,
                     panSpread: track.panSpread,
                     timbreDrift: track.timbreDrift,

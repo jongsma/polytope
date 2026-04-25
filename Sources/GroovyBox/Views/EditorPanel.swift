@@ -73,7 +73,11 @@ struct EditorPanel: View {
 
                         Button {
                             selectedTrack = track
-                            if track != "bass" { showPitch = false }
+                            // Auto-dismiss pitch view when the new track's
+                            // engine isn't tonal (no notes to edit there).
+                            if !patternView.isTonalEngine(for: track) {
+                                showPitch = false
+                            }
                         } label: {
                             Text(label)
                                 .font(.mono(13, weight: .bold))
@@ -92,11 +96,12 @@ struct EditorPanel: View {
                 Spacer()
 
                 HStack(spacing: 6) {
-                    // PITCH tab is bass-only for now (bassNotes is the only
-                    // per-step note array in the data model). Hidden when
-                    // the bass engine is percussion -- nothing for the
-                    // pitch editor to drive there.
-                    if selectedTrack == "bass" && patternView.isTonalEngine(for: selectedTrack) {
+                    // PITCH tab visible whenever the selected track runs a
+                    // tonal engine. The pitch editor reads/writes the
+                    // track's per-step `notes` array so any tonal engine
+                    // (KarplusStrong on bass, FM2Op on kick, etc.) gets
+                    // pitch control.
+                    if patternView.isTonalEngine(for: selectedTrack) {
                         Button {
                             showPitch.toggle()
                             showAlgorithm = false
@@ -184,9 +189,8 @@ struct EditorPanel: View {
             }
 
             // Tab content
-            if showPitch && selectedTrack == "bass"
-                && patternView.isTonalEngine(for: selectedTrack) {
-                BassPitchEditor(patternView: patternView)
+            if showPitch && patternView.isTonalEngine(for: selectedTrack) {
+                PitchEditor(patternView: patternView, track: selectedTrack)
                     .frame(height: 300)
             } else if showAlgorithm {
                 algorithmControlsView

@@ -1,11 +1,21 @@
 import SwiftUI
 
-struct BassPitchEditor: View {
+/// Per-step pitch editor for any track running a tonal engine. Reads
+/// and writes `track.notes` via `PatternView`. Track colour comes from
+/// `theme.trackColor(track)`, so the editor reads as kick / snare / bass
+/// / etc. depending on which lane is selected.
+struct PitchEditor: View {
     @Bindable var patternView: PatternView
+    let track: String
     @State private var selectedOctave = 2
 
     private let noteNames = ["C", "D", "E", "F", "G", "A", "B"]
     @Environment(\.theme) private var theme
+
+    private var trackColor: Color { theme.trackColor(track) }
+    private var trackLabel: String {
+        Const.trackLabels[track] ?? track.uppercased()
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -13,11 +23,11 @@ struct BassPitchEditor: View {
             HStack {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(theme.bass)
+                        .fill(trackColor)
                         .frame(width: 8, height: 8)
-                    Text("BASS PITCH")
+                    Text("\(trackLabel) PITCH")
                         .font(.mono(16, weight: .bold))
-                        .foregroundStyle(theme.bass)
+                        .foregroundStyle(trackColor)
                 }
 
                 Spacer()
@@ -38,7 +48,7 @@ struct BassPitchEditor: View {
                                 .padding(.vertical, 8)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8)
-                                        .fill(octave == selectedOctave ? theme.bass : Color.primary.opacity(0.08))
+                                        .fill(octave == selectedOctave ? trackColor : Color.primary.opacity(0.08))
                                 )
                         }
                         .buttonStyle(.plain)
@@ -76,24 +86,27 @@ struct BassPitchEditor: View {
                 .frame(width: 36)
 
                 // 16 slider columns
+                let notes = patternView.notes(for: track)
                 HStack(spacing: 4) {
                     ForEach(0..<Const.steps, id: \.self) { step in
-                        let isActive = patternView.isStepActive(track: "bass", step: step)
+                        let isActive = patternView.isStepActive(track: track, step: step)
+                        let noteName = step < notes.count ? notes[step] : "C2"
                         PitchSlider(
-                            noteName: patternView.bassNotes[step],
+                            noteName: noteName,
                             isActive: isActive,
                             octave: selectedOctave,
                             noteNames: noteNames,
+                            trackColor: trackColor,
                             onNoteChanged: { newNote in
-                                patternView.setBassNote(step: step, note: newNote)
+                                patternView.setNote(track: track, step: step, note: newNote)
                             },
                             onActivate: {
                                 if !isActive {
-                                    patternView.setStep(track: "bass", step: step, active: true)
+                                    patternView.setStep(track: track, step: step, active: true)
                                 }
                             },
                             onDeactivate: {
-                                patternView.setStep(track: "bass", step: step, active: false)
+                                patternView.setStep(track: track, step: step, active: false)
                             }
                         )
                     }
@@ -105,13 +118,14 @@ struct BassPitchEditor: View {
     }
 
     private func fillAllWithLastNote() {
+        let notes = patternView.notes(for: track)
         guard let firstActive = (0..<Const.steps).first(where: {
-            patternView.isStepActive(track: "bass", step: $0)
-        }) else { return }
-        let note = patternView.bassNotes[firstActive]
+            patternView.isStepActive(track: track, step: $0)
+        }), firstActive < notes.count else { return }
+        let note = notes[firstActive]
         for i in 0..<Const.steps {
-            if patternView.isStepActive(track: "bass", step: i) {
-                patternView.setBassNote(step: i, note: note)
+            if patternView.isStepActive(track: track, step: i) {
+                patternView.setNote(track: track, step: i, note: note)
             }
         }
     }
@@ -122,10 +136,10 @@ struct PitchSlider: View {
     let isActive: Bool
     let octave: Int
     let noteNames: [String]
+    let trackColor: Color
     let onNoteChanged: (String) -> Void
     let onActivate: () -> Void
     let onDeactivate: () -> Void
-    @Environment(\.theme) private var theme
 
     var body: some View {
         GeometryReader { geo in
@@ -142,7 +156,7 @@ struct PitchSlider: View {
 
                 if isActive {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(theme.bass)
+                        .fill(trackColor)
                         .frame(height: 32)
                         .padding(.horizontal, 4)
                         .position(x: geo.size.width / 2, y: thumbY)
@@ -155,24 +169,26 @@ struct PitchSlider: View {
                 }
             }
             // Click / drag anywhere on the slider sets the note AND
-            // activates the step. Avoids the two-action chore of toggling
-            // the step in the main grid first, then nudging the pitch.
-            // Double-click disables the step.
+            // activates the step. Double-click disables the step.
+            // SimultaneousGesture lets the tap-count-2 fire alongside the
+            // zero-distance drag (a plain `.onTapGesture(count: 2)`
+            // modifier would be eaten by the drag).
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        let y = drag.location.y
-                        let index = Int((totalHeight - y) / slotHeight)
-                        let clamped = max(0, min(noteCount - 1, index))
-                        let newNote = "\(noteNames[clamped])\(octave)"
-                        onNoteChanged(newNote)
-                        onActivate()
-                    }
+                SimultaneousGesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            let y = drag.location.y
+                            let index = Int((totalHeight - y) / slotHeight)
+                            let clamped = max(0, min(noteCount - 1, index))
+                            let newNote = "\(noteNames[clamped])\(octave)"
+                            onNoteChanged(newNote)
+                            onActivate()
+                        },
+                    TapGesture(count: 2)
+                        .onEnded { onDeactivate() }
+                )
             )
-            .onTapGesture(count: 2) {
-                onDeactivate()
-            }
         }
     }
 

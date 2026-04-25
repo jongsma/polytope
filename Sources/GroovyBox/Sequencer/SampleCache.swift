@@ -11,11 +11,14 @@ final class SampleRef: @unchecked Sendable {
 }
 
 final class SampleCache: @unchecked Sendable {
-    /// Lock protects hits/bassHits during writes. Audio thread reads are
-    /// safe because we only swap completed dictionaries atomically.
+    /// Lock protects hits / tonalHits during writes. Audio thread reads
+    /// are safe because we only swap completed dictionaries atomically.
     private let lock = OSAllocatedUnfairLock()
+    /// Single-sample cache, used by tracks running a percussion engine.
     private var hits: [String: SampleRef] = [:]
-    private var bassHits: [String: SampleRef] = [:]
+    /// Per-track per-note cache used by tracks running a tonal engine.
+    /// `tonalHits[track][note] = SampleRef`. Bass is just one entry here.
+    private var tonalHits: [String: [String: SampleRef]] = [:]
     private let queue = DispatchQueue(label: "com.groovybox.samplecache")
     /// Per-track generation counter. Incremented on each invalidate call;
     /// queued work skips rendering if the generation has advanced.
@@ -23,31 +26,35 @@ final class SampleCache: @unchecked Sendable {
 
     private(set) var isReady = false
 
-    /// Get hit sample. Called from audio thread -- lock-free read.
-    /// Returns a reference-counted wrapper; no array copy.
+    /// Single-sample lookup for percussion tracks. Called from the audio
+    /// thread -- lock-free read.
     func hitSample(for track: String) -> SampleRef? {
         lock.withLock { hits[track] }
     }
 
-    func bassHitSample(for note: String) -> SampleRef? {
-        lock.withLock { bassHits[note] }
+    /// Per-note lookup for tonal tracks. Called from the audio thread --
+    /// lock-free read.
+    func tonalHitSample(for track: String, note: String) -> SampleRef? {
+        lock.withLock { tonalHits[track]?[note] }
     }
 
     func renderAll(tracks: [TrackState], userParams: [String: [String: Double]]) {
         var newHits: [String: SampleRef] = [:]
-        var newBassHits: [String: SampleRef] = [:]
+        var newTonalHits: [String: [String: SampleRef]] = [:]
 
         for track in tracks {
             let params = mergedParams(engine: track.engine, userParams: userParams[track.name])
-            if track.name == "bass" {
+            if track.engine.isTonal {
+                var perNote: [String: SampleRef] = [:]
                 for note in Const.bassNoteNames {
                     var noteParams = params
                     noteParams["note_hz"] = Const.bassNotes[note] ?? 65.41
                     var samples = track.engine.render(sampleCount: Const.sampleRate,
                                                       sampleRate: Const.sampleRate, params: noteParams)
                     trimSilence(&samples)
-                    newBassHits[note] = SampleRef(samples)
+                    perNote[note] = SampleRef(samples)
                 }
+                newTonalHits[track.name] = perNote
             } else {
                 var samples = track.engine.render(sampleCount: Const.sampleRate / 2,
                                                    sampleRate: Const.sampleRate, params: params)
@@ -57,10 +64,10 @@ final class SampleCache: @unchecked Sendable {
         }
 
         let finalHits = newHits
-        let finalBass = newBassHits
+        let finalTonal = newTonalHits
         lock.withLock {
             hits = finalHits
-            bassHits = finalBass
+            tonalHits = finalTonal
         }
         isReady = true
     }
@@ -78,8 +85,8 @@ final class SampleCache: @unchecked Sendable {
             guard gen == current else { return }
 
             let params = mergedParams(engine: track.engine, userParams: userParams)
-            if name == "bass" {
-                var newBass: [String: SampleRef] = [:]
+            if track.engine.isTonal {
+                var perNote: [String: SampleRef] = [:]
                 for note in Const.bassNoteNames {
                     // Check again between expensive renders
                     let still = lock.withLock { generation[name, default: 0] }
@@ -90,16 +97,22 @@ final class SampleCache: @unchecked Sendable {
                     var samples = track.engine.render(sampleCount: Const.sampleRate,
                                                       sampleRate: Const.sampleRate, params: noteParams)
                     trimSilence(&samples)
-                    newBass[note] = SampleRef(samples)
+                    perNote[note] = SampleRef(samples)
                 }
-                let finalBass = newBass
-                lock.withLock { bassHits = finalBass }
+                let finalPerNote = perNote
+                lock.withLock {
+                    tonalHits[name] = finalPerNote
+                    hits.removeValue(forKey: name)
+                }
             } else {
                 var samples = track.engine.render(sampleCount: Const.sampleRate / 2,
                                                    sampleRate: Const.sampleRate, params: params)
                 trimSilence(&samples)
                 let ref = SampleRef(samples)
-                lock.withLock { hits[name] = ref }
+                lock.withLock {
+                    hits[name] = ref
+                    tonalHits.removeValue(forKey: name)
+                }
             }
         }
     }
