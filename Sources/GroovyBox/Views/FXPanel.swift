@@ -322,6 +322,7 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
+            if patternView.trackFX(track).filterOn {
             HStack(spacing: 12) {
                 KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz")
                 KnobView(label: "RES", value: trackBinding(\.filterRes), range: 0.5...20, color: color)
@@ -380,6 +381,7 @@ struct FXPanel: View {
                 }
                 .frame(width: KnobView.slotWidth)
             }
+            }
         }
     }
 
@@ -401,9 +403,11 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 12) {
-                KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color)
-                KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color, unit: "bit")
+            if patternView.trackFX(track).crushOn {
+                HStack(spacing: 12) {
+                    KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color)
+                    KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color, unit: "bit")
+                }
             }
         }
     }
@@ -426,13 +430,15 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
-            KnobView(
-                label: "LEN",
-                displayLabel: stutterDivisionLabel(Int(patternView.trackFX(track).stutterLen)),
-                value: trackBinding(\.stutterLen),
-                range: 1...16,
-                color: color
-            )
+            if patternView.trackFX(track).stutterOn {
+                KnobView(
+                    label: "LEN",
+                    displayLabel: stutterDivisionLabel(Int(patternView.trackFX(track).stutterLen)),
+                    value: trackBinding(\.stutterLen),
+                    range: 1...16,
+                    color: color
+                )
+            }
         }
     }
 
@@ -509,11 +515,6 @@ struct FXPanel: View {
                 HStack(spacing: 12) {
                     delayKnobs
                 }
-            } else {
-                Text("OFF")
-                    .font(.mono(13, weight: .semibold))
-                    .foregroundStyle(Color.secondary.opacity(0.25))
-                    .frame(width: 120, height: 80)
             }
         }
         .fixedSize()
@@ -852,11 +853,6 @@ struct FXPanel: View {
                 HStack(spacing: 12) {
                     reverbKnobs
                 }
-            } else {
-                Text("OFF")
-                    .font(.mono(13, weight: .semibold))
-                    .foregroundStyle(Color.secondary.opacity(0.25))
-                    .frame(width: 120, height: 80)
             }
         }
         .fixedSize()
@@ -1035,16 +1031,18 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 12) {
-                KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: theme.accent)
-                tapeSpeedMenu
-                KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: theme.accent, curve: 2.0)
-                KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: theme.accent, curve: 2.0)
-                KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: theme.accent)
-                KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: theme.accent)
-                KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: theme.accent)
-                KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: theme.accent)
-                KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: theme.accent)
+            if !tapeBypass {
+                HStack(spacing: 12) {
+                    KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: theme.accent)
+                    tapeSpeedMenu
+                    KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: theme.accent, curve: 2.0)
+                    KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: theme.accent, curve: 2.0)
+                    KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: theme.accent)
+                    KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: theme.accent)
+                    KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: theme.accent)
+                    KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: theme.accent)
+                    KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: theme.accent)
+                }
             }
         }
         .fixedSize()
@@ -1103,15 +1101,17 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 12) {
-                KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: theme.accent)
-                xformCoreMenu
-                KnobView(label: "AMOUNT", value: $xformSat, range: 0...1, color: theme.accent)
-                KnobView(label: "HP", value: $xformHP, range: 10...120, color: theme.accent)
-                KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: theme.accent)
-                KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: theme.accent)
-                KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: theme.accent)
-                KnobView(label: "MIX", value: $xformMix, range: 0...1, color: theme.accent)
+            if !xformBypass {
+                HStack(spacing: 12) {
+                    KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: theme.accent)
+                    xformCoreMenu
+                    KnobView(label: "AMOUNT", value: $xformSat, range: 0...1, color: theme.accent)
+                    KnobView(label: "HP", value: $xformHP, range: 10...120, color: theme.accent)
+                    KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: theme.accent)
+                    KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: theme.accent)
+                    KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: theme.accent)
+                    KnobView(label: "MIX", value: $xformMix, range: 0...1, color: theme.accent)
+                }
             }
         }
         .fixedSize()
@@ -1170,15 +1170,17 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 12) {
-                KnobView(label: "DRIVE", value: $valveDrive, range: 0.5...6, color: theme.accent)
-                KnobView(label: "BIAS", value: $valveBias, range: 0.3...0.8, color: theme.accent)
-                KnobView(label: "SAG", value: $valveSagAmt, range: 0...1, color: theme.accent)
-                KnobView(label: "SAG ATK", value: $valveSagAtk, range: 1...50, color: theme.accent)
-                KnobView(label: "SAG REL", value: $valveSagRel, range: 50...1000, color: theme.accent)
-                KnobView(label: "EVEN", value: $valveEven, range: 0...1, color: theme.accent)
-                KnobView(label: "OUT", value: $valveOutGain, range: 0.1...2, color: theme.accent)
-                KnobView(label: "MIX", value: $valveMix, range: 0...1, color: theme.accent)
+            if !valveBypass {
+                HStack(spacing: 12) {
+                    KnobView(label: "DRIVE", value: $valveDrive, range: 0.5...6, color: theme.accent)
+                    KnobView(label: "BIAS", value: $valveBias, range: 0.3...0.8, color: theme.accent)
+                    KnobView(label: "SAG", value: $valveSagAmt, range: 0...1, color: theme.accent)
+                    KnobView(label: "SAG ATK", value: $valveSagAtk, range: 1...50, color: theme.accent)
+                    KnobView(label: "SAG REL", value: $valveSagRel, range: 50...1000, color: theme.accent)
+                    KnobView(label: "EVEN", value: $valveEven, range: 0...1, color: theme.accent)
+                    KnobView(label: "OUT", value: $valveOutGain, range: 0.1...2, color: theme.accent)
+                    KnobView(label: "MIX", value: $valveMix, range: 0...1, color: theme.accent)
+                }
             }
         }
         .fixedSize()
@@ -1201,15 +1203,17 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 12) {
-                KnobView(label: "SLEW", value: $busSlew, range: 0.85...1, color: theme.accent)
-                KnobView(label: "CH", value: $busChannels, range: 8...64, color: theme.accent)
-                KnobView(label: "DRIVE", value: $busDrive, range: 1...1.3, color: theme.accent)
-                KnobView(label: "ASYM", value: $busAsym, range: 0...0.3, color: theme.accent)
-                KnobView(label: "DENS", value: $busDensity, range: 0...0.02, color: theme.accent)
-                KnobView(label: "AIR FQ", value: $busAirFreq, range: 8000...20000, color: theme.accent)
-                KnobView(label: "AIR DB", value: $busAirGain, range: -3...6, color: theme.accent)
-                KnobView(label: "MIX", value: $busMix, range: 0...1, color: theme.accent)
+            if !busBypass {
+                HStack(spacing: 12) {
+                    KnobView(label: "SLEW", value: $busSlew, range: 0.85...1, color: theme.accent)
+                    KnobView(label: "CH", value: $busChannels, range: 8...64, color: theme.accent)
+                    KnobView(label: "DRIVE", value: $busDrive, range: 1...1.3, color: theme.accent)
+                    KnobView(label: "ASYM", value: $busAsym, range: 0...0.3, color: theme.accent)
+                    KnobView(label: "DENS", value: $busDensity, range: 0...0.02, color: theme.accent)
+                    KnobView(label: "AIR FQ", value: $busAirFreq, range: 8000...20000, color: theme.accent)
+                    KnobView(label: "AIR DB", value: $busAirGain, range: -3...6, color: theme.accent)
+                    KnobView(label: "MIX", value: $busMix, range: 0...1, color: theme.accent)
+                }
             }
         }
         .fixedSize()
