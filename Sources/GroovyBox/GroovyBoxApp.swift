@@ -2,13 +2,7 @@ import SwiftUI
 
 @main
 struct GroovyBoxApp: App {
-    @AppStorage("com.tonefreak.groovybox.preferences.theme")
-    private var themeRawValue: String = ThemeVariant.system.rawValue
-
-    private var selectedVariant: ThemeVariant {
-        ThemeVariant(rawValue: themeRawValue) ?? .system
-    }
-
+    @State private var preferences = Preferences.shared
     @State private var engine = SequencerEngine()
 
     init() {
@@ -23,47 +17,32 @@ struct GroovyBoxApp: App {
     }
 
     var body: some Scene {
-        let theme = selectedVariant.makeTheme()
+        let theme = preferences.themeVariant.makeTheme()
 
         WindowGroup {
             ContentView(engine: engine)
                 .frame(minWidth: 1080, minHeight: 760)
                 .environment(\.theme, theme)
+                .environment(\.preferences, preferences)
                 .preferredColorScheme(theme.preferredColorScheme)
         }
         .defaultSize(width: 1300, height: 880)
-        .commands {
-            ThemeMenuCommands(themeRawValue: $themeRawValue)
-        }
 
         Window("Mixer", id: "mixer") {
             MixerWindow(engine: engine)
                 .environment(\.theme, theme)
+                .environment(\.preferences, preferences)
                 .preferredColorScheme(theme.preferredColorScheme)
                 .frame(minWidth: 520, minHeight: 320)
         }
         .defaultSize(width: 560, height: 420)
         .windowResizability(.contentMinSize)
         .keyboardShortcut("m", modifiers: [.command, .shift])
-    }
-}
 
-struct ThemeMenuCommands: Commands {
-    @Binding var themeRawValue: String
-
-    var body: some Commands {
-        CommandMenu("Theme") {
-            ForEach(ThemeVariant.allCases) { variant in
-                Button {
-                    themeRawValue = variant.rawValue
-                } label: {
-                    if variant.rawValue == themeRawValue {
-                        Label(variant.displayName, systemImage: "checkmark")
-                    } else {
-                        Text(variant.displayName)
-                    }
-                }
-            }
+        Settings {
+            PreferencesView(preferences: preferences)
+                .environment(\.theme, theme)
+                .preferredColorScheme(theme.preferredColorScheme)
         }
     }
 }

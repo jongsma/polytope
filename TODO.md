@@ -12,7 +12,6 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [ ] Adopt `.inspector` or `.sheet` for editor panel instead of custom overlay
   - [ ] Use `.toolbar` for transport controls (play, BPM, volume) in the window toolbar
   - [ ] Evaluate NavigationSplitView for track list + editor layout
-  - [ ] Remove the temporary `View > Theme` debug submenu once the preferences window ships
 - [ ] Dynamic Type support -- create semantic font size tiers that scale
   - [ ] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
   - [ ] Use `@ScaledMetric` for padding and spacing values
@@ -21,20 +20,18 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Custom per-track colors -- user-selectable accent color per lane
 - [ ] Collapsible FX sections -- hide inactive effect groups to reduce scrolling, expand on tap. Twin RHYTHM / ENGINE pulldowns at the top of the editor (originally bundled with this work) shipped separately -- see Done.
 - [ ] Always show selected reverb/delay type -- surface the active delay and reverb type on the FX panel (near MIX knob) and/or track row so the selection is visible without opening the Menu
-- [ ] Preference to hide the mini step lane in the editor. The default behaviour now hides the lane for algorithmic rhythms automatically (it stays visible only for `manual` / `phase` / `polyrhythm` where it's load-bearing). Remaining: a user preference to hide the lane even for `manual` (advanced users who edit via the algorithm controls + don't need the lane preview). Lives next to the theme picker in the future preferences window.
 - [ ] Pitch editor: align the 16 slider columns precisely with the main step grid above. The leading note-letter axis (36pt) shifts the pitch columns relative to the step row, so they don't snap to the same beat lines.
 - [ ] Surface mute / solo inline in the main sequencer grid too. Currently M / S only live in the mixer's `ChannelStrip`; the grid track header is the most visible second home. Visual: small M / S chips next to the track name, dim track row when silenced.
 - [ ] FM 4-operator engine -- extend 2-op with DX7-style algorithms, full TX81Z 8 waveforms, engine grouping sub-menu
 - [ ] Expert mode toggle -- preference that gates advanced controls so casual beatmakers get a simpler surface while synth nerds can reveal everything. Candidates to hide in non-expert mode: master-bus analog section (TAPE/SAT/VALVE/BUS) with a single "Character" preset picker as the simple alternative, SAT CORE / AMOUNT / HP / RESO / HARM / LEAK (keep DRIVE + MIX), VALVE BIAS / SAG ATK / SAG REL / EVEN / OUT_GAIN / TUBE preset, tape SAT_A / SAT_K / FLUT / NOISE / SPEED, synth-engine per-param knobs (collapse to a single "Tone" macro or hide behind a disclosure), rhythm-generator advanced params (keep Euclidean k/n, hide Aksak blocks / Cellular rule / Golomb order / Polyrhythm stems / Phase source / Drunk density). Leave transport, step grid, track select, rename, mute/solo, MIX panel, per-track DELAY+REVERB type + MIX, compressor DRIVE / MIX, limiter CEILING, and the algorithm picker always visible. Persist preference across launches.
-- [ ] Preferences window -- standard Cmd+, app preferences for persistent defaults. Sections:
-  - General: expert mode toggle (see above), startup behavior (blank pattern / last pattern / default preset), theme (System / Catppuccin Latte / Frappé / Macchiato / Mocha), accent colour override.
+- [ ] Expand the Preferences window with the deferred sections (the framework + four prefs shipped, see Done):
+  - General: expert mode toggle (see above), startup behavior (blank pattern / last pattern / default preset), accent colour override.
   - Session defaults: default BPM, groove style, step count (16/32/64), master volume.
   - Per-track defaults: default synth engine per lane (overrides SynthEngines.defaultEngines), default gain, default pan spread, default timbre drift.
   - Audio: sample rate (read-only info for now), output device picker (future), safety-clip ceiling.
   - Export: default format (WAV 16 / WAV 24 / AIFF / MIDI), default mode (Mix / Stems), default BYPASS FX state, default folder.
-  - Accessibility: Reduce Motion passthrough, knob drag sensitivity, double-click-to-reset on/off, mixer peak-hold duration (seconds the peak-hold marker stays at the captured peak before releasing; default 2.0, range 0.5...5.0; key `com.tonefreak.groovybox.preferences.peakHoldSeconds`; live-read by `MixerViewState`).
-  - Hide-mini-step-lane preference (see above).
-  - Store via `UserDefaults` keyed under `com.tonefreak.groovybox.preferences.*`. Expose a `Preferences` @Observable singleton read at app launch to seed `SequencerEngine` defaults, `PatternView` initial state, and `ExportView` state. Preferences persist across app launches.
+  - Accessibility: knob drag sensitivity, double-click-to-reset on/off.
+  - Wire the existing `Preferences` singleton to seed `SequencerEngine` / `PatternView` / `ExportView` initial state from these defaults at app launch.
 
 ## v0.8 -- Polish + Features
 

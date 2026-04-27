@@ -22,6 +22,7 @@ struct EditorPanel: View {
     @State private var showPitch = false
     @State private var showAlgorithm = false
     @Environment(\.theme) private var theme
+    @Environment(\.preferences) private var preferences
 
     private var currentAlgorithmName: String {
         patternView.rhythmMode(for: selectedTrack).name
@@ -31,8 +32,10 @@ struct EditorPanel: View {
     /// lane for clarity (manual editing, phase shifting visualisation, or
     /// polyrhythm stem comparison). Algorithmic modes hide the lane to
     /// reduce vertical clutter -- the algorithm controls are the source of
-    /// truth there, not the read-only output preview.
+    /// truth there, not the read-only output preview. The user can also
+    /// hide the lane unconditionally via the preferences window.
     private var showStepLane: Bool {
+        if preferences.hideMiniStepLane { return false }
         let mode = patternView.rhythmMode(for: selectedTrack)
         if case .manual = mode { return true }
         return mode.isMultiStem
