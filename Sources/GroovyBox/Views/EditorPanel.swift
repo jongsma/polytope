@@ -29,16 +29,20 @@ struct EditorPanel: View {
     }
 
     /// True when the selected track's rhythm mode depends on the mini step
-    /// lane for clarity (manual editing, phase shifting visualisation, or
-    /// polyrhythm stem comparison). Algorithmic modes hide the lane to
-    /// reduce vertical clutter -- the algorithm controls are the source of
-    /// truth there, not the read-only output preview. The user can also
-    /// hide the lane unconditionally via the preferences window.
+    /// lane for clarity. Three categories:
+    ///   - `phase` / `polyrhythm` (multi-stem): always show -- the source /
+    ///     shifted / result (or stem A / B / result) visualisation has no
+    ///     other home in the UI.
+    ///   - `manual`: editing surface that duplicates the main grid; default
+    ///     visible, but the user can hide it via the preferences override.
+    ///   - Algorithmic modes (euclidean, aksak, drunk, etc.): never show
+    ///     the lane -- the algorithm controls are the source of truth and
+    ///     the read-only output preview just adds vertical clutter.
     private var showStepLane: Bool {
-        if preferences.hideMiniStepLane { return false }
         let mode = patternView.rhythmMode(for: selectedTrack)
-        if case .manual = mode { return true }
-        return mode.isMultiStem
+        if mode.isMultiStem { return true }
+        if case .manual = mode { return !preferences.hideMiniStepLane }
+        return false
     }
 
     var body: some View {

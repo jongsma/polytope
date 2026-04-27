@@ -65,7 +65,7 @@ private struct EditorPreferences: View {
     }
 
     private var stepLaneBlurb: String {
-        "By default the lane is visible for rhythm modes that need it (Manual, Phase, Polyrhythm) and hidden for algorithmic modes. Enable this to hide it everywhere -- handy if you edit via the algorithm controls and don't need the preview."
+        "Hides the editor's mini step lane for Manual mode (where the main grid above is already the editing surface). Phase and Polyrhythm always show the lane regardless -- their source / shifted / result rows have no other home in the UI."
     }
 }
 
