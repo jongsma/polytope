@@ -510,6 +510,7 @@ struct FXPanel: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .fixedSize()
+            .help(["No delay", "Euclidean delay", "BBD / PT2399 bucket-brigade", "Per-band delay", "Pitch-shift delay", "Waveguide network delay"][Int(patternView.trackFX(track).delayType)])
 
             if Int(patternView.trackFX(track).delayType) > 0 {
                 HStack(spacing: 12) {
@@ -848,6 +849,7 @@ struct FXPanel: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
             .fixedSize()
+            .help(["No reverb", "FDN reverb", "Spring reverb", "Diffusion reverb", "Granular reverb", "Plate reverb", "Modal reverb"][Int(patternView.trackFX(track).reverbType)])
 
             if Int(patternView.trackFX(track).reverbType) > 0 {
                 HStack(spacing: 12) {

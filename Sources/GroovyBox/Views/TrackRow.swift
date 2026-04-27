@@ -24,6 +24,18 @@ struct TrackRow: View {
     private var stemASteps: [Bool]? { patternView.stemA(for: track) }
     private var stemBSteps: [Bool]? { patternView.stemB(for: track) }
 
+    /// True when the track sends nothing to the master bus -- muted, or
+    /// at least one other track is soloed and this one isn't. Step cells
+    /// dim to make the silenced state obvious at a glance without having
+    /// to open the mixer.
+    private var isSilenced: Bool {
+        if patternView.isMuted(track: track) { return true }
+        if patternView.anyTrackSoloed && !patternView.isSoloed(track: track) {
+            return true
+        }
+        return false
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Button(action: onSelect) {
@@ -45,6 +57,24 @@ struct TrackRow: View {
                 )
             }
             .buttonStyle(.plain)
+
+            // Mute / Solo chips. Same recipe as the mixer's ChannelStrip,
+            // so the M/S state is visible and toggleable from the grid
+            // too. Stacked vertically to keep the column narrow.
+            VStack(spacing: 2) {
+                muteSoloChip(label: "M",
+                             active: patternView.isMuted(track: track),
+                             activeFill: theme.destructive,
+                             accessibilityLabel: "Mute \(label)") {
+                    patternView.toggleMuted(track: track)
+                }
+                muteSoloChip(label: "S",
+                             active: patternView.isSoloed(track: track),
+                             activeFill: .yellow,
+                             accessibilityLabel: "Solo \(label)") {
+                    patternView.toggleSoloed(track: track)
+                }
+            }
 
             HStack(spacing: 4) {
                 ForEach(0..<Const.steps, id: \.self) { step in
@@ -77,8 +107,31 @@ struct TrackRow: View {
                     }
                 }
             }
+            .opacity(isSilenced ? 0.4 : 1)
         }
         .padding(.horizontal, 24)
+    }
+
+    private func muteSoloChip(
+        label: String,
+        active: Bool,
+        activeFill: Color,
+        accessibilityLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.mono(10, weight: .bold))
+                .foregroundStyle(active ? .black : Color.secondary)
+                .frame(width: 22, height: 18)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(active ? activeFill : Color.primary.opacity(0.08))
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 }
 

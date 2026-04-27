@@ -72,9 +72,13 @@ struct PitchEditor: View {
             }
             .padding(.horizontal, 24)
 
-            // Vertical sliders
-            HStack(spacing: 0) {
-                // Y-axis note labels
+            // 16 pitch slider columns. Outer HStack mirrors the mini step
+            // lane's structure (56pt leading column + 4pt spacing in a
+            // flat HStack with .padding(.horizontal, 24) outside) so the
+            // 16 columns line up with the step lane above and the main
+            // sequencer grid up top.
+            let notes = patternView.notes(for: track)
+            HStack(spacing: 4) {
                 VStack(spacing: 0) {
                     ForEach(noteNames.reversed(), id: \.self) { note in
                         Text(note)
@@ -83,36 +87,32 @@ struct PitchEditor: View {
                             .frame(maxHeight: .infinity)
                     }
                 }
-                .frame(width: 36)
+                .frame(width: 56)
 
-                // 16 slider columns
-                let notes = patternView.notes(for: track)
-                HStack(spacing: 4) {
-                    ForEach(0..<Const.steps, id: \.self) { step in
-                        let isActive = patternView.isStepActive(track: track, step: step)
-                        let noteName = step < notes.count ? notes[step] : "C2"
-                        PitchSlider(
-                            noteName: noteName,
-                            isActive: isActive,
-                            octave: selectedOctave,
-                            noteNames: noteNames,
-                            trackColor: trackColor,
-                            onNoteChanged: { newNote in
-                                patternView.setNote(track: track, step: step, note: newNote)
-                            },
-                            onActivate: {
-                                if !isActive {
-                                    patternView.setStep(track: track, step: step, active: true)
-                                }
-                            },
-                            onDeactivate: {
-                                patternView.setStep(track: track, step: step, active: false)
+                ForEach(0..<Const.steps, id: \.self) { step in
+                    let isActive = patternView.isStepActive(track: track, step: step)
+                    let noteName = step < notes.count ? notes[step] : "C2"
+                    PitchSlider(
+                        noteName: noteName,
+                        isActive: isActive,
+                        octave: selectedOctave,
+                        noteNames: noteNames,
+                        trackColor: trackColor,
+                        onNoteChanged: { newNote in
+                            patternView.setNote(track: track, step: step, note: newNote)
+                        },
+                        onActivate: {
+                            if !isActive {
+                                patternView.setStep(track: track, step: step, active: true)
                             }
-                        )
-                    }
+                        },
+                        onDeactivate: {
+                            patternView.setStep(track: track, step: step, active: false)
+                        }
+                    )
                 }
-                .padding(.trailing, 24)
             }
+            .padding(.horizontal, 24)
         }
         .padding(.vertical, 16)
     }
