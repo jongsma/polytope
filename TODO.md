@@ -9,6 +9,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
   - [ ] Use `.controlGroup` and `.bordered` button styles instead of fully custom shapes
   - [ ] Adopt `.inspector` or `.sheet` for editor panel instead of custom overlay
+    - [x] Mixer-as-inspector experiment -- tried, looked wrong (the rounded inspector capsule chops off the channel strips and competes with the grid panel). Keep the standalone Mixer window. Don't revisit.
   - [ ] Use `.toolbar` for transport controls (play, BPM, volume) in the window toolbar
   - [ ] Evaluate NavigationSplitView for track list + editor layout
 - [ ] Dynamic Type support -- create semantic font size tiers that scale
