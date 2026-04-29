@@ -30,7 +30,7 @@ struct TransportBar: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(.regularMaterial)
+                        .liquidGlassBackground()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
@@ -45,7 +45,7 @@ struct TransportBar: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(.regularMaterial)
+                        .liquidGlassBackground()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
@@ -60,7 +60,7 @@ struct TransportBar: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(.regularMaterial)
+                        .liquidGlassBackground()
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
@@ -76,7 +76,7 @@ struct TransportBar: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(.regularMaterial)
+                    .liquidGlassBackground()
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
@@ -100,7 +100,7 @@ struct TransportBar: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(.regularMaterial)
+                .liquidGlassBackground()
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .menuStyle(.borderlessButton)
@@ -125,7 +125,7 @@ struct TransportBar: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(.regularMaterial)
+            .liquidGlassBackground()
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             // Play button

@@ -149,19 +149,6 @@ extension ThemeVariant {
     }
 }
 
-extension Theme {
-    /// ShapeStyle variant of `background` for `.background(...)` call-sites
-    /// that want `.regularMaterial` translucency on System but a solid
-    /// themed fill on Catppuccin variants.
-    var panelBackground: AnyShapeStyle {
-        switch variant {
-        case .system:
-            return AnyShapeStyle(.regularMaterial)
-        default:
-            return AnyShapeStyle(background)
-        }
-    }
-}
 
 private struct ThemeEnvironmentKey: EnvironmentKey {
     static let defaultValue: Theme = ThemeVariant.system.makeTheme()

@@ -146,7 +146,7 @@ struct ExportView: View {
             }
         }
         .padding(24)
-        .background(.regularMaterial)
+        .liquidGlassBackground()
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .frame(width: 700)
     }
