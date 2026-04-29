@@ -6,8 +6,8 @@ Thanks for your interest in contributing. This document covers setup, workflow, 
 
 ## Prerequisites
 
-- macOS 14.0 or newer
-- Xcode 16+ (Swift 6)
+- macOS 14.0 or newer to **run** the app (deployment target).
+- Xcode 26+ (Swift 6.3+) to **build** -- the macOS 26 SDK is required because `Sources/GroovyBox/Theme/Materials.swift` references `.glassEffect()` behind `if #available(macOS 26.0, *)`. The runtime fallback to `.regularMaterial` keeps macOS 14 / 15 users covered, but the symbol still needs to resolve at compile time, so older Xcode (which ships an older SDK) won't build.
 
 No external dependencies. No Python, no pip, no venv.
 
@@ -96,9 +96,8 @@ Pattern changes go through a double-buffer swap at step boundaries.
 3. Add the `name`, `generate()`, and `==` cases to `RhythmMode`
 4. For multi-stem generators, implement `generateMultiStem() -> MultiStemResult` and add to `multiStemResult()`
 5. Create a controls view in `Views/AlgorithmControls/` (knobs, sliders, presets)
-6. Add the controls view to `EditorPanel.algorithmControlsView`
-7. Add an option to `AlgorithmPicker.options`
-8. Add tests -- compare output against known patterns
+6. Add the controls view to `EditorPanel.algorithmControlsView` and the new mode to `EditorPanel.rhythmOptions` + `EditorPanel.rhythmModeId(_:)` (the twin RHYTHM/ENGINE pulldowns at the editor header).
+7. Add tests -- compare output against known patterns
 
 See the existing generators (e.g. `EuclideanGenerator.swift`) for the pattern.
 
@@ -149,7 +148,7 @@ Audio output testing is manual -- run `swift run` and listen. If the output soun
 1. Add a case to `ThemeVariant` in `Sources/GroovyBox/Theme/Theme.swift` and fill in its `displayName`.
 2. Add a branch to `ThemeVariant.makeTheme()` returning a `Theme` with the palette (accent, destructive, and six track colours).
 3. Add a test row in `Tests/GroovyBoxTests/ThemeTests.swift` with `#expect` calls on the canonical hex values, following the existing Mocha / Latte examples.
-4. The `View > Theme` menu (and eventually the Preferences picker) list variants via `ThemeVariant.allCases`, so no UI plumbing is needed.
+4. The Preferences window's theme picker (`Cmd+,` -> General) lists variants via `ThemeVariant.allCases`, so no UI plumbing is needed.
 
 Palette choices for new themes: theme only overrides accent and track colours. Chrome stays OS-driven. Keep track-colour contrast within WCAG AA against both light and dark `controlBackgroundColor`.
 
