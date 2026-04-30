@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Per-track mixer channel strip. Name + optional pan-spread indicator +
-/// M / S toggles + vertical fader + mono peak meter + numeric dB readout.
+/// Per-track mixer channel strip. Name + M / S toggles + vertical fader
+/// + mono peak meter + numeric dB readout + pan dial at the bottom
+/// (replaced by `PanSpreadIndicator` on multi-stem tracks).
 struct ChannelStrip: View {
     @Bindable var patternView: PatternView
     let trackId: String
@@ -26,35 +27,6 @@ struct ChannelStrip: View {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(theme.trackColor(trackId))
                 )
-
-            // Pan slot: spread indicator on multi-stem tracks (Phase /
-            // Polyrhythm), single-knob pan on everything else. The two are
-            // mutually exclusive per track -- multi-stem voices ignore
-            // `pan` and single-stem voices ignore `panSpread`.
-            Group {
-                if isMultiStem {
-                    PanSpreadIndicator(
-                        spread: Binding(
-                            get: { patternView.panSpread(for: trackId) },
-                            set: { patternView.setPanSpread(track: trackId, spread: $0) }
-                        ),
-                        trackColor: theme.trackColor(trackId),
-                        trackName: Const.trackLabels[trackId] ?? trackId
-                    )
-                    .frame(width: 48)
-                } else {
-                    PanIndicator(
-                        pan: Binding(
-                            get: { patternView.pan(for: trackId) },
-                            set: { patternView.setPan(track: trackId, pan: $0) }
-                        ),
-                        trackColor: theme.trackColor(trackId),
-                        trackName: Const.trackLabels[trackId] ?? trackId
-                    )
-                    .frame(width: 48)
-                }
-            }
-            .frame(height: 16)
 
             muteSoloButtons
 
@@ -86,12 +58,39 @@ struct ChannelStrip: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .opacity(isSilenced ? 0.5 : 1)
+
+            // Pan slot at the bottom: dial for single-stem tracks, spread
+            // indicator for multi-stem (Phase / Polyrhythm). Mutually
+            // exclusive per track -- multi-stem voices ignore `pan` and
+            // single-stem voices ignore `panSpread`.
+            Group {
+                if isMultiStem {
+                    PanSpreadIndicator(
+                        spread: Binding(
+                            get: { patternView.panSpread(for: trackId) },
+                            set: { patternView.setPanSpread(track: trackId, spread: $0) }
+                        ),
+                        trackColor: theme.trackColor(trackId),
+                        trackName: Const.trackLabels[trackId] ?? trackId
+                    )
+                    .frame(width: 48)
+                } else {
+                    PanIndicator(
+                        pan: Binding(
+                            get: { patternView.pan(for: trackId) },
+                            set: { patternView.setPan(track: trackId, pan: $0) }
+                        ),
+                        trackColor: theme.trackColor(trackId),
+                        trackName: Const.trackLabels[trackId] ?? trackId
+                    )
+                }
+            }
         }
         .frame(minWidth: 60, maxWidth: .infinity)
         .padding(.vertical, 12)
     }
 
-    /// Compact M / S pill pair sitting between the pan indicator and the
+    /// Compact M / S pill pair sitting between the track name and the
     /// fader. Mute uses the destructive theme colour when active; solo
     /// uses the system .yellow (themed colours don't have a "warning"
     /// slot, and yellow is the standard DAW convention).

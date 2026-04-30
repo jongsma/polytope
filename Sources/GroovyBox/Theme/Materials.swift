@@ -5,28 +5,34 @@ extension View {
     /// fallback on macOS 14 / 15. Centralised so the OS-version gate
     /// lives in one place -- call sites just say `.liquidGlassBackground()`.
     ///
-    /// Use for translucent surfaces that should track the OS appearance:
-    /// transport bar pills, sheets, the mixer panel chrome, etc. Themed
-    /// (Catppuccin) panel fills bypass this and go straight to the
-    /// opaque hex from `Theme.background` -- see `themePanelBackground`.
+    /// Default shape is `Capsule` (matches `.glassEffect()` default and
+    /// fits the transport-bar pills cleanly). Pass `Rectangle()` or a
+    /// `RoundedRectangle` for panel-sized chrome -- without an explicit
+    /// shape the capsule's rounded ends bleed through on wide rectangular
+    /// surfaces (e.g. the mixer window).
     @ViewBuilder
-    func liquidGlassBackground() -> some View {
+    func liquidGlassBackground<S: Shape>(in shape: S) -> some View {
         if #available(macOS 26.0, *) {
-            self.glassEffect()
+            self.glassEffect(in: shape)
         } else {
-            self.background(.regularMaterial)
+            self.background(.regularMaterial, in: shape)
         }
     }
 
+    @ViewBuilder
+    func liquidGlassBackground() -> some View {
+        self.liquidGlassBackground(in: Capsule())
+    }
+
     /// Variant-aware panel background. System theme uses Liquid Glass /
-    /// `.regularMaterial`; Catppuccin variants use their canonical opaque
-    /// `theme.background` hex (the layered chrome relies on the solid
-    /// fill underneath).
+    /// `.regularMaterial` clipped to a rectangle (panels are not pills);
+    /// Catppuccin variants use their canonical opaque `theme.background`
+    /// hex (the layered chrome relies on the solid fill underneath).
     @ViewBuilder
     func themePanelBackground(theme: Theme) -> some View {
         switch theme.variant {
         case .system:
-            self.liquidGlassBackground()
+            self.liquidGlassBackground(in: Rectangle())
         default:
             self.background(theme.background)
         }

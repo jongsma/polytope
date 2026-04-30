@@ -26,7 +26,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - Per-track defaults: default synth engine per lane (overrides SynthEngines.defaultEngines), default gain, default pan spread, default timbre drift.
   - Audio: sample rate (read-only info for now), output device picker (future), safety-clip ceiling.
   - Export: default format (WAV 16 / WAV 24 / AIFF / MIDI), default mode (Mix / Stems), default BYPASS FX state, default folder.
-  - Accessibility: knob drag sensitivity, double-click-to-reset on/off.
+  - Accessibility: knob drag sensitivity, double-click-to-reset on/off, UI font scale slider (multiplier on `Font.mono(...)` sizes -- e.g. 0.85 / 1.0 / 1.15 / 1.3 -- for users on very large or very small displays, or with reduced visual acuity). Sits alongside the OS Dynamic Type work but is an in-app override that doesn't depend on the user changing system settings.
   - Wire the existing `Preferences` singleton to seed `SequencerEngine` / `PatternView` / `ExportView` initial state from these defaults at app launch.
 
 ## v0.8 -- Polish + Features
