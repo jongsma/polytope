@@ -27,7 +27,10 @@ struct ChannelStrip: View {
                         .fill(theme.trackColor(trackId))
                 )
 
-            // Pan spread (multi-stem only) or empty slot
+            // Pan slot: spread indicator on multi-stem tracks (Phase /
+            // Polyrhythm), single-knob pan on everything else. The two are
+            // mutually exclusive per track -- multi-stem voices ignore
+            // `pan` and single-stem voices ignore `panSpread`.
             Group {
                 if isMultiStem {
                     PanSpreadIndicator(
@@ -40,7 +43,15 @@ struct ChannelStrip: View {
                     )
                     .frame(width: 48)
                 } else {
-                    Color.clear
+                    PanIndicator(
+                        pan: Binding(
+                            get: { patternView.pan(for: trackId) },
+                            set: { patternView.setPan(track: trackId, pan: $0) }
+                        ),
+                        trackColor: theme.trackColor(trackId),
+                        trackName: Const.trackLabels[trackId] ?? trackId
+                    )
+                    .frame(width: 48)
                 }
             }
             .frame(height: 16)

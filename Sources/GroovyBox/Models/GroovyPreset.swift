@@ -22,6 +22,9 @@ struct TrackPreset: Codable {
     var notes: [String]
     var patternOffset: Int
     var panSpread: Float
+    /// Per-track static pan for single-stem voices (-1...+1, default 0).
+    /// `decodeIfPresent` keeps pre-2026-04-30 presets loadable.
+    var pan: Float
     var timbreDrift: Float
     var rhythmMode: RhythmModeCodable
     var synthParams: [String: Double]
@@ -30,7 +33,7 @@ struct TrackPreset: Codable {
 
     init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
          soloed: Bool = false, notes: [String] = [], patternOffset: Int,
-         panSpread: Float, timbreDrift: Float,
+         panSpread: Float, pan: Float = 0, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
          engineName: String, displayName: String? = nil) {
         self.name = name
@@ -42,6 +45,7 @@ struct TrackPreset: Codable {
         self.notes = notes
         self.patternOffset = patternOffset
         self.panSpread = panSpread
+        self.pan = pan
         self.timbreDrift = timbreDrift
         self.rhythmMode = rhythmMode
         self.synthParams = synthParams
@@ -63,6 +67,7 @@ struct TrackPreset: Codable {
         notes = try c.decodeIfPresent([String].self, forKey: .notes) ?? []
         patternOffset = try c.decode(Int.self, forKey: .patternOffset)
         panSpread = try c.decode(Float.self, forKey: .panSpread)
+        pan = try c.decodeIfPresent(Float.self, forKey: .pan) ?? 0
         timbreDrift = try c.decode(Float.self, forKey: .timbreDrift)
         rhythmMode = try c.decode(RhythmModeCodable.self, forKey: .rhythmMode)
         synthParams = try c.decode([String: Double].self, forKey: .synthParams)
@@ -155,6 +160,7 @@ extension GroovyPreset {
                     notes: track.notes,
                     patternOffset: track.patternOffset,
                     panSpread: track.panSpread,
+                    pan: track.pan,
                     timbreDrift: track.timbreDrift,
                     rhythmMode: RhythmModeCodable(from: track.rhythmMode),
                     synthParams: patternView.params[track.name] ?? [:],

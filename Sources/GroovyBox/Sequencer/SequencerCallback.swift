@@ -225,7 +225,7 @@ func sequencerRender(
                 } else {
                     _ = voicePool.activate(trackIndex: trackIdx, sample: sample,
                                            velocity: track.velocities[position.step],
-                                           gain: track.gain, pan: 0,
+                                           gain: track.gain, pan: track.pan,
                                            triggerFrame: effectiveTrigger)
                 }
             }

@@ -255,6 +255,17 @@ final class PatternView: @unchecked Sendable {
         needsSwap = true
     }
 
+    func setPan(track: String, pan: Float) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].pan = max(-1, min(1, pan))
+        needsSwap = true
+    }
+
+    func pan(for track: String) -> Float {
+        guard let idx = pending.trackIndex(for: track) else { return 0 }
+        return pending.tracks[idx].pan
+    }
+
     func setTimbreDrift(track: String, drift: Float) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].timbreDrift = max(0, min(1, drift))
@@ -348,6 +359,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].soloed = trackPreset.soloed
             pending.tracks[idx].patternOffset = trackPreset.patternOffset
             pending.tracks[idx].panSpread = trackPreset.panSpread
+            pending.tracks[idx].pan = trackPreset.pan
             pending.tracks[idx].timbreDrift = trackPreset.timbreDrift
             pending.tracks[idx].manualSteps = trackPreset.steps
 

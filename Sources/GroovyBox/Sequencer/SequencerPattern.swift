@@ -11,6 +11,10 @@ struct TrackState {
     var engine: any SynthEngine
     var manualSteps: [Bool]
     var panSpread: Float
+    /// Static stereo pan for single-stem voices (-1 = full left, 0 = centre,
+    /// +1 = full right). Multi-stem tracks use `panSpread` instead and the
+    /// audio thread ignores `pan` while stems are active.
+    var pan: Float
     var timbreDrift: Float
     var stemA: [Bool]?
     var stemB: [Bool]?
@@ -38,6 +42,7 @@ struct TrackState {
         self.engine = SynthEngines.defaultEngines[name] ?? PitchSweepDrum()
         self.manualSteps = [Bool](repeating: false, count: stepCount)
         self.panSpread = 0.6
+        self.pan = 0
         self.timbreDrift = 0.15
         self.stemA = nil
         self.stemB = nil

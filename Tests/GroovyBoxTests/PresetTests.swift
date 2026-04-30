@@ -195,6 +195,75 @@ struct PresetTests {
         #expect(json.contains("\"version\""))
     }
 
+    @Test("TrackPreset round-trips per-track pan")
+    func presetPanRoundTrip() throws {
+        let preset = GroovyPreset(
+            bpm: 120,
+            groove: "Straight",
+            stepCount: 16,
+            bassNotes: nil,
+            tracks: [
+                TrackPreset(
+                    name: "kick",
+                    steps: [Bool](repeating: false, count: 16),
+                    velocities: [Float](repeating: 1.0, count: 16),
+                    gain: 1.0,
+                    muted: false,
+                    patternOffset: 0,
+                    panSpread: 0.6,
+                    pan: -0.4,
+                    timbreDrift: 0.15,
+                    rhythmMode: RhythmModeCodable(from: .manual),
+                    synthParams: [:],
+                    engineName: "PitchSweepDrum"
+                )
+            ]
+        )
+        let data = try preset.encode()
+        let decoded = try GroovyPreset.decode(from: data)
+        #expect(decoded.tracks[0].pan == -0.4)
+    }
+
+    @Test("Legacy presets without pan decode with pan = 0")
+    func legacyPresetPanDefaults() throws {
+        let json = """
+        {
+            "version": 1,
+            "bpm": 120,
+            "groove": "Straight",
+            "stepCount": 16,
+            "tracks": [{
+                "name": "kick",
+                "steps": [false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false],
+                "velocities": [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+                "gain": 1.0,
+                "muted": false,
+                "patternOffset": 0,
+                "panSpread": 0.6,
+                "timbreDrift": 0.15,
+                "rhythmMode": {"type": "manual"},
+                "synthParams": {}
+            }]
+        }
+        """
+        let data = json.data(using: .utf8)!
+        let preset = try GroovyPreset.decode(from: data)
+        #expect(preset.tracks[0].pan == 0)
+    }
+
+    @Test("PatternView pan getter / setter round-trip and clamp")
+    @MainActor
+    func patternViewPanRoundTrip() async throws {
+        let pv = PatternView()
+        #expect(pv.pan(for: "kick") == 0)
+        pv.setPan(track: "kick", pan: -0.5)
+        #expect(pv.pan(for: "kick") == -0.5)
+        pv.setPan(track: "kick", pan: 2.0)   // clamps to +1
+        #expect(pv.pan(for: "kick") == 1.0)
+        pv.setPan(track: "kick", pan: -2.0)  // clamps to -1
+        #expect(pv.pan(for: "kick") == -1.0)
+    }
+
     @Test("TrackPreset includes engineName and displayName")
     func presetEngineAndName() throws {
         let preset = GroovyPreset(
