@@ -105,6 +105,11 @@ struct TransportBar: View {
             }
             .menuStyle(.borderlessButton)
 
+            TapTempoButton(bpm: Binding(
+                get: { patternView.bpm },
+                set: { patternView.bpm = $0 }
+            ))
+
             // BPM control: drag up/down or click to type
             BPMControl(bpm: Binding(
                 get: { patternView.bpm },
