@@ -70,14 +70,12 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [ ] Codeberg <> Matrix integration -- wire the Codeberg repo so issue / PR activity posts to the Matrix room (webhook or the official Codeberg-Matrix bridge if available).
 
 ## v1.x -- midi out
-- [ ] use the plugins sequence as midi fx 
+- [ ] Full MIDI implementation. including a MIDI device for MIDI out, MIDI in for control surfaces support such as the Ableton Push. 
+- [ ] Audio Unit support, create an Audio Unit version of Groovy.swift called Groovy.au.
+- [ ] Support for multiple patterns and a pattern sequencer. 
 
 ## vx.x -- port to other formats and cross platforms (a concept)
-- [ ] VST3 | macOS (intel/arm)
-- [ ] CLAP | macOS (intel/arm)
-- [ ] VST3 | windows | linux
-- [ ] CLAP | windows | linux
-- [ ] LV2  | linux
+- [ ] Investigation into the feasability to support VST3 or CLAP for MacOS. 
 
 
       
