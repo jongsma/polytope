@@ -54,25 +54,37 @@ struct ClapEngineTests {
         #expect(tail < 0.01, "Air level 0 should produce no tail, got peak \(tail)")
     }
 
-    @Test("More body layers produces denser output")
-    func bodyLayersDensity() {
-        // Average over multiple renders to smooth out noise variance
-        var total3: Float = 0
-        var total8: Float = 0
+    @Test("Higher body_level lifts body region energy")
+    func bodyLevelScales() {
+        // Replaces an earlier "more layers -> more energy" test that was
+        // flaky post-normalize: the engine normalises peak to 1 at the end
+        // of render, which kills any layer-count-vs-energy property
+        // (different layer counts hit similar peaks once summed). Body
+        // *level* is a deterministic gain on the body stage; with smack
+        // providing the post-normalize peak (it's the loudest sample by
+        // design), body region energy scales linearly with body_level.
+        // Averaging a handful of runs is enough because the gap is large
+        // and proportional, not a small variance-on-variance comparison.
         let runs = 5
+        let analyzeStart = 88
+        let analyzeEnd = 2200
+        let renderLen = analyzeEnd + 256
 
-        for _ in 0..<runs {
-            var params3 = engine.defaultParams
-            params3["body_layers"] = 3
-            let output3 = engine.render(sampleCount: 44100, sampleRate: 44100, params: params3)
-            total3 += output3[88..<2200].map { $0 * $0 }.reduce(0, +)
-
-            var params8 = engine.defaultParams
-            params8["body_layers"] = 8
-            let output8 = engine.render(sampleCount: 44100, sampleRate: 44100, params: params8)
-            total8 += output8[88..<2200].map { $0 * $0 }.reduce(0, +)
+        func render(bodyLevel: Double) -> Float {
+            var sum: Float = 0
+            for _ in 0..<runs {
+                var p = engine.defaultParams
+                p["body_level"] = bodyLevel
+                let out = engine.render(sampleCount: renderLen, sampleRate: 44100, params: p)
+                sum += out[analyzeStart..<analyzeEnd].map { $0 * $0 }.reduce(0, +)
+            }
+            return sum / Float(runs)
         }
-        #expect(total8 > total3, "8 layers should have more body energy than 3 (averaged)")
+
+        let low = render(bodyLevel: 0.2)
+        let high = render(bodyLevel: 1.0)
+        #expect(high > low * 2,
+                "body_level 1.0 should produce >=2x the body region energy of 0.2")
     }
 
     @Test("Clap renders non-silent output")
