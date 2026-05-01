@@ -87,3 +87,100 @@ struct TrackFXUIState: Equatable {
     var rvModes: Double = 0
     var rvInharm: Double = 0.3
 }
+
+// MARK: - Audio-thread state conversion
+
+extension TrackFXUIState {
+    /// Build the audio-thread `FXState` for filter / crusher / stutter from
+    /// the current UI snapshot. Used by both `FXPanel` and `ChannelStrip` to
+    /// push bypass changes without duplicating the conversion.
+    func toFXState() -> FXState {
+        var s = FXState()
+        s.filterOn = filterOn
+        s.filterType = Int(filterType)
+        s.filterFreq = Float(filterFreq)
+        s.filterRes = Float(filterRes)
+        s.recalculateFilter(sampleRate: Float(Const.sampleRate))
+        s.crushOn = crushOn
+        s.crushRate = Int(crushRate)
+        s.crushBits = Int(crushBits)
+        s.stutterOn = stutterOn
+        s.stutterLen = Int(stutterLen)
+        return s
+    }
+
+    /// Params dict for the active delay type (caller supplies BPM so the
+    /// sync-locked types can convert their division to milliseconds).
+    func delayParams(bpm: Double) -> [String: Double] {
+        var params: [String: Double] = ["dl_mix": dlMix]
+        switch Int(delayType) {
+        case 1:
+            params["dl_steps"] = dlSteps; params["dl_taps"] = dlTaps
+            params["dl_time"] = dlSyncEuclid
+                ? DelayDivision.msAt(index: Int(dlDivEuclid), bpm: bpm)
+                : dlTime
+            params["dl_feedback"] = dlFeedback
+            params["dl_decay"] = dlDecay; params["dl_filter"] = dlFilter
+        case 2:
+            params["dl_time"] = dlSyncBBD
+                ? DelayDivision.msAt(index: Int(dlDivBBD), bpm: bpm)
+                : dlTime
+            params["dl_feedback"] = dlFeedback
+            params["dl_drive"] = dlDrive; params["dl_tone"] = dlTone
+            params["dl_lfo_rate"] = dlLfoRate; params["dl_lfo_depth"] = dlLfoDepth
+            params["dl_chip"] = dlChip
+        case 3:
+            params["dl_bands"] = dlBands; params["dl_base"] = dlBase
+            params["dl_spread"] = dlSpread; params["dl_feedback"] = dlFeedback
+            params["dl_tilt"] = dlTilt; params["dl_filter"] = dlFilter
+        case 4:
+            params["dl_time"] = dlSyncPitch
+                ? DelayDivision.msAt(index: Int(dlDivPitch), bpm: bpm)
+                : dlTime
+            params["dl_shift"] = dlShift
+            params["dl_feedback"] = dlFeedback; params["dl_grain"] = dlGrain
+            params["dl_filter"] = dlFilter
+        case 5:
+            params["dl_freq"] = dlFreq; params["dl_preset"] = dlPreset
+            params["dl_loss"] = dlLoss; params["dl_feedback"] = dlFeedback
+            params["dl_impedance"] = dlImpedance; params["dl_drive"] = dlDrive
+        default: break
+        }
+        return params
+    }
+
+    /// Params dict for the active reverb type.
+    var reverbParams: [String: Double] {
+        var params: [String: Double] = ["rv_mix": rvMix]
+        switch Int(reverbType) {
+        case 1:
+            params["rv_size"] = rvSize; params["rv_predelay"] = rvPredelay
+            params["rv_decay"] = rvDecay; params["rv_damping"] = rvDamping
+            params["rv_diffusion"] = rvDiffusion
+            params["rv_low_cut"] = rvLowCut; params["rv_high_cut"] = rvHighCut
+        case 2:
+            params["rv_tension"] = rvTension; params["rv_decay"] = rvDecay
+            params["rv_bounce"] = rvBounce; params["rv_tone"] = rvTone
+            params["rv_damping"] = rvDamping; params["rv_drive"] = rvDrive
+        case 3:
+            params["rv_size"] = rvSize; params["rv_decay"] = rvDecay
+            params["rv_diffusion"] = rvDiffusion; params["rv_damping"] = rvDamping
+            params["rv_mod"] = rvMod
+            params["rv_low_cut"] = rvLowCut; params["rv_high_cut"] = rvHighCut
+        case 4:
+            params["rv_size"] = rvSize; params["rv_density"] = rvDensity
+            params["rv_grain"] = rvGrain; params["rv_decay"] = rvDecay
+            params["rv_pitch"] = rvPitch; params["rv_spread"] = rvSpread
+        case 5:
+            params["rv_size"] = rvSize; params["rv_decay"] = rvDecay
+            params["rv_damping"] = rvDamping; params["rv_diffusion"] = rvDiffusion
+            params["rv_mod"] = rvMod; params["rv_low_cut"] = rvLowCut
+        case 6:
+            params["rv_decay"] = rvDecay; params["rv_damping"] = rvDamping
+            params["rv_tone"] = rvTone; params["rv_modes"] = rvModes
+            params["rv_inharm"] = rvInharm; params["rv_drive"] = rvDrive
+        default: break
+        }
+        return params
+    }
+}

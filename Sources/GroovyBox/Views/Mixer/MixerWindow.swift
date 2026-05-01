@@ -13,6 +13,7 @@ struct MixerWindow: View {
             ForEach(Const.tracks.indices, id: \.self) { idx in
                 ChannelStrip(
                     patternView: engine.patternView,
+                    engine: engine,
                     trackId: Const.tracks[idx],
                     meterValues: engine.mixerViewState.trackMeters[idx]
                 )

@@ -1,14 +1,22 @@
 import SwiftUI
 
-/// Per-track mixer channel strip. Name + M / S toggles + vertical fader
-/// + mono peak meter + numeric dB readout + pan dial at the bottom
-/// (replaced by `PanSpreadIndicator` on multi-stem tracks).
+/// Per-track mixer channel strip. Name + M / S toggles + FX badge row +
+/// vertical fader + mono peak meter + numeric dB readout + pan dial at
+/// the bottom (replaced by `PanSpreadIndicator` on multi-stem tracks).
 struct ChannelStrip: View {
     @Bindable var patternView: PatternView
+    @Bindable var engine: SequencerEngine
     let trackId: String
     let meterValues: MixerViewState.MeterValues
 
     @Environment(\.theme) private var theme
+
+    /// Last-active delay / reverb type per track, for the mixer's FX
+    /// badges. Lets a bypass-toggle round-trip restore the user's chosen
+    /// type instead of falling back to type 1. Transient (session-scoped)
+    /// and independent from FXPanel's own per-track memory.
+    @State private var lastDelayType: Double = 0
+    @State private var lastReverbType: Double = 0
 
     var body: some View {
         VStack(spacing: 8) {
@@ -28,7 +36,7 @@ struct ChannelStrip: View {
                         .fill(theme.trackColor(trackId))
                 )
 
-            muteSoloButtons
+            fxBadges
 
             // Fader + meter. Dimmed when the track is silenced (muted, or
             // solo is active elsewhere) so it's obvious nothing is reaching
@@ -85,15 +93,17 @@ struct ChannelStrip: View {
                     )
                 }
             }
+
+            muteSoloButtons
         }
         .frame(minWidth: 60, maxWidth: .infinity)
         .padding(.vertical, 12)
     }
 
-    /// Compact M / S pill pair sitting between the track name and the
-    /// fader. Mute uses the destructive theme colour when active; solo
-    /// uses the system .yellow (themed colours don't have a "warning"
-    /// slot, and yellow is the standard DAW convention).
+    /// Compact M / S pill pair pinned to the bottom of the strip beneath
+    /// the pan dial. Mute uses the destructive theme colour when active;
+    /// solo uses the system .yellow (themed colours don't have a
+    /// "warning" slot, and yellow is the standard DAW convention).
     @ViewBuilder
     private var muteSoloButtons: some View {
         let muted = patternView.isMuted(track: trackId)
@@ -112,6 +122,90 @@ struct ChannelStrip: View {
                 patternView.toggleSoloed(track: trackId)
             }
         }
+    }
+
+    /// FX bypass badges stacked vertically (FLT / CRSH / STUT / DLY /
+    /// RVB). Each pill matches the track-name pill's typography and
+    /// padding; the active ones fill in the track colour, the bypassed
+    /// ones use a dim neutral fill. Tapping toggles bypass and pushes the
+    /// change to the audio engine, so the user can mute reverb on the
+    /// snare etc. from the mixer without opening the editor panel.
+    @ViewBuilder
+    private var fxBadges: some View {
+        let fx = patternView.trackFX(trackId)
+        VStack(spacing: 4) {
+            fxBadge(label: "FLT", active: fx.filterOn) {
+                toggleFlag(\.filterOn)
+            }
+            fxBadge(label: "CRSH", active: fx.crushOn) {
+                toggleFlag(\.crushOn)
+            }
+            fxBadge(label: "STUT", active: fx.stutterOn) {
+                toggleFlag(\.stutterOn)
+            }
+            fxBadge(label: "DLY", active: Int(fx.delayType) > 0) {
+                toggleDelayBypass()
+            }
+            fxBadge(label: "RVB", active: Int(fx.reverbType) > 0) {
+                toggleReverbBypass()
+            }
+        }
+    }
+
+    private func fxBadge(label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.mono(11, weight: .bold))
+                .foregroundStyle(active ? .black : Color.secondary.opacity(0.5))
+                .lineLimit(1)
+                .frame(width: 44, height: 18)
+                .background(
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(active ? theme.trackColor(trackId) : Color.primary.opacity(0.06))
+                )
+        }
+        .buttonStyle(.plain)
+        .help(active ? "Bypass \(label)" : "Enable \(label)")
+        .accessibilityLabel("\(label) on \(Const.trackLabels[trackId] ?? trackId)")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func toggleFlag(_ key: WritableKeyPath<TrackFXUIState, Bool>) {
+        var st = patternView.trackFX(trackId)
+        st[keyPath: key].toggle()
+        patternView.setTrackFX(trackId, st)
+        guard let idx = patternView.pending.trackIndex(for: trackId) else { return }
+        engine.setTrackFX(index: idx, state: st.toFXState())
+    }
+
+    private func toggleDelayBypass() {
+        var st = patternView.trackFX(trackId)
+        let current = st.delayType
+        if Int(current) > 0 {
+            lastDelayType = current
+            st.delayType = 0
+        } else {
+            st.delayType = lastDelayType > 0 ? lastDelayType : 1
+        }
+        patternView.setTrackFX(trackId, st)
+        guard let idx = patternView.pending.trackIndex(for: trackId) else { return }
+        engine.setTrackDelay(index: idx, type: Int(st.delayType),
+                             params: st.delayParams(bpm: patternView.bpm))
+    }
+
+    private func toggleReverbBypass() {
+        var st = patternView.trackFX(trackId)
+        let current = st.reverbType
+        if Int(current) > 0 {
+            lastReverbType = current
+            st.reverbType = 0
+        } else {
+            st.reverbType = lastReverbType > 0 ? lastReverbType : 1
+        }
+        patternView.setTrackFX(trackId, st)
+        guard let idx = patternView.pending.trackIndex(for: trackId) else { return }
+        engine.setTrackReverb(index: idx, type: Int(st.reverbType),
+                              params: st.reverbParams)
     }
 
     private func chip(

@@ -764,42 +764,7 @@ struct FXPanel: View {
 
     private func pushDelayState() {
         let st = patternView.trackFX(track)
-        let dt = Int(st.delayType)
-        var params: [String: Double] = ["dl_mix": st.dlMix]
-        switch dt {
-        case 1:
-            params["dl_steps"] = st.dlSteps; params["dl_taps"] = st.dlTaps
-            params["dl_time"] = st.dlSyncEuclid
-                ? DelayDivision.msAt(index: Int(st.dlDivEuclid), bpm: patternView.bpm)
-                : st.dlTime
-            params["dl_feedback"] = st.dlFeedback
-            params["dl_decay"] = st.dlDecay; params["dl_filter"] = st.dlFilter
-        case 2:
-            params["dl_time"] = st.dlSyncBBD
-                ? DelayDivision.msAt(index: Int(st.dlDivBBD), bpm: patternView.bpm)
-                : st.dlTime
-            params["dl_feedback"] = st.dlFeedback
-            params["dl_drive"] = st.dlDrive; params["dl_tone"] = st.dlTone
-            params["dl_lfo_rate"] = st.dlLfoRate; params["dl_lfo_depth"] = st.dlLfoDepth
-            params["dl_chip"] = st.dlChip
-        case 3:
-            params["dl_bands"] = st.dlBands; params["dl_base"] = st.dlBase
-            params["dl_spread"] = st.dlSpread; params["dl_feedback"] = st.dlFeedback
-            params["dl_tilt"] = st.dlTilt; params["dl_filter"] = st.dlFilter
-        case 4:
-            params["dl_time"] = st.dlSyncPitch
-                ? DelayDivision.msAt(index: Int(st.dlDivPitch), bpm: patternView.bpm)
-                : st.dlTime
-            params["dl_shift"] = st.dlShift
-            params["dl_feedback"] = st.dlFeedback; params["dl_grain"] = st.dlGrain
-            params["dl_filter"] = st.dlFilter
-        case 5:
-            params["dl_freq"] = st.dlFreq; params["dl_preset"] = st.dlPreset
-            params["dl_loss"] = st.dlLoss; params["dl_feedback"] = st.dlFeedback
-            params["dl_impedance"] = st.dlImpedance; params["dl_drive"] = st.dlDrive
-        default: break
-        }
-        onDelayChanged(trackIndex, dt, params)
+        onDelayChanged(trackIndex, Int(st.delayType), st.delayParams(bpm: patternView.bpm))
     }
 
     @ViewBuilder
@@ -961,38 +926,7 @@ struct FXPanel: View {
 
     private func pushReverbState() {
         let st = patternView.trackFX(track)
-        let rt = Int(st.reverbType)
-        var params: [String: Double] = ["rv_mix": st.rvMix]
-        switch rt {
-        case 1:
-            params["rv_size"] = st.rvSize; params["rv_predelay"] = st.rvPredelay
-            params["rv_decay"] = st.rvDecay; params["rv_damping"] = st.rvDamping
-            params["rv_diffusion"] = st.rvDiffusion
-            params["rv_low_cut"] = st.rvLowCut; params["rv_high_cut"] = st.rvHighCut
-        case 2:
-            params["rv_tension"] = st.rvTension; params["rv_decay"] = st.rvDecay
-            params["rv_bounce"] = st.rvBounce; params["rv_tone"] = st.rvTone
-            params["rv_damping"] = st.rvDamping; params["rv_drive"] = st.rvDrive
-        case 3:
-            params["rv_size"] = st.rvSize; params["rv_decay"] = st.rvDecay
-            params["rv_diffusion"] = st.rvDiffusion; params["rv_damping"] = st.rvDamping
-            params["rv_mod"] = st.rvMod
-            params["rv_low_cut"] = st.rvLowCut; params["rv_high_cut"] = st.rvHighCut
-        case 4:
-            params["rv_size"] = st.rvSize; params["rv_density"] = st.rvDensity
-            params["rv_grain"] = st.rvGrain; params["rv_decay"] = st.rvDecay
-            params["rv_pitch"] = st.rvPitch; params["rv_spread"] = st.rvSpread
-        case 5:
-            params["rv_size"] = st.rvSize; params["rv_decay"] = st.rvDecay
-            params["rv_damping"] = st.rvDamping; params["rv_diffusion"] = st.rvDiffusion
-            params["rv_mod"] = st.rvMod; params["rv_low_cut"] = st.rvLowCut
-        case 6:
-            params["rv_decay"] = st.rvDecay; params["rv_damping"] = st.rvDamping
-            params["rv_tone"] = st.rvTone; params["rv_modes"] = st.rvModes
-            params["rv_inharm"] = st.rvInharm; params["rv_drive"] = st.rvDrive
-        default: break
-        }
-        onReverbChanged(trackIndex, rt, params)
+        onReverbChanged(trackIndex, Int(st.reverbType), st.reverbParams)
     }
 
     private func pushAnalogState() {
@@ -1221,19 +1155,7 @@ struct FXPanel: View {
     }
 
     private func pushState() {
-        let fx = patternView.trackFX(track)
-        var state = FXState()
-        state.filterOn = fx.filterOn
-        state.filterType = Int(fx.filterType)
-        state.filterFreq = Float(fx.filterFreq)
-        state.filterRes = Float(fx.filterRes)
-        state.recalculateFilter(sampleRate: Float(Const.sampleRate))
-        state.crushOn = fx.crushOn
-        state.crushRate = Int(fx.crushRate)
-        state.crushBits = Int(fx.crushBits)
-        state.stutterOn = fx.stutterOn
-        state.stutterLen = Int(fx.stutterLen)
-
+        let state = patternView.trackFX(track).toFXState()
         if showMaster {
             onMasterFXChanged(state)
         } else {
