@@ -15,6 +15,12 @@ struct FXPanel: View {
     @State private var showMaster = false
     @State private var masterBypass = false
 
+    // Last-active delay / reverb type per track. Toggling the title pill
+    // off and back on restores the previous type so the user doesn't have
+    // to re-pick it from the menu. Transient: lives only for the session.
+    @State private var lastDelayType: [String: Double] = [:]
+    @State private var lastReverbType: [String: Double] = [:]
+
     // Track FX state (local copy, pushed via callback)
     // (filterOn, filterType, filterFreq, filterRes, crushOn, crushRate, crushBits, stutterOn, stutterLen now in TrackFXUIState)
 
@@ -93,6 +99,27 @@ struct FXPanel: View {
                 state[keyPath: keyPath] = newValue
                 patternView.setTrackFX(track, state)
             }
+        )
+    }
+
+    /// Shared label for in-panel `Menu` pulldowns. Adds a subtle chevron
+    /// next to the value so it's visibly a menu instead of a static label.
+    /// `compact = true` uses tighter padding + smaller corner radius to
+    /// match the title-pill row in the delay / reverb sections; default
+    /// matches the knob-slot pickers used elsewhere.
+    private func pulldownPill(_ text: String, compact: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            Text(text)
+                .font(.mono(11, weight: .semibold))
+                .foregroundStyle(Color.primary)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(Color.secondary.opacity(0.6))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, compact ? 4 : 6)
+        .background(
+            RoundedRectangle(cornerRadius: compact ? 4 : 6).fill(theme.crust)
         )
     }
 
@@ -363,13 +390,7 @@ struct FXPanel: View {
                             }
                         }
                     } label: {
-                        Text(["LP", "HP", "BP"][Int(patternView.trackFX(track).filterType)])
-                            .font(.mono(11, weight: .semibold))
-                            .foregroundStyle(Color.primary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(theme.crust)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                        pulldownPill(["LP", "HP", "BP"][Int(patternView.trackFX(track).filterType)])
                     }
                     .menuStyle(.button)
                     .buttonStyle(.plain)
@@ -461,64 +482,77 @@ struct FXPanel: View {
 
     @ViewBuilder
     private var delaySection: some View {
+        let active = Int(patternView.trackFX(track).delayType) > 0
         VStack(spacing: 8) {
-            Menu {
+            HStack(spacing: 6) {
                 Button {
-                    var st = patternView.trackFX(track); st.delayType = 0
-                    patternView.setTrackFX(track, st); pushDelayState()
+                    toggleDelayBypass()
                 } label: {
-                    HStack { Text("Off"); if Int(patternView.trackFX(track).delayType) == 0 { Image(systemName: "checkmark") } }
+                    Text("DELAY")
+                        .font(.mono(11, weight: .bold))
+                        .foregroundStyle(active ? .black : Color.secondary.opacity(0.6))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(active ? color : theme.crust))
                 }
-                Button {
-                    var st = patternView.trackFX(track); st.delayType = 1
-                    patternView.setTrackFX(track, st); pushDelayState()
-                } label: {
-                    HStack { Text("Euclidean"); if Int(patternView.trackFX(track).delayType) == 1 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.delayType = 2
-                    patternView.setTrackFX(track, st); pushDelayState()
-                } label: {
-                    HStack { Text("BBD"); if Int(patternView.trackFX(track).delayType) == 2 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.delayType = 3
-                    patternView.setTrackFX(track, st); pushDelayState()
-                } label: {
-                    HStack { Text("Per-Band"); if Int(patternView.trackFX(track).delayType) == 3 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.delayType = 4
-                    patternView.setTrackFX(track, st); pushDelayState()
-                } label: {
-                    HStack { Text("Pitch-Shift"); if Int(patternView.trackFX(track).delayType) == 4 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.delayType = 5
-                    patternView.setTrackFX(track, st); pushDelayState()
-                } label: {
-                    HStack { Text("Waveguide"); if Int(patternView.trackFX(track).delayType) == 5 { Image(systemName: "checkmark") } }
-                }
-            } label: {
-                Text(["DELAY", "EUCLID", "BBD", "BAND", "PITCH", "WGUIDE"][Int(patternView.trackFX(track).delayType)])
-                    .font(.mono(11, weight: .bold))
-                    .foregroundStyle(Int(patternView.trackFX(track).delayType) > 0 ? .black : Color.secondary.opacity(0.6))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).delayType) > 0 ? color : theme.crust))
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .fixedSize()
-            .help(["No delay", "Euclidean delay", "BBD / PT2399 bucket-brigade", "Per-band delay", "Pitch-shift delay", "Waveguide network delay"][Int(patternView.trackFX(track).delayType)])
+                .buttonStyle(.plain)
+                .help(active ? "Bypass delay" : "Enable delay")
 
-            if Int(patternView.trackFX(track).delayType) > 0 {
+                if active {
+                    delayTypeChip
+                }
+            }
+
+            if active {
                 HStack(spacing: 12) {
                     delayKnobs
                 }
             }
         }
         .fixedSize()
+    }
+
+    @ViewBuilder
+    private var delayTypeChip: some View {
+        let dt = Int(patternView.trackFX(track).delayType)
+        let helpText = ["No delay", "Euclidean delay", "BBD / PT2399 bucket-brigade", "Per-band delay", "Pitch-shift delay", "Waveguide network delay"][dt]
+        Menu {
+            ForEach(Array(zip(1..., ["Euclidean", "BBD", "Per-Band", "Pitch-Shift", "Waveguide"])), id: \.0) { (idx, name) in
+                Button {
+                    setDelayType(Double(idx))
+                } label: {
+                    HStack { Text(name); if dt == idx { Image(systemName: "checkmark") } }
+                }
+            }
+        } label: {
+            pulldownPill(["", "EUCLID", "BBD", "BAND", "PITCH", "WGUIDE"][dt], compact: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(helpText)
+    }
+
+    private func toggleDelayBypass() {
+        let current = patternView.trackFX(track).delayType
+        var st = patternView.trackFX(track)
+        if Int(current) > 0 {
+            lastDelayType[track] = current
+            st.delayType = 0
+        } else {
+            // Restore the user's last active type, or default to Euclidean.
+            st.delayType = lastDelayType[track] ?? 1
+        }
+        patternView.setTrackFX(track, st)
+        pushDelayState()
+    }
+
+    private func setDelayType(_ type: Double) {
+        var st = patternView.trackFX(track)
+        st.delayType = type
+        if type > 0 { lastDelayType[track] = type }
+        patternView.setTrackFX(track, st)
+        pushDelayState()
     }
 
     @ViewBuilder
@@ -648,13 +682,7 @@ struct FXPanel: View {
                     }
                 }
             } label: {
-                Text(["MN3005", "MN3205", "SAD1024", "PT2399"][Int(patternView.trackFX(track).dlChip)])
-                    .font(.mono(11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.crust)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                pulldownPill(["MN3005", "MN3205", "SAD1024", "PT2399"][Int(patternView.trackFX(track).dlChip)])
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -677,13 +705,7 @@ struct FXPanel: View {
                     }
                 }
             } label: {
-                Text("\(Int(patternView.trackFX(track).dlBands))")
-                    .font(.mono(11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.crust)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                pulldownPill("\(Int(patternView.trackFX(track).dlBands))")
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -706,13 +728,7 @@ struct FXPanel: View {
                     }
                 }
             } label: {
-                Text("\(Int(patternView.trackFX(track).dlShift) > 0 ? "+" : "")\(Int(patternView.trackFX(track).dlShift)) st")
-                    .font(.mono(11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.crust)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                pulldownPill("\(Int(patternView.trackFX(track).dlShift) > 0 ? "+" : "")\(Int(patternView.trackFX(track).dlShift)) st")
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -735,13 +751,7 @@ struct FXPanel: View {
                     }
                 }
             } label: {
-                Text(["Unison", "Fifth", "Metal", "Custom"][Int(patternView.trackFX(track).dlPreset)])
-                    .font(.mono(11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.crust)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                pulldownPill(["Unison", "Fifth", "Metal", "Custom"][Int(patternView.trackFX(track).dlPreset)])
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -794,70 +804,77 @@ struct FXPanel: View {
 
     @ViewBuilder
     private var reverbSection: some View {
+        let active = Int(patternView.trackFX(track).reverbType) > 0
         VStack(spacing: 8) {
-            Menu {
+            HStack(spacing: 6) {
                 Button {
-                    var st = patternView.trackFX(track); st.reverbType = 0
-                    patternView.setTrackFX(track, st); pushReverbState()
+                    toggleReverbBypass()
                 } label: {
-                    HStack { Text("Off"); if Int(patternView.trackFX(track).reverbType) == 0 { Image(systemName: "checkmark") } }
+                    Text("REVERB")
+                        .font(.mono(11, weight: .bold))
+                        .foregroundStyle(active ? .black : Color.secondary.opacity(0.6))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(active ? color : theme.crust))
                 }
-                Button {
-                    var st = patternView.trackFX(track); st.reverbType = 1
-                    patternView.setTrackFX(track, st); pushReverbState()
-                } label: {
-                    HStack { Text("FDN"); if Int(patternView.trackFX(track).reverbType) == 1 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.reverbType = 2
-                    patternView.setTrackFX(track, st); pushReverbState()
-                } label: {
-                    HStack { Text("Spring"); if Int(patternView.trackFX(track).reverbType) == 2 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.reverbType = 3
-                    patternView.setTrackFX(track, st); pushReverbState()
-                } label: {
-                    HStack { Text("Diffusion"); if Int(patternView.trackFX(track).reverbType) == 3 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.reverbType = 4
-                    patternView.setTrackFX(track, st); pushReverbState()
-                } label: {
-                    HStack { Text("Granular"); if Int(patternView.trackFX(track).reverbType) == 4 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.reverbType = 5
-                    patternView.setTrackFX(track, st); pushReverbState()
-                } label: {
-                    HStack { Text("Plate"); if Int(patternView.trackFX(track).reverbType) == 5 { Image(systemName: "checkmark") } }
-                }
-                Button {
-                    var st = patternView.trackFX(track); st.reverbType = 6
-                    patternView.setTrackFX(track, st); pushReverbState()
-                } label: {
-                    HStack { Text("Modal"); if Int(patternView.trackFX(track).reverbType) == 6 { Image(systemName: "checkmark") } }
-                }
-            } label: {
-                Text(["REVERB", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][Int(patternView.trackFX(track).reverbType)])
-                    .font(.mono(11, weight: .bold))
-                    .foregroundStyle(Int(patternView.trackFX(track).reverbType) > 0 ? .black : Color.secondary.opacity(0.6))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Int(patternView.trackFX(track).reverbType) > 0 ? color : theme.crust))
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .fixedSize()
-            .help(["No reverb", "FDN reverb", "Spring reverb", "Diffusion reverb", "Granular reverb", "Plate reverb", "Modal reverb"][Int(patternView.trackFX(track).reverbType)])
+                .buttonStyle(.plain)
+                .help(active ? "Bypass reverb" : "Enable reverb")
 
-            if Int(patternView.trackFX(track).reverbType) > 0 {
+                if active {
+                    reverbTypeChip
+                }
+            }
+
+            if active {
                 HStack(spacing: 12) {
                     reverbKnobs
                 }
             }
         }
         .fixedSize()
+    }
+
+    @ViewBuilder
+    private var reverbTypeChip: some View {
+        let rt = Int(patternView.trackFX(track).reverbType)
+        let helpText = ["No reverb", "FDN reverb", "Spring reverb", "Diffusion reverb", "Granular reverb", "Plate reverb", "Modal reverb"][rt]
+        Menu {
+            ForEach(Array(zip(1..., ["FDN", "Spring", "Diffusion", "Granular", "Plate", "Modal"])), id: \.0) { (idx, name) in
+                Button {
+                    setReverbType(Double(idx))
+                } label: {
+                    HStack { Text(name); if rt == idx { Image(systemName: "checkmark") } }
+                }
+            }
+        } label: {
+            pulldownPill(["", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][rt], compact: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help(helpText)
+    }
+
+    private func toggleReverbBypass() {
+        let current = patternView.trackFX(track).reverbType
+        var st = patternView.trackFX(track)
+        if Int(current) > 0 {
+            lastReverbType[track] = current
+            st.reverbType = 0
+        } else {
+            // Restore the user's last active type, or default to FDN.
+            st.reverbType = lastReverbType[track] ?? 1
+        }
+        patternView.setTrackFX(track, st)
+        pushReverbState()
+    }
+
+    private func setReverbType(_ type: Double) {
+        var st = patternView.trackFX(track)
+        st.reverbType = type
+        if type > 0 { lastReverbType[track] = type }
+        patternView.setTrackFX(track, st)
+        pushReverbState()
     }
 
     @ViewBuilder
@@ -931,13 +948,7 @@ struct FXPanel: View {
                     }
                 }
             } label: {
-                Text(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(patternView.trackFX(track).rvModes)])
-                    .font(.mono(11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.crust)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                pulldownPill(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(patternView.trackFX(track).rvModes)])
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -1067,13 +1078,7 @@ struct FXPanel: View {
                     }
                 }
             } label: {
-                Text(labels[idx])
-                    .font(.mono(11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.crust)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                pulldownPill(labels[idx])
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -1136,13 +1141,7 @@ struct FXPanel: View {
                     }
                 }
             } label: {
-                Text(labels[idx])
-                    .font(.mono(11, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(theme.crust)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                pulldownPill(labels[idx])
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
