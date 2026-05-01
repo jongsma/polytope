@@ -72,6 +72,9 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Audio Unit support, create an Audio Unit version of Groovy.swift called Groovy.au.
 - [ ] Support for multiple patterns and a pattern sequencer. 
 
+## v1.x -- alternative tunings (microtonal)
+- [ ] Pluggable tuning systems for engines and sequencer pitch lanes. Spec: `docs/TUNING_SYSTEMS.md`. Introduces a `TuningSystem` protocol (`frequency(forDegree:)` + `degreesPerOctave` + reference pitch + label) and six concrete systems: N-TET (Blackwood / Darreg, covers 19/22/24/31/53), Just Intonation lattices (Pythagorean, 5-limit diatonic, 7-limit diamond, Partch 43), Wilson Combination Product Sets (Hexany / Dekany / Eikosany), Carlos non-octave (Alpha/Beta/Gamma), Xenakis sieves (algebraic data type that doubles as both a pitch scale and a rhythm generator over the same expression), and harmonic / subharmonic series (Otonality / Utonality). Engine integration is non-breaking: each engine's frequency parameter accepts an optional `(TuningSystem, degree)` override and falls back to the literal Hz value otherwise. Sequencer change: each step gets an integer `pitchDegree`; conversion to Hz happens at render time. Pairs especially well with the Modal engine and Modal reverb (mode ratios derived from the same lattice = a digital Cloud Chamber Bowls). Suggested build order in the spec: N-TET first, then JI lattices, then CPS, then harmonic series, then sieves, finally Carlos.
+
 ## vx.x -- port to other formats and cross platforms (a concept)
 - [ ] Investigation into the feasability to support VST3 or CLAP for MacOS. 
 
