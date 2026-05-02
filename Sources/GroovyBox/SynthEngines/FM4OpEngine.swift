@@ -49,8 +49,8 @@ struct FM4OpEngine: SynthEngine {
     ]
 
     private static let waveformLabels: [String] = [
-        "Sine", "Half Sine", "Abs Sine", "Quarter Sine",
-        "Alt Sine", "Sine Sq", "Half Sine Sq", "Abs Sine Sq"
+        "Sine", "Half Sine", "Abs Sine", "Squared",
+        "Quarter Sine", "Alt Sine", "Half Sine Sq", "Abs Sine Sq"
     ]
 
     // MARK: - Algorithm routing tables
@@ -121,6 +121,7 @@ struct FM4OpEngine: SynthEngine {
 
         // State
         var phase = [Float](repeating: 0, count: 4)
+        var out = [Float](repeating: 0, count: 4)
         var prev = [Float](repeating: 0, count: 4)
         var sig = [Float](repeating: 0, count: n)
 
@@ -128,7 +129,7 @@ struct FM4OpEngine: SynthEngine {
         let carriers = Self.algoCarriers[algo - 1]
 
         for i in 0..<n {
-            var out = [Float](repeating: 0, count: 4)
+            out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 0
 
             // Compute ops in topological order 4 -> 3 -> 2 -> 1
             for opIdx in stride(from: 4, through: 1, by: -1) {
@@ -146,7 +147,7 @@ struct FM4OpEngine: SynthEngine {
                 out[opIdx - 1] = s * env[opIdx - 1][i]
             }
 
-            prev = out
+            prev[0] = out[0]; prev[1] = out[1]; prev[2] = out[2]; prev[3] = out[3]
 
             // Sum carriers
             var sample: Float = 0
@@ -171,20 +172,21 @@ struct FM4OpEngine: SynthEngine {
         return sig
     }
 
-    /// 8 sine-derived waveforms (TX81Z-inspired). Indices 0..3 match FM2Op so
-    /// presets that ever migrate keep their character on those slots.
+    /// 8 sine-derived waveforms (TX81Z-inspired). Indices 0..3 match FM2Op
+    /// (Sine / Half Sine / Abs Sine / Squared) so a hypothetical preset
+    /// migration FM2Op -> FM4Op preserves character on those slots.
     private func fmWaveform(_ phase: Float, _ wave: Int) -> Float {
         let s = sin(phase)
         switch wave {
         case 1: return max(0, s)                                        // half sine
         case 2: return abs(s)                                           // abs sine
-        case 3: return max(0, sin(phase * 2))                           // quarter sine
-        case 4:                                                          // alt sine
+        case 3: return s * s                                             // squared
+        case 4: return max(0, sin(phase * 2))                           // quarter sine
+        case 5:                                                          // alt sine
             let two = sin(phase * 2)
             let p = phase.truncatingRemainder(dividingBy: 2 * .pi)
             let pp = p < 0 ? p + 2 * .pi : p
             return pp < .pi ? two : 0
-        case 5: return s * s                                             // sine squared
         case 6:
             let h = max(Float(0), s)
             return h * h                                                 // half sine squared

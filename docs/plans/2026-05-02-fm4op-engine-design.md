@@ -185,9 +185,9 @@ FM2Op → FM4Op preset migration would preserve character on those slots.
 | 0 | Sine | Pure |
 | 1 | Half Sine | Positive half, zero rest -- bright, odd harmonics |
 | 2 | Abs Sine | Full-wave rectified -- octave up, even harmonics |
-| 3 | Quarter Sine | First quarter then zero -- sharp, very bright |
-| 4 | Alt Sine | Sine 2x speed alternating -- PWM character |
-| 5 | Sine² | Squared sine -- mellow, smoothed |
+| 3 | Squared | Squared sine -- mellow, smoothed; matches FM2Op slot 3 |
+| 4 | Quarter Sine | First quarter then zero -- sharp, very bright |
+| 5 | Alt Sine | Sine 2x speed alternating -- PWM character |
 | 6 | Half Sine² | (1) squared -- soft odd-harmonic |
 | 7 | Abs Sine² | (2) squared -- soft octave up |
 
@@ -199,13 +199,13 @@ private func fmWaveform(_ phase: Float, _ wave: Int) -> Float {
     switch wave {
     case 1: return max(0, s)            // half sine
     case 2: return abs(s)               // abs sine
-    case 3:                             // quarter sine
-        let q = sin(phase * 2)
-        return max(0, q)
-    case 4:                             // alt sine
+    case 3: return s * s                // squared (matches FM2Op slot 3)
+    case 4: return max(0, sin(phase * 2))  // quarter sine
+    case 5:                             // alt sine
         let two = sin(phase * 2)
-        return phase.truncatingRemainder(dividingBy: 2 * .pi) < .pi ? two : 0
-    case 5: return s * s                // sine squared
+        let p = phase.truncatingRemainder(dividingBy: 2 * .pi)
+        let pp = p < 0 ? p + 2 * .pi : p
+        return pp < .pi ? two : 0
     case 6:
         let h = max(Float(0), s)
         return h * h                    // half sine squared
