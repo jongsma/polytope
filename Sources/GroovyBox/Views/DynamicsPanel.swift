@@ -10,6 +10,7 @@ struct DynamicsPanel: View {
     @State var ceiling: Double = -0.3
     @State var bypassed: Bool = false
     @State private var grDb: Float = 0
+    @State private var limiterGrDb: Float = 0
 
     let chain: MasterBusChain
     let onChanged: ([String: Double]) -> Void
@@ -58,7 +59,7 @@ struct DynamicsPanel: View {
                     KnobView(label: "MIX", value: $mix,
                              range: 0...1, color: theme.accent, unit: "%", valueScale: 100)
 
-                    grMeter
+                    grMeter(value: grDb, maxDb: maxGR)
 
                     Divider()
 
@@ -71,12 +72,15 @@ struct DynamicsPanel: View {
 
                     KnobView(label: "CEILING", value: $ceiling,
                              range: -3...0, color: theme.accent, unit: "dB")
+
+                    grMeter(value: limiterGrDb, maxDb: 12)
                 }
             }
         }
         .fixedSize()
         .onReceive(meterTimer) { _ in
             grDb = chain.gainReductionDb
+            limiterGrDb = chain.limiterGainReductionDb
         }
         .onChange(of: threshold) { pushParams() }
         .onChange(of: ratio) { pushParams() }
@@ -88,14 +92,14 @@ struct DynamicsPanel: View {
     }
 
     // GR meter: LEDs light from top down like an SSL GR needle.
-    private var grMeter: some View {
+    private func grMeter(value: Float, maxDb: Float) -> some View {
         VStack(spacing: 6) {
             VStack(spacing: 2) {
                 ForEach(0..<ledCount, id: \.self) { i in
-                    let ledDb = maxGR * Float(i + 1) / Float(ledCount)
-                    let lit = grDb >= ledDb
+                    let ledDb = maxDb * Float(i + 1) / Float(ledCount)
+                    let lit = value >= ledDb
                     RoundedRectangle(cornerRadius: 1)
-                        .fill(lit ? ledColor(ledDb) : theme.crust)
+                        .fill(lit ? ledColor(ledDb, maxDb: maxDb) : theme.crust)
                         .frame(width: 14, height: 3)
                 }
             }
@@ -106,9 +110,9 @@ struct DynamicsPanel: View {
         .frame(width: 20)
     }
 
-    private func ledColor(_ db: Float) -> Color {
-        if db > 18 { return theme.destructive }
-        if db > 10 { return .orange }
+    private func ledColor(_ db: Float, maxDb: Float) -> Color {
+        if db > maxDb * 0.75 { return theme.destructive }
+        if db > maxDb * 0.42 { return .orange }
         return theme.accent
     }
 
