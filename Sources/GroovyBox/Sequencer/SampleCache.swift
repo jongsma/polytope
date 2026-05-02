@@ -86,9 +86,20 @@ final class SampleCache: @unchecked Sendable {
 
             let params = mergedParams(engine: track.engine, userParams: userParams)
             if track.engine.isTonal {
-                var perNote: [String: SampleRef] = [:]
-                for note in Const.bassNoteNames {
-                    // Check again between expensive renders
+                // Clear any stale percussion entry; ensure the tonal dict
+                // exists so per-note publishes can assign into it.
+                lock.withLock {
+                    hits.removeValue(forKey: name)
+                    if tonalHits[name] == nil { tonalHits[name] = [:] }
+                }
+
+                // Render the notes the track is actually playing first, so
+                // the playing note becomes audible after one render
+                // (~150 ms in debug for FM4Op) instead of waiting for all
+                // 21 to complete (~2.8 s).
+                let priorityNotes = orderedNotesForTrack(track: track)
+                for note in priorityNotes {
+                    // Skip if a newer invalidation has superseded us.
                     let still = lock.withLock { generation[name, default: 0] }
                     guard gen == still else { return }
 
@@ -97,12 +108,13 @@ final class SampleCache: @unchecked Sendable {
                     var samples = track.engine.render(sampleCount: Const.sampleRate,
                                                       sampleRate: Const.sampleRate, params: noteParams)
                     trimSilence(&samples)
-                    perNote[note] = SampleRef(samples)
-                }
-                let finalPerNote = perNote
-                lock.withLock {
-                    tonalHits[name] = finalPerNote
-                    hits.removeValue(forKey: name)
+                    let ref = SampleRef(samples)
+                    lock.withLock {
+                        // Re-check under the lock so a stale render after a
+                        // newer invalidation doesn't overwrite the new dict.
+                        guard generation[name, default: 0] == gen else { return }
+                        tonalHits[name]?[note] = ref
+                    }
                 }
             } else {
                 var samples = track.engine.render(sampleCount: Const.sampleRate / 2,
@@ -115,6 +127,21 @@ final class SampleCache: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    /// Notes the track is currently using (deduplicated, in encounter order),
+    /// followed by the rest of `Const.bassNoteNames`. Renders for the playing
+    /// notes appear in the cache first; the rest fill in afterward.
+    private func orderedNotesForTrack(track: TrackState) -> [String] {
+        var seen: Set<String> = []
+        var ordered: [String] = []
+        for note in track.notes where Const.bassNotes[note] != nil {
+            if seen.insert(note).inserted { ordered.append(note) }
+        }
+        for note in Const.bassNoteNames where !seen.contains(note) {
+            ordered.append(note)
+        }
+        return ordered
     }
 
     private func mergedParams(engine: any SynthEngine, userParams: [String: Double]?) -> [String: Double] {
