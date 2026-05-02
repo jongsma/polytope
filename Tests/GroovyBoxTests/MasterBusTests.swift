@@ -778,6 +778,52 @@ struct MasterBusTests {
         #expect(secondGR < firstGR,
                 "GR should decay during silence: first=\(firstGR), second=\(secondGR)")
     }
+
+    @Test("Limiter drive=0 leaves a quiet signal untouched")
+    func limiterDriveZeroIsTransparent() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.3, count: 1024)
+        var right: [Float] = Array(repeating: 0.3, count: 1024)
+        lim.updateParams(["lim_ceiling": -3.0, "lim_drive": 0])
+        lim.process(left: &left, right: &right, frameCount: 1024, sampleRate: 44100)
+        #expect(lim.gainReductionDb == 0,
+                "Drive=0 on a quiet signal should produce no GR")
+        // Output should be unchanged.
+        for i in 512..<1024 {
+            #expect(abs(left[i] - 0.3) < 0.01,
+                    "Drive=0 should leave below-ceiling signal unchanged at i=\(i)")
+        }
+    }
+
+    @Test("Limiter drive engages reduction on previously-quiet input")
+    func limiterDriveEngagesReduction() {
+        let lim = BusLimiter()
+        // 0.3 linear is roughly -10.5 dBFS. With ceiling -3 dB and no drive,
+        // signal sits well below ceiling and limiter is asleep.
+        var left: [Float] = Array(repeating: 0.3, count: 8192)
+        var right: [Float] = Array(repeating: 0.3, count: 8192)
+        // Drive +12 dB pushes 0.3 -> ~1.19 linear (~+1.5 dBFS), well above the -3 dB
+        // ceiling. Limiter must now reduce.
+        lim.updateParams(["lim_ceiling": -3.0, "lim_drive": 12])
+        lim.process(left: &left, right: &right, frameCount: 8192, sampleRate: 44100)
+        #expect(lim.gainReductionDb > 1,
+                "Drive=12 dB on -10.5 dBFS input should engage limiter, got \(lim.gainReductionDb)")
+    }
+
+    @Test("Limiter drive caps output near ceiling")
+    func limiterDriveOutputStaysNearCeiling() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.5, count: 8192)
+        var right: [Float] = Array(repeating: 0.5, count: 8192)
+        lim.updateParams(["lim_ceiling": -6.0, "lim_drive": 12])
+        lim.process(left: &left, right: &right, frameCount: 8192, sampleRate: 44100)
+        // After envelope settles (skip first 2048 samples), peak should be near
+        // the -6 dB ceiling regardless of how hard we drove.
+        let ceilingLinear = pow(Float(10), Float(-6.0) / 20)
+        let peak = left[2048..<8192].max() ?? 0
+        #expect(peak <= ceilingLinear + 0.05,
+                "Drive should not push output past ceiling: peak=\(peak), ceiling=\(ceilingLinear)")
+    }
 }
 
 class TestGainEffect: MasterBusEffect {

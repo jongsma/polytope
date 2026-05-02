@@ -8,6 +8,7 @@ struct DynamicsPanel: View {
     @State var makeup: Double = 0
     @State var mix: Double = 1.0
     @State var ceiling: Double = -0.3
+    @State var drive: Double = 0
     @State var bypassed: Bool = false
     @State private var grDb: Float = 0
     @State private var limiterGrDb: Float = 0
@@ -70,6 +71,8 @@ struct DynamicsPanel: View {
                         .fixedSize()
                         .frame(width: 14)
 
+                    KnobView(label: "DRIVE", value: $drive,
+                             range: 0...12, color: theme.accent, unit: "dB")
                     KnobView(label: "CEILING", value: $ceiling,
                              range: -3...0, color: theme.accent, unit: "dB")
 
@@ -89,6 +92,7 @@ struct DynamicsPanel: View {
         .onChange(of: makeup) { pushParams() }
         .onChange(of: mix) { pushParams() }
         .onChange(of: ceiling) { pushParams() }
+        .onChange(of: drive) { pushParams() }
     }
 
     // GR meter: LEDs light from top down like an SSL GR needle.
@@ -125,6 +129,7 @@ struct DynamicsPanel: View {
             "comp_makeup": makeup,
             "comp_mix": mix,
             "lim_ceiling": ceiling,
+            "lim_drive": drive,
             "comp_bypass": bypassed ? 1 : 0
         ])
     }
