@@ -183,6 +183,7 @@ These engines respond to per-step pitch (`note_hz`). On the bass track, each ste
 | KarplusStrong | Plucked string | KS delay line + sub osc + pitch bend |
 | Modal | Struck resonance | Tunable sinusoidal modes with inharmonicity + strike noise |
 | FM2Op | 2-op FM synth | 4 algorithms, TX81Z waveforms, serial/parallel routing |
+| FM4Op | 4-op FM synth | 8 routing algorithms, 8 sine-derived waveforms, per-op self-feedback |
 | Waveguide | Bidirectional delay | Coupled delay lines, scattering junctions, tape degradation |
 | VOSIM | Vocal formant | Squared-sine pulse trains, dual formants, vowel synthesis |
 | Pulsar | Periodic burst | Windowed pulsarets, duty cycle, formant mix, masking LFO |
@@ -230,6 +231,7 @@ groovy.swift/
 │   │   ├── KarplusStrongEngine.swift
 │   │   ├── ModalEngine.swift
 │   │   ├── FM2OpEngine.swift
+│   │   ├── FM4OpEngine.swift
 │   │   ├── WaveguideEngine.swift
 │   │   ├── VosimEngine.swift
 │   │   ├── PulsarEngine.swift
@@ -302,6 +304,7 @@ groovy.swift/
     ├── EngineSelectorTests.swift
     ├── ClapEngineTests.swift
     ├── FM2OpTests.swift
+    ├── FM4OpTests.swift
     ├── WaveguideTests.swift
     ├── VosimTests.swift
     ├── PulsarTests.swift

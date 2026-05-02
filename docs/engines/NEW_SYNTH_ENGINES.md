@@ -15,9 +15,10 @@ All engines conform to the `SynthEngine` protocol:
 
 **Technique:** Classic FM synthesis (Chowning/Yamaha DX-style). A modulator oscillator
 drives the frequency of a carrier oscillator. The modulation index controls the richness
-of the resulting spectrum. 2-operator is a single carrier/modulator pair; 4-operator
-adds two pairs that can be configured in two algorithms: serial (mod chain) or parallel
-(two independent pairs summed).
+of the resulting spectrum. The 2-operator engine is a single carrier/modulator pair with
+4 routing algorithms; the 4-operator engine ships 8 routing algorithms covering linear
+chains, parallel pairs, multiple-mod-into-one-carrier, and full additive layouts. See
+`SYNTH_ENGINES.md` for the per-engine spec.
 
 **Signal chain (2-operator):**
 1. Modulator envelope: ADSR on modulator amplitude
@@ -453,7 +454,6 @@ Suggested order for implementation based on complexity and musical utility:
 | 6 | VOSIM | Niche but distinctive; good for vocal textures |
 | 7 | Stochastic | Experimental; most useful for percussive noise sounds |
 | 8 | Scanned | Most complex state management; implement last |
-| 9 | FM 4-op | Extend FM 2-op after it is stable |
 
 ---
 

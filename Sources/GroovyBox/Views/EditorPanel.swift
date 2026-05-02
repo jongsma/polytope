@@ -406,6 +406,7 @@ struct EditorPanel: View {
 
     @ViewBuilder
     private func engineButton(_ engine: any SynthEngine) -> some View {
+        let isActive = patternView.engineName(for: selectedTrack) == engine.name
         Button {
             onEngineChanged?(selectedTrack, engine)
         } label: {
@@ -416,7 +417,11 @@ struct EditorPanel: View {
                         .foregroundStyle(.secondary)
                 }
             } icon: {
-                Image(systemName: engine.isTonal ? "pianokeys" : "drum")
+                if isActive {
+                    Image(systemName: "checkmark")
+                } else {
+                    Image(systemName: engine.isTonal ? "pianokeys" : "drum")
+                }
             }
         }
     }
