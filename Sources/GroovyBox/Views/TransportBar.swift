@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TransportBar: View {
     @Bindable var patternView: PatternView
+    @Bindable var engine: SequencerEngine
     let isPlaying: Bool
     let onPlayToggle: () -> Void
     @Binding var masterVolume: Float
@@ -116,7 +117,7 @@ struct TransportBar: View {
                 set: { patternView.bpm = $0 }
             ))
 
-            // Volume
+            // Volume + master meter
             HStack(spacing: 8) {
                 Image(systemName: "speaker.fill")
                     .font(.system(size: 12))
@@ -127,6 +128,14 @@ struct TransportBar: View {
                     .tint(.secondary)
                     .accessibilityLabel("Master volume")
                     .accessibilityValue("\(Int(masterVolume * 100))%")
+
+                MeterView(style: .stereo(
+                    leftCurrentDb: engine.meterUiState.masterLeft.currentDb,
+                    leftPeakHoldDb: engine.meterUiState.masterLeft.peakHoldDb,
+                    rightCurrentDb: engine.meterUiState.masterRight.currentDb,
+                    rightPeakHoldDb: engine.meterUiState.masterRight.peakHoldDb
+                ))
+                .frame(width: 8, height: 28)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

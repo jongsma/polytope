@@ -20,6 +20,7 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     TransportBar(
                         patternView: engine.patternView,
+                        engine: engine,
                         isPlaying: engine.isPlaying,
                         onPlayToggle: { engine.togglePlayback() },
                         masterVolume: Binding(
