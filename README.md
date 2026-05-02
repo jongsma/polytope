@@ -11,7 +11,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 
 - **8 rhythm algorithms** -- Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk Drummer, Fibonacci, Cellular Automaton
 - **Per-voice panning** -- multi-stem generators (Polyrhythm, Phase) pan stems left/right
-- **13 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
+- **14 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat

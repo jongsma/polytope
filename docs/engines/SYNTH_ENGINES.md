@@ -250,6 +250,64 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 
 ---
 
+### FM4Op -- 4-Operator FM Synthesis
+
+**Technique:** Inspired-by-TX81Z 4-op FM. Four operators with independent
+frequency ratios, waveforms, AD envelopes, and self-feedback. Eight static
+routing graphs cover the timbral range from linear-chain bass through
+parallel-additive bell. Operators iterate in topological order 4 -> 1 each
+sample so source ops are always available when consumed.
+
+**Algorithms (8):**
+| # | Edges | Carriers | Sound |
+|---|---|---|---|
+| 1 | 4->3, 3->2, 2->1 | {1} | Linear chain -- brightest serial FM, brassy / lead |
+| 2 | 4->2, 3->2, 2->1 | {1} | Stacked mods -- two mods sum into Op2 then chain |
+| 3 | 4->3, 3->1, 2->1 | {1} | Dual mod path -- thick / detuned-feeling |
+| 4 | 4->3, 2->1 | {1, 3} | Two pairs -- DX7 EP gesture |
+| 5 | 4->1, 3->1, 2->1 | {1} | Triple mod, one carrier -- dense |
+| 6 | 4->3 | {1, 2, 3} | One mod, three carriers -- additive + sparkle |
+| 7 | 3->2 | {1, 2, 4} | Mid mod -- single-mod, three-carrier |
+| 8 | (none) | {1,2,3,4} | Full additive -- bell, organ cluster |
+
+**Waveforms (per operator, 8):**
+
+The first 4 indices match FM2Op so a hypothetical preset migration would
+preserve character on those slots.
+
+| # | Waveform | Character |
+|---|---|---|
+| 0 | Sine | Pure |
+| 1 | Half Sine | Bright, odd harmonics |
+| 2 | Abs Sine | Octave up, even harmonics |
+| 3 | Squared | Sine^2 -- mellow, smoothed |
+| 4 | Quarter Sine | Sharp, very bright |
+| 5 | Alt Sine | PWM character |
+| 6 | Half Sine Sq | Soft odd-harmonic |
+| 7 | Abs Sine Sq | Soft octave up |
+
+**Parameters (28):**
+| Parameter | Range | Default | Description |
+|---|---|---|---|
+| fm_algo | 1-8 | 1 | Algorithm |
+| fm_pitch | 40-2000 | 110 | Base pitch (Hz, overridden by note_hz) |
+| fm_drive | 0.5-11 | 2.0 | Output saturation |
+| fm_hp | 20-400 | 30 | Highpass cutoff (Hz) |
+| op{1..4}_freq | 0.5-16 | 1.0 / 1.0 / 3.0 / 7.0 | Pitch ratio |
+| op{1..4}_wave | 0-7 | 0 | Waveform |
+| op{1..4}_level | 0-1 | 1.0 / 0.85 / 0.6 / 0.4 | Output / mod-depth level |
+| op{1..4}_attack | 0.001-0.5 | 0.002 / 0.001 / 0.001 / 0.001 | Attack ramp (s) |
+| op{1..4}_decay | 0.01-2 | 0.5 / 0.18 / 0.08 / 0.04 | Exp decay (s) |
+| op{1..4}_feedback | 0-1 | 0 / 0 / 0 / 0.5 | Self-feedback |
+
+Default patch: algo 1 linear chain, cascading decays (Op4 dies fastest at
+0.04 s, Op2 holds the harmonic body at 0.18 s, Op1 sustains the carrier
+at 0.5 s) plus Op4 self-feedback at 0.5. Sound: punchy "Solid Bass" /
+"Lately Bass" archetype -- metallic attack click decaying into a clean
+fundamental.
+
+---
+
 ### Waveguide -- Bidirectional Delay Line
 
 **Technique:** Two coupled delay lines (forward/backward) forming a resonant loop with scattering junctions. Configurable exciter, junction filtering, and nonlinear feedback produce sounds from plucked strings to blown pipes to distorted feedback textures.

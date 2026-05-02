@@ -11,17 +11,13 @@ All engines conform to the `SynthEngine` protocol:
 
 ## Engines
 
-### 1. [DONE] FM -- 2-Operator Frequency Modulation (4-Op planned)
+### 1. [DONE] FM -- 2-Operator and 4-Operator Frequency Modulation
 
 **Technique:** Classic FM synthesis (Chowning/Yamaha DX-style). A modulator oscillator
 drives the frequency of a carrier oscillator. The modulation index controls the richness
 of the resulting spectrum. 2-operator is a single carrier/modulator pair; 4-operator
 adds two pairs that can be configured in two algorithms: serial (mod chain) or parallel
 (two independent pairs summed).
-
-**Algorithms (4-operator):**
-- `algo_serial`: MOD2 → MOD1 → CAR2 → CAR1 (chain)
-- `algo_parallel`: (MOD1 → CAR1) + (MOD2 → CAR2) (two independent pairs)
 
 **Signal chain (2-operator):**
 1. Modulator envelope: ADSR on modulator amplitude
@@ -31,10 +27,6 @@ adds two pairs that can be configured in two algorithms: serial (mod chain) or p
 5. Carrier envelope: ADSR on carrier amplitude
 6. Optional feedback: modulator output fed back into itself (fb_amt)
 7. Drive + asymmetric saturation
-
-**Signal chain (4-operator, adds to above):**
-- Steps 1-6 repeated for second pair
-- Output = mix of both pairs (parallel) or chained (serial) per algorithm
 
 **Parameters (2-operator, 10):**
 | Parameter | Range | Default | Description |
@@ -50,19 +42,10 @@ adds two pairs that can be configured in two algorithms: serial (mod chain) or p
 | feedback | 0-1 | 0.0 | Modulator self-feedback |
 | drive | 0.5-4 | 1.2 | Output saturation |
 
-**Additional parameters (4-operator, 4 extra):**
-| Parameter | Range | Default | Description |
-|-----------|-------|---------|-------------|
-| mod_ratio2 | 0.25-8 | 3.0 | Second modulator ratio |
-| mod_index2 | 0-12 | 2.0 | Second modulation index |
-| algo | 0-1 | 0 | 0 = serial, 1 = parallel |
-| op_mix | 0-1 | 0.5 | Balance between operator pairs |
-
 **Swift notes:**
 - ADSR envelope: accumulate phase per sample, no scipy needed
 - Feedback: single sample delay on modulator, store previous output in a variable
 - Keep phase accumulator as a `Double` to avoid drift over long renders
-- 4-operator: implement as two instances of the 2-op engine + mix/chain logic
 
 ---
 
