@@ -5,6 +5,7 @@ struct FM2OpEngine: SynthEngine {
     let name = "FM2Op"
     let subtitle = "2-op FM synth"
     let isTonal = true
+    let group: String? = "FM"
 
     let defaultParams: [String: Double] = [
         "fm_algo": 1, "fm_pitch": 220, "fm_attack": 0.003, "fm_drive": 1.5, "fm_hp": 30,
