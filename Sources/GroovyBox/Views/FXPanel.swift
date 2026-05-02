@@ -215,19 +215,21 @@ struct FXPanel: View {
                     .padding(.trailing, 32)
             }
             // Right-edge fade hints "more →" when content overflows the
-            // viewport. Always-applied gradient that fades to the panel
-            // background; with 32pt trailing padding inside the scroll, the
-            // fade lands on empty padding when content fits (invisible) and
-            // on actual content when it overflows (visible cue).
-            .overlay(alignment: .trailing) {
-                LinearGradient(
-                    colors: [Color.clear, theme.mantle],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: 32)
-                .allowsHitTesting(false)
-            }
+            // viewport. Mask cuts the ScrollView's alpha directly so the
+            // rightmost knob fades smoothly regardless of theme background
+            // colour (theme.mantle is near-transparent on the System theme,
+            // so a fade-to-mantle overlay barely shows there).
+            .mask(
+                HStack(spacing: 0) {
+                    Rectangle().fill(Color.black)
+                    LinearGradient(
+                        colors: [Color.black, Color.clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: 48)
+                }
+            )
         }
         // Lock the row's vertical size to its natural content height.
         // Without this, the inner ScrollView's vertical flexibility leaks
