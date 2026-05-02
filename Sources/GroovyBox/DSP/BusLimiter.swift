@@ -11,6 +11,7 @@ class BusLimiter: MasterBusEffect {
 
     private var ceilingDb: Float = -0.3
     private var envelope: Float = 0
+    var gainReductionDb: Float = 0
 
     func updateParams(_ params: [String: Double]) {
         ceilingDb = Float(params["lim_ceiling"] ?? -0.3)
@@ -25,6 +26,7 @@ class BusLimiter: MasterBusEffect {
         let kneeWidth: Float = 3.0
         let kneeHalf = kneeWidth / 2
 
+        var peakGR: Float = 0
         for i in 0..<frameCount {
             let sidechain = max(abs(left[i]), abs(right[i]))
 
@@ -44,8 +46,14 @@ class BusLimiter: MasterBusEffect {
                 gain = pow(10, -dbReduction / 20)
             }
 
+            if gain < 1.0 {
+                let grDb = -20 * log10(gain)
+                if grDb > peakGR { peakGR = grDb }
+            }
+
             left[i] *= gain
             right[i] *= gain
         }
+        gainReductionDb = peakGR
     }
 }

@@ -729,6 +729,55 @@ struct MasterBusTests {
             for v in l { #expect(v.isFinite, "non-finite at core=\(core)") }
         }
     }
+
+    @Test("Limiter gainReductionDb is zero when below ceiling")
+    func limiterGainReductionZeroBelowCeiling() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.3, count: 1024)
+        var right: [Float] = Array(repeating: 0.3, count: 1024)
+        lim.updateParams(["lim_ceiling": -3.0])
+        lim.process(left: &left, right: &right, frameCount: 1024, sampleRate: 44100)
+        #expect(lim.gainReductionDb == 0,
+                "Below-ceiling input should produce zero gain reduction, got \(lim.gainReductionDb)")
+    }
+
+    @Test("Limiter gainReductionDb is positive when reducing")
+    func limiterGainReductionPositiveAboveCeiling() {
+        let lim = BusLimiter()
+        var left: [Float] = Array(repeating: 0.95, count: 8192)
+        var right: [Float] = Array(repeating: 0.95, count: 8192)
+        // Ceiling at -6 dB (linear ~0.501). Input 0.95 is well above.
+        lim.updateParams(["lim_ceiling": -6.0])
+        lim.process(left: &left, right: &right, frameCount: 8192, sampleRate: 44100)
+        // 0.95 input is roughly -0.45 dBFS; reduction should be ~5 to 6 dB.
+        #expect(lim.gainReductionDb > 4,
+                "Expected ~5-6 dB GR, got \(lim.gainReductionDb)")
+        #expect(lim.gainReductionDb < 8,
+                "Expected ~5-6 dB GR, got \(lim.gainReductionDb)")
+    }
+
+    @Test("Limiter gainReductionDb decays after transient")
+    func limiterGainReductionRecoversAfterSilence() {
+        let lim = BusLimiter()
+        // First buffer: hot signal, reduction should occur
+        var left: [Float] = Array(repeating: 0.95, count: 4096)
+        var right: [Float] = Array(repeating: 0.95, count: 4096)
+        lim.updateParams(["lim_ceiling": -6.0])
+        lim.process(left: &left, right: &right, frameCount: 4096, sampleRate: 44100)
+        let firstGR = lim.gainReductionDb
+        #expect(firstGR > 0, "Hot signal should produce gain reduction")
+
+        // Second buffer: silence. The envelope decays slowly (50ms time constant),
+        // so reduction will initially still occur. As the silent buffer progresses,
+        // the envelope drops below the threshold, and gain returns to 1.0, leaving
+        // no new reduction samples to update peakGR. Verify that GR < firstGR.
+        var quietL: [Float] = Array(repeating: 0, count: 4096)
+        var quietR: [Float] = Array(repeating: 0, count: 4096)
+        lim.process(left: &quietL, right: &quietR, frameCount: 4096, sampleRate: 44100)
+        let secondGR = lim.gainReductionDb
+        #expect(secondGR < firstGR,
+                "GR should decay during silence: first=\(firstGR), second=\(secondGR)")
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
