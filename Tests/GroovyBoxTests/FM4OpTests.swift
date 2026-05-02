@@ -38,4 +38,15 @@ struct FM4OpTests {
         #expect(FM4OpEngine.algoEdges.count == 8)
         #expect(FM4OpEngine.algoCarriers.count == 8)
     }
+
+    @Test("FM4Op renders non-silent output with default params")
+    func rendersAudio() {
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100,
+                                   params: engine.defaultParams)
+        #expect(output.count == 22050)
+        let peak = output.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01, "Default patch should be audible")
+        let hasNaN = output.contains { $0.isNaN || $0.isInfinite }
+        #expect(!hasNaN, "Output must not contain NaN or Inf")
+    }
 }

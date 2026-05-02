@@ -82,6 +82,141 @@ struct FM4OpEngine: SynthEngine {
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        return [Float](repeating: 0, count: sampleCount)
+        let sr = Float(sampleRate)
+        let n = sampleCount
+        let twoPi = Float.pi * 2
+
+        // Shared params
+        let algo = max(1, min(8, Int(params["fm_algo"] ?? 1)))
+        let pitch = Float(params["note_hz"] ?? params["fm_pitch"] ?? 110)
+        let drive = Float(params["fm_drive"] ?? 2.0)
+        let hpFreq = Float(params["fm_hp"] ?? 30)
+
+        // Per-op params, indexed 0..3 (op1..op4)
+        var opFreq = [Float](repeating: 1, count: 4)
+        var opWave = [Int](repeating: 0, count: 4)
+        var opLevel = [Float](repeating: 1, count: 4)
+        var opAttack = [Float](repeating: 0.002, count: 4)
+        var opDecay = [Float](repeating: 0.3, count: 4)
+        var opFb = [Float](repeating: 0, count: 4)
+
+        for k in 0..<4 {
+            let op = k + 1
+            opFreq[k] = Float(params["op\(op)_freq"] ?? 1.0)
+            opWave[k] = max(0, min(7, Int(params["op\(op)_wave"] ?? 0)))
+            opLevel[k] = Float(params["op\(op)_level"] ?? 1.0)
+            opAttack[k] = Float(max(params["op\(op)_attack"] ?? 0.002, 0.0001))
+            opDecay[k] = Float(max(params["op\(op)_decay"] ?? 0.3, 0.0001))
+            opFb[k] = Float(params["op\(op)_feedback"] ?? 0)
+        }
+
+        // Per-op envelopes (attack ramp * exp decay), built once before the sample loop
+        let env: [[Float]] = (0..<4).map { k in
+            buildEnv(attack: opAttack[k], decay: opDecay[k],
+                     n: n, sr: sr, sampleRate: sampleRate)
+        }
+
+        // Per-op phase increments per sample
+        let dPhase: [Float] = (0..<4).map { k in twoPi * pitch * opFreq[k] / sr }
+
+        // State
+        var phase = [Float](repeating: 0, count: 4)
+        var prev = [Float](repeating: 0, count: 4)
+        var sig = [Float](repeating: 0, count: n)
+
+        let edges = Self.algoEdges[algo - 1]
+        let carriers = Self.algoCarriers[algo - 1]
+
+        for i in 0..<n {
+            var out = [Float](repeating: 0, count: 4)
+
+            // Compute ops in topological order 4 -> 3 -> 2 -> 1
+            for opIdx in stride(from: 4, through: 1, by: -1) {
+                var phaseIn = phase[opIdx - 1]
+
+                // Self-feedback: previous-sample output feeds back into phase
+                phaseIn += prev[opIdx - 1] * opFb[opIdx - 1] * twoPi
+
+                // Incoming modulation from any edges that target this op
+                for e in edges where e.tgt == opIdx {
+                    phaseIn += out[e.src - 1] * opLevel[e.src - 1] * twoPi
+                }
+
+                let s = fmWaveform(phaseIn, opWave[opIdx - 1])
+                out[opIdx - 1] = s * env[opIdx - 1][i]
+            }
+
+            prev = out
+
+            // Sum carriers
+            var sample: Float = 0
+            for c in carriers { sample += out[c - 1] * opLevel[c - 1] }
+            sig[i] = sample
+
+            // Advance phases
+            for k in 0..<4 { phase[k] += dPhase[k] }
+        }
+
+        // Output stage (CLAUDE.md invariant: normalise before saturation)
+        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
+        hp.processInPlace(&sig, count: n)
+        normalize(&sig)
+        asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
+
+        var scale: Float = 0.45
+        sig.withUnsafeMutableBufferPointer { buf in
+            vDSP_vsmul(buf.baseAddress!, 1, &scale, buf.baseAddress!, 1, vDSP_Length(n))
+        }
+
+        return sig
+    }
+
+    /// 8 sine-derived waveforms (TX81Z-inspired). Indices 0..3 match FM2Op so
+    /// presets that ever migrate keep their character on those slots.
+    private func fmWaveform(_ phase: Float, _ wave: Int) -> Float {
+        let s = sin(phase)
+        switch wave {
+        case 1: return max(0, s)                                        // half sine
+        case 2: return abs(s)                                           // abs sine
+        case 3: return max(0, sin(phase * 2))                           // quarter sine
+        case 4:                                                          // alt sine
+            let two = sin(phase * 2)
+            let p = phase.truncatingRemainder(dividingBy: 2 * .pi)
+            let pp = p < 0 ? p + 2 * .pi : p
+            return pp < .pi ? two : 0
+        case 5: return s * s                                             // sine squared
+        case 6:
+            let h = max(Float(0), s)
+            return h * h                                                 // half sine squared
+        case 7:
+            let a = abs(s)
+            return a * a                                                 // abs sine squared
+        default: return s                                                // sine
+        }
+    }
+
+    /// Build a per-op AD envelope: attack ramp clamped to [0,1] times exp decay.
+    /// Same vDSP pattern FM2Op uses, just per-op.
+    private func buildEnv(attack: Float, decay: Float, n: Int,
+                           sr: Float, sampleRate: Int) -> [Float] {
+        var decayEnv = [Float](repeating: 0, count: n)
+        expDecayEnvelope(into: &decayEnv, count: n, decay: decay, sampleRate: sampleRate)
+
+        var attackRamp = [Float](repeating: 0, count: n)
+        var rampStart: Float = 0
+        var rampStep: Float = 1.0 / (sr * attack)
+        vDSP_vramp(&rampStart, &rampStep, &attackRamp, 1, vDSP_Length(n))
+
+        var clipLo: Float = 0, clipHi: Float = 1
+        var attackEnv = [Float](repeating: 0, count: n)
+        vDSP_vclip(&attackRamp, 1, &clipLo, &clipHi, &attackEnv, 1, vDSP_Length(n))
+
+        var env = [Float](repeating: 0, count: n)
+        decayEnv.withUnsafeBufferPointer { pd in
+            attackEnv.withUnsafeBufferPointer { pa in
+                vDSP_vmul(pa.baseAddress!, 1, pd.baseAddress!, 1, &env, 1, vDSP_Length(n))
+            }
+        }
+        return env
     }
 }
