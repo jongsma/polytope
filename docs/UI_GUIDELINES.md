@@ -399,6 +399,27 @@ Rules:
 
 ---
 
+## Always-visible meters
+
+Three meters live outside the standalone Mixer window so users can keep
+glance-state without opening it:
+
+- **Transport bar master meter.** Stereo `MeterView` inside the volume
+  capsule, reading `engine.meterUiState.masterLeft` / `.masterRight`.
+  The clipping cue (red gradient at the top of the meter) doubles as
+  the "I'm too loud" warning.
+- **DynamicsPanel COMP gain-reduction column.** 12-LED column at the
+  end of the COMP knob row, reading `chain.gainReductionDb`. 24 dB
+  scale. Lights yellow at ~10 dB GR, red at ~18 dB.
+- **DynamicsPanel LIM gain-reduction column.** 12-LED column at the
+  end of the LIM knob row, reading `chain.limiterGainReductionDb`.
+  12 dB scale. Lights yellow at ~5 dB GR, red at ~9 dB.
+
+Per-channel meters live in the standalone Mixer window. Pre/post-FX
+meters and per-track meters in the main grid are not currently shipped.
+
+---
+
 ## Examples
 
 Right/wrong pairs captured from real PRs.
