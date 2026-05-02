@@ -26,4 +26,16 @@ struct FM4OpTests {
             }
         }
     }
+
+    @Test("Algorithm edges are topological (src > tgt)")
+    func algoEdgesAreTopological() {
+        for (algoIdx, edges) in FM4OpEngine.algoEdges.enumerated() {
+            for edge in edges {
+                #expect(edge.src > edge.tgt,
+                        "Algo \(algoIdx + 1): edge \(edge.src)->\(edge.tgt) violates topological order")
+            }
+        }
+        #expect(FM4OpEngine.algoEdges.count == 8)
+        #expect(FM4OpEngine.algoCarriers.count == 8)
+    }
 }

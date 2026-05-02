@@ -53,6 +53,34 @@ struct FM4OpEngine: SynthEngine {
         "Alt Sine", "Sine Sq", "Half Sine Sq", "Abs Sine Sq"
     ]
 
+    // MARK: - Algorithm routing tables
+    //
+    // algoEdges[algo - 1] = list of (src, tgt) op-index pairs (1-based).
+    // Empty list = pure additive (algo 8).
+    // Invariant: every edge has src > tgt so topological iteration 4->1 is correct.
+    static let algoEdges: [[(src: Int, tgt: Int)]] = [
+        [(4, 3), (3, 2), (2, 1)],   // 1: linear chain
+        [(4, 2), (3, 2), (2, 1)],   // 2: stacked mods
+        [(4, 3), (3, 1), (2, 1)],   // 3: dual mod path
+        [(4, 3), (2, 1)],           // 4: two pairs
+        [(4, 1), (3, 1), (2, 1)],   // 5: triple mod, one carrier
+        [(4, 3)],                   // 6: one mod, three carriers
+        [(3, 2)],                   // 7: mid mod
+        []                          // 8: full additive
+    ]
+
+    // algoCarriers[algo - 1] = list of op indices whose output sums into the mix.
+    static let algoCarriers: [[Int]] = [
+        [1],          // 1
+        [1],          // 2
+        [1],          // 3
+        [1, 3],       // 4
+        [1],          // 5
+        [1, 2, 3],    // 6
+        [1, 2, 4],    // 7
+        [1, 2, 3, 4]  // 8
+    ]
+
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
         return [Float](repeating: 0, count: sampleCount)
     }
