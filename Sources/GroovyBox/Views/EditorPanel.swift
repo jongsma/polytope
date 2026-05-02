@@ -364,19 +364,22 @@ struct EditorPanel: View {
 
     @ViewBuilder
     private var engineMenu: some View {
+        let allEngines = SynthEngines.all
+        let ungrouped = allEngines.filter { $0.group == nil }
+        let groupNames = uniqueGroupNames(in: allEngines)
+
         Menu {
-            ForEach(Array(SynthEngines.all.enumerated()), id: \.offset) { _, engine in
-                Button {
-                    onEngineChanged?(selectedTrack, engine)
-                } label: {
-                    Label {
-                        HStack {
-                            Text(humanise(engine.name))
-                            Text("-- \(engine.subtitle)")
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: engine.isTonal ? "pianokeys" : "drum")
+            ForEach(Array(ungrouped.enumerated()), id: \.offset) { _, engine in
+                engineButton(engine)
+            }
+            if !groupNames.isEmpty && !ungrouped.isEmpty {
+                Divider()
+            }
+            ForEach(groupNames, id: \.self) { groupName in
+                let members = allEngines.filter { $0.group == groupName }
+                Menu(groupName) {
+                    ForEach(Array(members.enumerated()), id: \.offset) { _, engine in
+                        engineButton(engine)
                     }
                 }
             }
@@ -388,6 +391,34 @@ struct EditorPanel: View {
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityLabel("Select synth engine")
+    }
+
+    /// Collect unique group names in encounter order so the pulldown list is stable.
+    private func uniqueGroupNames(in engines: [any SynthEngine]) -> [String] {
+        var seen: Set<String> = []
+        var ordered: [String] = []
+        for engine in engines {
+            guard let g = engine.group else { continue }
+            if seen.insert(g).inserted { ordered.append(g) }
+        }
+        return ordered
+    }
+
+    @ViewBuilder
+    private func engineButton(_ engine: any SynthEngine) -> some View {
+        Button {
+            onEngineChanged?(selectedTrack, engine)
+        } label: {
+            Label {
+                HStack {
+                    Text(humanise(engine.name))
+                    Text("-- \(engine.subtitle)")
+                        .foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: engine.isTonal ? "pianokeys" : "drum")
+            }
+        }
     }
 
     /// Split CamelCase identifiers into space-separated words for display.
