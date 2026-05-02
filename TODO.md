@@ -55,6 +55,9 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [ ] External testing group (up to 10,000 testers, requires Beta App Review)
 - [ ] Crash reporting -- integrate with Xcode Organizer crash logs from TestFlight builds
 - [ ] Feedback collection -- TestFlight built-in screenshot + feedback workflow
+- [ ] Community + integrations -- give beta testers somewhere to chat and report alongside TestFlight's built-in feedback.
+  - [ ] Matrix.org server on `matrix.codeberg.org` -- create a `#groovy-box` room (or similar) for user and contributor chat.
+  - [ ] Codeberg <> Matrix integration -- wire the Codeberg repo so issue / PR activity posts to the Matrix room (webhook or the official Codeberg-Matrix bridge if available).
 
 ## v1.0 -- Platform
 
@@ -62,9 +65,6 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] App Store distribution (replaces TestFlight beta)
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
 - [ ] Companion website -- marketing / landing page with App Store links (macOS first, iPad when v1.0 lands), screenshots, feature highlights, link to the repo and the user manual.
-- [ ] Community + integrations
-  - [ ] Matrix.org server on `matrix.codeberg.org` -- create a `#groovy-box` room (or similar) for user and contributor chat.
-  - [ ] Codeberg <> Matrix integration -- wire the Codeberg repo so issue / PR activity posts to the Matrix room (webhook or the official Codeberg-Matrix bridge if available).
 
 ## v1.x -- midi out
 - [ ] Full MIDI implementation. including a MIDI device for MIDI out, MIDI in for control surfaces support such as the Ableton Push. 
