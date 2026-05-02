@@ -12,6 +12,10 @@ protocol SynthEngine: Sendable {
     /// False for percussion engines. Drives the UI tonal/percussion marker
     /// and future pitch-editor visibility logic.
     var isTonal: Bool { get }
+    /// Optional grouping key for the engine pulldown. Engines that share a
+    /// non-nil `group` value are nested under a sub-menu titled with that
+    /// value. `nil` engines render as flat top-level entries.
+    var group: String? { get }
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
 }
@@ -19,6 +23,7 @@ protocol SynthEngine: Sendable {
 extension SynthEngine {
     var discreteParams: [String: [String]] { [:] }
     var isTonal: Bool { false }
+    var group: String? { nil }
 }
 
 enum SynthEngines {
