@@ -51,6 +51,12 @@ final class MeterUiState: @unchecked Sendable {
         pollTimer = nil
     }
 
+    func resetAll() {
+        trackMeters = Array(repeating: .init(), count: 6)
+        masterLeft = .init()
+        masterRight = .init()
+    }
+
     private func tick(dt: Float) {
         for t in 0..<6 {
             let linear = meterState.readPeak(index: t)

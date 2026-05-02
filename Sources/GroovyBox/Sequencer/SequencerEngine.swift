@@ -175,6 +175,7 @@ final class SequencerEngine: @unchecked Sendable {
         do {
             try audioEngine.start()
             isPlaying = true
+            meterUiState.start()
         } catch {
             print("Failed to start audio engine: \(error)")
         }
@@ -182,6 +183,8 @@ final class SequencerEngine: @unchecked Sendable {
 
     func stop() {
         isPlaying = false
+        meterUiState.stop()
+        meterUiState.resetAll()
         audioEngine.stop()
         if let node = sourceNode {
             audioEngine.disconnectNodeOutput(node)

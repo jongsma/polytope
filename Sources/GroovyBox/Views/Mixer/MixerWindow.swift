@@ -35,7 +35,5 @@ struct MixerWindow: View {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .themePanelBackground(theme: theme)
-        .onAppear { engine.meterUiState.start() }
-        .onDisappear { engine.meterUiState.stop() }
     }
 }
