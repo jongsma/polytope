@@ -158,7 +158,7 @@ struct SoundEditor: View {
     }
 
     private static let stageOrder = ["smack", "head", "body", "wire", "tone", "air",
-                                     "fm", "op1", "op2", "wg", "vo", "pu", "st", "pd", "sc",
+                                     "fm", "op1", "op2", "op3", "op4", "wg", "vo", "pu", "st", "pd", "sc",
                                      "click", "sub", "pitch", "ks", "lp",
                                      "drive", "fold", "asym", "hp"]
 
