@@ -27,7 +27,7 @@ final class Preferences {
     }
 
     /// Mixer peak-hold duration in seconds. Range 0.5...5.0; live-read by
-    /// `MixerViewState`.
+    /// `MeterUiState`.
     var peakHoldSeconds: Double {
         didSet { UserDefaults.standard.set(peakHoldSeconds, forKey: Self.peakHoldKey) }
     }

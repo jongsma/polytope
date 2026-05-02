@@ -31,7 +31,7 @@ final class SequencerEngine: @unchecked Sendable {
     let meterState = MeterState()
 
     // UI-side smoothed meter values; observed by MixerWindow.
-    let mixerViewState: MixerViewState
+    let meterUiState: MeterUiState
 
     private var fadeRamp: [Float] = {
         let count = VoicePool.fadeSamples
@@ -56,7 +56,7 @@ final class SequencerEngine: @unchecked Sendable {
 
     init() {
         self.patternView = PatternView()
-        self.mixerViewState = MixerViewState(meterState: meterState)
+        self.meterUiState = MeterUiState(meterState: meterState)
     }
 
     /// Initialize synth engines, load defaults, pre-render all samples.

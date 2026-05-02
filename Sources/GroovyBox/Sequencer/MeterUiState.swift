@@ -4,7 +4,7 @@ import SwiftUI
 /// UI-side smoothed meter state. Polls `MeterState` at 30 Hz and applies
 /// exponential decay plus configurable peak-hold. Observed by `MixerWindow`.
 @Observable
-final class MixerViewState: @unchecked Sendable {
+final class MeterUiState: @unchecked Sendable {
     struct MeterValues: Equatable {
         var currentDb: Float = -60
         var peakHoldDb: Float = -60

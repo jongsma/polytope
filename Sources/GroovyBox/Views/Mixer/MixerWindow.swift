@@ -15,7 +15,7 @@ struct MixerWindow: View {
                     patternView: engine.patternView,
                     engine: engine,
                     trackId: Const.tracks[idx],
-                    meterValues: engine.mixerViewState.trackMeters[idx]
+                    meterValues: engine.meterUiState.trackMeters[idx]
                 )
             }
 
@@ -28,14 +28,14 @@ struct MixerWindow: View {
                     get: { engine.masterVolume },
                     set: { engine.masterVolume = $0 }
                 ),
-                leftMeter: engine.mixerViewState.masterLeft,
-                rightMeter: engine.mixerViewState.masterRight
+                leftMeter: engine.meterUiState.masterLeft,
+                rightMeter: engine.meterUiState.masterRight
             )
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .themePanelBackground(theme: theme)
-        .onAppear { engine.mixerViewState.start() }
-        .onDisappear { engine.mixerViewState.stop() }
+        .onAppear { engine.meterUiState.start() }
+        .onDisappear { engine.meterUiState.stop() }
     }
 }

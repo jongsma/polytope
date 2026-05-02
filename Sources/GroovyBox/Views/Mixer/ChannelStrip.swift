@@ -7,7 +7,7 @@ struct ChannelStrip: View {
     @Bindable var patternView: PatternView
     @Bindable var engine: SequencerEngine
     let trackId: String
-    let meterValues: MixerViewState.MeterValues
+    let meterValues: MeterUiState.MeterValues
 
     @Environment(\.theme) private var theme
 

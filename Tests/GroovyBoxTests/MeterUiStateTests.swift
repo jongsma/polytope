@@ -2,8 +2,8 @@ import Testing
 import Foundation
 @testable import GroovyBox
 
-@Suite("MixerViewState Tests")
-struct MixerViewStateTests {
+@Suite("Meter UI State Tests")
+struct MeterUiStateTests {
 
     init() {
         // Ensure clean state before tests run
@@ -12,31 +12,31 @@ struct MixerViewStateTests {
 
     @Test("linearToDb maps 1.0 to 0 dB")
     func linearToDbUnity() {
-        #expect(abs(MixerViewState.linearToDb(1.0)) < 0.001)
+        #expect(abs(MeterUiState.linearToDb(1.0)) < 0.001)
     }
 
     @Test("linearToDb maps 0.5 to approximately -6.02 dB")
     func linearToDbHalf() {
-        let db = MixerViewState.linearToDb(0.5)
+        let db = MeterUiState.linearToDb(0.5)
         #expect(abs(db - (-6.0206)) < 0.01)
     }
 
     @Test("linearToDb maps 2.0 to approximately +6.02 dB")
     func linearToDbTwo() {
-        let db = MixerViewState.linearToDb(2.0)
+        let db = MeterUiState.linearToDb(2.0)
         #expect(abs(db - 6.0206) < 0.01)
     }
 
     @Test("linearToDb maps 0.0 to -infinity (clamped by caller)")
     func linearToDbZero() {
-        let db = MixerViewState.linearToDb(0.0)
+        let db = MeterUiState.linearToDb(0.0)
         #expect(db == -.infinity || db < -120)
     }
 
     @Test("Initial state has all meters at -60 dB")
     func initialState() {
         let meter = MeterState()
-        let vs = MixerViewState(meterState: meter)
+        let vs = MeterUiState(meterState: meter)
         for m in vs.trackMeters {
             #expect(m.currentDb == -60)
             #expect(m.peakHoldDb == -60)
@@ -50,7 +50,7 @@ struct MixerViewStateTests {
         let meter = MeterState()
         meter.resetAll()
         meter.writePeak(index: MeterState.kickIndex, value: 1.0) // 0 dB
-        let vs = MixerViewState(meterState: meter)
+        let vs = MeterUiState(meterState: meter)
         vs.tickForTesting(dt: 1.0 / 30.0)
         #expect(abs(vs.trackMeters[0].currentDb) < 0.1)
         #expect(abs(vs.trackMeters[0].peakHoldDb) < 0.1)
@@ -60,7 +60,7 @@ struct MixerViewStateTests {
     func peakHoldPersists() {
         let meter = MeterState()
         meter.resetAll()
-        let vs = MixerViewState(meterState: meter, peakHoldDurationForTesting: 1.0)
+        let vs = MeterUiState(meterState: meter, peakHoldDurationForTesting: 1.0)
 
         // Capture peak
         meter.writePeak(index: MeterState.kickIndex, value: 1.0)
@@ -80,7 +80,7 @@ struct MixerViewStateTests {
     func peakHoldReleases() {
         let meter = MeterState()
         meter.resetAll()
-        let vs = MixerViewState(meterState: meter, peakHoldDurationForTesting: 0.1)
+        let vs = MeterUiState(meterState: meter, peakHoldDurationForTesting: 0.1)
 
         // Capture peak
         meter.writePeak(index: MeterState.kickIndex, value: 1.0)
@@ -103,7 +103,7 @@ struct MixerViewStateTests {
     func currentDecays() {
         let meter = MeterState()
         meter.resetAll()
-        let vs = MixerViewState(meterState: meter)
+        let vs = MeterUiState(meterState: meter)
         meter.writePeak(index: MeterState.kickIndex, value: 1.0)
         vs.tickForTesting(dt: 1.0 / 30.0)
         meter.writePeak(index: MeterState.kickIndex, value: 0.0)
@@ -120,7 +120,7 @@ struct MixerViewStateTests {
         // Ensure clean slate before test
         UserDefaults.standard.removeObject(forKey: "com.tonefreak.groovybox.preferences.peakHoldSeconds")
         // Force a read with no value set
-        let vs = MixerViewState(meterState: MeterState())
+        let vs = MeterUiState(meterState: MeterState())
         // Verify default is used
         #expect(vs.peakHoldDurationForTesting == 2.0)
     }

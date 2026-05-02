@@ -5,8 +5,8 @@ import SwiftUI
 /// dB readout.
 struct MasterStrip: View {
     @Binding var masterVolume: Float
-    let leftMeter: MixerViewState.MeterValues
-    let rightMeter: MixerViewState.MeterValues
+    let leftMeter: MeterUiState.MeterValues
+    let rightMeter: MeterUiState.MeterValues
 
     var body: some View {
         VStack(spacing: 8) {
