@@ -35,6 +35,7 @@ enum SynthEngines {
         KarplusStrongEngine(),
         ModalEngine(),
         FM2OpEngine(),
+        FM4OpEngine(),
         WaveguideEngine(),
         VosimEngine(),
         PulsarEngine(),
