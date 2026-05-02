@@ -123,7 +123,8 @@ struct SoundEditor: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 24)
+                        .padding(.leading, 24)
+                        .padding(.trailing, 32)
                         .padding(.vertical, 16)
                     } else {
                         Text("No parameters")
@@ -132,6 +133,19 @@ struct SoundEditor: View {
                             .frame(maxWidth: .infinity)
                             .padding()
                     }
+                }
+                // Right-edge fade hints "more →" when knobs overflow the
+                // viewport. Same idiom as FXPanel: 32pt gradient, 32pt
+                // trailing content padding so the fade lands on empty space
+                // when content fits and on real content when it overflows.
+                .overlay(alignment: .trailing) {
+                    LinearGradient(
+                        colors: [Color.clear, theme.mantle],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: 32)
+                    .allowsHitTesting(false)
                 }
 
                 // Level knob -- always visible, pinned right
