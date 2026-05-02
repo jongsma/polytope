@@ -135,18 +135,21 @@ struct SoundEditor: View {
                     }
                 }
                 // Right-edge fade hints "more →" when knobs overflow the
-                // viewport. Same idiom as FXPanel: 32pt gradient, 32pt
-                // trailing content padding so the fade lands on empty space
-                // when content fits and on real content when it overflows.
-                .overlay(alignment: .trailing) {
-                    LinearGradient(
-                        colors: [Color.clear, theme.mantle],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: 32)
-                    .allowsHitTesting(false)
-                }
+                // viewport. Mask cuts the ScrollView's alpha directly so the
+                // last knob fades out smoothly regardless of theme background
+                // colour (theme.mantle is near-transparent on the System
+                // theme, so an overlay-gradient barely shows there).
+                .mask(
+                    HStack(spacing: 0) {
+                        Rectangle().fill(Color.black)
+                        LinearGradient(
+                            colors: [Color.black, Color.clear],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                        .frame(width: 48)
+                    }
+                )
 
                 // Level knob -- always visible, pinned right
                 Divider()
