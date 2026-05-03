@@ -18,21 +18,6 @@ struct ContentView: View {
 
             if engine.isReady {
                 VStack(spacing: 0) {
-                    TransportBar(
-                        patternView: engine.patternView,
-                        engine: engine,
-                        isPlaying: engine.isPlaying,
-                        onPlayToggle: { engine.togglePlayback() },
-                        masterVolume: Binding(
-                            get: { engine.masterVolume },
-                            set: { engine.masterVolume = $0 }
-                        ),
-                        onSave: { savePreset() },
-                        onOpen: { openPreset() },
-                        onExport: { showExport = true }
-                    )
-                    .zIndex(1)
-
                     SequencerGrid(
                         patternView: engine.patternView,
                         selectedTrack: selectedTrack,
@@ -115,6 +100,21 @@ struct ContentView: View {
                         )
                         .transition(.move(edge: .bottom))
                     }
+                }
+                .toolbar {
+                    TransportToolbar(
+                        patternView: engine.patternView,
+                        engine: engine,
+                        isPlaying: engine.isPlaying,
+                        onPlayToggle: { engine.togglePlayback() },
+                        masterVolume: Binding(
+                            get: { engine.masterVolume },
+                            set: { engine.masterVolume = $0 }
+                        ),
+                        onSave: { savePreset() },
+                        onOpen: { openPreset() },
+                        onExport: { showExport = true }
+                    )
                 }
             } else {
                 VStack(spacing: 12) {
