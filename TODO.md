@@ -18,9 +18,8 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Focus management -- proper keyboard navigation through grid and editor
 - [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
 - [ ] Custom per-track colors -- user-selectable accent color per lane
-- [ ] Expert mode toggle -- preference that gates advanced controls so casual beatmakers get a simpler surface while synth nerds can reveal everything. Candidates to hide in non-expert mode: master-bus analog section (TAPE/SAT/VALVE/BUS) with a single "Character" preset picker as the simple alternative, SAT CORE / AMOUNT / HP / RESO / HARM / LEAK (keep DRIVE + MIX), VALVE BIAS / SAG ATK / SAG REL / EVEN / OUT_GAIN / TUBE preset, tape SAT_A / SAT_K / FLUT / NOISE / SPEED, synth-engine per-param knobs (collapse to a single "Tone" macro or hide behind a disclosure), rhythm-generator advanced params (keep Euclidean k/n, hide Aksak blocks / Cellular rule / Golomb order / Polyrhythm stems / Phase source / Drunk density). Leave transport, step grid, track select, rename, mute/solo, MIX panel, per-track DELAY+REVERB type + MIX, compressor DRIVE / MIX, limiter CEILING, and the algorithm picker always visible. Persist preference across launches.
 - [ ] Expand the Preferences window with the deferred sections (the framework + four prefs shipped, see Done):
-  - General: expert mode toggle (see above), startup behavior (blank pattern / last pattern / default preset), accent colour override.
+  - General: startup behavior (blank pattern / last pattern / default preset), accent colour override.
   - Session defaults: default BPM, groove style, step count (16/32/64), master volume.
   - Per-track defaults: default synth engine per lane (overrides SynthEngines.defaultEngines), default gain, default pan spread, default timbre drift.
   - Audio: sample rate (read-only info for now), output device picker (future), safety-clip ceiling.
