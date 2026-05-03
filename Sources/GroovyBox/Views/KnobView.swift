@@ -22,6 +22,10 @@ struct KnobView: View {
     /// binding should display as 0...100 (`unit: "%"`, `valueScale: 100`).
     /// Ignored when an explicit `displayLabel` is provided.
     var valueScale: Double = 1
+    /// Optional tooltip text shown on hover. Nil / empty = no tooltip.
+    /// Honours the user's `Preferences.tooltipsEnabled` toggle via
+    /// the `.tooltip(_:)` modifier (see `Theme/Tooltip.swift`).
+    var help: String? = nil
 
     @State private var dragStartValue: Double?
 
@@ -100,6 +104,7 @@ struct KnobView: View {
             @unknown default: break
             }
         }
+        .tooltip(help)
     }
 
     /// Text shown above the parameter label. Caller-supplied

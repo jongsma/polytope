@@ -8,6 +8,11 @@ protocol SynthEngine: Sendable {
     /// Params with discrete labeled choices, rendered as menus instead of knobs.
     /// Key = param name, Value = ordered labels (index 0 = first value in range).
     var discreteParams: [String: [String]] { get }
+    /// Tooltip help text per parameter key. Default empty -- engines
+    /// providing per-knob tooltips populate this dict alongside
+    /// `defaultParams`. Read by `SoundEditor` and passed into the
+    /// underlying `KnobView.help` parameter.
+    var paramHelp: [String: String] { get }
     /// True if the engine responds to `params["note_hz"]` for pitch.
     /// False for percussion engines. Drives the UI tonal/percussion marker
     /// and future pitch-editor visibility logic.
@@ -22,6 +27,7 @@ protocol SynthEngine: Sendable {
 
 extension SynthEngine {
     var discreteParams: [String: [String]] { [:] }
+    var paramHelp: [String: String] { [:] }
     var isTonal: Bool { false }
     var group: String? { nil }
 }
