@@ -46,7 +46,8 @@ struct SoundEditor: View {
                                             ),
                                             range: patternView.paramRanges[track]?[key] ?? 0...1,
                                             color: trackColor,
-                                            curve: curveForParam(key)
+                                            curve: curveForParam(key),
+                                            help: patternView.engineParamHelp(track: track, key: key)
                                         )
                                     }
                                 }
