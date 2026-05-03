@@ -356,8 +356,10 @@ struct FXPanel: View {
 
             if patternView.trackFX(track).filterOn {
             HStack(spacing: 12) {
-                KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz")
-                KnobView(label: "RES", value: trackBinding(\.filterRes), range: 0.5...20, color: color)
+                KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz",
+                         help: "Filter cutoff frequency (Hz)")
+                KnobView(label: "RES", value: trackBinding(\.filterRes), range: 0.5...20, color: color,
+                         help: "Filter resonance (0.5–20)")
 
                 VStack(spacing: 6) {
                     Menu {
@@ -432,8 +434,10 @@ struct FXPanel: View {
 
             if patternView.trackFX(track).crushOn {
                 HStack(spacing: 12) {
-                    KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color)
-                    KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color, unit: "bit")
+                    KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color,
+                             help: "Sample-rate reduction (1–44 kHz)")
+                    KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color, unit: "bit",
+                             help: "Bit-depth reduction (1–16 bit)")
                 }
             }
         }
@@ -464,7 +468,8 @@ struct FXPanel: View {
                     displayLabel: stutterDivisionLabel(Int(patternView.trackFX(track).stutterLen)),
                     value: trackBinding(\.stutterLen),
                     range: 1...16,
-                    color: color
+                    color: color,
+                    help: "Stutter division (1/N of a step)"
                 )
             }
         }
@@ -567,44 +572,71 @@ struct FXPanel: View {
         let dt = Int(patternView.trackFX(track).delayType)
         switch dt {
         case 1: // Euclidean
-            KnobView(label: "STEPS", value: trackBinding(\.dlSteps), range: 4...32, color: color)
-            KnobView(label: "TAPS", value: trackBinding(\.dlTaps), range: 1...16, color: color)
+            KnobView(label: "STEPS", value: trackBinding(\.dlSteps), range: 4...32, color: color,
+                     help: "Grid length -- number of delay slots (4–32)")
+            KnobView(label: "TAPS", value: trackBinding(\.dlTaps), range: 1...16, color: color,
+                     help: "Active taps distributed via Euclidean pattern (1–16)")
             euclidTimeControl
-            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color)
-            KnobView(label: "DECAY", value: trackBinding(\.dlDecay), range: 0.3...1, color: color)
-            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color,
+                     help: "Global feedback coefficient (0–0.9)")
+            KnobView(label: "DECAY", value: trackBinding(\.dlDecay), range: 0.3...1, color: color,
+                     help: "Per-tap amplitude rolloff (decay ^ tap index)")
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0, unit: "Hz",
+                     help: "Lowpass on feedback path (Hz)")
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 2: // BBD
             bbdTimeControl
-            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color)
-            KnobView(label: "DRIVE", value: trackBinding(\.dlDrive), range: 0.5...3, color: color)
-            KnobView(label: "TONE", value: trackBinding(\.dlTone), range: 0...1, color: color)
-            KnobView(label: "LFO RT", value: trackBinding(\.dlLfoRate), range: 0...10, color: color)
-            KnobView(label: "LFO DP", value: trackBinding(\.dlLfoDepth), range: 0...0.5, color: color)
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.9, color: color,
+                     help: "Feedback coefficient (0–0.9)")
+            KnobView(label: "DRIVE", value: trackBinding(\.dlDrive), range: 0.5...3, color: color,
+                     help: "Input saturation drive -- tanh softclip (0.5–3)")
+            KnobView(label: "TONE", value: trackBinding(\.dlTone), range: 0...1, color: color,
+                     help: "Output tone: 0 = dark (strong anti-alias), 1 = open")
+            KnobView(label: "LFO RT", value: trackBinding(\.dlLfoRate), range: 0...10, color: color,
+                     help: "Clock modulation LFO rate (Hz; 0 = static delay)")
+            KnobView(label: "LFO DP", value: trackBinding(\.dlLfoDepth), range: 0...0.5, color: color,
+                     help: "Clock modulation depth (0.1 = ±10% delay swing)")
             chipMenu
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 3: // Per-Band
             bandsMenu
-            KnobView(label: "BASE", value: trackBinding(\.dlBase), range: 10...1000, color: color, curve: 2.0)
-            KnobView(label: "SPREAD", value: trackBinding(\.dlSpread), range: 0...500, color: color)
-            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color)
-            KnobView(label: "TILT", value: trackBinding(\.dlTilt), range: 0.5...1.5, color: color)
-            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "BASE", value: trackBinding(\.dlBase), range: 10...1000, color: color, curve: 2.0,
+                     help: "Shortest band delay time (ms)")
+            KnobView(label: "SPREAD", value: trackBinding(\.dlSpread), range: 0...500, color: color,
+                     help: "Additional delay range across bands (ms)")
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color,
+                     help: "Base feedback coefficient (0–0.85)")
+            KnobView(label: "TILT", value: trackBinding(\.dlTilt), range: 0.5...1.5, color: color,
+                     help: "Per-band feedback multiplier -- high-band rolloff (0.5–1.5)")
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 500...18000, color: color, curve: 2.0, unit: "Hz",
+                     help: "Lowpass on all feedback paths (Hz)")
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 4: // Pitch-Shift
             pitchTimeControl
             shiftMenu
-            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color)
-            KnobView(label: "GRAIN", value: trackBinding(\.dlGrain), range: 20...120, color: color)
-            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 1000...20000, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "FDBK", value: trackBinding(\.dlFeedback), range: 0...0.85, color: color,
+                     help: "Overall feedback coefficient (0–0.85)")
+            KnobView(label: "GRAIN", value: trackBinding(\.dlGrain), range: 20...120, color: color,
+                     help: "Granular read head window size (ms)")
+            KnobView(label: "FILTER", value: trackBinding(\.dlFilter), range: 1000...20000, color: color, curve: 2.0, unit: "Hz",
+                     help: "Lowpass cutoff on feedback path (Hz)")
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 5: // Waveguide
-            KnobView(label: "FREQ", value: trackBinding(\.dlFreq), range: 40...2000, color: color, curve: 2.0, unit: "Hz")
+            KnobView(label: "FREQ", value: trackBinding(\.dlFreq), range: 40...2000, color: color, curve: 2.0, unit: "Hz",
+                     help: "Fundamental resonant pitch (Hz)")
             presetMenu
-            KnobView(label: "DECAY", value: trackBinding(\.dlLoss), range: 0.8...0.9999, color: color)
-            KnobView(label: "IMPED", value: trackBinding(\.dlImpedance), range: 1...4, color: color)
-            KnobView(label: "DRIVE", value: trackBinding(\.dlDrive), range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "DECAY", value: trackBinding(\.dlLoss), range: 0.8...0.9999, color: color,
+                     help: "Loss filter coefficient -- energy per round trip (0.8–0.9999)")
+            KnobView(label: "IMPED", value: trackBinding(\.dlImpedance), range: 1...4, color: color,
+                     help: "Junction impedance ratio WG1/WG2 -- scattering mix")
+            KnobView(label: "DRIVE", value: trackBinding(\.dlDrive), range: 0.5...3, color: color,
+                     help: "Output saturation drive (0.5–3)")
+            KnobView(label: "MIX", value: trackBinding(\.dlMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         default:
             EmptyView()
         }
@@ -634,10 +666,12 @@ struct FXPanel: View {
                     displayLabel: DelayDivision.label(index: Int(patternView.trackFX(track).dlDivEuclid), bpm: patternView.bpm),
                     value: trackBinding(\.dlDivEuclid),
                     range: 0...Double(DelayDivision.all.count - 1),
-                    color: color
+                    color: color,
+                    help: "Delay grid step duration (BPM-synced division)"
                 )
             } else {
-                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...250, color: color, unit: "ms")
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...250, color: color, unit: "ms",
+                         help: "Delay grid step duration (ms)")
             }
             syncToggle(isOn: trackBinding(\.dlSyncEuclid))
         }
@@ -651,10 +685,12 @@ struct FXPanel: View {
                     displayLabel: DelayDivision.label(index: Int(patternView.trackFX(track).dlDivBBD), bpm: patternView.bpm),
                     value: trackBinding(\.dlDivBBD),
                     range: 0...Double(DelayDivision.all.count - 1),
-                    color: color
+                    color: color,
+                    help: "BBD delay time (BPM-synced division)"
                 )
             } else {
-                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...1365, color: color, curve: 2.0, unit: "ms")
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...1365, color: color, curve: 2.0, unit: "ms",
+                         help: "BBD delay time (ms); sets clock frequency internally")
             }
             syncToggle(isOn: trackBinding(\.dlSyncBBD))
         }
@@ -668,10 +704,12 @@ struct FXPanel: View {
                     displayLabel: DelayDivision.label(index: Int(patternView.trackFX(track).dlDivPitch), bpm: patternView.bpm),
                     value: trackBinding(\.dlDivPitch),
                     range: 0...Double(DelayDivision.all.count - 1),
-                    color: color
+                    color: color,
+                    help: "Base delay time (BPM-synced division)"
                 )
             } else {
-                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...2000, color: color, curve: 2.0, unit: "ms")
+                KnobView(label: "TIME", value: trackBinding(\.dlTime), range: 10...2000, color: color, curve: 2.0, unit: "ms",
+                         help: "Base delay time (ms)")
             }
             syncToggle(isOn: trackBinding(\.dlSyncPitch))
         }
@@ -854,55 +892,98 @@ struct FXPanel: View {
         let rt = Int(patternView.trackFX(track).reverbType)
         switch rt {
         case 1: // FDN
-            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...3.0, color: color)
-            KnobView(label: "PREDLY", value: trackBinding(\.rvPredelay), range: 0...100, color: color, unit: "ms")
-            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.1...20, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...3.0, color: color,
+                     help: "Room size -- scale factor on delay line lengths")
+            KnobView(label: "PREDLY", value: trackBinding(\.rvPredelay), range: 0...100, color: color, unit: "ms",
+                     help: "Pre-delay before reverb onset (ms)")
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.1...20, color: color, curve: 2.0,
+                     help: "RT60 decay time target (s at 1 kHz)")
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "High-frequency loss per round trip (0=bright, 100=dark)")
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Input diffusion allpass coefficient (%)")
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz",
+                     help: "Highpass on output -- remove low rumble (Hz)")
+            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0, unit: "Hz",
+                     help: "Lowpass on output -- roll off highs (Hz)")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 2: // Spring
-            KnobView(label: "TENS", value: trackBinding(\.rvTension), range: 0...1, color: color)
-            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...8, color: color, curve: 2.0)
-            KnobView(label: "BOUNCE", value: trackBinding(\.rvBounce), range: 0...1, color: color)
-            KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 0...1, color: color)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "TENS", value: trackBinding(\.rvTension), range: 0...1, color: color,
+                     help: "Allpass dispersion amount -- sets spring chirp character")
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...8, color: color, curve: 2.0,
+                     help: "Main feedback decay time (s)")
+            KnobView(label: "BOUNCE", value: trackBinding(\.rvBounce), range: 0...1, color: color,
+                     help: "Spring resonance feedback strength (0–1)")
+            KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 0...1, color: color,
+                     help: "Output tone character (0=dark, 1=bright)")
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "High-frequency loss per pass (0=bright, 100=dark)")
+            KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color,
+                     help: "Input drive into spring model (0.5–3)")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 3: // Diffusion
-            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.2...2.0, color: color)
-            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...8, color: color, curve: 2.0)
-            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.2...2.0, color: color,
+                     help: "Room scale -- scales all comb/allpass delay lengths")
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...8, color: color, curve: 2.0,
+                     help: "Comb filter feedback gain -- controls decay time")
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Allpass coefficient -- smooths tail into diffuse wash (%)")
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Loss filter depth per comb pass (0=bright, 100=dark)")
+            KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color,
+                     help: "Delay line modulation depth -- reduces metallic coloration")
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz",
+                     help: "Highpass on output (Hz)")
+            KnobView(label: "HICUT", value: trackBinding(\.rvHighCut), range: 1000...20000, color: color, curve: 2.0, unit: "Hz",
+                     help: "Lowpass on output (Hz)")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 4: // Granular
-            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...4.0, color: color)
-            KnobView(label: "DENS", value: trackBinding(\.rvDensity), range: 0...1, color: color)
-            KnobView(label: "GRAIN", value: trackBinding(\.rvGrain), range: 20...500, color: color)
-            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...10, color: color, curve: 2.0)
-            KnobView(label: "PITCH", value: trackBinding(\.rvPitch), range: -12...12, color: color)
-            KnobView(label: "SPRD", value: trackBinding(\.rvSpread), range: 0...1, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.1...4.0, color: color,
+                     help: "Reverb tail / scatter window length (scaled)")
+            KnobView(label: "DENS", value: trackBinding(\.rvDensity), range: 0...1, color: color,
+                     help: "Average simultaneous grain count (controls overlap)")
+            KnobView(label: "GRAIN", value: trackBinding(\.rvGrain), range: 20...500, color: color,
+                     help: "Individual grain duration (ms)")
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.5...10, color: color, curve: 2.0,
+                     help: "Grain cloud feedback into input buffer")
+            KnobView(label: "PITCH", value: trackBinding(\.rvPitch), range: -12...12, color: color,
+                     help: "Pitch rate standard deviation per grain (shimmer)")
+            KnobView(label: "SPRD", value: trackBinding(\.rvSpread), range: 0...1, color: color,
+                     help: "Stereo random pan spread (0=mono, 1=wide)")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 5: // Plate
-            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.3...2.0, color: color)
-            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color)
-            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz")
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "SIZE", value: trackBinding(\.rvSize), range: 0.3...2.0, color: color,
+                     help: "Physical plate scale -- scales delay lengths")
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0,
+                     help: "RT60 decay time at 1 kHz (s)")
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "High-frequency damping (0=bright, 100=dark)")
+            KnobView(label: "DIFF", value: trackBinding(\.rvDiffusion), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Input diffusion allpass coefficient (%)")
+            KnobView(label: "MOD", value: trackBinding(\.rvMod), range: 0...1, color: color,
+                     help: "Delay line modulation depth -- suppresses metallic resonances")
+            KnobView(label: "LOCUT", value: trackBinding(\.rvLowCut), range: 20...500, color: color, curve: 2.0, unit: "Hz",
+                     help: "Highpass on output (Hz)")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         case 6: // Modal
-            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0)
-            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100)
-            KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 20...4000, color: color, curve: 2.0)
+            KnobView(label: "DECAY", value: trackBinding(\.rvDecay), range: 0.3...10, color: color, curve: 2.0,
+                     help: "Global decay time multiplier (s)")
+            KnobView(label: "DAMP", value: trackBinding(\.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "High-mode rolloff -- reduces high mode amplitudes (%)")
+            KnobView(label: "TONE", value: trackBinding(\.rvTone), range: 20...4000, color: color, curve: 2.0,
+                     help: "Fundamental frequency for tuned/harmonic mode presets (Hz)")
             modesMenu
-            KnobView(label: "INHRM", value: trackBinding(\.rvInharm), range: 0...1, color: color)
-            KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color)
-            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100)
+            KnobView(label: "INHRM", value: trackBinding(\.rvInharm), range: 0...1, color: color,
+                     help: "Per-mode frequency jitter -- prevents harmonic periodicity")
+            KnobView(label: "DRIVE", value: trackBinding(\.rvDrive), range: 0.5...3, color: color,
+                     help: "Output saturation drive (0.5–3)")
+            KnobView(label: "MIX", value: trackBinding(\.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
+                     help: "Dry/wet mix (%)")
         default:
             EmptyView()
         }
@@ -988,15 +1069,23 @@ struct FXPanel: View {
 
             if !tapeBypass {
                 HStack(spacing: 12) {
-                    KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: theme.accent)
+                    KnobView(label: "DRIVE", value: $tapeDrive, range: 0.5...4, color: theme.accent,
+                             help: "Input level into hysteresis model (0.5–4)")
                     tapeSpeedMenu
-                    KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: theme.accent, curve: 2.0)
-                    KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: theme.accent, curve: 2.0)
-                    KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: theme.accent)
-                    KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: theme.accent)
-                    KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: theme.accent)
-                    KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: theme.accent)
-                    KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: theme.accent)
+                    KnobView(label: "SAT A", value: $tapeSatA, range: 0.1...2, color: theme.accent, curve: 2.0,
+                             help: "JA thermal shape (wide = soft, narrow = hard)")
+                    KnobView(label: "SAT K", value: $tapeSatK, range: 0.1...5, color: theme.accent, curve: 2.0,
+                             help: "JA coercivity -- hysteresis width (0.1–5)")
+                    KnobView(label: "HEAD", value: $tapeHeadBump, range: 0...8, color: theme.accent,
+                             help: "Head bump peak gain -- low-mid resonance (dB)")
+                    KnobView(label: "WOW", value: $tapeWow, range: 0...0.02, color: theme.accent,
+                             help: "Wow modulation depth -- slow pitch drift")
+                    KnobView(label: "FLUT", value: $tapeFlutter, range: 0...0.01, color: theme.accent,
+                             help: "Flutter modulation depth -- fast pitch wobble")
+                    KnobView(label: "NOISE", value: $tapeNoise, range: 0...0.05, color: theme.accent,
+                             help: "Pink noise floor level")
+                    KnobView(label: "MIX", value: $tapeMix, range: 0...1, color: theme.accent,
+                             help: "Dry/wet mix (tape typically near full wet)")
                 }
             }
         }
@@ -1053,14 +1142,21 @@ struct FXPanel: View {
 
             if !xformBypass {
                 HStack(spacing: 12) {
-                    KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: theme.accent)
+                    KnobView(label: "DRIVE", value: $xformDrive, range: 0.5...4, color: theme.accent,
+                             help: "Input level before flux stage (0.5–4)")
                     xformCoreMenu
-                    KnobView(label: "AMOUNT", value: $xformSat, range: 0...1, color: theme.accent)
-                    KnobView(label: "HP", value: $xformHP, range: 10...120, color: theme.accent)
-                    KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: theme.accent)
-                    KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: theme.accent)
-                    KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: theme.accent)
-                    KnobView(label: "MIX", value: $xformMix, range: 0...1, color: theme.accent)
+                    KnobView(label: "AMOUNT", value: $xformSat, range: 0...1, color: theme.accent,
+                             help: "Core B-H curve nonlinearity depth (0–1)")
+                    KnobView(label: "HP", value: $xformHP, range: 10...120, color: theme.accent,
+                             help: "LF highpass -- transformer coupling rolloff (Hz)")
+                    KnobView(label: "RESO", value: $xformResonance, range: 0...0.3, color: theme.accent,
+                             help: "Self-resonance injection level (0–0.3)")
+                    KnobView(label: "HARM", value: $xformHarmonic, range: 0...1, color: theme.accent,
+                             help: "2nd harmonic shelf boost amount (0–1)")
+                    KnobView(label: "LEAK", value: $xformFluxLeak, range: 0...0.05, color: theme.accent,
+                             help: "Flux bleed between samples -- slight memory loss")
+                    KnobView(label: "MIX", value: $xformMix, range: 0...1, color: theme.accent,
+                             help: "Dry/wet mix (0–1)")
                 }
             }
         }
@@ -1117,14 +1213,22 @@ struct FXPanel: View {
 
             if !valveBypass {
                 HStack(spacing: 12) {
-                    KnobView(label: "DRIVE", value: $valveDrive, range: 0.5...6, color: theme.accent)
-                    KnobView(label: "BIAS", value: $valveBias, range: 0.3...0.8, color: theme.accent)
-                    KnobView(label: "SAG", value: $valveSagAmt, range: 0...1, color: theme.accent)
-                    KnobView(label: "SAG ATK", value: $valveSagAtk, range: 1...50, color: theme.accent)
-                    KnobView(label: "SAG REL", value: $valveSagRel, range: 50...1000, color: theme.accent)
-                    KnobView(label: "EVEN", value: $valveEven, range: 0...1, color: theme.accent)
-                    KnobView(label: "OUT", value: $valveOutGain, range: 0.1...2, color: theme.accent)
-                    KnobView(label: "MIX", value: $valveMix, range: 0...1, color: theme.accent)
+                    KnobView(label: "DRIVE", value: $valveDrive, range: 0.5...6, color: theme.accent,
+                             help: "Grid drive level -- input gain into triode curve (0.5–6)")
+                    KnobView(label: "BIAS", value: $valveBias, range: 0.3...0.8, color: theme.accent,
+                             help: "Operating point (0.5 = class A, lower = more saturation)")
+                    KnobView(label: "SAG", value: $valveSagAmt, range: 0...1, color: theme.accent,
+                             help: "Plate sag depth -- power supply compression (0–1)")
+                    KnobView(label: "SAG ATK", value: $valveSagAtk, range: 1...50, color: theme.accent,
+                             help: "Plate sag charge time (ms)")
+                    KnobView(label: "SAG REL", value: $valveSagRel, range: 50...1000, color: theme.accent,
+                             help: "Plate sag recovery time (ms)")
+                    KnobView(label: "EVEN", value: $valveEven, range: 0...1, color: theme.accent,
+                             help: "Boost even harmonics (2nd/4th) post-curve (0–1)")
+                    KnobView(label: "OUT", value: $valveOutGain, range: 0.1...2, color: theme.accent,
+                             help: "Output level trim -- triode adds gain (0.1–2)")
+                    KnobView(label: "MIX", value: $valveMix, range: 0...1, color: theme.accent,
+                             help: "Dry/wet mix (0–1)")
                 }
             }
         }
@@ -1151,14 +1255,22 @@ struct FXPanel: View {
 
             if !busBypass {
                 HStack(spacing: 12) {
-                    KnobView(label: "SLEW", value: $busSlew, range: 0.85...1, color: theme.accent)
-                    KnobView(label: "CH", value: $busChannels, range: 8...64, color: theme.accent)
-                    KnobView(label: "DRIVE", value: $busDrive, range: 1...1.3, color: theme.accent)
-                    KnobView(label: "ASYM", value: $busAsym, range: 0...0.3, color: theme.accent)
-                    KnobView(label: "DENS", value: $busDensity, range: 0...0.02, color: theme.accent)
-                    KnobView(label: "AIR FQ", value: $busAirFreq, range: 8000...20000, color: theme.accent)
-                    KnobView(label: "AIR DB", value: $busAirGain, range: -3...6, color: theme.accent)
-                    KnobView(label: "MIX", value: $busMix, range: 0...1, color: theme.accent)
+                    KnobView(label: "SLEW", value: $busSlew, range: 0.85...1, color: theme.accent,
+                             help: "Max sample-to-sample change -- 1.0 = transparent (0.85–1)")
+                    KnobView(label: "CH", value: $busChannels, range: 8...64, color: theme.accent,
+                             help: "Simulated channel count -- scales slew and coupling (8–64)")
+                    KnobView(label: "DRIVE", value: $busDrive, range: 1...1.3, color: theme.accent,
+                             help: "Summing bus saturation drive (1.0–1.3)")
+                    KnobView(label: "ASYM", value: $busAsym, range: 0...0.3, color: theme.accent,
+                             help: "Summing bus saturation asymmetry (0–0.3)")
+                    KnobView(label: "DENS", value: $busDensity, range: 0...0.02, color: theme.accent,
+                             help: "Low-end density feedback coefficient (0–0.02)")
+                    KnobView(label: "AIR FQ", value: $busAirFreq, range: 8000...20000, color: theme.accent,
+                             help: "Air shelf frequency -- high-end presence boost (Hz)")
+                    KnobView(label: "AIR DB", value: $busAirGain, range: -3...6, color: theme.accent,
+                             help: "Air shelf gain (dB; +1.5 typical for console character)")
+                    KnobView(label: "MIX", value: $busMix, range: 0...1, color: theme.accent,
+                             help: "Dry/wet mix (console usually full wet)")
                 }
             }
         }

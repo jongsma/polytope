@@ -49,17 +49,23 @@ struct DynamicsPanel: View {
                         .frame(width: 14)
 
                     KnobView(label: "THRESH", value: $threshold,
-                             range: -40...0, color: theme.accent, unit: "dB")
+                             range: -40...0, color: theme.accent, unit: "dB",
+                             help: "Compressor threshold (dB)")
                     KnobView(label: "RATIO", value: $ratio,
-                             range: 1...20, color: theme.accent, unit: ":1")
+                             range: 1...20, color: theme.accent, unit: ":1",
+                             help: "Compressor ratio (1:N)")
                     KnobView(label: "ATTACK", value: $attack,
-                             range: 0.1...30, color: theme.accent, unit: "ms")
+                             range: 0.1...30, color: theme.accent, unit: "ms",
+                             help: "Compressor attack (ms)")
                     KnobView(label: "RELEASE", value: $release,
-                             range: 0...1200, color: theme.accent, unit: "ms")
+                             range: 0...1200, color: theme.accent, unit: "ms",
+                             help: "Compressor release (ms)")
                     KnobView(label: "MAKEUP", value: $makeup,
-                             range: 0...20, color: theme.accent, unit: "dB")
+                             range: 0...20, color: theme.accent, unit: "dB",
+                             help: "Compressor makeup gain (dB)")
                     KnobView(label: "MIX", value: $mix,
-                             range: 0...1, color: theme.accent, unit: "%", valueScale: 100)
+                             range: 0...1, color: theme.accent, unit: "%", valueScale: 100,
+                             help: "Compressor wet/dry mix (%)")
 
                     grMeter(value: grDb, maxDb: maxGR)
 
@@ -73,9 +79,11 @@ struct DynamicsPanel: View {
                         .frame(width: 14)
 
                     KnobView(label: "DRIVE", value: $drive,
-                             range: 0...12, color: theme.accent, unit: "dB")
+                             range: 0...12, color: theme.accent, unit: "dB",
+                             help: "Limiter input drive (dB) -- push signal harder into the limiter")
                     KnobView(label: "CEILING", value: $ceiling,
-                             range: -3...0, color: theme.accent, unit: "dB")
+                             range: -3...0, color: theme.accent, unit: "dB",
+                             help: "Limiter output ceiling (dB)")
 
                     grMeter(value: limiterGrDb, maxDb: 12)
                 }
