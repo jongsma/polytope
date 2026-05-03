@@ -22,7 +22,7 @@ struct TapTempoButton: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-        .help("Tap tempo (T) -- click on each beat to set BPM from your tapping")
+        .tooltip("Tap tempo (T) -- click on each beat to set BPM from your tapping")
         .accessibilityLabel("Tap tempo")
         .keyboardShortcut("t", modifiers: [])
     }

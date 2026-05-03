@@ -500,7 +500,7 @@ struct FXPanel: View {
                         .background(RoundedRectangle(cornerRadius: 4).fill(active ? color : theme.crust))
                 }
                 .buttonStyle(.plain)
-                .help(active ? "Bypass delay" : "Enable delay")
+                .tooltip(active ? "Bypass delay" : "Enable delay")
 
                 if active {
                     delayTypeChip
@@ -534,7 +534,7 @@ struct FXPanel: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .fixedSize()
-        .help(helpText)
+        .tooltip(helpText)
     }
 
     private func toggleDelayBypass() {
@@ -787,7 +787,7 @@ struct FXPanel: View {
                         .background(RoundedRectangle(cornerRadius: 4).fill(active ? color : theme.crust))
                 }
                 .buttonStyle(.plain)
-                .help(active ? "Bypass reverb" : "Enable reverb")
+                .tooltip(active ? "Bypass reverb" : "Enable reverb")
 
                 if active {
                     reverbTypeChip
@@ -821,7 +821,7 @@ struct FXPanel: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .fixedSize()
-        .help(helpText)
+        .tooltip(helpText)
     }
 
     private func toggleReverbBypass() {

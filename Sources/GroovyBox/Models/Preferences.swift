@@ -20,6 +20,7 @@ final class Preferences {
     static let peakHoldKey = prefix + "peakHoldSeconds"
     static let hideStepLaneKey = prefix + "hideMiniStepLane"
     static let respectReduceMotionKey = prefix + "respectReduceMotion"
+    static let tooltipsEnabledKey = prefix + "tooltipsEnabled"
 
     /// Selected theme variant raw value. Defaults to `.system`.
     var themeRawValue: String {
@@ -47,6 +48,13 @@ final class Preferences {
         didSet { UserDefaults.standard.set(respectReduceMotion, forKey: Self.respectReduceMotionKey) }
     }
 
+    /// When true (default), interactive controls show tooltips on
+    /// hover via the `.tooltip(_:)` view modifier. When false, all
+    /// `.tooltip(...)` calls are no-ops.
+    var tooltipsEnabled: Bool {
+        didSet { UserDefaults.standard.set(tooltipsEnabled, forKey: Self.tooltipsEnabledKey) }
+    }
+
     private init() {
         let defaults = UserDefaults.standard
         themeRawValue = defaults.string(forKey: Self.themeKey)
@@ -60,6 +68,13 @@ final class Preferences {
             defaults.set(true, forKey: Self.respectReduceMotionKey)
         } else {
             respectReduceMotion = defaults.bool(forKey: Self.respectReduceMotionKey)
+        }
+        // Bool defaults to false on first read; we want true.
+        if defaults.object(forKey: Self.tooltipsEnabledKey) == nil {
+            tooltipsEnabled = true
+            defaults.set(true, forKey: Self.tooltipsEnabledKey)
+        } else {
+            tooltipsEnabled = defaults.bool(forKey: Self.tooltipsEnabledKey)
         }
     }
 

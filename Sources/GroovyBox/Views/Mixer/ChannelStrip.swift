@@ -165,7 +165,7 @@ struct ChannelStrip: View {
                 )
         }
         .buttonStyle(.plain)
-        .help(active ? "Bypass \(label)" : "Enable \(label)")
+        .tooltip(active ? "Bypass \(label)" : "Enable \(label)")
         .accessibilityLabel("\(label) on \(Const.trackLabels[trackId] ?? trackId)")
         .accessibilityAddTraits(active ? .isSelected : [])
     }

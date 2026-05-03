@@ -110,6 +110,13 @@ private struct AccessibilityPreferences: View {
             } header: {
                 Text("Motion")
             }
+
+            Section {
+                Toggle("Show tooltips", isOn: $preferences.tooltipsEnabled)
+                    .help("Show hover tooltips on interactive controls. When off, .tooltip(...) calls are no-ops.")
+            } header: {
+                Text("Tooltips")
+            }
         }
         .formStyle(.grouped)
     }
