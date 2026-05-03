@@ -11,6 +11,19 @@ struct QuindarTone: SynthEngine {
         "distort": 0.1, "hum_level": 0.05, "hum_freq": 60
     ]
 
+    let paramHelp: [String: String] = [
+        "tone_freq": "Tone frequency (2525=intro, 2475=outro)",
+        "tone_duration": "Tone length (s)",
+        "tone_level": "Tone output level (0-1)",
+        "noise_level": "Background noise level (0-0.6)",
+        "noise_color": "Noise character (0=dark pink, 1=bright white)",
+        "bw_lf_cut": "Bandwidth LF highpass cutoff (Hz)",
+        "bw_hf_cut": "Bandwidth HF lowpass cutoff (Hz)",
+        "distort": "Vintage transistor distortion (0-1)",
+        "hum_level": "Mains hum bleed level (0-0.3)",
+        "hum_freq": "Mains frequency (50=EU, 60=US)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "tone_freq": 2475...2525, "tone_duration": 0.05...0.5, "tone_level": 0...1,
         "noise_level": 0...0.6, "noise_color": 0...1,

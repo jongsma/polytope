@@ -19,6 +19,37 @@ struct FM4OpEngine: SynthEngine {
         "op4_attack": 0.001, "op4_decay": 0.04, "op4_feedback": 0.5
     ]
 
+    let paramHelp: [String: String] = [
+        "fm_algo": "Algorithm routing (1-8)",
+        "fm_pitch": "Base pitch (Hz, overridden by note_hz)",
+        "fm_drive": "Output saturation drive",
+        "fm_hp": "Highpass filter cutoff (Hz)",
+        "op1_freq": "Op1 frequency ratio (0.5-16)",
+        "op1_wave": "Op1 waveform (0-7)",
+        "op1_level": "Op1 output / carrier level (0-1)",
+        "op1_attack": "Op1 attack ramp (s)",
+        "op1_decay": "Op1 amplitude decay (s)",
+        "op1_feedback": "Op1 self-feedback (0-1)",
+        "op2_freq": "Op2 frequency ratio (0.5-16)",
+        "op2_wave": "Op2 waveform (0-7)",
+        "op2_level": "Op2 output / mod depth (0-1)",
+        "op2_attack": "Op2 attack ramp (s)",
+        "op2_decay": "Op2 amplitude decay (s)",
+        "op2_feedback": "Op2 self-feedback (0-1)",
+        "op3_freq": "Op3 frequency ratio (0.5-16)",
+        "op3_wave": "Op3 waveform (0-7)",
+        "op3_level": "Op3 output / mod depth (0-1)",
+        "op3_attack": "Op3 attack ramp (s)",
+        "op3_decay": "Op3 amplitude decay (s)",
+        "op3_feedback": "Op3 self-feedback (0-1)",
+        "op4_freq": "Op4 frequency ratio (0.5-16)",
+        "op4_wave": "Op4 waveform (0-7)",
+        "op4_level": "Op4 output / mod depth (0-1)",
+        "op4_attack": "Op4 attack ramp (s)",
+        "op4_decay": "Op4 amplitude decay (s)",
+        "op4_feedback": "Op4 self-feedback (0-1)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "fm_algo": 1...8, "fm_pitch": 40...2000, "fm_drive": 0.5...11, "fm_hp": 20...400,
         "op1_freq": 0.5...16, "op1_wave": 0...7, "op1_level": 0...1,

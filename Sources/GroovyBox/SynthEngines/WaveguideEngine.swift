@@ -13,6 +13,22 @@ struct WaveguideEngine: SynthEngine {
         "wg_body": 0.2, "wg_drive": 1.5, "wg_hp": 30, "wg_mix": 0.8
     ]
 
+    let paramHelp: [String: String] = [
+        "wg_pitch": "Base pitch (Hz)",
+        "wg_excite": "Exciter type (noise/impulse/filtered noise/sine)",
+        "wg_excite_time": "Exciter duration (s)",
+        "wg_brightness": "Junction lowpass brightness (0.05-1)",
+        "wg_damping": "Loop feedback / sustain (0.8-0.9999)",
+        "wg_scatter": "Junction A scattering (0-1)",
+        "wg_nonlin": "Feedback nonlinearity (0-1)",
+        "wg_detune": "Forward/backward length asymmetry (0-0.1)",
+        "wg_position": "Exciter injection point (0.01-0.99)",
+        "wg_body": "Body resonance mix (0-1)",
+        "wg_drive": "Output saturation drive",
+        "wg_hp": "Highpass filter cutoff (Hz)",
+        "wg_mix": "Wet/dry mix (0-1)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "wg_pitch": 20...4000, "wg_excite": 0...3, "wg_excite_time": 0.0005...0.1,
         "wg_brightness": 0.05...1, "wg_damping": 0.8...0.9999, "wg_scatter": 0...1,

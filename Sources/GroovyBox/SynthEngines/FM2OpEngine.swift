@@ -13,6 +13,23 @@ struct FM2OpEngine: SynthEngine {
         "op2_freq": 2.0, "op2_wave": 0, "op2_level": 0.8, "op2_decay": 0.2, "op2_feedback": 0
     ]
 
+    let paramHelp: [String: String] = [
+        "fm_algo": "Algorithm number (1-4)",
+        "fm_pitch": "Base pitch (Hz)",
+        "fm_attack": "Attack ramp time (s)",
+        "fm_drive": "Output saturation drive",
+        "fm_hp": "Highpass filter cutoff (Hz)",
+        "op1_freq": "Op1 frequency ratio (0.5-16)",
+        "op1_wave": "Op1 waveform",
+        "op1_level": "Op1 output level (0-1)",
+        "op1_decay": "Op1 amplitude decay (s)",
+        "op2_freq": "Op2 frequency ratio (0.5-16)",
+        "op2_wave": "Op2 waveform",
+        "op2_level": "Op2 output / mod depth (0-1)",
+        "op2_decay": "Op2 amplitude decay (s)",
+        "op2_feedback": "Op2 self-feedback (0-1)"
+    ]
+
     let discreteParams: [String: [String]] = [
         "fm_algo": ["1: Serial", "2: Serial+FB", "3: Parallel", "4: Parallel+FB"],
         "op1_wave": ["Sine", "Half Sine", "Abs Sine", "Squared"],

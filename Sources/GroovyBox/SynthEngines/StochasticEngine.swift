@@ -12,6 +12,22 @@ struct StochasticEngine: SynthEngine {
         "st_crush": 0, "st_drive": 1.5, "st_hp": 40, "st_fold": 0
     ]
 
+    let paramHelp: [String: String] = [
+        "st_density": "Control points per second (20-12000)",
+        "st_dist": "Probability distribution",
+        "st_interp": "Interpolation mode",
+        "st_walk": "Random walk constraint (0-1)",
+        "st_step": "Maximum step size (0.1-2)",
+        "st_resonance": "Bandpass resonance amount (0-1)",
+        "st_res_freq": "Resonance center frequency (Hz)",
+        "st_body_decay": "Amplitude envelope decay (s)",
+        "st_chaos": "Distribution mutation rate (0-1)",
+        "st_crush": "Bit reduction amount (0-1)",
+        "st_drive": "Output saturation drive",
+        "st_hp": "Highpass filter cutoff (Hz)",
+        "st_fold": "Wave-folding amount (0-1)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "st_density": 20...12000, "st_dist": 0...3, "st_interp": 0...5,
         "st_walk": 0...1, "st_step": 0.1...2,

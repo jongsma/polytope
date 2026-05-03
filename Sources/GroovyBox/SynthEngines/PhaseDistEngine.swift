@@ -12,6 +12,23 @@ struct PhaseDistEngine: SynthEngine {
         "pd_drive": 1.5, "pd_hp": 30, "pd_res_freq": 2.0
     ]
 
+    let paramHelp: [String: String] = [
+        "pd_pitch": "Base pitch (Hz)",
+        "pd_wave1": "Line 1 distortion waveform (0-9)",
+        "pd_dist1": "Line 1 distortion amount (0-1)",
+        "pd_dist_decay": "Distortion envelope decay (s)",
+        "pd_wave2": "Line 2 distortion waveform (0-9)",
+        "pd_dist2": "Line 2 distortion amount (0-1)",
+        "pd_detune": "Line 2 detune (0-0.05)",
+        "pd_line2_level": "Line 2 mix level (0-1)",
+        "pd_ring": "Ring modulation amount (0-1)",
+        "pd_body_decay": "Amplitude decay (s)",
+        "pd_brightness": "Post lowpass brightness (0-1)",
+        "pd_drive": "Output saturation drive",
+        "pd_hp": "Highpass filter cutoff (Hz)",
+        "pd_res_freq": "Resonance multiplier for waveforms 5-7 (0.5-8)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "pd_pitch": 20...4000, "pd_wave1": 0...9, "pd_dist1": 0...1, "pd_dist_decay": 0.01...2,
         "pd_wave2": 0...9, "pd_dist2": 0...1, "pd_detune": 0...0.05, "pd_line2_level": 0...1,

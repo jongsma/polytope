@@ -13,6 +13,21 @@ struct VosimEngine: SynthEngine {
         "vo_drive": 1.5, "vo_hp": 40, "vo_density": 0.9
     ]
 
+    let paramHelp: [String: String] = [
+        "vo_pitch": "Fundamental pitch (Hz)",
+        "vo_formant1": "First formant frequency (Hz)",
+        "vo_formant2": "Second formant frequency (Hz)",
+        "vo_f2_level": "Second formant mix (0-1)",
+        "vo_pulses": "Pulses per burst (1-16)",
+        "vo_pulse_decay": "Amplitude decay across pulses (0.1-1)",
+        "vo_brightness": "Pulse shaping power (0-1)",
+        "vo_body_decay": "Overall amplitude decay (s)",
+        "vo_noise": "Breathy noise level (0-0.5)",
+        "vo_drive": "Output saturation drive",
+        "vo_hp": "Highpass filter cutoff (Hz)",
+        "vo_density": "Burst/silence ratio (0-1)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "vo_pitch": 20...1000, "vo_formant1": 200...5000, "vo_formant2": 150...8000,
         "vo_f2_level": 0...1, "vo_pulses": 1...16, "vo_pulse_decay": 0.1...1,

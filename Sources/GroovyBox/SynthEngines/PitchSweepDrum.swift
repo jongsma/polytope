@@ -12,6 +12,21 @@ struct PitchSweepDrum: SynthEngine {
         "asym": 0.0, "tone_fold": 0.0, "hp_freq": 28
     ]
 
+    let paramHelp: [String: String] = [
+        "body_freq": "Fundamental body frequency (Hz)",
+        "pitch_drop": "Pitch sweep multiplier (1-5)",
+        "pitch_time": "Sweep duration (s)",
+        "body_decay": "Body envelope decay (s)",
+        "click_tone": "Click transient center frequency (Hz)",
+        "click_decay": "Click envelope decay (s)",
+        "click_level": "Click mix level (0-1)",
+        "sub_level": "Sub oscillator level (0-0.8)",
+        "drive": "Saturation drive (0.5-11)",
+        "asym": "Asymmetric waveshaping bias (0-1)",
+        "tone_fold": "Wave-folding amount (0-1)",
+        "hp_freq": "Highpass filter cutoff (Hz)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "body_freq": 30...120, "pitch_drop": 1...5, "pitch_time": 0.01...0.15,
         "body_decay": 0.05...0.5, "click_tone": 800...6000, "click_decay": 0.002...0.02,

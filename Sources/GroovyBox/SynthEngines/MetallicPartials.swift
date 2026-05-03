@@ -10,6 +10,16 @@ struct MetallicPartials: SynthEngine {
         "inharmonicity": 0.55, "plate_shimmer": 0.08, "noise_color": 0.72, "drive": 1.6
     ]
 
+    let paramHelp: [String: String] = [
+        "decay": "Amplitude envelope decay (s)",
+        "base_freq": "Fundamental partial frequency (Hz)",
+        "tone_partials": "Number of inharmonic partials (3-10)",
+        "inharmonicity": "Partial spacing randomness (0-0.8)",
+        "plate_shimmer": "Plate resonance amount (0-1)",
+        "noise_color": "Pink noise brightness (0-1)",
+        "drive": "Saturation drive (0.5-4)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "decay": 0.008...1.2, "base_freq": 1500...8000, "tone_partials": 3...10,
         "inharmonicity": 0...0.8, "plate_shimmer": 0...1, "noise_color": 0...1, "drive": 0.5...4

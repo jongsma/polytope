@@ -14,6 +14,22 @@ struct ScannedEngine: SynthEngine {
         "sc_drive": 1.5, "sc_hp": 30, "sc_sim_speed": 1.0
     ]
 
+    let paramHelp: [String: String] = [
+        "sc_pitch": "Base pitch (Hz)",
+        "sc_shape": "Initial chain shape (0-7)",
+        "sc_masses": "Number of masses in chain (16-128)",
+        "sc_stiffness": "Spring constant (0.01-1)",
+        "sc_damping": "Energy retention per step (0.99-0.9999)",
+        "sc_strike": "Initial displacement magnitude (0-1)",
+        "sc_strike_pos": "Strike position on chain (0.01-0.99)",
+        "sc_nonlin": "Spring nonlinearity (0-0.5)",
+        "sc_body_decay": "Amplitude decay (s)",
+        "sc_brightness": "Post lowpass brightness (0-1)",
+        "sc_drive": "Output saturation drive",
+        "sc_hp": "Highpass filter cutoff (Hz)",
+        "sc_sim_speed": "Physics simulation speed (0.5-4)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "sc_pitch": 20...2000, "sc_shape": 0...7, "sc_masses": 16...128,
         "sc_stiffness": 0.01...1, "sc_damping": 0.99...0.9999, "sc_strike": 0...1,

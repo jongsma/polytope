@@ -13,6 +13,22 @@ struct LayeredTransient: SynthEngine {
         "drive": 2.0, "fold_amt": 0.1
     ]
 
+    let paramHelp: [String: String] = [
+        "smack_level": "Initial transient crack level (0-1)",
+        "body_layers": "Number of staggered hits (3-8)",
+        "body_spread": "Time spread between layers (ms)",
+        "body_level": "Body hits level (0-1)",
+        "tone_freq": "Tonal color frequency (Hz)",
+        "tone_decay": "Tone decay time (s)",
+        "tone_level": "Tonal color level (0-1)",
+        "air_start": "Room tail onset delay (ms)",
+        "air_decay": "Room tail decay (s)",
+        "air_color": "Noise color (0=dark pink, 1=bright white)",
+        "air_level": "Room tail level (0-1)",
+        "drive": "Saturation drive (0.5-4)",
+        "fold_amt": "Wave-folding amount (0-0.8)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "smack_level": 0...1,
         "body_layers": 3...8, "body_spread": 1...80, "body_level": 0...1,

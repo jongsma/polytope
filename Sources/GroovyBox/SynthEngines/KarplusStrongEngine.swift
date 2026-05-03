@@ -13,6 +13,22 @@ struct KarplusStrongEngine: SynthEngine {
         "harmonics": 0.18, "drive": 1.9, "asym": 0.35, "lp_cutoff": 1400
     ]
 
+    let paramHelp: [String: String] = [
+        "note_hz": "Note pitch frequency (Hz)",
+        "pitch_bend": "Pitch bend ratio on attack (1-4)",
+        "bend_time": "Bend duration (s)",
+        "ks_feedback": "KS loop feedback / sustain (0.95-1.01)",
+        "ks_brightness": "KS lowpass filter brightness (0.3-1)",
+        "ks_loop_drive": "In-loop saturation drive (0-1)",
+        "sub_level": "Sub oscillator level (0-0.8)",
+        "sub_decay": "Sub envelope decay (s)",
+        "body_decay": "Body envelope decay (s)",
+        "harmonics": "Odd harmonic level (0-0.5)",
+        "drive": "Output saturation drive (0.5-6)",
+        "asym": "Asymmetric distortion (0-0.8)",
+        "lp_cutoff": "Lowpass filter cutoff (Hz)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "note_hz": 20...500, "pitch_bend": 1...4, "bend_time": 0.01...0.1,
         "ks_feedback": 0.95...1.01, "ks_brightness": 0.3...1, "ks_loop_drive": 0...1,

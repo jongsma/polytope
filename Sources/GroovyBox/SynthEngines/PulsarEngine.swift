@@ -14,6 +14,22 @@ struct PulsarEngine: SynthEngine {
         "pu_noise": 0.03, "pu_drive": 1.5, "pu_hp": 30, "pu_width": 1.0
     ]
 
+    let paramHelp: [String: String] = [
+        "pu_pitch": "Fundamental frequency (Hz)",
+        "pu_duty": "Duty cycle (0.05-1)",
+        "pu_shape": "Pulsaret window shape",
+        "pu_formant": "Internal oscillator frequency (Hz)",
+        "pu_formant_mix": "Pitch-locked vs formant blend (0-1)",
+        "pu_masking": "Duty cycle LFO modulation depth (0-1)",
+        "pu_mask_rate": "Masking LFO rate (Hz)",
+        "pu_body_decay": "Overall amplitude decay (s)",
+        "pu_brightness": "Post-filter brightness (0-1)",
+        "pu_noise": "Noise in pulsaret (0-0.5)",
+        "pu_drive": "Output saturation drive",
+        "pu_hp": "Highpass filter cutoff (Hz)",
+        "pu_width": "Pulsaret window width multiplier (0.5-2)"
+    ]
+
     let paramRanges: [String: ClosedRange<Double>] = [
         "pu_pitch": 20...2000, "pu_duty": 0.05...1, "pu_shape": 0...3,
         "pu_formant": 200...8000, "pu_formant_mix": 0...1,
