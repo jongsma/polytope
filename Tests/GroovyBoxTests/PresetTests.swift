@@ -294,4 +294,52 @@ struct PresetTests {
         #expect(decoded.tracks[0].engineName == "DualOscNoise")
         #expect(decoded.tracks[0].displayName == "TOM")
     }
+
+    @Test("customColor round-trips through encode/decode")
+    func customColorRoundTrips() throws {
+        let pv = PatternView()
+        pv.setCustomColor(track: "kick", hex: "#FF6B35")
+        let preset = GroovyPreset.from(patternView: pv)
+        let data = try preset.encode()
+        let decoded = try GroovyPreset.decode(from: data)
+        let kickTrack = decoded.tracks.first { $0.name == "kick" }
+        #expect(kickTrack?.customColor == "#FF6B35",
+                "customColor should round-trip; got \(String(describing: kickTrack?.customColor))")
+    }
+
+    @Test("Legacy presets without customColor decode with nil")
+    func legacyPresetsDecodeWithNilCustomColor() throws {
+        // Hand-craft a minimal preset JSON that omits the customColor key
+        // from every track. Must include all keys TrackPreset's decoder
+        // does not mark decodeIfPresent.
+        let legacyJSON = """
+        {
+          "version": 1,
+          "bpm": 120,
+          "groove": "Swing 65%",
+          "stepCount": 16,
+          "tracks": [
+            {
+              "name": "kick",
+              "steps": [false, false, false, false, false, false, false, false,
+                        false, false, false, false, false, false, false, false],
+              "velocities": [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+              "gain": 1.0,
+              "muted": false,
+              "patternOffset": 0,
+              "panSpread": 0.6,
+              "timbreDrift": 0.15,
+              "rhythmMode": {"type": "manual"},
+              "synthParams": {}
+            }
+          ]
+        }
+        """
+        let data = legacyJSON.data(using: .utf8)!
+        let decoded = try GroovyPreset.decode(from: data)
+        for track in decoded.tracks {
+            #expect(track.customColor == nil,
+                    "Legacy preset without customColor key should decode to nil for \(track.name)")
+        }
+    }
 }

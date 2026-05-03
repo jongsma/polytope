@@ -389,6 +389,7 @@ final class PatternView: @unchecked Sendable {
 
             // Restore display name
             pending.tracks[idx].displayName = trackPreset.displayName
+            pending.tracks[idx].customColor = trackPreset.customColor
         }
 
         needsSwap = true

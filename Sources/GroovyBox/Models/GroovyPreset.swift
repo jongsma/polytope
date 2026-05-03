@@ -30,12 +30,16 @@ struct TrackPreset: Codable {
     var synthParams: [String: Double]
     var engineName: String
     var displayName: String?
+    /// Custom chrome colour as a hex RGB string. `nil` = use the active
+    /// theme's `trackColor(name)`. `decodeIfPresent` keeps pre-2026-05-03
+    /// presets loadable.
+    var customColor: String?
 
     init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
          soloed: Bool = false, notes: [String] = [], patternOffset: Int,
          panSpread: Float, pan: Float = 0, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
-         engineName: String, displayName: String? = nil) {
+         engineName: String, displayName: String? = nil, customColor: String? = nil) {
         self.name = name
         self.steps = steps
         self.velocities = velocities
@@ -51,6 +55,7 @@ struct TrackPreset: Codable {
         self.synthParams = synthParams
         self.engineName = engineName
         self.displayName = displayName
+        self.customColor = customColor
     }
 
     init(from decoder: Decoder) throws {
@@ -73,6 +78,7 @@ struct TrackPreset: Codable {
         synthParams = try c.decode([String: Double].self, forKey: .synthParams)
         engineName = try c.decodeIfPresent(String.self, forKey: .engineName) ?? ""
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName)
+        customColor = try c.decodeIfPresent(String.self, forKey: .customColor)
     }
 }
 
@@ -165,7 +171,8 @@ extension GroovyPreset {
                     rhythmMode: RhythmModeCodable(from: track.rhythmMode),
                     synthParams: patternView.params[track.name] ?? [:],
                     engineName: track.engine.name,
-                    displayName: track.displayName
+                    displayName: track.displayName,
+                    customColor: track.customColor
                 )
             }
         )
