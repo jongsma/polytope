@@ -60,6 +60,7 @@ struct TrackRow: View {
                 )
             }
             .buttonStyle(.plain)
+            .tooltip("\(label) -- click to select, double-click or right-click to edit identity")
             .simultaneousGesture(TapGesture(count: 2).onEnded {
                 showIdentity = true
             })
@@ -150,6 +151,7 @@ struct TrackRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(active ? .isSelected : [])
+        .tooltip(accessibilityLabel)
     }
 }
 

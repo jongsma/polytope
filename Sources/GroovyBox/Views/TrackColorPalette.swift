@@ -40,6 +40,7 @@ struct TrackColorPalette: View {
                 }
             }
             .buttonStyle(.plain)
+            .tooltip("Default (theme colour)")
 
             Divider()
 
@@ -77,5 +78,6 @@ struct TrackColorPalette: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(entry.label)
+        .tooltip(entry.label)
     }
 }

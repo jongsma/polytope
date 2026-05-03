@@ -336,6 +336,21 @@ struct EditorPanel: View {
 
     // MARK: - Pulldown menus
 
+    private func rhythmModeTooltip(_ id: String) -> String {
+        switch id {
+        case "manual":     return "Manual -- toggle steps directly"
+        case "euclidean":  return "Euclidean -- distribute k pulses across n steps as evenly as possible"
+        case "aksak":      return "Aksak -- additive Balkan/Turkish meter from configurable beat-block sequences"
+        case "poly":       return "Polyrhythm -- two independent step grids running together"
+        case "phase":      return "Phase -- pattern that drifts in time, two stems out of sync"
+        case "golomb":     return "Golomb -- ruler-based pattern with no two equal pairwise distances"
+        case "drunk":      return "Drunk -- random walk; each pass slightly displaces hits from the previous"
+        case "fib":        return "Fibonacci -- 1,1,2,3,5,8,... beat positions"
+        case "cell":       return "Cellular -- 1D cellular automaton (Wolfram rules) over the step grid"
+        default:           return id
+        }
+    }
+
     @ViewBuilder
     private var rhythmMenu: some View {
         Menu {
@@ -351,6 +366,7 @@ struct EditorPanel: View {
                         }
                     }
                 }
+                .tooltip(rhythmModeTooltip(opt.id))
             }
         } label: {
             pulldownLabel(prefix: "RHYTHM",
@@ -360,6 +376,7 @@ struct EditorPanel: View {
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityLabel("Select rhythm generator")
+        .tooltip("Select rhythm generator")
     }
 
     @ViewBuilder
@@ -391,6 +408,7 @@ struct EditorPanel: View {
         .buttonStyle(.plain)
         .fixedSize()
         .accessibilityLabel("Select synth engine")
+        .tooltip("Select synth engine")
     }
 
     /// Collect unique group names in encounter order so the pulldown list is stable.
@@ -424,6 +442,7 @@ struct EditorPanel: View {
                 }
             }
         }
+        .tooltip(engine.subtitle)
     }
 
     /// Split CamelCase identifiers into space-separated words for display.
