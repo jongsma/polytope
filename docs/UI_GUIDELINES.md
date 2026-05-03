@@ -397,6 +397,28 @@ Rules:
 - Master controls stay `@State` on the master view. They do not belong in per-track view state.
 - UI writes go to `pending`; the audio thread swaps `activePattern` at the next step boundary.
 
+### Per-track custom colours
+
+Each track has an optional user-set chrome colour (`TrackState.customColor`,
+hex string or `nil`). The colour resolution rule is:
+
+```swift
+theme.trackColor(track.name, custom: track.customColor)
+```
+
+`nil` falls back to the theme palette; a valid hex (`TrackPalette.isValidHex`)
+overrides the palette. Custom colours win over the active theme — they
+are intentionally per-pattern, not per-theme, and persist in `.groovy`
+files via `TrackPreset.customColor`.
+
+The view layer must never call `Color(hex:)` directly; consume swatches
+from `TrackPalette.entries` instead. The picker (`TrackColorPicker`)
+sits next to the rename pill in `SoundEditor` and is the only surface
+that mutates `customColor` in normal use.
+
+The resolved colour is *chrome only* — the audio thread never reads it.
+Don't pipe it through any DSP path.
+
 ---
 
 ## Always-visible meters
