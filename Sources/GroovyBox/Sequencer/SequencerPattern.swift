@@ -20,6 +20,9 @@ struct TrackState {
     var stemB: [Bool]?
     var patternOffset: Int
     var displayName: String?
+    /// Custom track-pill / chrome colour as a hex RGB string ("#FF6B35").
+    /// `nil` = use the active theme's `trackColor(name)`.
+    var customColor: String?
     /// Per-step note for tonal engines. Populated for every track even
     /// when the engine is percussion (so flipping the engine to tonal
     /// without losing pitch state works), but only the audio thread
@@ -48,6 +51,7 @@ struct TrackState {
         self.stemB = nil
         self.patternOffset = 0
         self.displayName = nil
+        self.customColor = nil
         self.notes = [String](repeating: "C2", count: stepCount)
     }
 }

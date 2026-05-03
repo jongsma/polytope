@@ -54,4 +54,17 @@ struct PatternViewTrackFXTests {
         #expect(pv.trackFX("snare").delayType == 3)
         #expect(pv.trackFX("snare").dlBands == 4)
     }
+
+    @Test("customColor getter and setter round-trip")
+    func customColorRoundTrip() {
+        let pv = PatternView()
+        // Default: every track has nil customColor
+        #expect(pv.customColor(for: "kick") == nil)
+        // Set, read back
+        pv.setCustomColor(track: "kick", hex: "#FF6B35")
+        #expect(pv.customColor(for: "kick") == "#FF6B35")
+        // Clear, read back nil
+        pv.setCustomColor(track: "kick", hex: nil)
+        #expect(pv.customColor(for: "kick") == nil)
+    }
 }

@@ -444,6 +444,16 @@ final class PatternView: @unchecked Sendable {
         return pending.tracks[idx].label
     }
 
+    func customColor(for track: String) -> String? {
+        guard let idx = pending.trackIndex(for: track) else { return nil }
+        return pending.tracks[idx].customColor
+    }
+
+    func setCustomColor(track: String, hex: String?) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].customColor = hex
+    }
+
     // MARK: - Engine defaults
 
     func loadDefaultsFromEngines() {
