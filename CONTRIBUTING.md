@@ -154,6 +154,27 @@ Palette choices for new themes: theme only overrides accent and track colours. C
 
 ---
 
+## Tooltips
+
+Every new interactive control (`Button`, `Menu`, `KnobView` call site,
+`Toggle`, custom press-able view, etc.) MUST attach a `.tooltip(...)`
+modifier with a brief, mac-HIG-style description.
+
+- Use `.tooltip(...)`, NOT `.help(...)` -- the custom modifier honours
+  the user's `Preferences.tooltipsEnabled` toggle.
+- Style: terse, ~50-80 chars typical, 120 max. Format: "What it does
+  (units / range hint)". Include the keyboard shortcut for toolbar
+  items, e.g. `"Save preset (⌘S)"`.
+- Engine knobs get their tooltip automatically from the engine's
+  `paramHelp` dictionary -- when adding a new engine param, add an
+  entry to `paramHelp` alongside `defaultParams`.
+
+PR checklist:
+- [ ] Every new interactive control has a `.tooltip(...)`.
+- [ ] Every new engine param has a `paramHelp` entry.
+
+---
+
 ## License
 
 By contributing, you agree that your contributions will be licensed under the MIT License.

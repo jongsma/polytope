@@ -472,6 +472,26 @@ inside `TransportToolbar` rather than a new in-body row.
 
 ---
 
+## Tooltips
+
+Use `.tooltip(_:)` (defined in `Theme/Tooltip.swift`) on every
+interactive control. The custom modifier honours
+`Preferences.tooltipsEnabled` so a user who finds tooltips noisy can
+disable them globally without losing accessibility for users who
+don't.
+
+Style: terse, ~50-80 chars, "what it does (units / range hint)"
+format. For toolbar items include the keyboard shortcut. See
+`CONTRIBUTING.md` for the PR checklist rule.
+
+Engine knobs read their tooltip from `engine.paramHelp[paramKey]`,
+plumbed automatically by `SoundEditor`. New engines populate
+`paramHelp` alongside `defaultParams`. FX-panel and Dynamics-panel
+knobs use inline `help:` arguments at the `KnobView(...)` call site
+since they aren't engine-bound.
+
+---
+
 ## Examples
 
 Right/wrong pairs captured from real PRs.
