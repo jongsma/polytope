@@ -352,6 +352,7 @@ struct FXPanel: View {
                     .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).filterOn ? color : theme.crust))
             }
             .buttonStyle(.plain)
+            .tooltip("Filter -- click to enable/bypass")
 
             if patternView.trackFX(track).filterOn {
             HStack(spacing: 12) {
@@ -427,6 +428,7 @@ struct FXPanel: View {
                     .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).crushOn ? color : theme.crust))
             }
             .buttonStyle(.plain)
+            .tooltip("Bit crusher -- click to enable/bypass")
 
             if patternView.trackFX(track).crushOn {
                 HStack(spacing: 12) {
@@ -454,6 +456,7 @@ struct FXPanel: View {
                     .background(RoundedRectangle(cornerRadius: 4).fill(patternView.trackFX(track).stutterOn ? color : theme.crust))
             }
             .buttonStyle(.plain)
+            .tooltip("Stutter -- click to enable/bypass")
 
             if patternView.trackFX(track).stutterOn {
                 KnobView(
@@ -981,6 +984,7 @@ struct FXPanel: View {
                         .fill(tapeBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
+            .tooltip("Tape machine saturation -- click to enable/bypass")
 
             if !tapeBypass {
                 HStack(spacing: 12) {
@@ -1045,6 +1049,7 @@ struct FXPanel: View {
                         .fill(xformBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
+            .tooltip("Transformer saturation -- click to enable/bypass")
 
             if !xformBypass {
                 HStack(spacing: 12) {
@@ -1108,6 +1113,7 @@ struct FXPanel: View {
                         .fill(valveBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
+            .tooltip("Valve amplifier -- click to enable/bypass")
 
             if !valveBypass {
                 HStack(spacing: 12) {
@@ -1141,6 +1147,7 @@ struct FXPanel: View {
                         .fill(busBypass ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
+            .tooltip("Console bus -- click to enable/bypass")
 
             if !busBypass {
                 HStack(spacing: 12) {

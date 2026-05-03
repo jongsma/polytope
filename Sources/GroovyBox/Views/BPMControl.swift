@@ -66,5 +66,6 @@ struct BPMControl: View {
             @unknown default: break
             }
         }
+        .tooltip("Tempo (BPM) -- drag to adjust, click to type")
     }
 }

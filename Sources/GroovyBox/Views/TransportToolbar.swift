@@ -27,16 +27,19 @@ struct TransportToolbar: ToolbarContent {
                 Label("Open", systemImage: "folder")
             }
             .keyboardShortcut("o", modifiers: .command)
+            .tooltip("Open preset (⌘O)")
 
             Button { onSave?() } label: {
                 Label("Save", systemImage: "square.and.arrow.down")
             }
             .keyboardShortcut("s", modifiers: .command)
+            .tooltip("Save preset (⌘S)")
 
             Button { onExport?() } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
             .keyboardShortcut("e", modifiers: .command)
+            .tooltip("Export pattern (⌘E)")
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
@@ -44,14 +47,17 @@ struct TransportToolbar: ToolbarContent {
                 Label("Mixer", systemImage: "slider.vertical.3")
             }
             .accessibilityLabel("Open mixer")
+            .tooltip("Open mixer window")
 
             Menu {
                 ForEach(Array(Const.grooveStyles.keys.sorted()), id: \.self) { groove in
                     Button(groove) { patternView.setGroove(groove) }
+                        .tooltip(groove)
                 }
             } label: {
                 Label(patternView.groove, systemImage: "music.note")
             }
+            .tooltip("Groove style")
 
             TapTempoButton(bpm: Binding(
                 get: { patternView.bpm },
@@ -79,6 +85,7 @@ struct TransportToolbar: ToolbarContent {
                 ))
                 .frame(width: 8, height: 18)
             }
+            .tooltip("Master volume and output meter")
 
             Button(action: onPlayToggle) {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
@@ -86,6 +93,7 @@ struct TransportToolbar: ToolbarContent {
             .tint(isPlaying ? theme.destructive : theme.bass)
             .keyboardShortcut(.space, modifiers: [])
             .accessibilityLabel(isPlaying ? "Stop" : "Play")
+            .tooltip(isPlaying ? "Stop (Space)" : "Play (Space)")
         }
     }
 }

@@ -37,6 +37,7 @@ struct DynamicsPanel: View {
                         bypassed ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
+            .tooltip(bypassed ? "Enable dynamics" : "Bypass dynamics")
 
             if !bypassed {
                 HStack(alignment: .top, spacing: 12) {
