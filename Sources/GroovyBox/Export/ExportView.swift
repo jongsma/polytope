@@ -49,7 +49,7 @@ struct ExportView: View {
                 HStack(spacing: 8) {
                     ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, track in
                         let isSelected = selectedTracks.contains(idx)
-                        let color = theme.trackColor(track)
+                        let color = theme.trackColor(track, custom: patternView.customColor(for: track))
                         Button {
                             if isSelected { selectedTracks.remove(idx) }
                             else { selectedTracks.insert(idx) }

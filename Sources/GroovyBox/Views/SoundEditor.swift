@@ -13,12 +13,16 @@ struct SoundEditor: View {
     @State private var nameText = ""
     @FocusState private var nameFieldFocused: Bool
 
-    private var trackColor: Color { theme.trackColor(track) }
+    private var trackColor: Color {
+        theme.trackColor(track, custom: patternView.customColor(for: track))
+    }
 
     var body: some View {
         VStack(spacing: 12) {
             // Engine picker + track name
             HStack(spacing: 16) {
+                TrackColorPicker(patternView: patternView, track: track)
+
                 // Track name field
                 if editingName {
                     TextField("Name", text: $nameText)

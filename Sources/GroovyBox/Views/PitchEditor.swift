@@ -12,7 +12,9 @@ struct PitchEditor: View {
     private let noteNames = ["C", "D", "E", "F", "G", "A", "B"]
     @Environment(\.theme) private var theme
 
-    private var trackColor: Color { theme.trackColor(track) }
+    private var trackColor: Color {
+        theme.trackColor(track, custom: patternView.customColor(for: track))
+    }
     private var trackLabel: String {
         Const.trackLabels[track] ?? track.uppercased()
     }

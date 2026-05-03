@@ -85,7 +85,9 @@ struct FXPanel: View {
 
     @Environment(\.theme) private var theme
 
-    private var color: Color { theme.trackColor(track) }
+    private var color: Color {
+        theme.trackColor(track, custom: patternView.customColor(for: track))
+    }
 
     /// Produces a two-way SwiftUI Binding to a specific field of the
     /// current track's `TrackFXUIState`, backed by PatternView. Reads

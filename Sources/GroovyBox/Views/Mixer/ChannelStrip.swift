@@ -33,7 +33,7 @@ struct ChannelStrip: View {
                 .padding(.vertical, 3)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(theme.trackColor(trackId))
+                        .fill(theme.trackColor(trackId, custom: patternView.customColor(for: trackId)))
                 )
 
             fxBadges
@@ -78,7 +78,7 @@ struct ChannelStrip: View {
                             get: { patternView.panSpread(for: trackId) },
                             set: { patternView.setPanSpread(track: trackId, spread: $0) }
                         ),
-                        trackColor: theme.trackColor(trackId),
+                        trackColor: theme.trackColor(trackId, custom: patternView.customColor(for: trackId)),
                         trackName: Const.trackLabels[trackId] ?? trackId
                     )
                     .frame(width: 48)
@@ -88,7 +88,7 @@ struct ChannelStrip: View {
                             get: { patternView.pan(for: trackId) },
                             set: { patternView.setPan(track: trackId, pan: $0) }
                         ),
-                        trackColor: theme.trackColor(trackId),
+                        trackColor: theme.trackColor(trackId, custom: patternView.customColor(for: trackId)),
                         trackName: Const.trackLabels[trackId] ?? trackId
                     )
                 }
@@ -161,7 +161,7 @@ struct ChannelStrip: View {
                 .frame(width: 44, height: 18)
                 .background(
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(active ? theme.trackColor(trackId) : Color.primary.opacity(0.06))
+                        .fill(active ? theme.trackColor(trackId, custom: patternView.customColor(for: trackId)) : Color.primary.opacity(0.06))
                 )
         }
         .buttonStyle(.plain)

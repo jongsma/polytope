@@ -12,7 +12,9 @@ struct TrackRow: View {
 
     @Environment(\.theme) private var theme
 
-    private var trackColor: Color { theme.trackColor(track) }
+    private var trackColor: Color {
+        theme.trackColor(track, custom: patternView.customColor(for: track))
+    }
     private var label: String { patternView.displayName(for: track) }
 
     private var algorithmBadge: String? {

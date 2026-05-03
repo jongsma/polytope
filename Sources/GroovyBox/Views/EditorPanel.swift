@@ -75,7 +75,7 @@ struct EditorPanel: View {
                 HStack(spacing: 6) {
                     ForEach(Const.tracks, id: \.self) { track in
                         let label = patternView.displayName(for: track)
-                        let color = theme.trackColor(track)
+                        let color = theme.trackColor(track, custom: patternView.customColor(for: track))
                         let isActive = track == selectedTrack
 
                         Button {
@@ -141,7 +141,7 @@ struct EditorPanel: View {
                             .background(
                                 RoundedRectangle(cornerRadius: 8)
                                     .fill(showAlgorithm
-                                          ? theme.trackColor(selectedTrack)
+                                          ? theme.trackColor(selectedTrack, custom: patternView.customColor(for: selectedTrack))
                                           : Color.primary.opacity(0.08))
                             )
                     }
@@ -165,7 +165,7 @@ struct EditorPanel: View {
                                 .background(
                                     RoundedRectangle(cornerRadius: 8)
                                         .fill(activeTab == tab && !showPitch && !showAlgorithm
-                                              ? theme.trackColor(selectedTrack)
+                                              ? theme.trackColor(selectedTrack, custom: patternView.customColor(for: selectedTrack))
                                               : Color.primary.opacity(0.08))
                                 )
                         }
@@ -232,7 +232,7 @@ struct EditorPanel: View {
 
     @ViewBuilder
     private var algorithmControlsView: some View {
-        let color = theme.trackColor(selectedTrack)
+        let color = theme.trackColor(selectedTrack, custom: patternView.customColor(for: selectedTrack))
         switch patternView.rhythmMode(for: selectedTrack) {
         case .manual:
             ManualControls(track: selectedTrack, patternView: patternView, color: color)
@@ -257,7 +257,7 @@ struct EditorPanel: View {
 
     @ViewBuilder
     private var editorStepRows: some View {
-        let color = theme.trackColor(selectedTrack)
+        let color = theme.trackColor(selectedTrack, custom: patternView.customColor(for: selectedTrack))
         let mode = patternView.rhythmMode(for: selectedTrack)
         let isManual = { if case .manual = mode { return true } else { return false } }()
 
