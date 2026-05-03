@@ -1,41 +1,27 @@
 import SwiftUI
 
-/// Circular swatch button + popover with the curated `TrackPalette`.
-/// Sits next to the rename pill in `SoundEditor`. Selection wins over
-/// the theme; "Default" row sets `customColor = nil` and the track
-/// reverts to `theme.trackColor(name)`.
-struct TrackColorPicker: View {
+/// Inline palette grid: "Default (theme)" row + 2 × 6 swatch grid from
+/// `TrackPalette.entries`. Used inside `TrackIdentityPopover` (and any
+/// future surface that wants to expose the swatch picker without its
+/// own anchor button). Calls `onPick` after a successful selection so
+/// the parent popover can dismiss.
+struct TrackColorPalette: View {
     @Bindable var patternView: PatternView
     let track: String
-    @Environment(\.theme) private var theme
-    @State private var showPalette = false
+    /// Fired after the user picks a swatch or "Default". Parent uses
+    /// this to dismiss its enclosing popover.
+    var onPick: () -> Void = {}
 
-    private var resolvedColor: Color {
-        theme.trackColor(track, custom: patternView.customColor(for: track))
-    }
+    @Environment(\.theme) private var theme
+
     private var currentHex: String? { patternView.customColor(for: track) }
 
     var body: some View {
-        Button { showPalette.toggle() } label: {
-            Circle()
-                .fill(resolvedColor)
-                .frame(width: 22, height: 22)
-                .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Track colour")
-        .popover(isPresented: $showPalette, arrowEdge: .bottom) {
-            paletteContent.padding(12)
-        }
-    }
-
-    @ViewBuilder
-    private var paletteContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             // "Default (theme)" row
             Button {
                 patternView.setCustomColor(track: track, hex: nil)
-                showPalette = false
+                onPick()
             } label: {
                 HStack(spacing: 8) {
                     Circle()
@@ -57,7 +43,7 @@ struct TrackColorPicker: View {
 
             Divider()
 
-            // 2 x 6 swatch grid
+            // 2 × 6 swatch grid
             VStack(spacing: 6) {
                 ForEach(0..<2, id: \.self) { row in
                     HStack(spacing: 6) {
@@ -75,7 +61,7 @@ struct TrackColorPicker: View {
     private func swatchButton(entry: TrackPalette.Entry) -> some View {
         Button {
             patternView.setCustomColor(track: track, hex: entry.hex)
-            showPalette = false
+            onPick()
         } label: {
             Circle()
                 .fill(entry.color)

@@ -412,9 +412,16 @@ are intentionally per-pattern, not per-theme, and persist in `.groovy`
 files via `TrackPreset.customColor`.
 
 The view layer must never call `Color(hex:)` directly; consume swatches
-from `TrackPalette.entries` instead. The picker (`TrackColorPicker`)
-sits next to the rename pill in `SoundEditor` and is the only surface
-that mutates `customColor` in normal use.
+from `TrackPalette.entries` instead. The `TrackColorPalette` view
+renders the inline palette grid for use inside any popover that wants
+to expose colour selection.
+
+Track identity (rename + colour) is edited via `TrackIdentityPopover`,
+anchored to the track-name pill in the main sequencer grid. Triggers:
+**double-click** the pill or **right-click → "Edit Track..."**.
+Single-click still just selects the track. The popover is hidden by
+default; the SOUND tab in the editor is purely about engine parameters
+and contains no identity controls.
 
 The resolved colour is *chrome only* — the audio thread never reads it.
 Don't pipe it through any DSP path.

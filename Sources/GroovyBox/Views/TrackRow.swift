@@ -11,6 +11,7 @@ struct TrackRow: View {
     let onCellClick: (Int) -> Void
 
     @Environment(\.theme) private var theme
+    @State private var showIdentity = false
 
     private var trackColor: Color {
         theme.trackColor(track, custom: patternView.customColor(for: track))
@@ -59,6 +60,21 @@ struct TrackRow: View {
                 )
             }
             .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                showIdentity = true
+            })
+            .contextMenu {
+                Button("Edit Track...") {
+                    showIdentity = true
+                }
+            }
+            .popover(isPresented: $showIdentity, arrowEdge: .bottom) {
+                TrackIdentityPopover(
+                    patternView: patternView,
+                    track: track,
+                    isPresented: $showIdentity
+                )
+            }
 
             // Mute / Solo chips. Same recipe as the mixer's ChannelStrip,
             // so the M/S state is visible and toggleable from the grid

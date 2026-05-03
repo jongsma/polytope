@@ -8,87 +8,12 @@ struct SoundEditor: View {
 
     @Environment(\.theme) private var theme
 
-    @State private var editingName = false
-    @State private var renameHovering = false
-    @State private var nameText = ""
-    @FocusState private var nameFieldFocused: Bool
-
     private var trackColor: Color {
         theme.trackColor(track, custom: patternView.customColor(for: track))
     }
 
     var body: some View {
         VStack(spacing: 12) {
-            // Engine picker + track name
-            HStack(spacing: 16) {
-                TrackColorPicker(patternView: patternView, track: track)
-
-                // Track name field
-                if editingName {
-                    TextField("Name", text: $nameText)
-                        .font(.mono(14, weight: .bold))
-                        .foregroundStyle(trackColor)
-                        .frame(width: 100)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($nameFieldFocused)
-                        .onSubmit {
-                            patternView.setDisplayName(track: track, name: nameText)
-                            editingName = false
-                        }
-                        .onKeyPress(.escape) {
-                            // Cancel rename without saving. .handled blocks the
-                            // window-level escape cascade in ContentView so it
-                            // doesn't also close the editor panel.
-                            editingName = false
-                            return .handled
-                        }
-                        .onExitCommand {
-                            editingName = false
-                        }
-                        .onChange(of: nameFieldFocused) { _, focused in
-                            // Commit on focus loss (click outside) -- only if
-                            // we're still in edit mode (i.e., not already
-                            // cancelled by Escape or submitted by Return).
-                            if !focused && editingName {
-                                patternView.setDisplayName(track: track, name: nameText)
-                                editingName = false
-                            }
-                        }
-                        .onAppear {
-                            nameFieldFocused = true
-                        }
-                } else {
-                    Button {
-                        nameText = patternView.displayName(for: track)
-                        editingName = true
-                        renameHovering = false
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(patternView.displayName(for: track))
-                                .font(.mono(14, weight: .bold))
-                                .foregroundStyle(trackColor)
-                            Image(systemName: "pencil")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(renameHovering ? Color.primary.opacity(0.08) : Color.clear)
-                                .animation(.easeInOut(duration: 0.12), value: renameHovering)
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Rename track")
-                    .onHover { renameHovering = $0 }
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 24)
-
             // Parameter knobs + level
             HStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
