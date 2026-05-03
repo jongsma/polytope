@@ -10,13 +10,12 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [ ] Use `.controlGroup` and `.bordered` button styles instead of fully custom shapes
   - [ ] Adopt `.inspector` or `.sheet` for editor panel instead of custom overlay
     - [x] Mixer-as-inspector experiment -- tried, looked wrong (the rounded inspector capsule chops off the channel strips and competes with the grid panel). Keep the standalone Mixer window. Don't revisit.
-  - [ ] Use `.toolbar` for transport controls (play, BPM, volume) in the window toolbar
+  - [x] Use `.toolbar` for transport controls (play, BPM, volume) in the window toolbar
   - [ ] Evaluate NavigationSplitView for track list + editor layout
 - [ ] Dynamic Type support -- create semantic font size tiers that scale
   - [ ] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
   - [ ] Use `@ScaledMetric` for padding and spacing values
 - [ ] Focus management -- proper keyboard navigation through grid and editor
-- [ ] Sidebar approach for tracks -- consider a sidebar with track list instead of inline buttons
 - [ ] Expand the Preferences window with the deferred sections (the framework + four prefs shipped, see Done):
   - General: startup behavior (blank pattern / last pattern / default preset), accent colour override.
   - Session defaults: default BPM, groove style, step count (16/32/64), master volume.
@@ -25,6 +24,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - Export: default format (WAV 16 / WAV 24 / AIFF / MIDI), default mode (Mix / Stems), default BYPASS FX state, default folder.
   - Accessibility: knob drag sensitivity, double-click-to-reset on/off, UI font scale slider (multiplier on `Font.mono(...)` sizes -- e.g. 0.85 / 1.0 / 1.15 / 1.3 -- for users on very large or very small displays, or with reduced visual acuity). Sits alongside the OS Dynamic Type work but is an in-app override that doesn't depend on the user changing system settings.
   - Wire the existing `Preferences` singleton to seed `SequencerEngine` / `PatternView` / `ExportView` initial state from these defaults at app launch.
+- [ ] Real logo design -- the `GROOVY.SWIFT` text logo was deleted in the toolbar migration. Commission a proper wordmark / icon from a designer. Decision points for then: where it goes (toolbar leading, app icon, splash) and whether the colour follows `theme.accent` or has its own palette identity.
 
 ## v0.8 -- Polish + Features
 
@@ -83,6 +83,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 
 v0.7 work landing incrementally. Most-recent first.
 
+- [x] **Native toolbar for transport** -- moved every transport / file / session control out of the in-body `TransportBar` HStack and into a native macOS `.toolbar` (`TransportToolbar` ToolbarContent struct). Native chrome via SF Symbol Buttons / Slider / Menu where SwiftUI has equivalents; custom views (`BPMControl`, `TapTempoButton`, `MeterView`) hosted inside ToolbarItems where no native equivalent fits. Play button shrunk from 48 pt circle to system-sized button tinted `theme.bass` (or `theme.destructive` when playing). `GROOVY.SWIFT` text logo deleted; real-logo design tracked separately. Spec: `docs/plans/2026-05-03-toolbar-transport-design.md`. (2026-05-03)
 - [x] **Track identity popover** -- rename pill + colour palette moved out of `SoundEditor`'s SOUND tab and into a popover anchored to the track-name pill in the main grid. Triggers: double-click the pill or right-click → "Edit Track..." (single-click still selects). New `TrackColorPalette` view extracted for inline use; standalone `TrackColorPicker` deleted. SOUND tab is now purely engine + per-knob params. Spec: `docs/plans/2026-05-03-track-identity-popover-design.md`. (2026-05-03)
 - [x] **Custom per-track colours** -- new `TrackColorPicker` next to the rename pill in `SoundEditor`. Optional `customColor: String?` on `TrackState` and `TrackPreset` (decodeIfPresent for legacy presets). `Theme.trackColor(_:custom:)` resolves the override when valid, falls back to the theme palette otherwise. New `TrackPalette` enum holds the curated 12-swatch set (Red / Orange / Yellow / Mint / Green / Cyan / Blue / Indigo / Purple / Pink / Brown / Gray) so the view layer never calls `Color(hex:)` directly. Picker shows a "Default" row to revert to theme. Spec: `docs/plans/2026-05-03-track-colours-design.md`. (2026-05-03)
 - [x] **Limiter GR meter + master output meter** -- `BusLimiter` exposes peak per-block `gainReductionDb` mirroring `BusCompressor`. `DynamicsPanel` LIM section gains a 12 dB-scale LED column matching the existing 24 dB COMP column; shared `grMeter(value:maxDb:)` helper with proportional `ledColor` thresholds works for both scales. Transport bar gains a stereo master meter inside the volume capsule (reads `engine.meterUiState.masterLeft/Right`). Lifecycle of `MeterUiState` (renamed from `MixerViewState`) moved from `MixerWindow.onAppear/onDisappear` to `SequencerEngine.start/stop` so the transport-bar meter works regardless of mixer visibility. Spec: `docs/plans/2026-05-02-meters-design.md`. (2026-05-02)

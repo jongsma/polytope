@@ -449,6 +449,29 @@ meters and per-track meters in the main grid are not currently shipped.
 
 ---
 
+## Native toolbar for transport
+
+The window's native macOS toolbar (`.toolbar { TransportToolbar(...) }`
+in `ContentView`) hosts every transport / file / session control:
+Open / Save / Export, Mixer, groove menu, tap-tempo, BPM, volume +
+master meter, and Play. Use `Button + Label(systemImage:)` with SF
+Symbols where SwiftUI has a native equivalent; reserve custom views
+for controls without one (`BPMControl` for drag-to-edit numeric,
+`TapTempoButton` for the active-tap pulse animation, `MeterView` for
+the peak meter).
+
+The Play button is tinted via `.tint(theme.bass)` (or
+`theme.destructive` when playing) to preserve the bass-green colour
+identity inside the system-styled toolbar. Do not re-introduce custom
+chrome (liquid-glass pills, fixed-size circles, etc.) on toolbar items
+-- the whole point of moving here is to let the OS render its own
+chrome.
+
+When adding a new persistent global control, default to a `ToolbarItem`
+inside `TransportToolbar` rather than a new in-body row.
+
+---
+
 ## Examples
 
 Right/wrong pairs captured from real PRs.
