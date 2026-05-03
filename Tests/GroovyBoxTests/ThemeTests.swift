@@ -139,4 +139,29 @@ struct ThemeTests {
         #expect(ThemeVariant.catppuccinMacchiato.makeTheme().crust == Color(hex: "181926"))
         #expect(ThemeVariant.catppuccinMocha.makeTheme().crust == Color(hex: "11111b"))
     }
+
+    @Test("trackColor returns custom override when valid hex provided")
+    func trackColorRespectsCustomOverride() {
+        let theme = ThemeVariant.system.makeTheme()
+        let custom = theme.trackColor("kick", custom: "#FF6B35")
+        let expected = Color(hex: "FF6B35")
+        #expect(custom == expected,
+                "Custom hex should override theme.kick")
+    }
+
+    @Test("trackColor falls back to theme palette when custom is nil")
+    func trackColorFallsBackWhenNil() {
+        let theme = ThemeVariant.system.makeTheme()
+        let resolved = theme.trackColor("kick", custom: nil)
+        #expect(resolved == theme.kick,
+                "Nil custom should fall back to theme.kick")
+    }
+
+    @Test("trackColor falls back to theme when custom hex is invalid")
+    func trackColorIgnoresInvalidHex() {
+        let theme = ThemeVariant.system.makeTheme()
+        let resolved = theme.trackColor("kick", custom: "not-a-hex")
+        #expect(resolved == theme.kick,
+                "Invalid hex should fall back to theme.kick, not crash")
+    }
 }

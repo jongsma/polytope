@@ -49,7 +49,10 @@ struct Theme: Equatable, Sendable {
     /// Catppuccin's "crust" layer.
     let crust: Color
 
-    func trackColor(_ trackId: String) -> Color {
+    func trackColor(_ trackId: String, custom: String? = nil) -> Color {
+        if let hex = custom, TrackPalette.isValidHex(hex) {
+            return Color(hex: hex)
+        }
         switch trackId {
         case "kick":    return kick
         case "snare":   return snare
