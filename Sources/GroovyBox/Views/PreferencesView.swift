@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -34,6 +35,8 @@ struct PreferencesView: View {
 }
 
 private struct GeneralPreferences: View {
+    private static let log = Logger(
+        subsystem: "com.tonefreak.groovybox", category: "PreferencesView")
     @Bindable var preferences: Preferences
 
     var body: some View {
@@ -98,6 +101,9 @@ private struct GeneralPreferences: View {
             return "No file selected"
         }
         var stale = false
+        // stale flag intentionally unread here -- this is a display-only path.
+        // Bookmark refresh is the responsibility of SessionPersistence.restoreOrSeed
+        // (TODO(v0.8) there).
         if let url = try? URL(
             resolvingBookmarkData: bookmark,
             options: [.withSecurityScope],
@@ -124,7 +130,7 @@ private struct GeneralPreferences: View {
                 relativeTo: nil)
             preferences.defaultPresetBookmark = bookmark
         } catch {
-            preferences.defaultPresetBookmark = nil
+            Self.log.error("Failed to create security-scoped bookmark for preset: \(String(describing: error), privacy: .public)")
         }
     }
 }
