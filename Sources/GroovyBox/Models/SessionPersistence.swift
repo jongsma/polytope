@@ -35,7 +35,12 @@ enum SessionPersistence {
         let preset = GroovyPreset.from(patternView: patternView)
         let data = try preset.encode()
         let url = dir.appendingPathComponent(fileName)
-        try data.write(to: url, options: .atomic)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            log.error("Failed to write last-session file: \(String(describing: error), privacy: .public)")
+            throw error
+        }
     }
 
     /// Read and decode the last-session file. Throws on missing file or

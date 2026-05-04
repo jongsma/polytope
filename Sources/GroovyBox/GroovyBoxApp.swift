@@ -25,6 +25,9 @@ struct GroovyBoxApp: App {
         //
         // App.init() runs on the main thread; the @MainActor methods are
         // reachable via assumeIsolated since we are already on the main thread.
+        // Preferences.shared and @State preferences refer to the same singleton.
+        // @State's stored value isn't accessible from init(), so we read the
+        // singleton directly here.
         let prefs = Preferences.shared
         MainActor.assumeIsolated {
             engine.applyPreferences(prefs)
@@ -37,13 +40,16 @@ struct GroovyBoxApp: App {
             object: nil,
             queue: .main
         ) { [engine] _ in
+            // queue: .main guarantees this closure runs on the main thread;
+            // assumeIsolated asserts that and satisfies the @MainActor requirement
+            // without an async hop.
             MainActor.assumeIsolated {
                 do {
                     let dir = try SessionPersistence.defaultDirectory()
                     try SessionPersistence.save(patternView: engine.patternView, to: dir)
                 } catch {
-                    // App is exiting; nothing useful to do beyond logging via
-                    // the inner save / loadPreset paths which already log.
+                    // App is exiting; the error is already logged inside
+                    // SessionPersistence.save — nothing else to do here.
                 }
             }
         }
