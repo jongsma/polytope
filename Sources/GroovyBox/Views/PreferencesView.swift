@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings panel rendered inside the standard SwiftUI `Settings { }`
 /// scene -- bound to `Cmd+,` automatically. Tabbed layout matches macOS
@@ -12,15 +13,23 @@ struct PreferencesView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(0)
 
-            EditorPreferences(preferences: preferences)
-                .tabItem { Label("Editor", systemImage: "slider.horizontal.3") }
+            SessionPreferences(preferences: preferences)
+                .tabItem { Label("Session", systemImage: "metronome") }
                 .tag(1)
+
+            TracksPreferences(preferences: preferences)
+                .tabItem { Label("Tracks", systemImage: "slider.horizontal.3") }
+                .tag(2)
+
+            AudioPreferences(preferences: preferences)
+                .tabItem { Label("Audio", systemImage: "waveform") }
+                .tag(3)
 
             AccessibilityPreferences(preferences: preferences)
                 .tabItem { Label("Accessibility", systemImage: "accessibility") }
-                .tag(2)
+                .tag(4)
         }
-        .frame(width: 480, height: 320)
+        .frame(width: 560, height: 420)
     }
 }
 
@@ -29,17 +38,53 @@ private struct GeneralPreferences: View {
 
     var body: some View {
         Form {
-            Picker("Theme", selection: $preferences.themeRawValue) {
-                ForEach(ThemeVariant.allCases) { variant in
-                    Text(variant.displayName).tag(variant.rawValue)
+            Section {
+                Picker("Theme", selection: $preferences.themeRawValue) {
+                    ForEach(ThemeVariant.allCases) { variant in
+                        Text(variant.displayName).tag(variant.rawValue)
+                    }
                 }
+                .pickerStyle(.menu)
+                Text(themeBlurb)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Appearance")
             }
-            .pickerStyle(.menu)
 
-            Text(themeBlurb)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Section {
+                Picker("On launch", selection: $preferences.startupMode) {
+                    ForEach(StartupMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                if preferences.startupMode == .defaultPreset {
+                    HStack {
+                        Text(defaultPresetLabel)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button("Choose...") { pickDefaultPreset() }
+                    }
+                }
+            } header: {
+                Text("Startup")
+            } footer: {
+                Text("Last pattern resumes where you left off. Blank pattern starts from the Session defaults. Default preset loads the chosen .groovy file.")
+            }
+
+            Section {
+                AccentOverrideRow(preferences: preferences)
+            } header: {
+                Text("Accent colour")
+            } footer: {
+                Text("Overrides the accent of the active theme. Chrome (window backgrounds, materials) stays semantic.")
+            }
         }
         .formStyle(.grouped)
     }
@@ -47,8 +92,96 @@ private struct GeneralPreferences: View {
     private var themeBlurb: String {
         "System follows the OS appearance. Catppuccin variants override accent colour and per-track lane colours; chrome (window backgrounds, materials) stays semantic."
     }
+
+    private var defaultPresetLabel: String {
+        guard let bookmark = preferences.defaultPresetBookmark else {
+            return "No file selected"
+        }
+        var stale = false
+        if let url = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale) {
+            return url.lastPathComponent
+        }
+        return "Bookmark unresolved"
+    }
+
+    private func pickDefaultPreset() {
+        let panel = NSOpenPanel()
+        if let groovyType = UTType(filenameExtension: "groovy") {
+            panel.allowedContentTypes = [groovyType]
+        }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let bookmark = try url.bookmarkData(
+                options: [.withSecurityScope],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil)
+            preferences.defaultPresetBookmark = bookmark
+        } catch {
+            preferences.defaultPresetBookmark = nil
+        }
+    }
 }
 
+private struct AccentOverrideRow: View {
+    @Bindable var preferences: Preferences
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Override theme accent", isOn: Binding(
+                get: { isPaletteOverride },
+                set: { newValue in
+                    if newValue {
+                        preferences.accentOverride = .palette(
+                            hex: TrackPalette.entries.first?.hex ?? "#007AFF")
+                    } else {
+                        preferences.accentOverride = .theme
+                    }
+                }
+            ))
+
+            if isPaletteOverride {
+                HStack(spacing: 6) {
+                    ForEach(TrackPalette.entries, id: \.hex) { entry in
+                        Button {
+                            preferences.accentOverride = .palette(hex: entry.hex)
+                        } label: {
+                            Circle()
+                                .fill(entry.color)
+                                .frame(width: 22, height: 22)
+                                .overlay(
+                                    Circle()
+                                        .stroke(Color.primary,
+                                                lineWidth: isSelected(entry) ? 2 : 0))
+                        }
+                        .buttonStyle(.plain)
+                        .help(entry.label)
+                    }
+                }
+            }
+        }
+    }
+
+    private var isPaletteOverride: Bool {
+        if case .palette = preferences.accentOverride { return true }
+        return false
+    }
+
+    private func isSelected(_ entry: TrackPalette.Entry) -> Bool {
+        if case .palette(let hex) = preferences.accentOverride {
+            return hex == entry.hex
+        }
+        return false
+    }
+}
+
+// Task 9: merge into TracksPreferences and delete
 private struct EditorPreferences: View {
     @Bindable var preferences: Preferences
 
@@ -67,6 +200,21 @@ private struct EditorPreferences: View {
     private var stepLaneBlurb: String {
         "Hides the editor's mini step lane for Manual mode (where the main grid above is already the editing surface). Phase and Polyrhythm always show the lane regardless -- their source / shifted / result rows have no other home in the UI."
     }
+}
+
+private struct SessionPreferences: View {
+    @Bindable var preferences: Preferences
+    var body: some View { Form { Text("Session — coming in Task 8") } .formStyle(.grouped) }
+}
+
+private struct TracksPreferences: View {
+    @Bindable var preferences: Preferences
+    var body: some View { Form { Text("Tracks — coming in Task 9") } .formStyle(.grouped) }
+}
+
+private struct AudioPreferences: View {
+    @Bindable var preferences: Preferences
+    var body: some View { Form { Text("Audio — coming in Task 10") } .formStyle(.grouped) }
 }
 
 private struct AccessibilityPreferences: View {
