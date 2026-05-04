@@ -326,7 +326,10 @@ struct FXPanel: View {
             }
             if showMaster {
                 Divider()
-                DynamicsPanel(chain: masterBusChain, onChanged: onDynamicsChanged)
+                DynamicsPanel(
+                    chain: masterBusChain,
+                    defaultLimiterCeiling: Double(Preferences.shared.safetyClipCeiling),
+                    onChanged: onDynamicsChanged)
                 Divider()
                 tapeSection
                 Divider()

@@ -7,7 +7,7 @@ struct DynamicsPanel: View {
     @State var release: Double = 0
     @State var makeup: Double = 0
     @State var mix: Double = 1.0
-    @State var ceiling: Double = -0.3
+    @State var ceiling: Double
     @State var drive: Double = 0
     @State var bypassed: Bool = false
     @State private var grDb: Float = 0
@@ -15,6 +15,14 @@ struct DynamicsPanel: View {
 
     let chain: MasterBusChain
     let onChanged: ([String: Double]) -> Void
+
+    init(chain: MasterBusChain,
+         defaultLimiterCeiling: Double = -0.3,
+         onChanged: @escaping ([String: Double]) -> Void) {
+        self.chain = chain
+        self.onChanged = onChanged
+        self._ceiling = State(initialValue: defaultLimiterCeiling)
+    }
 
     private let meterTimer = Timer.publish(every: 1.0 / 30, on: .main, in: .common).autoconnect()
     private let ledCount = 12
