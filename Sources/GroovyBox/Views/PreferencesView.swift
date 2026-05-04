@@ -369,7 +369,46 @@ private struct LabelledSlider: View {
 
 private struct AudioPreferences: View {
     @Bindable var preferences: Preferences
-    var body: some View { Form { Text("Audio — coming in Task 10") } .formStyle(.grouped) }
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text("Sample rate")
+                    Spacer()
+                    Text("\(Const.sampleRate) Hz")
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            } header: {
+                Text("Output")
+            } footer: {
+                Text("Output device picker arrives in a later release.")
+            }
+
+            Section {
+                Slider(value: Binding(
+                    get: { Double(preferences.safetyClipCeiling) },
+                    set: { preferences.safetyClipCeiling = Float($0) }
+                ), in: -3...0, step: 0.1) {
+                    Text("Safety-clip ceiling")
+                } minimumValueLabel: {
+                    Text("-3").font(.caption).monospacedDigit()
+                } maximumValueLabel: {
+                    Text("0").font(.caption).monospacedDigit()
+                }
+                Text(String(format: "%.1f dBFS", preferences.safetyClipCeiling))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } header: {
+                Text("Safety clip")
+            } footer: {
+                Text("Initial limiter ceiling for new patterns. Each pattern's limiter remains user-controllable in the master FX panel.")
+            }
+        }
+        .formStyle(.grouped)
+    }
 }
 
 private struct AccessibilityPreferences: View {
