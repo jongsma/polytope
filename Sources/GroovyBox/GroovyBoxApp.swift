@@ -14,6 +14,39 @@ struct GroovyBoxApp: App {
         // Ignore SIGQUIT from the terminal -- prevents crash report when closing
         // an app launched via `swift run`. The terminal sends SIGQUIT on exit.
         signal(SIGQUIT, SIG_IGN)
+
+        // Preferences-driven launch sequence:
+        // 1. Apply defaults to engine + pattern (idempotent).
+        // 2. Restore last session / default preset if the user picked that
+        //    startupMode. Failures fall through to the defaults applied in
+        //    step 1.
+        // 3. Install the terminate observer so the user's current pattern
+        //    survives the next launch.
+        //
+        // App.init() runs on the main thread; the @MainActor methods are
+        // reachable via assumeIsolated since we are already on the main thread.
+        let prefs = Preferences.shared
+        MainActor.assumeIsolated {
+            engine.applyPreferences(prefs)
+            engine.patternView.applyDefaults(prefs)
+            SessionPersistence.restoreOrSeed(into: engine, preferences: prefs)
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [engine] _ in
+            MainActor.assumeIsolated {
+                do {
+                    let dir = try SessionPersistence.defaultDirectory()
+                    try SessionPersistence.save(patternView: engine.patternView, to: dir)
+                } catch {
+                    // App is exiting; nothing useful to do beyond logging via
+                    // the inner save / loadPreset paths which already log.
+                }
+            }
+        }
     }
 
     var body: some Scene {
