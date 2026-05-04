@@ -4,7 +4,7 @@
 
 Direction: drop the Catppuccin-first personality. Default chrome follows the OS (dark/light) with Liquid Glass surfaces on macOS 26+, falling back to `.regularMaterial` / `.ultraThinMaterial` on macOS 14/15. Catppuccin palettes move into an optional theme switcher.
 
-- [ ] UI guidelines document (`docs/UI_GUIDELINES.md`) -- mostly populated. Captured: design principles (native HIG, Liquid Glass gating, OS-follow light/dark), colour tokens (semantic + thematic), theme system (System + 4 Catppuccin variants), section / panel layouts (Section row pattern with FX panel as reference), control patterns (Selector pill, Section title pill, Pulldown menu recipes), accessibility rules (VoiceOver, Reduce Motion, keyboard shortcut conventions), per-track vs master state, examples of right/wrong implementations from the codebase. Still to capture: **Typography scale** (semantic tiers + `@ScaledMetric`) and **Spacing grid** (4 pt grid with named tokens). Both will be filled in when the typography sub-project lands.
+- [x] UI guidelines document (`docs/UI_GUIDELINES.md`) -- complete. Captures all design principles, colour tokens, theme system, section/panel layouts, control patterns, accessibility rules, per-track vs master state, native toolbar conventions, tooltip rule, typography (11-tier mapping onto Apple text styles), and spacing (`@ScaledMetric` for text-tied padding; fixed-pitch surfaces enumerated).
 - [ ] Native UI refresh -- adopt Apple design language, OS-native dark/light mode, Liquid Glass on macOS 26+. Editor-panel migration to `@Environment(\.theme)` is complete (see Done). Remaining sub-items:
   - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
   - [ ] Use `.controlGroup` and `.bordered` button styles instead of fully custom shapes
@@ -12,9 +12,9 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
     - [x] Mixer-as-inspector experiment -- tried, looked wrong (the rounded inspector capsule chops off the channel strips and competes with the grid panel). Keep the standalone Mixer window. Don't revisit.
   - [x] Use `.toolbar` for transport controls (play, BPM, volume) in the window toolbar
   - [ ] Evaluate NavigationSplitView for track list + editor layout
-- [ ] Dynamic Type support -- create semantic font size tiers that scale
-  - [ ] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
-  - [ ] Use `@ScaledMetric` for padding and spacing values
+- [x] Dynamic Type support -- create semantic font size tiers that scale
+  - [x] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
+  - [x] Use `@ScaledMetric` for padding and spacing values
 - [ ] Focus management -- proper keyboard navigation through grid and editor
 - [ ] Expand the Preferences window with the deferred sections (the framework + four prefs shipped, see Done):
   - General: startup behavior (blank pattern / last pattern / default preset), accent colour override.
@@ -83,6 +83,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 
 v0.7 work landing incrementally. Most-recent first.
 
+- [x] **Dynamic Type support** -- new `Font.mono(_:Font.TextStyle, weight:)` overload maps the project's 11 raw font sizes onto Apple's 11 semantic text styles. All 89 numeric `.mono(N)` call sites migrated; deprecated overload deleted. `@ScaledMetric` applied to FXPanel pulldownPill, EditorPanel pulldownLabel, TrackRow pill width, and TrackIdentityPopover frame + name field. Step grid, knob circles, meter bars stay fixed-pitch per spec. Visual default-size UI grows ~30-45% (e.g. 11 pt knob labels render at 16 pt). Users tighten via System Settings -> Display -> Text Size. Spec: `docs/plans/2026-05-04-dynamic-type-design.md`. (2026-05-04)
 - [x] **Tooltips coverage** -- ~220 tooltips across toolbar, FX/Dynamics panels, rhythm-mode pickers, every engine knob, track pill, and palette swatches. New `.tooltip(_:)` modifier (`Theme/Tooltip.swift`) wraps `.help(...)` and honours a `Preferences.tooltipsEnabled` toggle (Accessibility tab). Engine knobs read their help text from a new `SynthEngine.paramHelp` dict mined from `docs/engines/SYNTH_ENGINES.md`. `CONTRIBUTING.md` codifies a mandatory tooltip rule for all interactive controls + a `paramHelp` rule for new engine params. Spec: `docs/plans/2026-05-03-tooltips-design.md`. (2026-05-03)
 - [x] **Native toolbar for transport** -- moved every transport / file / session control out of the in-body `TransportBar` HStack and into a native macOS `.toolbar` (`TransportToolbar` ToolbarContent struct). Native chrome via SF Symbol Buttons / Slider / Menu where SwiftUI has equivalents; custom views (`BPMControl`, `TapTempoButton`, `MeterView`) hosted inside ToolbarItems where no native equivalent fits. Play button shrunk from 48 pt circle to system-sized button tinted `theme.bass` (or `theme.destructive` when playing). `GROOVY.SWIFT` text logo deleted; real-logo design tracked separately. Spec: `docs/plans/2026-05-03-toolbar-transport-design.md`. (2026-05-03)
 - [x] **Track identity popover** -- rename pill + colour palette moved out of `SoundEditor`'s SOUND tab and into a popover anchored to the track-name pill in the main grid. Triggers: double-click the pill or right-click → "Edit Track..." (single-click still selects). New `TrackColorPalette` view extracted for inline use; standalone `TrackColorPicker` deleted. SOUND tab is now purely engine + per-knob params. Spec: `docs/plans/2026-05-03-track-identity-popover-design.md`. (2026-05-03)

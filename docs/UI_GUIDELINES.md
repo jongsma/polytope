@@ -128,9 +128,34 @@ The theme only overrides accent and track colours; chrome (backgrounds, text, ma
 
 ## Typography
 
-*To be captured during v0.7 redesign.*
+`Font.mono(_:Font.TextStyle, weight:)` (defined in `Theme/Typography.swift`)
+is the ONLY way to declare type. Every textual element in the app uses
+one of Apple's 11 semantic text styles, mapped through `mono(...)` so
+the design glyph stays `.monospaced`. The system applies Dynamic Type
+scaling automatically.
 
-Direction: define semantic tiers (`title`, `section`, `control`, `value`, `caption`, `monoValue`) and map them to sizes via `@ScaledMetric` so Dynamic Type scales the UI. The 16-step grid stays fixed-pitch by design; everything else scales. Today all text goes through `.mono(size:weight:)` -- that helper will be replaced by semantic modifiers.
+Tier mapping (used during the v0.7 migration; future call sites pick
+the tier whose default size matches the desired visual weight):
+
+| Apple style | Default size | Used for |
+|---|---|---|
+| `.caption2` | 11 pt | Mini-step labels, badges |
+| `.caption` | 12 pt | Knob value readouts |
+| `.footnote` | 13 pt | Tiny labels, secondary captions |
+| `.callout` | 16 pt | Knob labels, section pills (most common) |
+| `.body` | 17 pt | Small body text |
+| `.subheadline` | 15 pt | Pulldown values |
+| `.headline` | 17 pt | Track display names, headers |
+| `.title3` | 20 pt | BPM big number, prominent text |
+| `.title2` | 22 pt | One-off larger headings |
+
+Note: at default Dynamic Type, `.subheadline` (15 pt) is smaller than
+`.callout` (16 pt). This is intentional -- Apple's text styles are
+semantic, not strictly ordered by size. The ~1 pt visual delta is
+rarely noticeable.
+
+DO NOT use `Font.system(size:)` directly anywhere in views except for
+SF Symbol-adjacent text. Numeric type sizes are forbidden.
 
 ---
 
@@ -236,11 +261,44 @@ Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor hea
 
 ---
 
-## Spacing grid
+## Spacing
 
-*To be captured during v0.7 redesign.*
+Padding and spacing values that visually wrap text (pulldown labels,
+section pills, popover frames) use `@ScaledMetric` so they grow
+proportionally with Dynamic Type:
 
-Direction: adopt a 4 pt grid with named tokens (`Spacing.xs`, `.sm`, `.md`, `.lg`, `.xl`). Scale padding via `@ScaledMetric`. Audit current views and replace ad-hoc `.padding(n)` calls.
+```swift
+struct SectionRow: View {
+    @ScaledMetric private var horizontalPadding: CGFloat = 16
+    @ScaledMetric private var verticalPadding: CGFloat = 6
+
+    var body: some View {
+        // ... chrome ...
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
+    }
+}
+```
+
+### Fixed-pitch surfaces (do NOT scale)
+
+These surfaces have geometry that must not scale with Dynamic Type:
+
+- **Step grid cells** -- 16-step row alignment depends on raw cell
+  size. `MultiStepCell` widths, beat-emphasis spacing, and step-cursor
+  border widths stay raw `CGFloat`.
+- **Mini step lane** -- same reason.
+- **Sequencer cursor** -- sized to a step cell.
+- **`KnobView` slot width and circle** -- the 56 pt circle and 64 pt
+  slot stay fixed; only the LABEL and VALUE READOUT text scale.
+- **`MeterView` widths** -- 3 pt / 6 pt / 8 pt bar widths are fixed
+  geometry, not text-tied.
+- **`PanIndicator` and `PanSpreadIndicator` widths** -- fixed
+  geometry next to fixed-width fader.
+
+When unsure: if the surface visually wraps a `Text(...)`, scale it.
+If it's a fixed-pitch element of the grid / meter / knob, leave it
+raw.
 
 ---
 
