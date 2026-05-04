@@ -24,6 +24,9 @@ struct EditorPanel: View {
     @Environment(\.theme) private var theme
     @Environment(\.preferences) private var preferences
 
+    @ScaledMetric private var pulldownHorizontalPadding: CGFloat = 16
+    @ScaledMetric private var pulldownVerticalPadding: CGFloat = 8
+
     private var currentAlgorithmName: String {
         patternView.rhythmMode(for: selectedTrack).name
     }
@@ -471,8 +474,8 @@ struct EditorPanel: View {
                 .font(.system(size: 10))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.horizontal, pulldownHorizontalPadding)
+        .padding(.vertical, pulldownVerticalPadding)
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color.primary.opacity(0.08))

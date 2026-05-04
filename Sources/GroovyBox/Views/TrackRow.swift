@@ -13,6 +13,8 @@ struct TrackRow: View {
     @Environment(\.theme) private var theme
     @State private var showIdentity = false
 
+    @ScaledMetric private var pillWidth: CGFloat = 68
+
     private var trackColor: Color {
         theme.trackColor(track, custom: patternView.customColor(for: track))
     }
@@ -52,7 +54,7 @@ struct TrackRow: View {
                             .foregroundStyle(isSelected ? Color.black.opacity(0.7) : Color.secondary.opacity(0.6))
                     }
                 }
-                .frame(width: 68)
+                .frame(width: pillWidth)
                 .frame(maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 8)

@@ -16,12 +16,16 @@ struct TrackIdentityPopover: View {
 
     @Environment(\.theme) private var theme
 
+    @ScaledMetric private var popoverWidth: CGFloat = 240
+    @ScaledMetric private var popoverPadding: CGFloat = 12
+    @ScaledMetric private var nameFieldWidth: CGFloat = 200
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             section(title: "Name") {
                 TextField("Name", text: $nameText)
                     .font(.mono(.headline, weight: .bold))
-                    .frame(width: 200)
+                    .frame(width: nameFieldWidth)
                     .textFieldStyle(.roundedBorder)
                     .focused($nameFieldFocused)
                     .onSubmit { commitNameAndDismiss() }
@@ -51,8 +55,8 @@ struct TrackIdentityPopover: View {
                 )
             }
         }
-        .padding(12)
-        .frame(width: 240)
+        .padding(popoverPadding)
+        .frame(width: popoverWidth)
         .onAppear {
             nameText = patternView.displayName(for: track)
             nameFieldFocused = true

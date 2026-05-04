@@ -85,6 +85,10 @@ struct FXPanel: View {
 
     @Environment(\.theme) private var theme
 
+    @ScaledMetric private var pillHorizontalPadding: CGFloat = 10
+    @ScaledMetric private var pillVerticalPadding: CGFloat = 6
+    @ScaledMetric private var pillVerticalPaddingCompact: CGFloat = 4
+
     private var color: Color {
         theme.trackColor(track, custom: patternView.customColor(for: track))
     }
@@ -118,8 +122,8 @@ struct FXPanel: View {
                 .font(.system(size: 8, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, compact ? 4 : 6)
+        .padding(.horizontal, pillHorizontalPadding)
+        .padding(.vertical, compact ? pillVerticalPaddingCompact : pillVerticalPadding)
         .background(
             RoundedRectangle(cornerRadius: compact ? 4 : 6).fill(theme.crust)
         )
