@@ -187,26 +187,6 @@ private struct AccentOverrideRow: View {
     }
 }
 
-// Task 9: merge into TracksPreferences and delete
-private struct EditorPreferences: View {
-    @Bindable var preferences: Preferences
-
-    var body: some View {
-        Form {
-            Toggle("Hide mini step lane",
-                   isOn: $preferences.hideMiniStepLane)
-            Text(stepLaneBlurb)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .formStyle(.grouped)
-    }
-
-    private var stepLaneBlurb: String {
-        "Hides the editor's mini step lane for Manual mode (where the main grid above is already the editing surface). Phase and Polyrhythm always show the lane regardless -- their source / shifted / result rows have no other home in the UI."
-    }
-}
 
 private struct SessionPreferences: View {
     @Bindable var preferences: Preferences
@@ -283,7 +263,108 @@ private struct SessionPreferences: View {
 
 private struct TracksPreferences: View {
     @Bindable var preferences: Preferences
-    var body: some View { Form { Text("Tracks — coming in Task 9") } .formStyle(.grouped) }
+
+    private var allEngines: [(id: String, label: String)] {
+        SynthEngines.all
+            .map { (id: $0.name, label: $0.name) }
+            .sorted { $0.label < $1.label }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Hide mini step lane",
+                       isOn: $preferences.hideMiniStepLane)
+                Text(stepLaneBlurb)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Editor")
+            }
+
+            Section {
+                ForEach(Const.tracks, id: \.self) { track in
+                    HStack {
+                        Text(track.uppercased())
+                            .font(.callout)
+                            .frame(width: 80, alignment: .leading)
+                        Picker("", selection: engineBinding(for: track)) {
+                            Text("Default").tag(Optional<String>.none)
+                            ForEach(allEngines, id: \.id) { entry in
+                                Text(entry.label)
+                                    .tag(Optional<String>(entry.id))
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                    }
+                }
+            } header: {
+                Text("Default engine per track")
+            } footer: {
+                Text("Override the engine assigned to each track on a fresh pattern. \"Default\" uses the built-in mapping.")
+            }
+
+            Section {
+                LabelledSlider(label: "Gain", value: Binding(
+                    get: { Double(preferences.defaultTrackGain) },
+                    set: { preferences.defaultTrackGain = Float($0) }
+                ), range: 0...1.5)
+                LabelledSlider(label: "Pan spread", value: Binding(
+                    get: { Double(preferences.defaultPanSpread) },
+                    set: { preferences.defaultPanSpread = Float($0) }
+                ), range: 0...1)
+                LabelledSlider(label: "Timbre drift", value: Binding(
+                    get: { Double(preferences.defaultTimbreDrift) },
+                    set: { preferences.defaultTimbreDrift = Float($0) }
+                ), range: 0...1)
+            } header: {
+                Text("Global defaults")
+            } footer: {
+                Text("Applied to every track on a fresh pattern.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var stepLaneBlurb: String {
+        "Hides the editor's mini step lane for Manual mode (where the main grid above is already the editing surface). Phase and Polyrhythm always show the lane regardless -- their source / shifted / result rows have no other home in the UI."
+    }
+
+    private func engineBinding(for track: String) -> Binding<String?> {
+        Binding(
+            get: { preferences.defaultEngineByTrack[track] },
+            set: { newValue in
+                var dict = preferences.defaultEngineByTrack
+                if let id = newValue {
+                    dict[track] = id
+                } else {
+                    dict.removeValue(forKey: track)
+                }
+                preferences.defaultEngineByTrack = dict
+            })
+    }
+}
+
+private struct LabelledSlider: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(String(format: "%.2f", value))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $value, in: range)
+        }
+    }
 }
 
 private struct AudioPreferences: View {
