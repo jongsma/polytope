@@ -153,6 +153,30 @@ extension ThemeVariant {
 }
 
 
+extension Theme {
+    /// Returns a copy of this theme with `accent` replaced. Used by the
+    /// Preferences accent-override flow. Chrome (window backgrounds,
+    /// materials, mantle, crust) stays identical -- only `accent` is
+    /// replaced.
+    func withAccent(_ newAccent: Color) -> Theme {
+        Theme(
+            variant: variant,
+            accent: newAccent,
+            destructive: destructive,
+            kick: kick,
+            snare: snare,
+            hihat: hihat,
+            openhat: openhat,
+            clap: clap,
+            bass: bass,
+            preferredColorScheme: preferredColorScheme,
+            background: background,
+            mantle: mantle,
+            crust: crust
+        )
+    }
+}
+
 private struct ThemeEnvironmentKey: EnvironmentKey {
     static let defaultValue: Theme = ThemeVariant.system.makeTheme()
 }

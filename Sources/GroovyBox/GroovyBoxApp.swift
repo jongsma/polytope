@@ -55,8 +55,17 @@ struct GroovyBoxApp: App {
         }
     }
 
+    private var currentTheme: Theme {
+        let baseTheme = preferences.themeVariant.makeTheme()
+        if case .palette(let hex) = preferences.accentOverride,
+           TrackPalette.isValidHex(hex) {
+            return baseTheme.withAccent(Color(hex: hex))
+        }
+        return baseTheme
+    }
+
     var body: some Scene {
-        let theme = preferences.themeVariant.makeTheme()
+        let theme = currentTheme
 
         WindowGroup {
             ContentView(engine: engine)
