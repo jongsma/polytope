@@ -210,7 +210,75 @@ private struct EditorPreferences: View {
 
 private struct SessionPreferences: View {
     @Bindable var preferences: Preferences
-    var body: some View { Form { Text("Session — coming in Task 8") } .formStyle(.grouped) }
+
+    private var grooveStyles: [String] {
+        Array(Const.grooveStyles.keys).sorted()
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                Stepper(value: $preferences.defaultBPM,
+                        in: 40...240,
+                        step: 1) {
+                    HStack {
+                        Text("Default BPM")
+                        Spacer()
+                        Text("\(Int(preferences.defaultBPM))")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+            } header: {
+                Text("Tempo")
+            }
+
+            Section {
+                Picker("Groove", selection: $preferences.defaultGrooveStyle) {
+                    ForEach(grooveStyles, id: \.self) { name in
+                        Text(name).tag(name)
+                    }
+                }
+                .pickerStyle(.menu)
+            } header: {
+                Text("Groove")
+            }
+
+            Section {
+                Picker("Step count", selection: $preferences.defaultStepCount) {
+                    Text("16").tag(16)
+                    // 32 / 64 light up when v0.8 ships the editor UI.
+                }
+                .pickerStyle(.menu)
+            } header: {
+                Text("Pattern length")
+            } footer: {
+                Text("32 and 64 step patterns ship in a future release.")
+            }
+
+            Section {
+                Slider(value: Binding(
+                    get: { Double(preferences.defaultMasterVolume) },
+                    set: { preferences.defaultMasterVolume = Float($0) }
+                ), in: 0...1) {
+                    Text("Master volume")
+                } minimumValueLabel: {
+                    Text("0").font(.caption).monospacedDigit()
+                } maximumValueLabel: {
+                    Text("100").font(.caption).monospacedDigit()
+                }
+                Text("\(Int(preferences.defaultMasterVolume * 100))%")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } header: {
+                Text("Master volume")
+            } footer: {
+                Text("Used when starting from a blank pattern.")
+            }
+        }
+        .formStyle(.grouped)
+    }
 }
 
 private struct TracksPreferences: View {
