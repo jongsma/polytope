@@ -121,7 +121,7 @@ struct ContentView: View {
                     ProgressView()
                         .controlSize(.regular)
                     Text("Initializing...")
-                        .font(.mono(14))
+                        .font(.mono(.headline))
                         .foregroundStyle(.secondary)
                 }
             }

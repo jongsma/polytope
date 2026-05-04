@@ -14,7 +14,7 @@ struct ManualControls: View {
             KnobView(label: "ROTATE", value: $rotate, range: 0...Double(max(patternView.stepCount - 1, 1)), color: color)
 
             Text("Tap steps to toggle")
-                .font(.mono(13))
+                .font(.mono(.subheadline))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
         .padding(.horizontal, 24)

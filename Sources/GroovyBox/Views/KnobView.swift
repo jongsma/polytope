@@ -81,12 +81,12 @@ struct KnobView: View {
                 // formatted with magnitude-aware decimals plus the
                 // optional `unit` suffix.
                 Text(resolvedValueLabel)
-                    .font(.mono(9, weight: .semibold))
+                    .font(.mono(.caption, weight: .semibold))
                     .foregroundStyle(Color.primary)
                     .lineLimit(1)
                     .monospacedDigit()
                 Text(label)
-                    .font(.mono(11, weight: .semibold))
+                    .font(.mono(.callout, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineLimit(1)
             }

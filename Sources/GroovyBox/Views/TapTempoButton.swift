@@ -14,7 +14,7 @@ struct TapTempoButton: View {
             registerTap()
         } label: {
             Text("TAP")
-                .font(.mono(12, weight: .bold))
+                .font(.mono(.body, weight: .bold))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)

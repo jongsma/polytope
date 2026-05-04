@@ -57,7 +57,7 @@ struct EditorPanel: View {
                 if let onClose = onClose {
                     Button(action: onClose) {
                         Image(systemName: "xmark")
-                            .font(.mono(14, weight: .bold))
+                            .font(.mono(.headline, weight: .bold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
@@ -87,7 +87,7 @@ struct EditorPanel: View {
                             }
                         } label: {
                             Text(label)
-                                .font(.mono(13, weight: .bold))
+                                .font(.mono(.subheadline, weight: .bold))
                                 .foregroundStyle(isActive ? .black : color)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
@@ -114,7 +114,7 @@ struct EditorPanel: View {
                             showAlgorithm = false
                         } label: {
                             Text("PITCH")
-                                .font(.mono(13, weight: .bold))
+                                .font(.mono(.subheadline, weight: .bold))
                                 .foregroundStyle(showPitch ? .black : Color.secondary)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
@@ -134,7 +134,7 @@ struct EditorPanel: View {
                         showPitch = false
                     } label: {
                         Text("RHYTHM")
-                            .font(.mono(13, weight: .bold))
+                            .font(.mono(.subheadline, weight: .bold))
                             .foregroundStyle(showAlgorithm ? .black : Color.secondary)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
@@ -154,7 +154,7 @@ struct EditorPanel: View {
                             showAlgorithm = false
                         } label: {
                             Text(tab.rawValue)
-                                .font(.mono(13, weight: .bold))
+                                .font(.mono(.subheadline, weight: .bold))
                                 .foregroundStyle(
                                     activeTab == tab && !showPitch && !showAlgorithm
                                     ? .black
@@ -294,7 +294,7 @@ struct EditorPanel: View {
                                opacity: Double, editable: Bool) -> some View {
         HStack(spacing: 4) {
             Text(label)
-                .font(.mono(9, weight: .bold))
+                .font(.mono(.caption, weight: .bold))
                 .foregroundStyle(Color.secondary.opacity(0.6 * opacity))
                 .frame(width: 56, alignment: .trailing)
 
@@ -462,10 +462,10 @@ struct EditorPanel: View {
     private func pulldownLabel(prefix: String, value: String) -> some View {
         HStack(spacing: 8) {
             Text(prefix)
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary)
             Text(value)
-                .font(.mono(13, weight: .bold))
+                .font(.mono(.subheadline, weight: .bold))
                 .foregroundStyle(Color.primary)
             Image(systemName: "chevron.down")
                 .font(.system(size: 10))

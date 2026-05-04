@@ -18,7 +18,7 @@ struct DrunkControls: View {
                 applyGenerator()
             } label: {
                 Text("REROLL")
-                    .font(.mono(13, weight: .bold))
+                    .font(.mono(.subheadline, weight: .bold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)

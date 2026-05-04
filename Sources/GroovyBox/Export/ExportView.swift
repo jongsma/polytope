@@ -22,14 +22,14 @@ struct ExportView: View {
     var body: some View {
         VStack(spacing: 16) {
             Text("EXPORT")
-                .font(.mono(18, weight: .bold))
+                .font(.mono(.title2, weight: .bold))
                 .foregroundStyle(theme.accent)
 
             // Track selection
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text("TRACKS")
-                        .font(.mono(12, weight: .bold))
+                        .font(.mono(.body, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     Spacer()
                     Button {
@@ -40,7 +40,7 @@ struct ExportView: View {
                         }
                     } label: {
                         Text(selectedTracks.count == Const.tracks.count ? "NONE" : "ALL")
-                            .font(.mono(11, weight: .bold))
+                            .font(.mono(.callout, weight: .bold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                     }
                     .buttonStyle(.plain)
@@ -55,7 +55,7 @@ struct ExportView: View {
                             else { selectedTracks.insert(idx) }
                         } label: {
                             Text(patternView.displayName(for: track))
-                                .font(.mono(11, weight: .bold))
+                                .font(.mono(.callout, weight: .bold))
                                 .foregroundStyle(isSelected ? .black : color)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -74,7 +74,7 @@ struct ExportView: View {
                 // Format
                 VStack(alignment: .leading, spacing: 4) {
                     Text("FORMAT")
-                        .font(.mono(10, weight: .bold))
+                        .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $format) {
                         ForEach(formats, id: \.self) { Text($0) }
@@ -85,7 +85,7 @@ struct ExportView: View {
                 // Steps
                 VStack(alignment: .leading, spacing: 4) {
                     Text("STEPS")
-                        .font(.mono(10, weight: .bold))
+                        .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $steps) {
                         Text("16").tag(16)
@@ -98,7 +98,7 @@ struct ExportView: View {
                 // Repetitions
                 VStack(alignment: .leading, spacing: 4) {
                     Text("REPEAT")
-                        .font(.mono(10, weight: .bold))
+                        .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $repetitions) {
                         ForEach(1...16, id: \.self) { Text("\($0)x").tag($0) }
@@ -109,7 +109,7 @@ struct ExportView: View {
                 // Export mode
                 VStack(alignment: .leading, spacing: 4) {
                     Text("MODE")
-                        .font(.mono(10, weight: .bold))
+                        .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     Picker("", selection: $exportMode) {
                         ForEach(modes, id: \.self) { Text($0) }
@@ -121,7 +121,7 @@ struct ExportView: View {
                 if format != "MIDI" {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("BYPASS FX")
-                            .font(.mono(10, weight: .bold))
+                            .font(.mono(.footnote, weight: .bold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                         Toggle("", isOn: $bypassFX)
                             .toggleStyle(.switch)

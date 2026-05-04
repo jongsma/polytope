@@ -36,7 +36,7 @@ struct TrackColorPalette: View {
                             }
                         }
                     Text("Default")
-                        .font(.mono(12))
+                        .font(.mono(.body))
                 }
             }
             .buttonStyle(.plain)

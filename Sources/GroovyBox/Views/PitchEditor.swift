@@ -28,14 +28,14 @@ struct PitchEditor: View {
                         .fill(trackColor)
                         .frame(width: 8, height: 8)
                     Text("\(trackLabel) PITCH")
-                        .font(.mono(16, weight: .bold))
+                        .font(.mono(.title3, weight: .bold))
                         .foregroundStyle(trackColor)
                 }
 
                 Spacer()
 
                 Text("RANGE")
-                    .font(.mono(13))
+                    .font(.mono(.subheadline))
                     .foregroundStyle(Color.secondary)
 
                 HStack(spacing: 4) {
@@ -44,7 +44,7 @@ struct PitchEditor: View {
                             selectedOctave = octave
                         } label: {
                             Text("C\(octave)-B\(octave)")
-                                .font(.mono(14, weight: octave == selectedOctave ? .bold : .semibold))
+                                .font(.mono(.headline, weight: octave == selectedOctave ? .bold : .semibold))
                                 .foregroundStyle(octave == selectedOctave ? .black : Color.secondary)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
@@ -61,7 +61,7 @@ struct PitchEditor: View {
                     fillAllWithLastNote()
                 } label: {
                     Text("FILL ALL")
-                        .font(.mono(14, weight: .semibold))
+                        .font(.mono(.headline, weight: .semibold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -84,7 +84,7 @@ struct PitchEditor: View {
                 VStack(spacing: 0) {
                     ForEach(noteNames.reversed(), id: \.self) { note in
                         Text(note)
-                            .font(.mono(13, weight: .semibold))
+                            .font(.mono(.subheadline, weight: .semibold))
                             .foregroundStyle(Color.secondary)
                             .frame(maxHeight: .infinity)
                     }
@@ -164,7 +164,7 @@ struct PitchSlider: View {
                         .position(x: geo.size.width / 2, y: thumbY)
                         .overlay(
                             Text(noteName)
-                                .font(.mono(15, weight: .heavy))
+                                .font(.mono(.title3, weight: .heavy))
                                 .foregroundStyle(.black)
                                 .position(x: geo.size.width / 2, y: thumbY)
                         )

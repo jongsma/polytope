@@ -64,7 +64,7 @@ struct PanIndicator: View {
             )
 
             Text(panLabel)
-                .font(.mono(11))
+                .font(.mono(.callout))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .lineLimit(1)

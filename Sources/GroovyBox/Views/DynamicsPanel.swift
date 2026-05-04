@@ -29,7 +29,7 @@ struct DynamicsPanel: View {
                 pushParams()
             } label: {
                 Text("DYNAMICS")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(bypassed ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -42,7 +42,7 @@ struct DynamicsPanel: View {
             if !bypassed {
                 HStack(alignment: .top, spacing: 12) {
                     Text("COMP")
-                        .font(.mono(9, weight: .semibold))
+                        .font(.mono(.caption, weight: .semibold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                         .rotationEffect(.degrees(-90))
                         .fixedSize()
@@ -72,7 +72,7 @@ struct DynamicsPanel: View {
                     Divider()
 
                     Text("LIM")
-                        .font(.mono(9, weight: .semibold))
+                        .font(.mono(.caption, weight: .semibold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                         .rotationEffect(.degrees(-90))
                         .fixedSize()
@@ -117,7 +117,7 @@ struct DynamicsPanel: View {
                 }
             }
             Text("GR")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
         .frame(width: 20)

@@ -20,7 +20,7 @@ struct TrackIdentityPopover: View {
         VStack(alignment: .leading, spacing: 12) {
             section(title: "Name") {
                 TextField("Name", text: $nameText)
-                    .font(.mono(14, weight: .bold))
+                    .font(.mono(.headline, weight: .bold))
                     .frame(width: 200)
                     .textFieldStyle(.roundedBorder)
                     .focused($nameFieldFocused)
@@ -70,7 +70,7 @@ struct TrackIdentityPopover: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(.secondary.opacity(0.6))
             content()
         }

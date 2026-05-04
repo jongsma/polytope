@@ -13,7 +13,7 @@ struct AksakControls: View {
     var body: some View {
         VStack(spacing: 12) {
             Text(formula)
-                .font(.mono(16, weight: .bold))
+                .font(.mono(.title3, weight: .bold))
                 .foregroundStyle(color)
 
             HStack(spacing: 4) {
@@ -23,7 +23,7 @@ struct AksakControls: View {
                         applyGenerator()
                     } label: {
                         Text("\(g)")
-                            .font(.mono(14, weight: .bold))
+                            .font(.mono(.headline, weight: .bold))
                             .foregroundStyle(.black)
                             .frame(width: 32, height: 32)
                             .background(RoundedRectangle(cornerRadius: 6).fill(color))
@@ -38,7 +38,7 @@ struct AksakControls: View {
                     applyGenerator()
                 } label: {
                     Text("+2")
-                        .font(.mono(13, weight: .bold))
+                        .font(.mono(.subheadline, weight: .bold))
                         .foregroundStyle(Color.secondary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -54,7 +54,7 @@ struct AksakControls: View {
                     applyGenerator()
                 } label: {
                     Text("+3")
-                        .font(.mono(13, weight: .bold))
+                        .font(.mono(.subheadline, weight: .bold))
                         .foregroundStyle(Color.secondary)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
@@ -73,7 +73,7 @@ struct AksakControls: View {
                         applyGenerator()
                     } label: {
                         Text(name)
-                            .font(.mono(10, weight: .semibold))
+                            .font(.mono(.footnote, weight: .semibold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)

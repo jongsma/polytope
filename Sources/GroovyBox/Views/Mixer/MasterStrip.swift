@@ -11,7 +11,7 @@ struct MasterStrip: View {
     var body: some View {
         VStack(spacing: 8) {
             Text("MASTER")
-                .font(.mono(14, weight: .bold))
+                .font(.mono(.headline, weight: .bold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
 
@@ -36,7 +36,7 @@ struct MasterStrip: View {
             .frame(maxHeight: .infinity)
 
             Text(dbLabel)
-                .font(.mono(12))
+                .font(.mono(.body))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }

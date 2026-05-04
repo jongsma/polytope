@@ -112,7 +112,7 @@ struct FXPanel: View {
     private func pulldownPill(_ text: String, compact: Bool = false) -> some View {
         HStack(spacing: 5) {
             Text(text)
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.primary)
             Image(systemName: "chevron.down")
                 .font(.system(size: 8, weight: .semibold))
@@ -247,7 +247,7 @@ struct FXPanel: View {
                 showMaster = false
             } label: {
                 Text("TRACK")
-                    .font(.mono(13, weight: .bold))
+                    .font(.mono(.subheadline, weight: .bold))
                     .foregroundStyle(!showMaster ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -263,7 +263,7 @@ struct FXPanel: View {
                 showMaster = true
             } label: {
                 Text("MASTER")
-                    .font(.mono(13, weight: .bold))
+                    .font(.mono(.subheadline, weight: .bold))
                     .foregroundStyle(showMaster ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -285,7 +285,7 @@ struct FXPanel: View {
                 }
             } label: {
                 Text("BYPASS")
-                    .font(.mono(13, weight: .bold))
+                    .font(.mono(.subheadline, weight: .bold))
                     .foregroundStyle(masterBypass ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -345,7 +345,7 @@ struct FXPanel: View {
                 pushState()
             } label: {
                 Text("FILTER")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(patternView.trackFX(track).filterOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -404,7 +404,7 @@ struct FXPanel: View {
                     .fixedSize()
 
                     Text("TYPE")
-                        .font(.mono(11, weight: .semibold))
+                        .font(.mono(.callout, weight: .semibold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                 }
                 .frame(width: KnobView.slotWidth)
@@ -423,7 +423,7 @@ struct FXPanel: View {
                 pushState()
             } label: {
                 Text("CRUSH")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(patternView.trackFX(track).crushOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -453,7 +453,7 @@ struct FXPanel: View {
                 pushState()
             } label: {
                 Text("STUTTER")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(patternView.trackFX(track).stutterOn ? .black : Color.secondary.opacity(0.6))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -501,7 +501,7 @@ struct FXPanel: View {
                     toggleDelayBypass()
                 } label: {
                     Text("DELAY")
-                        .font(.mono(11, weight: .bold))
+                        .font(.mono(.callout, weight: .bold))
                         .foregroundStyle(active ? .black : Color.secondary.opacity(0.6))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
@@ -648,7 +648,7 @@ struct FXPanel: View {
             pushDelayState()
         } label: {
             Text("SYNC")
-                .font(.mono(9, weight: .bold))
+                .font(.mono(.caption, weight: .bold))
                 .foregroundStyle(isOn.wrappedValue ? .black : Color.secondary.opacity(0.6))
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -733,7 +733,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("CHIP")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -756,7 +756,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("BANDS")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -779,7 +779,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("SHIFT")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -802,7 +802,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("PRESET")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -821,7 +821,7 @@ struct FXPanel: View {
                     toggleReverbBypass()
                 } label: {
                     Text("REVERB")
-                        .font(.mono(11, weight: .bold))
+                        .font(.mono(.callout, weight: .bold))
                         .foregroundStyle(active ? .black : Color.secondary.opacity(0.6))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
@@ -1007,7 +1007,7 @@ struct FXPanel: View {
             .buttonStyle(.plain)
             .fixedSize()
             Text("MODES")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
         }
     }
@@ -1057,7 +1057,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(tapeBypass ? "TAPE OFF" : "TAPE")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(tapeBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -1116,7 +1116,7 @@ struct FXPanel: View {
             .fixedSize()
 
             Text("SPEED")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }
@@ -1130,7 +1130,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(xformBypass ? "SAT OFF" : "SAT")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(xformBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -1187,7 +1187,7 @@ struct FXPanel: View {
             .fixedSize()
 
             Text("CORE")
-                .font(.mono(11, weight: .semibold))
+                .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
         }
@@ -1201,7 +1201,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(valveBypass ? "VALVE OFF" : "VALVE")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(valveBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -1243,7 +1243,7 @@ struct FXPanel: View {
                 pushAnalogState()
             } label: {
                 Text(busBypass ? "BUS OFF" : "BUS")
-                    .font(.mono(11, weight: .bold))
+                    .font(.mono(.callout, weight: .bold))
                     .foregroundStyle(busBypass ? Color.secondary.opacity(0.6) : .black)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)

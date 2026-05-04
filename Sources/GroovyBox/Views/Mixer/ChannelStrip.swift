@@ -26,7 +26,7 @@ struct ChannelStrip: View {
             // as the selected-track chip in the main grid (see
             // UI_GUIDELINES.md "Foreground contrast on themed fills").
             Text(Const.trackLabels[trackId] ?? trackId.uppercased())
-                .font(.mono(14, weight: .bold))
+                .font(.mono(.headline, weight: .bold))
                 .foregroundStyle(.black)
                 .lineLimit(1)
                 .padding(.horizontal, 10)
@@ -62,7 +62,7 @@ struct ChannelStrip: View {
 
             // dB readout
             Text(dbLabel)
-                .font(.mono(12))
+                .font(.mono(.body))
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
                 .opacity(isSilenced ? 0.5 : 1)
@@ -155,7 +155,7 @@ struct ChannelStrip: View {
     private func fxBadge(label: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.mono(11, weight: .bold))
+                .font(.mono(.callout, weight: .bold))
                 .foregroundStyle(active ? .black : Color.secondary.opacity(0.5))
                 .lineLimit(1)
                 .frame(width: 44, height: 18)
@@ -217,7 +217,7 @@ struct ChannelStrip: View {
     ) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.mono(11, weight: .bold))
+                .font(.mono(.callout, weight: .bold))
                 .foregroundStyle(active ? .black : Color.secondary)
                 .frame(width: 22, height: 20)
                 .background(

@@ -44,11 +44,11 @@ struct TrackRow: View {
             Button(action: onSelect) {
                 VStack(spacing: 2) {
                     Text(label)
-                        .font(.mono(14, weight: .bold))
+                        .font(.mono(.headline, weight: .bold))
                         .foregroundStyle(isSelected ? .black : trackColor)
                     if let badge = algorithmBadge {
                         Text(badge)
-                            .font(.mono(8, weight: .semibold))
+                            .font(.mono(.caption2, weight: .semibold))
                             .foregroundStyle(isSelected ? Color.black.opacity(0.7) : Color.secondary.opacity(0.6))
                     }
                 }
@@ -140,7 +140,7 @@ struct TrackRow: View {
     ) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.mono(10, weight: .bold))
+                .font(.mono(.footnote, weight: .bold))
                 .foregroundStyle(active ? .black : Color.secondary)
                 .frame(width: 22, height: 18)
                 .background(

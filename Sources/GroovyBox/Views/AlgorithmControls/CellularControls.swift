@@ -24,7 +24,7 @@ struct CellularControls: View {
                         applyGenerator()
                     } label: {
                         Text(name)
-                            .font(.mono(10, weight: .semibold))
+                            .font(.mono(.footnote, weight: .semibold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
