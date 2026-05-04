@@ -30,6 +30,7 @@ struct PreferencesExtendedTests {
             let prefs = Preferences.makeForTesting(suiteName: suite)
             prefs.startupMode = .blankPattern
             prefs.defaultBPM = 96
+            prefs.defaultGrooveStyle = "Swing 65%"
             prefs.defaultStepCount = 16
             prefs.defaultMasterVolume = 0.5
             prefs.defaultEngineByTrack = ["kick": "PitchSweepDrum",
@@ -48,5 +49,26 @@ struct PreferencesExtendedTests {
         #expect(suite2.string(forKey: Preferences.startupModeKey) == StartupMode.blankPattern.rawValue)
         #expect(suite2.double(forKey: Preferences.defaultBPMKey) == 96)
         #expect(suite2.float(forKey: Preferences.defaultMasterVolumeKey) == 0.5)
+        #expect(suite2.string(forKey: Preferences.defaultGrooveStyleKey) == "Swing 65%")
+        #expect(suite2.integer(forKey: Preferences.defaultStepCountKey) == 16)
+        #expect(suite2.float(forKey: Preferences.defaultTrackGainKey) == 0.75)
+        #expect(suite2.float(forKey: Preferences.defaultPanSpreadKey) == 0.3)
+        #expect(suite2.float(forKey: Preferences.defaultTimbreDriftKey) == 0.0)
+        #expect(suite2.float(forKey: Preferences.safetyClipCeilingKey) == -1.0)
+
+        // JSON-backed fields: verify the persisted Data is decodable + correct.
+        let accentData = suite2.data(forKey: Preferences.accentOverrideKey)
+        #expect(accentData != nil)
+        if let data = accentData {
+            let decoded = try? JSONDecoder().decode(AccentOverride.self, from: data)
+            #expect(decoded == .palette(hex: "#FF3B30"))
+        }
+        let engineData = suite2.data(forKey: Preferences.defaultEngineByTrackKey)
+        #expect(engineData != nil)
+        if let data = engineData {
+            let engines = try? JSONDecoder().decode([String: String].self, from: data)
+            #expect(engines?["snare"] == "Waveguide")
+            #expect(engines?["kick"] == "PitchSweepDrum")
+        }
     }
 }

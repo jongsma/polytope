@@ -6,10 +6,12 @@ import SwiftUI
 /// directly (via `@Bindable`); each property write-through persists to
 /// UserDefaults.
 ///
-/// MVP scope: theme, hide-mini-step-lane override, mixer peak-hold
-/// duration, and respect Reduce Motion. Future work (logged in TODO.md):
-/// expert mode, session defaults, per-track engine defaults, audio device
-/// picker, export defaults, startup behaviour.
+/// Covers theme + accent override, mini step-lane visibility, mixer
+/// peak-hold duration, Reduce Motion / tooltip toggles, startup
+/// behaviour, session defaults (BPM, groove, step count, master
+/// volume), per-track defaults (engine map, gain, pan spread, timbre
+/// drift), and the safety-clip ceiling. Future work (logged in
+/// TODO.md): export defaults + accessibility extras (Batch 2).
 @Observable
 @MainActor
 final class Preferences {
@@ -195,7 +197,6 @@ final class Preferences {
 
         if defaults.object(forKey: Self.defaultMasterVolumeKey) == nil {
             defaultMasterVolume = 0.8
-            defaults.set(Float(0.8), forKey: Self.defaultMasterVolumeKey)
         } else {
             defaultMasterVolume = defaults.float(forKey: Self.defaultMasterVolumeKey)
         }
