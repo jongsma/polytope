@@ -72,6 +72,9 @@ enum SessionPersistence {
             }
             do {
                 var stale = false
+                // TODO(v0.8): if `stale` is true after the resolve below, re-create
+                // the bookmark from the resolved URL and write it back to
+                // `preferences.defaultPresetBookmark` to prevent eventual expiry.
                 let url = try URL(
                     resolvingBookmarkData: bookmark,
                     options: [.withSecurityScope],
