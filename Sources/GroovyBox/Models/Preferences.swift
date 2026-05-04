@@ -126,7 +126,7 @@ final class Preferences {
         }
     }
 
-    /// Default per-track gain (linear, 0...2). Factory default: 1.0.
+    /// Default per-track gain (linear, 0...1.5). Factory default: 1.0.
     var defaultTrackGain: Float {
         didSet { defaults.set(defaultTrackGain, forKey: Self.defaultTrackGainKey) }
     }

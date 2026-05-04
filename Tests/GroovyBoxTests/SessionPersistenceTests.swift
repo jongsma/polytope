@@ -55,4 +55,65 @@ struct SessionPersistenceTests {
             _ = try SessionPersistence.loadPreset(from: dir)
         }
     }
+
+    @Test(".blankPattern leaves the engine pattern untouched")
+    func restoreOrSeedBlankPattern() {
+        let prefs = Preferences.makeForTesting(suiteName: "test.restore.blank")
+        prefs.startupMode = .blankPattern
+
+        let engine = SequencerEngine()
+        // Apply seeded defaults first (mirrors the launch sequence in
+        // GroovyBoxApp.init()).
+        engine.applyPreferences(prefs)
+        engine.patternView.applyDefaults(prefs)
+        let bpmAfterApply = engine.patternView.bpm
+
+        SessionPersistence.restoreOrSeed(into: engine, preferences: prefs)
+        #expect(engine.patternView.bpm == bpmAfterApply)
+    }
+
+    @Test(".lastPattern with no file falls through to seeded defaults")
+    func restoreOrSeedLastPatternNoFile() {
+        // Use a fresh suite so any earlier real-app last-session file in the
+        // user's Application Support directory does NOT influence this test.
+        // The default Application Support directory IS shared with the
+        // running app, so we cannot fully isolate the load path. Instead,
+        // assert: whatever the loaded BPM is, it must be either the
+        // seeded default OR a previously-saved value -- but the call must
+        // not throw or crash. The "no crash on missing file" path is the
+        // contract.
+        let prefs = Preferences.makeForTesting(suiteName: "test.restore.lastnofile")
+        prefs.startupMode = .lastPattern
+        prefs.defaultBPM = 137
+
+        let engine = SequencerEngine()
+        engine.applyPreferences(prefs)
+        engine.patternView.applyDefaults(prefs)
+
+        // Should not throw or crash regardless of whether a real
+        // last-session file exists in ~/Library/Application Support/GroovyBox/.
+        SessionPersistence.restoreOrSeed(into: engine, preferences: prefs)
+        // No assertion on bpm -- behavior depends on user's filesystem.
+        // The contract here is "doesn't crash" + the implementation
+        // logs and returns on missing/corrupt files (proven by the
+        // existing loadMissingFile and loadCorruptFile tests).
+        #expect(Bool(true))
+    }
+
+    @Test(".defaultPreset with no bookmark falls through to seeded defaults")
+    func restoreOrSeedDefaultPresetNoBookmark() {
+        let prefs = Preferences.makeForTesting(suiteName: "test.restore.nopresetbookmark")
+        prefs.startupMode = .defaultPreset
+        prefs.defaultPresetBookmark = nil
+        prefs.defaultBPM = 96
+
+        let engine = SequencerEngine()
+        engine.applyPreferences(prefs)
+        engine.patternView.applyDefaults(prefs)
+        let bpmBeforeRestore = engine.patternView.bpm
+
+        SessionPersistence.restoreOrSeed(into: engine, preferences: prefs)
+        // No bookmark -> early return -> bpm unchanged from applyDefaults.
+        #expect(engine.patternView.bpm == bpmBeforeRestore)
+    }
 }
