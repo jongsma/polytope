@@ -13,7 +13,7 @@ import SwiftUI
 @Observable
 @MainActor
 final class Preferences {
-    static let shared = Preferences()
+    static let shared = Preferences(defaults: .standard)
 
     private static let prefix = "com.tonefreak.groovybox.preferences."
     static let themeKey = prefix + "theme"
@@ -22,15 +22,33 @@ final class Preferences {
     static let respectReduceMotionKey = prefix + "respectReduceMotion"
     static let tooltipsEnabledKey = prefix + "tooltipsEnabled"
 
+    static let startupModeKey = prefix + "startupMode"
+    static let defaultPresetBookmarkKey = prefix + "defaultPresetBookmark"
+    static let accentOverrideKey = prefix + "accentOverride"
+
+    static let defaultBPMKey = prefix + "defaultBPM"
+    static let defaultGrooveStyleKey = prefix + "defaultGrooveStyle"
+    static let defaultStepCountKey = prefix + "defaultStepCount"
+    static let defaultMasterVolumeKey = prefix + "defaultMasterVolume"
+
+    static let defaultEngineByTrackKey = prefix + "defaultEngineByTrack"
+    static let defaultTrackGainKey = prefix + "defaultTrackGain"
+    static let defaultPanSpreadKey = prefix + "defaultPanSpread"
+    static let defaultTimbreDriftKey = prefix + "defaultTimbreDrift"
+
+    static let safetyClipCeilingKey = prefix + "safetyClipCeiling"
+
+    private let defaults: UserDefaults
+
     /// Selected theme variant raw value. Defaults to `.system`.
     var themeRawValue: String {
-        didSet { UserDefaults.standard.set(themeRawValue, forKey: Self.themeKey) }
+        didSet { defaults.set(themeRawValue, forKey: Self.themeKey) }
     }
 
     /// Mixer peak-hold duration in seconds. Range 0.5...5.0; live-read by
     /// `MeterUiState`.
     var peakHoldSeconds: Double {
-        didSet { UserDefaults.standard.set(peakHoldSeconds, forKey: Self.peakHoldKey) }
+        didSet { defaults.set(peakHoldSeconds, forKey: Self.peakHoldKey) }
     }
 
     /// When true, the editor's mini step lane is hidden even for rhythm
@@ -38,25 +56,96 @@ final class Preferences {
     /// false -- the lane stays visible for those modes. Algorithmic modes
     /// always hide the lane regardless of this setting.
     var hideMiniStepLane: Bool {
-        didSet { UserDefaults.standard.set(hideMiniStepLane, forKey: Self.hideStepLaneKey) }
+        didSet { defaults.set(hideMiniStepLane, forKey: Self.hideStepLaneKey) }
     }
 
     /// When true (default), the app honours macOS's Reduce Motion setting
     /// and suppresses non-essential animation. When false, animations
     /// always run regardless of the OS setting.
     var respectReduceMotion: Bool {
-        didSet { UserDefaults.standard.set(respectReduceMotion, forKey: Self.respectReduceMotionKey) }
+        didSet { defaults.set(respectReduceMotion, forKey: Self.respectReduceMotionKey) }
     }
 
     /// When true (default), interactive controls show tooltips on
     /// hover via the `.tooltip(_:)` view modifier. When false, all
     /// `.tooltip(...)` calls are no-ops.
     var tooltipsEnabled: Bool {
-        didSet { UserDefaults.standard.set(tooltipsEnabled, forKey: Self.tooltipsEnabledKey) }
+        didSet { defaults.set(tooltipsEnabled, forKey: Self.tooltipsEnabledKey) }
     }
 
-    private init() {
-        let defaults = UserDefaults.standard
+    /// Startup behaviour: which pattern/preset to load on launch.
+    var startupMode: StartupMode {
+        didSet { defaults.set(startupMode.rawValue, forKey: Self.startupModeKey) }
+    }
+
+    /// Security-scoped bookmark for the user-picked default preset file.
+    /// Only consulted when `startupMode == .defaultPreset`.
+    var defaultPresetBookmark: Data? {
+        didSet { defaults.set(defaultPresetBookmark, forKey: Self.defaultPresetBookmarkKey) }
+    }
+
+    /// Accent colour override. `.theme` means follow the active theme;
+    /// `.palette(hex:)` pins a specific colour.
+    var accentOverride: AccentOverride {
+        didSet {
+            if let data = try? JSONEncoder().encode(accentOverride) {
+                defaults.set(data, forKey: Self.accentOverrideKey)
+            }
+        }
+    }
+
+    /// Default BPM for new patterns. Factory default: 120.
+    var defaultBPM: Double {
+        didSet { defaults.set(defaultBPM, forKey: Self.defaultBPMKey) }
+    }
+
+    /// Default groove style label for new patterns. Factory default: "Swing 65%".
+    var defaultGrooveStyle: String {
+        didSet { defaults.set(defaultGrooveStyle, forKey: Self.defaultGrooveStyleKey) }
+    }
+
+    /// Default step count for new patterns. Factory default: 16.
+    var defaultStepCount: Int {
+        didSet { defaults.set(defaultStepCount, forKey: Self.defaultStepCountKey) }
+    }
+
+    /// Default master volume (0...1). Factory default: 0.8.
+    var defaultMasterVolume: Float {
+        didSet { defaults.set(defaultMasterVolume, forKey: Self.defaultMasterVolumeKey) }
+    }
+
+    /// Default synth engine assignment keyed by track name. Empty means
+    /// use the built-in engine defaults.
+    var defaultEngineByTrack: [String: String] {
+        didSet {
+            if let data = try? JSONEncoder().encode(defaultEngineByTrack) {
+                defaults.set(data, forKey: Self.defaultEngineByTrackKey)
+            }
+        }
+    }
+
+    /// Default per-track gain (linear, 0...2). Factory default: 1.0.
+    var defaultTrackGain: Float {
+        didSet { defaults.set(defaultTrackGain, forKey: Self.defaultTrackGainKey) }
+    }
+
+    /// Default stereo pan spread (0...1). Factory default: 0.6.
+    var defaultPanSpread: Float {
+        didSet { defaults.set(defaultPanSpread, forKey: Self.defaultPanSpreadKey) }
+    }
+
+    /// Default timbre drift amount (0...1). Factory default: 0.15.
+    var defaultTimbreDrift: Float {
+        didSet { defaults.set(defaultTimbreDrift, forKey: Self.defaultTimbreDriftKey) }
+    }
+
+    /// Safety clip ceiling in dBFS (negative). Factory default: -0.3.
+    var safetyClipCeiling: Float {
+        didSet { defaults.set(safetyClipCeiling, forKey: Self.safetyClipCeilingKey) }
+    }
+
+    private init(defaults: UserDefaults) {
+        self.defaults = defaults
         themeRawValue = defaults.string(forKey: Self.themeKey)
             ?? ThemeVariant.system.rawValue
         let storedPeakHold = defaults.double(forKey: Self.peakHoldKey)
@@ -76,6 +165,68 @@ final class Preferences {
         } else {
             tooltipsEnabled = defaults.bool(forKey: Self.tooltipsEnabledKey)
         }
+
+        // New fields
+        if let raw = defaults.string(forKey: Self.startupModeKey),
+           let mode = StartupMode(rawValue: raw) {
+            startupMode = mode
+        } else {
+            startupMode = .lastPattern
+            defaults.set(StartupMode.lastPattern.rawValue, forKey: Self.startupModeKey)
+        }
+
+        defaultPresetBookmark = defaults.data(forKey: Self.defaultPresetBookmarkKey)
+
+        if let data = defaults.data(forKey: Self.accentOverrideKey),
+           let decoded = try? JSONDecoder().decode(AccentOverride.self, from: data) {
+            accentOverride = decoded
+        } else {
+            accentOverride = .theme
+        }
+
+        let bpm = defaults.double(forKey: Self.defaultBPMKey)
+        defaultBPM = bpm > 0 ? bpm : 120
+
+        defaultGrooveStyle = defaults.string(forKey: Self.defaultGrooveStyleKey)
+            ?? "Swing 65%"
+
+        let steps = defaults.integer(forKey: Self.defaultStepCountKey)
+        defaultStepCount = steps > 0 ? steps : 16
+
+        if defaults.object(forKey: Self.defaultMasterVolumeKey) == nil {
+            defaultMasterVolume = 0.8
+            defaults.set(Float(0.8), forKey: Self.defaultMasterVolumeKey)
+        } else {
+            defaultMasterVolume = defaults.float(forKey: Self.defaultMasterVolumeKey)
+        }
+
+        if let data = defaults.data(forKey: Self.defaultEngineByTrackKey),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            defaultEngineByTrack = decoded
+        } else {
+            defaultEngineByTrack = [:]
+        }
+
+        if defaults.object(forKey: Self.defaultTrackGainKey) == nil {
+            defaultTrackGain = 1.0
+        } else {
+            defaultTrackGain = defaults.float(forKey: Self.defaultTrackGainKey)
+        }
+        if defaults.object(forKey: Self.defaultPanSpreadKey) == nil {
+            defaultPanSpread = 0.6
+        } else {
+            defaultPanSpread = defaults.float(forKey: Self.defaultPanSpreadKey)
+        }
+        if defaults.object(forKey: Self.defaultTimbreDriftKey) == nil {
+            defaultTimbreDrift = 0.15
+        } else {
+            defaultTimbreDrift = defaults.float(forKey: Self.defaultTimbreDriftKey)
+        }
+        if defaults.object(forKey: Self.safetyClipCeilingKey) == nil {
+            safetyClipCeiling = -0.3
+        } else {
+            safetyClipCeiling = defaults.float(forKey: Self.safetyClipCeilingKey)
+        }
     }
 
     /// Resolved theme variant. Falls back to `.system` if the persisted
@@ -83,6 +234,16 @@ final class Preferences {
     var themeVariant: ThemeVariant {
         ThemeVariant(rawValue: themeRawValue) ?? .system
     }
+
+#if DEBUG
+    /// Test factory: wipes the named suite and constructs a fresh instance.
+    /// Production code uses `Preferences.shared`.
+    static func makeForTesting(suiteName: String) -> Preferences {
+        let suite = UserDefaults(suiteName: suiteName)!
+        suite.removePersistentDomain(forName: suiteName)
+        return Preferences(defaults: suite)
+    }
+#endif
 }
 
 /// Environment key for the shared Preferences object so views can pull it

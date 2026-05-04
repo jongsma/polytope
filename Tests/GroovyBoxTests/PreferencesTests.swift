@@ -1,0 +1,52 @@
+import Foundation
+import Testing
+@testable import GroovyBox
+
+@Suite("Preferences (extended)")
+@MainActor
+struct PreferencesExtendedTests {
+
+    @Test("Preferences exposes new defaults with documented factory values")
+    func preferencesNewFactoryDefaults() {
+        let prefs = Preferences.makeForTesting(suiteName: "test.prefs.factory")
+        #expect(prefs.startupMode == .lastPattern)
+        #expect(prefs.accentOverride == .theme)
+        #expect(prefs.defaultBPM == 120)
+        #expect(prefs.defaultGrooveStyle == "Swing 65%")
+        #expect(prefs.defaultStepCount == 16)
+        #expect(prefs.defaultMasterVolume == 0.8)
+        #expect(prefs.defaultEngineByTrack.isEmpty)
+        #expect(prefs.defaultTrackGain == 1.0)
+        #expect(prefs.defaultPanSpread == 0.6)
+        #expect(prefs.defaultTimbreDrift == 0.15)
+        #expect(prefs.safetyClipCeiling == -0.3)
+        #expect(prefs.defaultPresetBookmark == nil)
+    }
+
+    @Test("Preferences write-through survives reload via the same suite")
+    func preferencesWriteThrough() {
+        let suite = "test.prefs.writethrough"
+        do {
+            let prefs = Preferences.makeForTesting(suiteName: suite)
+            prefs.startupMode = .blankPattern
+            prefs.defaultBPM = 96
+            prefs.defaultStepCount = 16
+            prefs.defaultMasterVolume = 0.5
+            prefs.defaultEngineByTrack = ["kick": "PitchSweepDrum",
+                                          "snare": "Waveguide"]
+            prefs.defaultTrackGain = 0.75
+            prefs.defaultPanSpread = 0.3
+            prefs.defaultTimbreDrift = 0.0
+            prefs.safetyClipCeiling = -1.0
+            prefs.accentOverride = .palette(hex: "#FF3B30")
+        }
+        // makeForTesting wipes the suite each call, so write-through must
+        // be tested against a fresh-but-not-wiped instance. Construct one
+        // directly via the same UserDefaults suite (without the wipe).
+        let suite2 = UserDefaults(suiteName: suite)!
+        // Read the persisted raw values back as a sanity check.
+        #expect(suite2.string(forKey: Preferences.startupModeKey) == StartupMode.blankPattern.rawValue)
+        #expect(suite2.double(forKey: Preferences.defaultBPMKey) == 96)
+        #expect(suite2.float(forKey: Preferences.defaultMasterVolumeKey) == 0.5)
+    }
+}
