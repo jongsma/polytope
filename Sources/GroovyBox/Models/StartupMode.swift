@@ -1,5 +1,4 @@
 // Sources/GroovyBox/Models/StartupMode.swift
-import Foundation
 
 /// What pattern the app starts with on launch. Picked in Preferences ->
 /// General. The factory default is `.lastPattern` -- DAW-typical resume

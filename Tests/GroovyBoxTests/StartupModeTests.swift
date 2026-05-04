@@ -28,4 +28,11 @@ struct StartupModeTests {
             Issue.record("expected .palette")
         }
     }
+
+    @Test("StartupMode displayName matches the picker labels")
+    func startupModeDisplayNames() {
+        #expect(StartupMode.lastPattern.displayName == "Last pattern")
+        #expect(StartupMode.blankPattern.displayName == "Blank pattern")
+        #expect(StartupMode.defaultPreset.displayName == "Default preset")
+    }
 }
