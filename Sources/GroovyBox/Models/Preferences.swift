@@ -10,8 +10,9 @@ import SwiftUI
 /// peak-hold duration, Reduce Motion / tooltip toggles, startup
 /// behaviour, session defaults (BPM, groove, step count, master
 /// volume), per-track defaults (engine map, gain, pan spread, timbre
-/// drift), and the safety-clip ceiling. Future work (logged in
-/// TODO.md): export defaults + accessibility extras (Batch 2).
+/// drift), the safety-clip ceiling, export defaults (format, mode,
+/// bypass FX, folder), and accessibility extras (knob drag
+/// sensitivity, double-click reset).
 @Observable
 @MainActor
 final class Preferences {
@@ -39,6 +40,13 @@ final class Preferences {
     static let defaultTimbreDriftKey = prefix + "defaultTimbreDrift"
 
     static let safetyClipCeilingKey = prefix + "safetyClipCeiling"
+
+    static let defaultExportFormatKey = prefix + "defaultExportFormat"
+    static let defaultExportModeKey = prefix + "defaultExportMode"
+    static let defaultBypassFXKey = prefix + "defaultBypassFX"
+    static let defaultExportFolderBookmarkKey = prefix + "defaultExportFolderBookmark"
+    static let knobDragSensitivityKey = prefix + "knobDragSensitivity"
+    static let doubleClickResetEnabledKey = prefix + "doubleClickResetEnabled"
 
     private let defaults: UserDefaults
 
@@ -146,6 +154,33 @@ final class Preferences {
         didSet { defaults.set(safetyClipCeiling, forKey: Self.safetyClipCeilingKey) }
     }
 
+    var defaultExportFormat: String {
+        didSet { defaults.set(defaultExportFormat, forKey: Self.defaultExportFormatKey) }
+    }
+
+    var defaultExportMode: String {
+        didSet { defaults.set(defaultExportMode, forKey: Self.defaultExportModeKey) }
+    }
+
+    var defaultBypassFX: Bool {
+        didSet { defaults.set(defaultBypassFX, forKey: Self.defaultBypassFXKey) }
+    }
+
+    /// Security-scoped bookmark for the user-picked default export
+    /// folder. Only consulted when the user opens the export sheet --
+    /// sets the panel's starting directory.
+    var defaultExportFolderBookmark: Data? {
+        didSet { defaults.set(defaultExportFolderBookmark, forKey: Self.defaultExportFolderBookmarkKey) }
+    }
+
+    var knobDragSensitivity: KnobDragSensitivity {
+        didSet { defaults.set(knobDragSensitivity.rawValue, forKey: Self.knobDragSensitivityKey) }
+    }
+
+    var doubleClickResetEnabled: Bool {
+        didSet { defaults.set(doubleClickResetEnabled, forKey: Self.doubleClickResetEnabledKey) }
+    }
+
     private init(defaults: UserDefaults) {
         self.defaults = defaults
         themeRawValue = defaults.string(forKey: Self.themeKey)
@@ -227,6 +262,33 @@ final class Preferences {
             safetyClipCeiling = -0.3
         } else {
             safetyClipCeiling = defaults.float(forKey: Self.safetyClipCeilingKey)
+        }
+
+        defaultExportFormat = defaults.string(forKey: Self.defaultExportFormatKey)
+            ?? "WAV 16-bit"
+
+        defaultExportMode = defaults.string(forKey: Self.defaultExportModeKey)
+            ?? "Mix"
+
+        // Bool defaults to false on first read; "false" is also the factory
+        // default here, so a plain `bool(forKey:)` works without sentinel.
+        defaultBypassFX = defaults.bool(forKey: Self.defaultBypassFXKey)
+
+        defaultExportFolderBookmark = defaults.data(forKey: Self.defaultExportFolderBookmarkKey)
+
+        if let raw = defaults.string(forKey: Self.knobDragSensitivityKey),
+           let sensitivity = KnobDragSensitivity(rawValue: raw) {
+            knobDragSensitivity = sensitivity
+        } else {
+            knobDragSensitivity = .medium
+        }
+
+        // Bool defaults to false on first read; we want true.
+        if defaults.object(forKey: Self.doubleClickResetEnabledKey) == nil {
+            doubleClickResetEnabled = true
+            defaults.set(true, forKey: Self.doubleClickResetEnabledKey)
+        } else {
+            doubleClickResetEnabled = defaults.bool(forKey: Self.doubleClickResetEnabledKey)
         }
     }
 

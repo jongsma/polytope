@@ -21,6 +21,12 @@ struct PreferencesExtendedTests {
         #expect(prefs.defaultTimbreDrift == 0.15)
         #expect(prefs.safetyClipCeiling == -0.3)
         #expect(prefs.defaultPresetBookmark == nil)
+        #expect(prefs.defaultExportFormat == "WAV 16-bit")
+        #expect(prefs.defaultExportMode == "Mix")
+        #expect(prefs.defaultBypassFX == false)
+        #expect(prefs.defaultExportFolderBookmark == nil)
+        #expect(prefs.knobDragSensitivity == .medium)
+        #expect(prefs.doubleClickResetEnabled == true)
     }
 
     @Test("Preferences write-through survives reload via the same suite")
@@ -40,6 +46,11 @@ struct PreferencesExtendedTests {
             prefs.defaultTimbreDrift = 0.0
             prefs.safetyClipCeiling = -1.0
             prefs.accentOverride = .palette(hex: "#FF3B30")
+            prefs.defaultExportFormat = "WAV 24-bit"
+            prefs.defaultExportMode = "Stems"
+            prefs.defaultBypassFX = true
+            prefs.knobDragSensitivity = .slow
+            prefs.doubleClickResetEnabled = false
         }
         // makeForTesting wipes the suite each call, so write-through must
         // be tested against a fresh-but-not-wiped instance. Construct one
@@ -55,6 +66,11 @@ struct PreferencesExtendedTests {
         #expect(suite2.float(forKey: Preferences.defaultPanSpreadKey) == 0.3)
         #expect(suite2.float(forKey: Preferences.defaultTimbreDriftKey) == 0.0)
         #expect(suite2.float(forKey: Preferences.safetyClipCeilingKey) == -1.0)
+        #expect(suite2.string(forKey: Preferences.defaultExportFormatKey) == "WAV 24-bit")
+        #expect(suite2.string(forKey: Preferences.defaultExportModeKey) == "Stems")
+        #expect(suite2.bool(forKey: Preferences.defaultBypassFXKey) == true)
+        #expect(suite2.string(forKey: Preferences.knobDragSensitivityKey) == KnobDragSensitivity.slow.rawValue)
+        #expect(suite2.bool(forKey: Preferences.doubleClickResetEnabledKey) == false)
 
         // JSON-backed fields: verify the persisted Data is decodable + correct.
         let accentData = suite2.data(forKey: Preferences.accentOverrideKey)
