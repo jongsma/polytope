@@ -94,4 +94,28 @@ struct ClapEngineTests {
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01, "Clap produced silent output")
     }
+
+    @Test("renderForTesting with same seed produces same output")
+    func renderForTestingDeterministic() {
+        let params = engine.defaultParams
+        let outA = engine.renderForTesting(
+            sampleCount: 4096, sampleRate: 44100,
+            params: params, seed: 999)
+        let outB = engine.renderForTesting(
+            sampleCount: 4096, sampleRate: 44100,
+            params: params, seed: 999)
+        #expect(outA == outB)
+    }
+
+    @Test("renderForTesting with different seeds produces different output")
+    func renderForTestingDivergent() {
+        let params = engine.defaultParams
+        let outA = engine.renderForTesting(
+            sampleCount: 4096, sampleRate: 44100,
+            params: params, seed: 1)
+        let outB = engine.renderForTesting(
+            sampleCount: 4096, sampleRate: 44100,
+            params: params, seed: 2)
+        #expect(outA != outB)
+    }
 }
