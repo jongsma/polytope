@@ -62,7 +62,8 @@ struct KnobView: View {
                         if dragStartValue == nil {
                             dragStartValue = normalizedValue
                         }
-                        let delta = -drag.translation.height / 200
+                        let divisor = 200 * Preferences.shared.knobDragSensitivity.multiplier
+                        let delta = -drag.translation.height / divisor
                         let newNorm = min(1, max(0, (dragStartValue ?? normalizedValue) + delta))
                         value = denormalize(newNorm)
                     }
@@ -71,6 +72,7 @@ struct KnobView: View {
                     }
             )
             .onTapGesture(count: 2) {
+                guard Preferences.shared.doubleClickResetEnabled else { return }
                 value = (range.lowerBound + range.upperBound) / 2
             }
 
