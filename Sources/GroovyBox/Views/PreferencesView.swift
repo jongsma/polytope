@@ -26,9 +26,13 @@ struct PreferencesView: View {
                 .tabItem { Label("Audio", systemImage: "waveform") }
                 .tag(3)
 
+            ExportPreferences(preferences: preferences)
+                .tabItem { Label("Export", systemImage: "square.and.arrow.up") }
+                .tag(4)
+
             AccessibilityPreferences(preferences: preferences)
                 .tabItem { Label("Accessibility", systemImage: "accessibility") }
-                .tag(4)
+                .tag(5)
         }
         .frame(width: 560, height: 420)
     }
@@ -408,6 +412,99 @@ private struct AudioPreferences: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct ExportPreferences: View {
+    @Bindable var preferences: Preferences
+
+    private static let log = Logger(
+        subsystem: "com.tonefreak.groovybox", category: "PreferencesView")
+
+    private let formats = ["WAV 16-bit", "WAV 24-bit", "AIFF 16-bit", "AIFF 24-bit", "MIDI"]
+    private let modes = ["Mix", "Stems"]
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Format", selection: $preferences.defaultExportFormat) {
+                    ForEach(formats, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu)
+            } header: {
+                Text("Format")
+            }
+
+            Section {
+                Picker("Mode", selection: $preferences.defaultExportMode) {
+                    ForEach(modes, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.menu)
+            } header: {
+                Text("Mode")
+            }
+
+            Section {
+                Toggle("Bypass FX during export",
+                       isOn: $preferences.defaultBypassFX)
+            } header: {
+                Text("Bypass FX during export")
+            }
+
+            Section {
+                HStack {
+                    Text(folderLabel)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Choose...") { pickDefaultFolder() }
+                }
+            } header: {
+                Text("Default folder")
+            } footer: {
+                Text("Saved exports start in this folder. You can still navigate elsewhere from the save dialog.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var folderLabel: String {
+        guard let bookmark = preferences.defaultExportFolderBookmark else {
+            return "No folder selected"
+        }
+        var stale = false
+        // stale flag intentionally unread here -- this is a display-only
+        // path. Bookmark refresh isn't load-bearing for export folders
+        // (the user can pick a different folder per-export).
+        if let url = try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale) {
+            return url.lastPathComponent
+        }
+        return "Bookmark unresolved"
+    }
+
+    private func pickDefaultFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.title = "Choose Default Export Folder"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let bookmark = try url.bookmarkData(
+                options: [.withSecurityScope],
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil)
+            preferences.defaultExportFolderBookmark = bookmark
+        } catch {
+            Self.log.error("Failed to create bookmark for export folder: \(String(describing: error), privacy: .public)")
+        }
     }
 }
 
