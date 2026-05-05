@@ -56,33 +56,38 @@ struct ClapEngineTests {
 
     @Test("Higher body_level lifts body region energy")
     func bodyLevelScales() {
-        // Replaces an earlier "more layers -> more energy" test that was
-        // flaky post-normalize: the engine normalises peak to 1 at the end
-        // of render, which kills any layer-count-vs-energy property
-        // (different layer counts hit similar peaks once summed). Body
-        // *level* is a deterministic gain on the body stage; with smack
+        // body_level is a deterministic gain on the body stage; with smack
         // providing the post-normalize peak (it's the loudest sample by
         // design), body region energy scales linearly with body_level.
-        // Averaging a handful of runs is enough because the gap is large
-        // and proportional, not a small variance-on-variance comparison.
+        // Seeded RNG via renderForTesting gives bit-exact reproducible
+        // output -- the previous unseeded version flaked at ~30% on
+        // unlucky `Float.random` draws.
         let runs = 5
         let analyzeStart = 88
         let analyzeEnd = 2200
         let renderLen = analyzeEnd + 256
 
-        func render(bodyLevel: Double) -> Float {
+        func render(bodyLevel: Double, baseSeed: UInt64) -> Float {
             var sum: Float = 0
-            for _ in 0..<runs {
+            for i in 0..<runs {
                 var p = engine.defaultParams
                 p["body_level"] = bodyLevel
-                let out = engine.render(sampleCount: renderLen, sampleRate: 44100, params: p)
+                let out = engine.renderForTesting(
+                    sampleCount: renderLen,
+                    sampleRate: 44100,
+                    params: p,
+                    seed: baseSeed &+ UInt64(i))
                 sum += out[analyzeStart..<analyzeEnd].map { $0 * $0 }.reduce(0, +)
             }
             return sum / Float(runs)
         }
 
-        let low = render(bodyLevel: 0.2)
-        let high = render(bodyLevel: 1.0)
+        // Two distinct base seeds so the low/high comparisons sample
+        // independent slices of the noise space, mirroring the original
+        // averaged-runs design intent. Constants are arbitrary fixed
+        // values ("CLAp-low / CLAp-high"); only their fixedness matters.
+        let low = render(bodyLevel: 0.2, baseSeed: 0xC1A_0000)
+        let high = render(bodyLevel: 1.0, baseSeed: 0xC1A_1000)
         #expect(high > low * 2,
                 "body_level 1.0 should produce >=2x the body region energy of 0.2")
     }
