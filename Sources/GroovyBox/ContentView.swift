@@ -131,7 +131,10 @@ struct ContentView: View {
                 patternView: engine.patternView,
                 sampleCache: engine.sampleCache,
                 engine: engine,
-                isPresented: $showExport
+                isPresented: $showExport,
+                defaultFormat: Preferences.shared.defaultExportFormat,
+                defaultMode: Preferences.shared.defaultExportMode,
+                defaultBypassFX: Preferences.shared.defaultBypassFX
             )
         }
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
