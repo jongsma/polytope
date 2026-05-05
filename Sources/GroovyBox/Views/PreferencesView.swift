@@ -556,6 +556,28 @@ private struct AccessibilityPreferences: View {
             } header: {
                 Text("Tooltips")
             }
+
+            Section {
+                Picker("Knob drag", selection: $preferences.knobDragSensitivity) {
+                    ForEach(KnobDragSensitivity.allCases) { sensitivity in
+                        Text(sensitivity.displayName).tag(sensitivity)
+                    }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Knob drag")
+            } footer: {
+                Text("Slower = more precise; faster = less wrist movement.")
+            }
+
+            Section {
+                Toggle("Reset on double-click",
+                       isOn: $preferences.doubleClickResetEnabled)
+            } header: {
+                Text("Double-click reset")
+            } footer: {
+                Text("When on, double-click any knob to reset it to the centre of its range.")
+            }
         }
         .formStyle(.grouped)
     }
