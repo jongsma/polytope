@@ -16,7 +16,6 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [x] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
   - [x] Use `@ScaledMetric` for padding and spacing values
 - [ ] Focus management -- proper keyboard navigation through grid and editor
-- [ ] Real logo design -- the `GROOVY.SWIFT` text logo was deleted in the toolbar migration. Commission a proper wordmark / icon from a designer. Decision points for then: where it goes (toolbar leading, app icon, splash) and whether the colour follows `theme.accent` or has its own palette identity.
 
 ## v0.8 -- Polish + Features
 
@@ -55,6 +54,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] App Store distribution (replaces TestFlight beta)
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
 - [ ] Companion website -- marketing / landing page with App Store links (macOS first, iPad when v1.0 lands), screenshots, feature highlights, link to the repo and the user manual.
+- [ ] Real logo design (external -- waiting on designer) -- the `GROOVY.SWIFT` text logo was deleted in the toolbar migration. Commission a proper wordmark / icon. Decision points for then: where it goes (toolbar leading, app icon, splash) and whether the colour follows `theme.accent` or has its own palette identity. Can land earlier if the asset arrives sooner; not on the dev critical path.
 
 ## v1.x -- midi out
 - [ ] Full MIDI implementation. including a MIDI device for MIDI out, MIDI in for control surfaces support such as the Ableton Push. 
