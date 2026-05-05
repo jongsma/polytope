@@ -16,10 +16,6 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [x] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
   - [x] Use `@ScaledMetric` for padding and spacing values
 - [ ] Focus management -- proper keyboard navigation through grid and editor
-- [ ] Expand the Preferences window -- Batch 2 (export defaults + accessibility extras):
-  - Export: default format (WAV 16 / WAV 24 / AIFF / MIDI), default mode (Mix / Stems), default BYPASS FX state, default folder.
-  - Accessibility: knob drag sensitivity, double-click-to-reset on/off. (UI font scale slider stays deferred per the Dynamic Type design -- v0.8 if OS Dynamic Type proves insufficient.)
-  - Wire `ExportView` initial state from these defaults. (`SequencerEngine` / `PatternView` seeding shipped in Batch 1.)
 - [ ] Real logo design -- the `GROOVY.SWIFT` text logo was deleted in the toolbar migration. Commission a proper wordmark / icon from a designer. Decision points for then: where it goes (toolbar leading, app icon, splash) and whether the colour follows `theme.accent` or has its own palette identity.
 
 ## v0.8 -- Polish + Features
