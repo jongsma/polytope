@@ -448,7 +448,7 @@ private struct ExportPreferences: View {
                 Toggle("Bypass FX during export",
                        isOn: $preferences.defaultBypassFX)
             } header: {
-                Text("Bypass FX during export")
+                Text("FX")
             }
 
             Section {
