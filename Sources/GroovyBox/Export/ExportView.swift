@@ -8,11 +8,27 @@ struct ExportView: View {
     @Binding var isPresented: Bool
 
     @State private var selectedTracks: Set<Int> = Set(0..<Const.tracks.count)
-    @State private var format: String = "WAV 16-bit"
+    @State private var format: String
     @State private var steps: Int = 16
     @State private var repetitions: Int = 1
-    @State private var exportMode: String = "Mix"
-    @State private var bypassFX: Bool = false
+    @State private var exportMode: String
+    @State private var bypassFX: Bool
+
+    init(patternView: PatternView,
+         sampleCache: SampleCache?,
+         engine: SequencerEngine,
+         isPresented: Binding<Bool>,
+         defaultFormat: String = "WAV 16-bit",
+         defaultMode: String = "Mix",
+         defaultBypassFX: Bool = false) {
+        self.patternView = patternView
+        self.sampleCache = sampleCache
+        self.engine = engine
+        self._isPresented = isPresented
+        self._format = State(initialValue: defaultFormat)
+        self._exportMode = State(initialValue: defaultMode)
+        self._bypassFX = State(initialValue: defaultBypassFX)
+    }
 
     @Environment(\.theme) private var theme
 
@@ -179,6 +195,7 @@ struct ExportView: View {
             panel.canChooseFiles = false
             panel.canCreateDirectories = true
             panel.title = "Choose Export Folder"
+            panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let folder = panel.url else { return }
 
             let stems = AudioExporter.renderStems(
@@ -197,6 +214,7 @@ struct ExportView: View {
             panel.allowedContentTypes = [UTType(filenameExtension: audioFormat.fileExtension)!]
             panel.nameFieldStringValue = "export.\(audioFormat.fileExtension)"
             panel.title = "Export Audio"
+            panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let url = panel.url else { return }
 
             let buffer: StereoBuffer
@@ -228,6 +246,7 @@ struct ExportView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "mid")!]
         panel.nameFieldStringValue = "export.mid"
         panel.title = "Export MIDI"
+        panel.directoryURL = defaultExportFolderURL()
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let data: Data
@@ -249,5 +268,22 @@ struct ExportView: View {
 
         try? data.write(to: url)
         isPresented = false
+    }
+
+    /// Resolves the user-picked export folder bookmark. Returns nil when
+    /// no folder is set or the bookmark cannot be resolved -- callers
+    /// pass nil to `panel.directoryURL`, which falls back to AppKit's
+    /// default location.
+    private func defaultExportFolderURL() -> URL? {
+        guard let bookmark = Preferences.shared.defaultExportFolderBookmark
+        else { return nil }
+        var stale = false
+        // stale flag intentionally unread -- export-folder bookmarks are
+        // an initial-directory convenience, not load-bearing.
+        return try? URL(
+            resolvingBookmarkData: bookmark,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale)
     }
 }
