@@ -6,7 +6,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 
 - [x] UI guidelines document (`docs/UI_GUIDELINES.md`) -- complete. Captures all design principles, colour tokens, theme system, section/panel layouts, control patterns, accessibility rules, per-track vs master state, native toolbar conventions, tooltip rule, typography (11-tier mapping onto Apple text styles), and spacing (`@ScaledMetric` for text-tied padding; fixed-pitch surfaces enumerated).
 - [ ] Native UI refresh -- adopt Apple design language, OS-native dark/light mode, Liquid Glass on macOS 26+. Editor-panel migration to `@Environment(\.theme)` is complete (see Done). Remaining sub-items:
-  - [ ] Replace custom KnobView with SwiftUI Slider where appropriate (standard controls feel native)
+  - [x] Replace custom KnobView with native control where appropriate -- 18 integer pattern knobs in `AlgorithmControls/*` migrated to `Stepper` (RULE uses `TextField` + `Stepper`). Synth / FX / Dynamics / SoundEditor knobs stay as `KnobView` (hardware-pedal identity). See `docs/plans/2026-05-06-knob-to-stepper-design.md`.
   - [ ] Use `.controlGroup` and `.bordered` button styles instead of fully custom shapes
   - [ ] Adopt `.inspector` or `.sheet` for editor panel instead of custom overlay
     - [x] Mixer-as-inspector experiment -- tried, looked wrong (the rounded inspector capsule chops off the channel strips and competes with the grid panel). Keep the standalone Mixer window. Don't revisit.
