@@ -5,7 +5,7 @@ struct FibonacciControls: View {
     let patternView: PatternView
     let color: Color
 
-    @State private var rotate: Double = 0
+    @State private var rotate: Int = 0
 
     @Environment(\.theme) private var theme
 
@@ -15,11 +15,13 @@ struct FibonacciControls: View {
                 .font(.mono(.subheadline))
                 .foregroundStyle(Color.secondary.opacity(0.6))
 
-            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            IntegerStepperRow(label: "ROTATE",
+                              value: $rotate,
+                              range: 0...(patternView.stepCount - 1))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
-        .onAppear { rotate = Double(patternView.patternOffset(for: track)) }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: rotate) }
+        .onAppear { rotate = patternView.patternOffset(for: track) }
     }
 }

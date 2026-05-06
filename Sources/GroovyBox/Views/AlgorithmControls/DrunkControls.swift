@@ -6,32 +6,36 @@ struct DrunkControls: View {
     let color: Color
 
     @State private var density: Double = 0.4
-    @State private var rotate: Double = 0
+    @State private var rotate: Int = 0
 
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 12) {
-            KnobView(label: "DENSITY", value: $density, range: 0...1, color: color)
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                KnobView(label: "DENSITY", value: $density, range: 0...1, color: color)
 
-            Button {
-                applyGenerator()
-            } label: {
-                Text("REROLL")
-                    .font(.mono(.subheadline, weight: .bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(color))
+                Button {
+                    applyGenerator()
+                } label: {
+                    Text("REROLL")
+                        .font(.mono(.subheadline, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(color))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
-            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            IntegerStepperRow(label: "ROTATE",
+                              value: $rotate,
+                              range: 0...(patternView.stepCount - 1))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .onChange(of: density) { applyGenerator() }
-        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: rotate) }
         .onAppear { loadFromMode() }
     }
 
@@ -44,6 +48,6 @@ struct DrunkControls: View {
         if case .drunk(let gen) = patternView.rhythmMode(for: track) {
             density = Double(gen.density)
         }
-        rotate = Double(patternView.patternOffset(for: track))
+        rotate = patternView.patternOffset(for: track)
     }
 }
