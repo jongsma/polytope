@@ -39,6 +39,8 @@ struct PhaseControls: View {
     }
 
     private func applyGenerator() {
+        // Read source from existing PhaseGenerator to avoid corruption
+        // (patternView.steps returns the combined OR, not the original source)
         let source: [Bool]
         if case .phase(let existing) = patternView.rhythmMode(for: track) {
             source = existing.source
