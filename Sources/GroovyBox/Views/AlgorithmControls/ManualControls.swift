@@ -7,17 +7,15 @@ struct ManualControls: View {
 
     @State private var rotate: Int = 0
 
-    @Environment(\.theme) private var theme
-
     var body: some View {
-        HStack(spacing: 12) {
-            IntegerStepperRow(label: "ROTATE",
-                              value: $rotate,
-                              range: 0...max(patternView.stepCount - 1, 1))
-
+        VStack(spacing: 8) {
             Text("Tap steps to toggle")
                 .font(.mono(.subheadline))
                 .foregroundStyle(Color.secondary.opacity(0.6))
+
+            IntegerStepperRow(label: "ROTATE",
+                              value: $rotate,
+                              range: 0...max(patternView.stepCount - 1, 1))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)

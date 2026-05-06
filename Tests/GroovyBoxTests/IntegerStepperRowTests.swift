@@ -4,6 +4,10 @@ import Testing
 
 @Suite("IntegerStepperRow")
 struct IntegerStepperRowTests {
+    // The clamp expression below mirrors `RuleStepperRow.onChange`'s
+    // body in `Sources/GroovyBox/Views/IntegerStepperRow.swift`. If
+    // either changes, update both.
+
     @Test("RuleStepperRow clamp logic clamps below the lower bound")
     func clampBelow() {
         let range = 0...255
