@@ -5,25 +5,31 @@ struct EuclideanControls: View {
     let patternView: PatternView
     let color: Color
 
-    @State private var k: Double = 3
-    @State private var n: Double = 8
-    @State private var rotate: Double = 0
+    @State private var k: Int = 3
+    @State private var n: Int = 8
+    @State private var rotate: Int = 0
 
     @Environment(\.theme) private var theme
 
     var body: some View {
         VStack(spacing: 16) {
-            HStack(spacing: 12) {
-                KnobView(label: "BEATS (K)", value: $k, range: 0...Double(patternView.stepCount), color: color)
-                KnobView(label: "STEPS (N)", value: $n, range: 1...Double(Const.maxSteps), color: color)
-                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            VStack(spacing: 8) {
+                IntegerStepperRow(label: "BEATS (K)",
+                                  value: $k,
+                                  range: 0...patternView.stepCount)
+                IntegerStepperRow(label: "STEPS (N)",
+                                  value: $n,
+                                  range: 1...Const.maxSteps)
+                IntegerStepperRow(label: "ROTATE",
+                                  value: $rotate,
+                                  range: 0...(patternView.stepCount - 1))
             }
 
             HStack(spacing: 6) {
                 ForEach(EuclideanGenerator.presets, id: \.0) { name, preset in
                     Button {
-                        k = Double(preset.k)
-                        n = Double(preset.n)
+                        k = preset.k
+                        n = preset.n
                         applyGenerator()
                     } label: {
                         Text(name)
@@ -41,20 +47,20 @@ struct EuclideanControls: View {
         .padding(.vertical, 16)
         .onChange(of: k) { applyGenerator() }
         .onChange(of: n) { applyGenerator() }
-        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: rotate) }
         .onAppear { loadFromMode() }
     }
 
     private func applyGenerator() {
-        let gen = EuclideanGenerator(k: Int(k), n: Int(n))
+        let gen = EuclideanGenerator(k: k, n: n)
         patternView.setRhythmMode(track: track, mode: .euclidean(gen))
     }
 
     private func loadFromMode() {
         if case .euclidean(let gen) = patternView.rhythmMode(for: track) {
-            k = Double(gen.k)
-            n = Double(gen.n)
+            k = gen.k
+            n = gen.n
         }
-        rotate = Double(patternView.patternOffset(for: track))
+        rotate = patternView.patternOffset(for: track)
     }
 }
