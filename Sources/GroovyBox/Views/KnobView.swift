@@ -28,54 +28,79 @@ struct KnobView: View {
     var help: String? = nil
 
     @State private var dragStartValue: Double?
+    @FocusState private var isFocused: Bool
+
+    /// The interactive knob disc: arc rings, drag gesture, focus, and key handlers.
+    /// Extracted into its own property so the type-checker can process the
+    /// modifier chain in a reasonable amount of time.
+    @ViewBuilder private var knobDisc: some View {
+        ZStack {
+            Circle()
+                .trim(from: 0.15, to: 0.85)
+                .stroke(Color.secondary.opacity(0.2), lineWidth: 3)
+                .rotationEffect(.degrees(90))
+
+            Circle()
+                .trim(from: 0.15, to: 0.15 + normalizedValue * 0.7)
+                .stroke(color, lineWidth: 3)
+                .rotationEffect(.degrees(90))
+
+            Circle()
+                .fill(
+                    RadialGradient(
+                        // Outer stop is 0.15 (not 0.08 from the global migration map) to compensate
+                        // for gradient blending; keeps the knob cap visibly dimensional.
+                        colors: [Color.secondary.opacity(0.2), Color.primary.opacity(0.15)],
+                        center: .init(x: 0.35, y: 0.35),
+                        startRadius: 0,
+                        endRadius: 28
+                    )
+                )
+                .padding(6)
+        }
+        .frame(width: 56, height: 56)
+        .focusable(true)
+        .focused($isFocused)
+        .gesture(
+            DragGesture(minimumDistance: 2)
+                .onChanged { drag in
+                    if dragStartValue == nil {
+                        dragStartValue = normalizedValue
+                    }
+                    let divisor = 200 * Preferences.shared.knobDragSensitivity.multiplier
+                    let delta = -drag.translation.height / divisor
+                    let newNorm = min(1, max(0, (dragStartValue ?? normalizedValue) + delta))
+                    value = denormalize(newNorm)
+                }
+                .onEnded { _ in
+                    dragStartValue = nil
+                }
+        )
+        .onTapGesture(count: 2) {
+            guard Preferences.shared.doubleClickResetEnabled else { return }
+            value = (range.lowerBound + range.upperBound) / 2
+        }
+        .onKeyPress(.upArrow, phases: [.down, .repeat], action: { press in
+            nudge(amount: stepFor(modifiers: press.modifiers))
+            return .handled
+        })
+        .onKeyPress(.downArrow, phases: [.down, .repeat], action: { press in
+            nudge(amount: -stepFor(modifiers: press.modifiers))
+            return .handled
+        })
+        .onKeyPress(.rightArrow, phases: [.down, .repeat], action: { press in
+            nudge(amount: stepFor(modifiers: press.modifiers))
+            return .handled
+        })
+        .onKeyPress(.leftArrow, phases: [.down, .repeat], action: { press in
+            nudge(amount: -stepFor(modifiers: press.modifiers))
+            return .handled
+        })
+    }
 
     var body: some View {
         VStack(spacing: 6) {
-            ZStack {
-                Circle()
-                    .trim(from: 0.15, to: 0.85)
-                    .stroke(Color.secondary.opacity(0.2), lineWidth: 3)
-                    .rotationEffect(.degrees(90))
-
-                Circle()
-                    .trim(from: 0.15, to: 0.15 + normalizedValue * 0.7)
-                    .stroke(color, lineWidth: 3)
-                    .rotationEffect(.degrees(90))
-
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            // Outer stop is 0.15 (not 0.08 from the global migration map) to compensate
-                            // for gradient blending; keeps the knob cap visibly dimensional.
-                            colors: [Color.secondary.opacity(0.2), Color.primary.opacity(0.15)],
-                            center: .init(x: 0.35, y: 0.35),
-                            startRadius: 0,
-                            endRadius: 28
-                        )
-                    )
-                    .padding(6)
-            }
-            .frame(width: 56, height: 56)
-            .gesture(
-                DragGesture(minimumDistance: 2)
-                    .onChanged { drag in
-                        if dragStartValue == nil {
-                            dragStartValue = normalizedValue
-                        }
-                        let divisor = 200 * Preferences.shared.knobDragSensitivity.multiplier
-                        let delta = -drag.translation.height / divisor
-                        let newNorm = min(1, max(0, (dragStartValue ?? normalizedValue) + delta))
-                        value = denormalize(newNorm)
-                    }
-                    .onEnded { _ in
-                        dragStartValue = nil
-                    }
-            )
-            .onTapGesture(count: 2) {
-                guard Preferences.shared.doubleClickResetEnabled else { return }
-                value = (range.lowerBound + range.upperBound) / 2
-            }
-
+            knobDisc
             VStack(spacing: 1) {
                 // Always-on value readout above the param label. The
                 // caller-supplied `displayLabel` (e.g. STUTTER's "1/4"
@@ -146,5 +171,21 @@ struct KnobView: View {
         let span = range.upperBound - range.lowerBound
         let shaped = curve != 1.0 ? pow(norm, curve) : norm
         return range.lowerBound + shaped * span
+    }
+
+    /// Maps a key event's modifier flags to the normalized-space step
+    /// amount. `0.001` (Shift, fine) wins over `0.10` (Option, coarse)
+    /// when both are held -- "fine" wins on fumble.
+    private func stepFor(modifiers: EventModifiers) -> Double {
+        if modifiers.contains(.shift) { return 0.001 }
+        if modifiers.contains(.option) { return 0.10 }
+        return 0.01
+    }
+
+    /// Nudge `normalizedValue` by `amount` (signed), clamp to `0...1`,
+    /// write through `denormalize` so the curve is preserved.
+    private func nudge(amount: Double) {
+        let newNorm = min(1, max(0, normalizedValue + amount))
+        value = denormalize(newNorm)
     }
 }
