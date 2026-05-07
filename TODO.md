@@ -15,7 +15,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [x] Dynamic Type support -- create semantic font size tiers that scale
   - [x] Grid layout is fixed-pitch by design, but labels, controls, editor text should scale
   - [x] Use `@ScaledMetric` for padding and spacing values
-- [ ] Focus management -- proper keyboard navigation through grid and editor
+- [x] Focus management -- KnobView accepts focus + arrow-key control (1% nudge, Shift fine 0.1%, Option coarse 10%). Tab order across the ~145 knob call sites falls out from `.focusable(true)`. Grid arrow-key navigation + transport / mixer / preferences keyboard shortcuts already shipped earlier in v0.7. Editor-region tab handoff and Cmd+1/2/3 editor-tab shortcuts deferred to a post-1.0 expansion if useful. See `docs/plans/2026-05-07-knob-keyboard-focus-design.md`.
 
 ## v0.8 -- Polish + Features
 
