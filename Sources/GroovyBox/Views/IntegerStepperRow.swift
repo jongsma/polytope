@@ -23,7 +23,6 @@ struct IntegerStepperRow: View {
                     .monospacedDigit()
                     .frame(minWidth: 30, alignment: .trailing)
             }
-            .labelsHidden()
         }
     }
 }
