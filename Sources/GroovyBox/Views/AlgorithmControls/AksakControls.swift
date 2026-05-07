@@ -8,8 +8,6 @@ struct AksakControls: View {
     @State private var groups: [Int] = [3, 2, 2]
     @State private var rotate: Int = 0
 
-    @Environment(\.theme) private var theme
-
     var body: some View {
         VStack(spacing: 12) {
             Text(formula)
@@ -33,53 +31,29 @@ struct AksakControls: View {
             }
 
             HStack(spacing: 6) {
-                Button {
+                Button("+2") {
                     groups.append(2)
                     applyGenerator()
-                } label: {
-                    Text("+2")
-                        .font(.mono(.subheadline, weight: .bold))
-                        .foregroundStyle(Color.secondary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.primary.opacity(0.08))
-                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
 
-                Button {
+                Button("+3") {
                     groups.append(3)
                     applyGenerator()
-                } label: {
-                    Text("+3")
-                        .font(.mono(.subheadline, weight: .bold))
-                        .foregroundStyle(Color.secondary)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8)
-                                .fill(Color.primary.opacity(0.08))
-                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
 
             HStack(spacing: 6) {
                 ForEach(AksakGenerator.presets, id: \.0) { name, preset in
-                    Button {
+                    Button(name) {
                         groups = preset.groups
                         applyGenerator()
-                    } label: {
-                        Text(name)
-                            .font(.mono(.footnote, weight: .semibold))
-                            .foregroundStyle(Color.secondary.opacity(0.6))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(theme.crust))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
 

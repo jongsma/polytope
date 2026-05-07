@@ -8,8 +8,6 @@ struct CellularControls: View {
     @State private var rule: Int = 90
     @State private var rotate: Int = 0
 
-    @Environment(\.theme) private var theme
-
     var body: some View {
         VStack(spacing: 12) {
             VStack(spacing: 8) {
@@ -21,18 +19,12 @@ struct CellularControls: View {
 
             HStack(spacing: 6) {
                 ForEach(CellularGenerator.presets, id: \.1) { name, ruleNum in
-                    Button {
+                    Button(name) {
                         rule = ruleNum
                         applyGenerator()
-                    } label: {
-                        Text(name)
-                            .font(.mono(.footnote, weight: .semibold))
-                            .foregroundStyle(Color.secondary.opacity(0.6))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(theme.crust))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
         }

@@ -9,8 +9,6 @@ struct EuclideanControls: View {
     @State private var n: Int = 8
     @State private var rotate: Int = 0
 
-    @Environment(\.theme) private var theme
-
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 8) {
@@ -27,19 +25,13 @@ struct EuclideanControls: View {
 
             HStack(spacing: 6) {
                 ForEach(EuclideanGenerator.presets, id: \.0) { name, preset in
-                    Button {
+                    Button(name) {
                         k = preset.k
                         n = preset.n
                         applyGenerator()
-                    } label: {
-                        Text(name)
-                            .font(.mono(.footnote, weight: .semibold))
-                            .foregroundStyle(Color.secondary.opacity(0.6))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(theme.crust))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
         }
