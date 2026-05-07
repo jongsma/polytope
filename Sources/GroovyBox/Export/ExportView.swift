@@ -151,8 +151,7 @@ struct ExportView: View {
                 Button("Cancel") {
                     isPresented = false
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.secondary.opacity(0.6))
+                .buttonStyle(.bordered)
 
                 Button("Export") {
                     performExport()
