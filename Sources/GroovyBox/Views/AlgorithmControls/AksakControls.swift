@@ -6,7 +6,7 @@ struct AksakControls: View {
     let color: Color
 
     @State private var groups: [Int] = [3, 2, 2]
-    @State private var rotate: Int = 0
+    @State private var rotate: Double = 0
 
     var body: some View {
         VStack(spacing: 12) {
@@ -57,13 +57,11 @@ struct AksakControls: View {
                 }
             }
 
-            IntegerStepperRow(label: "ROTATE",
-                              value: $rotate,
-                              range: 0...(patternView.stepCount - 1))
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: rotate) }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
         .onAppear { loadFromMode() }
     }
 
@@ -81,6 +79,6 @@ struct AksakControls: View {
         if case .aksak(let gen) = patternView.rhythmMode(for: track) {
             groups = gen.groups
         }
-        rotate = patternView.patternOffset(for: track)
+        rotate = Double(patternView.patternOffset(for: track))
     }
 }

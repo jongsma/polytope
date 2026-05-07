@@ -6,12 +6,10 @@ struct DrunkControls: View {
     let color: Color
 
     @State private var density: Double = 0.4
-    @State private var rotate: Int = 0
-
-    @Environment(\.theme) private var theme
+    @State private var rotate: Double = 0
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             KnobView(label: "DENSITY", value: $density, range: 0...1, color: color)
 
             Button {
@@ -26,14 +24,12 @@ struct DrunkControls: View {
             }
             .buttonStyle(.plain)
 
-            IntegerStepperRow(label: "ROTATE",
-                              value: $rotate,
-                              range: 0...(patternView.stepCount - 1))
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .onChange(of: density) { applyGenerator() }
-        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: rotate) }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
         .onAppear { loadFromMode() }
     }
 
@@ -46,6 +42,6 @@ struct DrunkControls: View {
         if case .drunk(let gen) = patternView.rhythmMode(for: track) {
             density = Double(gen.density)
         }
-        rotate = patternView.patternOffset(for: track)
+        rotate = Double(patternView.patternOffset(for: track))
     }
 }

@@ -5,21 +5,19 @@ struct FibonacciControls: View {
     let patternView: PatternView
     let color: Color
 
-    @State private var rotate: Int = 0
+    @State private var rotate: Double = 0
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             Text("Beats at Fibonacci positions: 0, 1, 2, 3, 5, 8, 13")
                 .font(.mono(.subheadline))
                 .foregroundStyle(Color.secondary.opacity(0.6))
 
-            IntegerStepperRow(label: "ROTATE",
-                              value: $rotate,
-                              range: 0...(patternView.stepCount - 1))
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: rotate) }
-        .onAppear { rotate = patternView.patternOffset(for: track) }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
+        .onAppear { rotate = Double(patternView.patternOffset(for: track)) }
     }
 }

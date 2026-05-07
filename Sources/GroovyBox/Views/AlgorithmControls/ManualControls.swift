@@ -5,13 +5,11 @@ struct ManualControls: View {
     let patternView: PatternView
     let color: Color
 
-    @State private var rotate: Int = 0
+    @State private var rotate: Double = 0
 
     var body: some View {
-        HStack(spacing: 16) {
-            IntegerStepperRow(label: "ROTATE",
-                              value: $rotate,
-                              range: 0...max(patternView.stepCount - 1, 1))
+        HStack(spacing: 12) {
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(max(patternView.stepCount - 1, 1)), color: color)
 
             Text("Tap steps to toggle")
                 .font(.mono(.subheadline))
@@ -19,8 +17,8 @@ struct ManualControls: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onChange(of: rotate) { applyRotation(rotate) }
-        .onAppear { rotate = patternView.patternOffset(for: track) }
+        .onChange(of: rotate) { applyRotation(Int(rotate)) }
+        .onAppear { rotate = Double(patternView.patternOffset(for: track)) }
     }
 
     private func applyRotation(_ offset: Int) {

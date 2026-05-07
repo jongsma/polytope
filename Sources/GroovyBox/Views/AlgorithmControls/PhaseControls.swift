@@ -5,21 +5,18 @@ struct PhaseControls: View {
     let patternView: PatternView
     let color: Color
 
-    @State private var offset: Int = 0
+    @State private var offset: Double = 0
     @State private var panSpread: Double = 0.6
     @State private var timbreDrift: Double = 0.15
-    @State private var rotate: Int = 0
+    @State private var rotate: Double = 0
 
     var body: some View {
-        HStack(spacing: 16) {
-            IntegerStepperRow(label: "OFFSET",
-                              value: $offset,
-                              range: 0...(patternView.stepCount - 1))
+        HStack(spacing: 12) {
+            KnobView(label: "OFFSET", value: $offset,
+                     range: 0...Double(patternView.stepCount - 1), color: color)
             KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
             KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
-            IntegerStepperRow(label: "ROTATE",
-                              value: $rotate,
-                              range: 0...(patternView.stepCount - 1))
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
@@ -30,7 +27,7 @@ struct PhaseControls: View {
         .onChange(of: timbreDrift) {
             patternView.setTimbreDrift(track: track, drift: Float(timbreDrift))
         }
-        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: rotate) }
+        .onChange(of: rotate) { patternView.setPatternOffset(track: track, offset: Int(rotate)) }
         .onAppear { loadFromMode() }
     }
 
@@ -43,16 +40,16 @@ struct PhaseControls: View {
         } else {
             source = patternView.steps(for: track)
         }
-        let gen = PhaseGenerator(source: source, offset: offset)
+        let gen = PhaseGenerator(source: source, offset: Int(offset))
         patternView.setRhythmMode(track: track, mode: .phase(gen))
     }
 
     private func loadFromMode() {
         if case .phase(let gen) = patternView.rhythmMode(for: track) {
-            offset = gen.offset
+            offset = Double(gen.offset)
         }
         panSpread = Double(patternView.panSpread(for: track))
         timbreDrift = Double(patternView.timbreDrift(for: track))
-        rotate = patternView.patternOffset(for: track)
+        rotate = Double(patternView.patternOffset(for: track))
     }
 }
