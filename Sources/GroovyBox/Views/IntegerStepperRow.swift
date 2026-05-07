@@ -12,18 +12,17 @@ struct IntegerStepperRow: View {
     let range: ClosedRange<Int>
 
     var body: some View {
-        HStack {
-            Text(label)
-                .font(.mono(.callout, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Stepper(value: $value, in: range, step: 1) {
+        Stepper(value: $value, in: range, step: 1) {
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.mono(.callout, weight: .semibold))
+                    .foregroundStyle(.secondary)
                 Text("\(value)")
                     .font(.mono(.callout, weight: .semibold))
                     .monospacedDigit()
-                    .frame(minWidth: 30, alignment: .trailing)
             }
         }
+        .fixedSize()
     }
 }
 
@@ -37,11 +36,10 @@ struct RuleStepperRow: View {
     let range: ClosedRange<Int>
 
     var body: some View {
-        HStack {
+        HStack(spacing: 6) {
             Text("RULE")
                 .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(.secondary)
-            Spacer()
             TextField("", value: $value, format: .number)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 56)
@@ -53,5 +51,6 @@ struct RuleStepperRow: View {
             Stepper("", value: $value, in: range, step: 1)
                 .labelsHidden()
         }
+        .fixedSize()
     }
 }

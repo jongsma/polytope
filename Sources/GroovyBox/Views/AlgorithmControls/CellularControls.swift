@@ -10,7 +10,7 @@ struct CellularControls: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            VStack(spacing: 8) {
+            HStack(spacing: 16) {
                 RuleStepperRow(value: $rule, range: 0...255)
                 IntegerStepperRow(label: "ROTATE",
                                   value: $rotate,

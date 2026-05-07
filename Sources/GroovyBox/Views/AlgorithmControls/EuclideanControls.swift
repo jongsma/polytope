@@ -11,7 +11,7 @@ struct EuclideanControls: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            VStack(spacing: 8) {
+            HStack(spacing: 16) {
                 IntegerStepperRow(label: "BEATS (K)",
                                   value: $k,
                                   range: 0...patternView.stepCount)

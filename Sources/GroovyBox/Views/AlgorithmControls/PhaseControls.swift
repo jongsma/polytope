@@ -11,19 +11,15 @@ struct PhaseControls: View {
     @State private var rotate: Int = 0
 
     var body: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 8) {
-                IntegerStepperRow(label: "OFFSET",
-                                  value: $offset,
-                                  range: 0...(patternView.stepCount - 1))
-                IntegerStepperRow(label: "ROTATE",
-                                  value: $rotate,
-                                  range: 0...(patternView.stepCount - 1))
-            }
-            HStack(spacing: 12) {
-                KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
-                KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
-            }
+        HStack(spacing: 16) {
+            IntegerStepperRow(label: "OFFSET",
+                              value: $offset,
+                              range: 0...(patternView.stepCount - 1))
+            KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
+            KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
+            IntegerStepperRow(label: "ROTATE",
+                              value: $rotate,
+                              range: 0...(patternView.stepCount - 1))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)

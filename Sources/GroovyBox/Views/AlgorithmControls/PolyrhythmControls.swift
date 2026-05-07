@@ -22,7 +22,7 @@ struct PolyrhythmControls: View {
                     Text("STEM A")
                         .font(.mono(.callout, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
-                    VStack(spacing: 8) {
+                    HStack(spacing: 12) {
                         IntegerStepperRow(label: "K1",
                                           value: $k1,
                                           range: 0...patternView.stepCount)
@@ -36,7 +36,7 @@ struct PolyrhythmControls: View {
                     Text("STEM B")
                         .font(.mono(.callout, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
-                    VStack(spacing: 8) {
+                    HStack(spacing: 12) {
                         IntegerStepperRow(label: "K2",
                                           value: $k2,
                                           range: 0...patternView.stepCount)
@@ -50,11 +50,10 @@ struct PolyrhythmControls: View {
             HStack(spacing: 12) {
                 KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
                 KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
+                IntegerStepperRow(label: "ROTATE",
+                                  value: $rotate,
+                                  range: 0...(patternView.stepCount - 1))
             }
-
-            IntegerStepperRow(label: "ROTATE",
-                              value: $rotate,
-                              range: 0...(patternView.stepCount - 1))
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)

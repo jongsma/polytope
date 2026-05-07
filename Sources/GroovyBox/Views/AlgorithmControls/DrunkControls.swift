@@ -11,22 +11,20 @@ struct DrunkControls: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                KnobView(label: "DENSITY", value: $density, range: 0...1, color: color)
+        HStack(spacing: 16) {
+            KnobView(label: "DENSITY", value: $density, range: 0...1, color: color)
 
-                Button {
-                    applyGenerator()
-                } label: {
-                    Text("REROLL")
-                        .font(.mono(.subheadline, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(color))
-                }
-                .buttonStyle(.plain)
+            Button {
+                applyGenerator()
+            } label: {
+                Text("REROLL")
+                    .font(.mono(.subheadline, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(color))
             }
+            .buttonStyle(.plain)
 
             IntegerStepperRow(label: "ROTATE",
                               value: $rotate,

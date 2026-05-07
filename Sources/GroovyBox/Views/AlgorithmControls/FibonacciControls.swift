@@ -8,7 +8,7 @@ struct FibonacciControls: View {
     @State private var rotate: Int = 0
 
     var body: some View {
-        VStack(spacing: 8) {
+        HStack(spacing: 16) {
             Text("Beats at Fibonacci positions: 0, 1, 2, 3, 5, 8, 13")
                 .font(.mono(.subheadline))
                 .foregroundStyle(Color.secondary.opacity(0.6))

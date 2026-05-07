@@ -11,7 +11,7 @@ struct GolombControls: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(spacing: 8) {
+        HStack(spacing: 16) {
             IntegerStepperRow(label: "ORDER",
                               value: $order,
                               range: 4...8)
