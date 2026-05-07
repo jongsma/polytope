@@ -7,21 +7,13 @@ import SwiftUI
 struct TapTempoButton: View {
     @Binding var bpm: Double
     @State private var tracker = TapTempoTracker()
-    @Environment(\.theme) private var theme
 
     var body: some View {
-        Button {
+        Button("TAP") {
             registerTap()
-        } label: {
-            Text("TAP")
-                .font(.mono(.body, weight: .bold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .liquidGlassBackground()
-                .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.bordered)
+        .controlSize(.small)
         .tooltip("Tap tempo (T) -- click on each beat to set BPM from your tapping")
         .accessibilityLabel("Tap tempo")
         .keyboardShortcut("t", modifiers: [])
