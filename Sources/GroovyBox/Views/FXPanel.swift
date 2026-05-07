@@ -85,10 +85,6 @@ struct FXPanel: View {
 
     @Environment(\.theme) private var theme
 
-    @ScaledMetric private var pillHorizontalPadding: CGFloat = 10
-    @ScaledMetric private var pillVerticalPadding: CGFloat = 6
-    @ScaledMetric private var pillVerticalPaddingCompact: CGFloat = 4
-
     private var color: Color {
         theme.trackColor(track, custom: patternView.customColor(for: track))
     }
@@ -105,27 +101,6 @@ struct FXPanel: View {
                 state[keyPath: keyPath] = newValue
                 patternView.setTrackFX(track, state)
             }
-        )
-    }
-
-    /// Shared label for in-panel `Menu` pulldowns. Adds a subtle chevron
-    /// next to the value so it's visibly a menu instead of a static label.
-    /// `compact = true` uses tighter padding + smaller corner radius to
-    /// match the title-pill row in the delay / reverb sections; default
-    /// matches the knob-slot pickers used elsewhere.
-    private func pulldownPill(_ text: String, compact: Bool = false) -> some View {
-        HStack(spacing: 5) {
-            Text(text)
-                .font(.mono(.callout, weight: .semibold))
-                .foregroundStyle(Color.primary)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(Color.secondary.opacity(0.6))
-        }
-        .padding(.horizontal, pillHorizontalPadding)
-        .padding(.vertical, compact ? pillVerticalPaddingCompact : pillVerticalPadding)
-        .background(
-            RoundedRectangle(cornerRadius: compact ? 4 : 6).fill(theme.crust)
         )
     }
 
@@ -369,45 +344,21 @@ struct FXPanel: View {
                          help: "Filter resonance (0.5–20)")
 
                 VStack(spacing: 6) {
-                    Menu {
-                        Button {
+                    Picker("Filter type", selection: Binding<Double>(
+                        get: { patternView.trackFX(track).filterType },
+                        set: { newValue in
                             var st = patternView.trackFX(track)
-                            st.filterType = 0
+                            st.filterType = newValue
                             patternView.setTrackFX(track, st)
                             pushState()
-                        } label: {
-                            HStack {
-                                Text("Lowpass")
-                                if Int(patternView.trackFX(track).filterType) == 0 { Image(systemName: "checkmark") }
-                            }
                         }
-                        Button {
-                            var st = patternView.trackFX(track)
-                            st.filterType = 1
-                            patternView.setTrackFX(track, st)
-                            pushState()
-                        } label: {
-                            HStack {
-                                Text("Highpass")
-                                if Int(patternView.trackFX(track).filterType) == 1 { Image(systemName: "checkmark") }
-                            }
-                        }
-                        Button {
-                            var st = patternView.trackFX(track)
-                            st.filterType = 2
-                            patternView.setTrackFX(track, st)
-                            pushState()
-                        } label: {
-                            HStack {
-                                Text("Bandpass")
-                                if Int(patternView.trackFX(track).filterType) == 2 { Image(systemName: "checkmark") }
-                            }
-                        }
-                    } label: {
-                        pulldownPill(["LP", "HP", "BP"][Int(patternView.trackFX(track).filterType)])
+                    )) {
+                        Text("LP").tag(Double(0))
+                        Text("HP").tag(Double(1))
+                        Text("BP").tag(Double(2))
                     }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
+                    .pickerStyle(.menu)
+                    .labelsHidden()
                     .fixedSize()
 
                     Text("TYPE")
@@ -535,19 +486,18 @@ struct FXPanel: View {
     private var delayTypeChip: some View {
         let dt = Int(patternView.trackFX(track).delayType)
         let helpText = ["No delay", "Euclidean delay", "BBD / PT2399 bucket-brigade", "Per-band delay", "Pitch-shift delay", "Waveguide network delay"][dt]
-        Menu {
-            ForEach(Array(zip(1..., ["Euclidean", "BBD", "Per-Band", "Pitch-Shift", "Waveguide"])), id: \.0) { (idx, name) in
-                Button {
-                    setDelayType(Double(idx))
-                } label: {
-                    HStack { Text(name); if dt == idx { Image(systemName: "checkmark") } }
-                }
-            }
-        } label: {
-            pulldownPill(["", "EUCLID", "BBD", "BAND", "PITCH", "WGUIDE"][dt], compact: true)
+        Picker("Delay type", selection: Binding<Double>(
+            get: { patternView.trackFX(track).delayType },
+            set: { newValue in setDelayType(newValue) }
+        )) {
+            Text("EUCLID").tag(Double(1))
+            Text("BBD").tag(Double(2))
+            Text("BAND").tag(Double(3))
+            Text("PITCH").tag(Double(4))
+            Text("WGUIDE").tag(Double(5))
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
+        .pickerStyle(.menu)
+        .labelsHidden()
         .fixedSize()
         .tooltip(helpText)
     }
@@ -724,20 +674,22 @@ struct FXPanel: View {
 
     private var chipMenu: some View {
         VStack(spacing: 6) {
-            Menu {
-                ForEach(Array(["MN3005", "MN3205", "SAD1024", "PT2399"].enumerated()), id: \.offset) { idx, name in
-                    Button {
-                        var st = patternView.trackFX(track); st.dlChip = Double(idx)
-                        patternView.setTrackFX(track, st); pushDelayState()
-                    } label: {
-                        HStack { Text(name); if Int(patternView.trackFX(track).dlChip) == idx { Image(systemName: "checkmark") } }
-                    }
+            Picker("Chip", selection: Binding<Double>(
+                get: { patternView.trackFX(track).dlChip },
+                set: { newValue in
+                    var st = patternView.trackFX(track)
+                    st.dlChip = newValue
+                    patternView.setTrackFX(track, st)
+                    pushDelayState()
                 }
-            } label: {
-                pulldownPill(["MN3005", "MN3205", "SAD1024", "PT2399"][Int(patternView.trackFX(track).dlChip)])
+            )) {
+                Text("MN3005").tag(Double(0))
+                Text("MN3205").tag(Double(1))
+                Text("SAD1024").tag(Double(2))
+                Text("PT2399").tag(Double(3))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
+            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
             Text("CHIP")
                 .font(.mono(.callout, weight: .semibold))
@@ -747,20 +699,21 @@ struct FXPanel: View {
 
     private var bandsMenu: some View {
         VStack(spacing: 6) {
-            Menu {
-                ForEach(2...4, id: \.self) { n in
-                    Button {
-                        var st = patternView.trackFX(track); st.dlBands = Double(n)
-                        patternView.setTrackFX(track, st); pushDelayState()
-                    } label: {
-                        HStack { Text("\(n)"); if Int(patternView.trackFX(track).dlBands) == n { Image(systemName: "checkmark") } }
-                    }
+            Picker("Bands", selection: Binding<Double>(
+                get: { patternView.trackFX(track).dlBands },
+                set: { newValue in
+                    var st = patternView.trackFX(track)
+                    st.dlBands = newValue
+                    patternView.setTrackFX(track, st)
+                    pushDelayState()
                 }
-            } label: {
-                pulldownPill("\(Int(patternView.trackFX(track).dlBands))")
+            )) {
+                ForEach(2...4, id: \.self) { n in
+                    Text("\(n)").tag(Double(n))
+                }
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
+            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
             Text("BANDS")
                 .font(.mono(.callout, weight: .semibold))
@@ -770,20 +723,21 @@ struct FXPanel: View {
 
     private var shiftMenu: some View {
         VStack(spacing: 6) {
-            Menu {
-                ForEach(-24...24, id: \.self) { st in
-                    Button {
-                        var fxSt = patternView.trackFX(track); fxSt.dlShift = Double(st)
-                        patternView.setTrackFX(track, fxSt); pushDelayState()
-                    } label: {
-                        HStack { Text("\(st > 0 ? "+" : "")\(st) st"); if Int(patternView.trackFX(track).dlShift) == st { Image(systemName: "checkmark") } }
-                    }
+            Picker("Shift", selection: Binding<Double>(
+                get: { patternView.trackFX(track).dlShift },
+                set: { newValue in
+                    var fxSt = patternView.trackFX(track)
+                    fxSt.dlShift = newValue
+                    patternView.setTrackFX(track, fxSt)
+                    pushDelayState()
                 }
-            } label: {
-                pulldownPill("\(Int(patternView.trackFX(track).dlShift) > 0 ? "+" : "")\(Int(patternView.trackFX(track).dlShift)) st")
+            )) {
+                ForEach(-24...24, id: \.self) { st in
+                    Text("\(st > 0 ? "+" : "")\(st) st").tag(Double(st))
+                }
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
+            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
             Text("SHIFT")
                 .font(.mono(.callout, weight: .semibold))
@@ -793,20 +747,22 @@ struct FXPanel: View {
 
     private var presetMenu: some View {
         VStack(spacing: 6) {
-            Menu {
-                ForEach(Array(["Unison", "Fifth", "Metal", "Custom"].enumerated()), id: \.offset) { idx, name in
-                    Button {
-                        var st = patternView.trackFX(track); st.dlPreset = Double(idx)
-                        patternView.setTrackFX(track, st); pushDelayState()
-                    } label: {
-                        HStack { Text(name); if Int(patternView.trackFX(track).dlPreset) == idx { Image(systemName: "checkmark") } }
-                    }
+            Picker("Preset", selection: Binding<Double>(
+                get: { patternView.trackFX(track).dlPreset },
+                set: { newValue in
+                    var st = patternView.trackFX(track)
+                    st.dlPreset = newValue
+                    patternView.setTrackFX(track, st)
+                    pushDelayState()
                 }
-            } label: {
-                pulldownPill(["Unison", "Fifth", "Metal", "Custom"][Int(patternView.trackFX(track).dlPreset)])
+            )) {
+                Text("Unison").tag(Double(0))
+                Text("Fifth").tag(Double(1))
+                Text("Metal").tag(Double(2))
+                Text("Custom").tag(Double(3))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
+            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
             Text("PRESET")
                 .font(.mono(.callout, weight: .semibold))
@@ -855,19 +811,19 @@ struct FXPanel: View {
     private var reverbTypeChip: some View {
         let rt = Int(patternView.trackFX(track).reverbType)
         let helpText = ["No reverb", "FDN reverb", "Spring reverb", "Diffusion reverb", "Granular reverb", "Plate reverb", "Modal reverb"][rt]
-        Menu {
-            ForEach(Array(zip(1..., ["FDN", "Spring", "Diffusion", "Granular", "Plate", "Modal"])), id: \.0) { (idx, name) in
-                Button {
-                    setReverbType(Double(idx))
-                } label: {
-                    HStack { Text(name); if rt == idx { Image(systemName: "checkmark") } }
-                }
-            }
-        } label: {
-            pulldownPill(["", "FDN", "SPRING", "DIFF", "GRAIN", "PLATE", "MODAL"][rt], compact: true)
+        Picker("Reverb type", selection: Binding<Double>(
+            get: { patternView.trackFX(track).reverbType },
+            set: { newValue in setReverbType(newValue) }
+        )) {
+            Text("FDN").tag(Double(1))
+            Text("SPRING").tag(Double(2))
+            Text("DIFF").tag(Double(3))
+            Text("GRAIN").tag(Double(4))
+            Text("PLATE").tag(Double(5))
+            Text("MODAL").tag(Double(6))
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
+        .pickerStyle(.menu)
+        .labelsHidden()
         .fixedSize()
         .tooltip(helpText)
     }
@@ -998,20 +954,23 @@ struct FXPanel: View {
 
     private var modesMenu: some View {
         VStack(spacing: 6) {
-            Menu {
-                ForEach(Array(["Bell", "Bar", "Plate", "Cymbal", "Custom"].enumerated()), id: \.offset) { idx, name in
-                    Button {
-                        var st = patternView.trackFX(track); st.rvModes = Double(idx)
-                        patternView.setTrackFX(track, st); pushReverbState()
-                    } label: {
-                        HStack { Text(name); if Int(patternView.trackFX(track).rvModes) == idx { Image(systemName: "checkmark") } }
-                    }
+            Picker("Modes", selection: Binding<Double>(
+                get: { patternView.trackFX(track).rvModes },
+                set: { newValue in
+                    var st = patternView.trackFX(track)
+                    st.rvModes = newValue
+                    patternView.setTrackFX(track, st)
+                    pushReverbState()
                 }
-            } label: {
-                pulldownPill(["Bell", "Bar", "Plate", "Cymbal", "Custom"][Int(patternView.trackFX(track).rvModes)])
+            )) {
+                Text("Bell").tag(Double(0))
+                Text("Bar").tag(Double(1))
+                Text("Plate").tag(Double(2))
+                Text("Cymbal").tag(Double(3))
+                Text("Custom").tag(Double(4))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
+            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
             Text("MODES")
                 .font(.mono(.callout, weight: .semibold))
@@ -1100,26 +1059,14 @@ struct FXPanel: View {
     }
 
     private var tapeSpeedMenu: some View {
-        let labels = ["7.5", "15", "30"]
-        let idx = max(0, min(labels.count - 1, Int(tapeSpeed)))
-        return VStack(spacing: 6) {
-            Menu {
-                ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                    Button {
-                        tapeSpeed = Double(i)
-                    } label: {
-                        if i == idx {
-                            Label("\(label) ips", systemImage: "checkmark")
-                        } else {
-                            Text("\(label) ips")
-                        }
-                    }
-                }
-            } label: {
-                pulldownPill(labels[idx])
+        VStack(spacing: 6) {
+            Picker("Speed", selection: $tapeSpeed) {
+                Text("7.5").tag(Double(0))
+                Text("15").tag(Double(1))
+                Text("30").tag(Double(2))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
+            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
 
             Text("SPEED")
@@ -1171,26 +1118,15 @@ struct FXPanel: View {
     }
 
     private var xformCoreMenu: some View {
-        let labels = ["Neve", "API", "Vintage", "Custom"]
-        let idx = max(0, min(labels.count - 1, Int(xformCore)))
-        return VStack(spacing: 6) {
-            Menu {
-                ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                    Button {
-                        xformCore = Double(i)
-                    } label: {
-                        if i == idx {
-                            Label(label, systemImage: "checkmark")
-                        } else {
-                            Text(label)
-                        }
-                    }
-                }
-            } label: {
-                pulldownPill(labels[idx])
+        VStack(spacing: 6) {
+            Picker("Core", selection: $xformCore) {
+                Text("Neve").tag(Double(0))
+                Text("API").tag(Double(1))
+                Text("Vintage").tag(Double(2))
+                Text("Custom").tag(Double(3))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
+            .pickerStyle(.menu)
+            .labelsHidden()
             .fixedSize()
 
             Text("CORE")
