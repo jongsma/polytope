@@ -17,21 +17,41 @@ struct ModulationLookup {
 /// Audio thread writes after per-block accumulation; UI thread reads
 /// via `TimelineView(.animation)` at display refresh.
 ///
-/// Mirrors the slice-A `MeterState` pattern: pre-allocated flat
-/// storage, single-aligned-property atomic loads/stores, no locks.
+/// Mirrors the slice-A `MeterState` pattern: pre-allocated heap
+/// storage via `UnsafeMutablePointer<Double>` so writes go through a
+/// stable address. An aligned `Double` store on ARM64 / x86_64 is
+/// naturally atomic, so `write` is lock-free and allocation-free --
+/// safe for the render callback. UI may briefly see a stale value;
+/// acceptable for a continuous halo.
 final class ModulationMonitorState: @unchecked Sendable {
     /// 6 tracks x 4 kinds = 24 slots, indexed `t * 4 + kind.rawIndex`.
-    private var offsets: [Double] = Array(repeating: 0, count: 24)
+    static let slotCount = 24
+    private static let kindCount = 4
+    private static let trackCount = 6
 
-    func write(trackIndex t: Int, kind: LFOParamKind, offset: Double) {
-        let idx = t * 4 + kind.rawIndex
-        guard idx >= 0, idx < offsets.count else { return }
-        offsets[idx] = offset
+    private let storage: UnsafeMutablePointer<Double>
+
+    init() {
+        storage = UnsafeMutablePointer<Double>.allocate(capacity: Self.slotCount)
+        storage.initialize(repeating: 0, count: Self.slotCount)
     }
 
+    deinit {
+        storage.deinitialize(count: Self.slotCount)
+        storage.deallocate()
+    }
+
+    /// Audio-thread write. Single aligned `Double` store -- atomic, no alloc.
+    @inline(__always)
+    func write(trackIndex t: Int, kind: LFOParamKind, offset: Double) {
+        guard t >= 0, t < Self.trackCount else { return }
+        storage[t * Self.kindCount + kind.rawIndex] = offset
+    }
+
+    /// UI-thread read. May briefly see a stale value; fine for a halo.
+    @inline(__always)
     func read(trackIndex t: Int, kind: LFOParamKind) -> Double {
-        let idx = t * 4 + kind.rawIndex
-        guard idx >= 0, idx < offsets.count else { return 0 }
-        return offsets[idx]
+        guard t >= 0, t < Self.trackCount else { return 0 }
+        return storage[t * Self.kindCount + kind.rawIndex]
     }
 }
