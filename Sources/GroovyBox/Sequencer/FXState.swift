@@ -30,35 +30,61 @@ struct FXState {
     var stutterPos: Int = 0
     var stutterCaptured: Bool = false
 
-    mutating func recalculateFilter(sampleRate: Float, cutoffOverride: Float? = nil) {
+    mutating func recalculateFilter(
+        sampleRate: Float,
+        cutoffOverride: Float? = nil,
+        qOverride: Float? = nil
+    ) {
         let cutoff = cutoffOverride ?? filterFreq
+        let q = qOverride ?? filterRes
         // Update coefficients in-place to preserve delay state (prevents crackle).
         // Only create new instances if filter type changed or filters don't exist yet.
         if let fL = filterL, let fR = filterR {
             switch filterType {
             case 1:
-                fL.updateHighpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
-                fR.updateHighpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
+                fL.updateHighpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
+                fR.updateHighpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
             case 2:
-                fL.updateBandpass(center: cutoff, bandwidth: cutoff / filterRes, sampleRate: sampleRate)
-                fR.updateBandpass(center: cutoff, bandwidth: cutoff / filterRes, sampleRate: sampleRate)
+                fL.updateBandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
+                fR.updateBandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
             default:
-                fL.updateLowpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
-                fR.updateLowpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
+                fL.updateLowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
+                fR.updateLowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
             }
         } else {
             switch filterType {
             case 1:
-                filterL = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
-                filterR = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
+                filterL = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
+                filterR = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
             case 2:
-                filterL = VDSPBiquad.bandpass(center: cutoff, bandwidth: cutoff / filterRes, sampleRate: sampleRate)
-                filterR = VDSPBiquad.bandpass(center: cutoff, bandwidth: cutoff / filterRes, sampleRate: sampleRate)
+                filterL = VDSPBiquad.bandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
+                filterR = VDSPBiquad.bandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
             default:
-                filterL = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
-                filterR = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sampleRate, q: filterRes)
+                filterL = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
+                filterR = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
             }
         }
+    }
+}
+
+/// Per-block modulation offsets in normalized space (0..1) applied
+/// to a single track's FX params. All four offsets are bipolar
+/// (negative reduces, positive increases). Final value computed in
+/// the audio path: clamp(baseNorm + offset, 0, 1) -> denormalize.
+/// Defaults are zero so an unmodulated track produces the same audio
+/// as before slice B.
+struct FXModulation {
+    var filterFreqOffset: Double = 0
+    var filterResOffset: Double = 0
+    var crushRateOffset: Double = 0
+    var crushBitsOffset: Double = 0
+
+    /// True if any offset is non-zero (cheap skip in the audio path).
+    var hasAnyOffset: Bool {
+        filterFreqOffset != 0 ||
+        filterResOffset != 0 ||
+        crushRateOffset != 0 ||
+        crushBitsOffset != 0
     }
 }
 
@@ -73,12 +99,19 @@ enum FXProcessor {
         state.filterR?.processInPlace(&right, count: count)
     }
 
-    static func applyCrush(left: inout [Float], right: inout [Float], count: Int, state: inout FXState) {
+    static func applyCrush(
+        left: inout [Float], right: inout [Float], count: Int,
+        state: inout FXState,
+        rateOverride: Int? = nil,
+        bitsOverride: Int? = nil
+    ) {
         guard state.crushOn else { return }
-        let levels = Float(1 << state.crushBits)
+        let rate = rateOverride ?? state.crushRate
+        let bits = bitsOverride ?? state.crushBits
+        let levels = Float(1 << bits)
         for i in 0..<count {
             state.crushCounter += 1
-            if state.crushCounter >= state.crushRate {
+            if state.crushCounter >= rate {
                 state.crushCounter = 0
                 state.crushHoldL = left[i]
                 state.crushHoldR = right[i]
@@ -140,10 +173,65 @@ enum FXProcessor {
         }
     }
 
-    static func process(left: inout [Float], right: inout [Float], count: Int,
-                         state: inout FXState, stepSamples: Int) {
+    static func process(
+        left: inout [Float], right: inout [Float], count: Int,
+        state: inout FXState, stepSamples: Int,
+        modulation: FXModulation? = nil
+    ) {
+        // Filter modulation: re-derive cutoff and q from base + offset in
+        // normalized space, recalc biquad coefficients before processing.
+        if let m = modulation, state.filterOn, (m.filterFreqOffset != 0 || m.filterResOffset != 0) {
+            let cutoffOverride: Float?
+            if m.filterFreqOffset != 0 {
+                // 20...20000 Hz, curve 2.0 (matches KnobView).
+                let baseLinear = (Double(state.filterFreq) - 20) / (20000 - 20)
+                let baseNorm = baseLinear > 0 ? pow(baseLinear, 0.5) : 0
+                let modNorm = max(0, min(1, baseNorm + m.filterFreqOffset))
+                cutoffOverride = Float(20 + pow(modNorm, 2.0) * (20000 - 20))
+            } else {
+                cutoffOverride = nil
+            }
+            let qOverride: Float?
+            if m.filterResOffset != 0 {
+                // 0.5...20, curve 1.0 (linear).
+                let baseNorm = (Double(state.filterRes) - 0.5) / (20 - 0.5)
+                let modNorm = max(0, min(1, baseNorm + m.filterResOffset))
+                qOverride = Float(0.5 + modNorm * (20 - 0.5))
+            } else {
+                qOverride = nil
+            }
+            state.recalculateFilter(
+                sampleRate: Float(Const.sampleRate),
+                cutoffOverride: cutoffOverride,
+                qOverride: qOverride
+            )
+        }
         applyFilter(left: &left, right: &right, count: count, state: &state)
-        applyCrush(left: &left, right: &right, count: count, state: &state)
+
+        // Crusher modulation: integer params, linear curve.
+        if let m = modulation, state.crushOn, (m.crushRateOffset != 0 || m.crushBitsOffset != 0) {
+            let rateOverride: Int?
+            if m.crushRateOffset != 0 {
+                let baseNorm = (Double(state.crushRate) - 1) / (44 - 1)
+                let modNorm = max(0, min(1, baseNorm + m.crushRateOffset))
+                rateOverride = max(1, Int((1.0 + modNorm * (44 - 1)).rounded()))
+            } else {
+                rateOverride = nil
+            }
+            let bitsOverride: Int?
+            if m.crushBitsOffset != 0 {
+                let baseNorm = (Double(state.crushBits) - 1) / (16 - 1)
+                let modNorm = max(0, min(1, baseNorm + m.crushBitsOffset))
+                bitsOverride = max(1, Int((1.0 + modNorm * (16 - 1)).rounded()))
+            } else {
+                bitsOverride = nil
+            }
+            applyCrush(left: &left, right: &right, count: count, state: &state,
+                       rateOverride: rateOverride, bitsOverride: bitsOverride)
+        } else {
+            applyCrush(left: &left, right: &right, count: count, state: &state)
+        }
+
         applyStutter(left: &left, right: &right, count: count, state: &state, stepSamples: stepSamples)
     }
 }
