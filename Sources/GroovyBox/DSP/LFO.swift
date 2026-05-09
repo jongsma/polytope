@@ -97,14 +97,14 @@ struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
 /// envelope followers atop the same routing model.
 ///
 /// **Reference type with split observation.** `@Observable` on the
-/// user-facing fields (`enabled` / `rateHz` / `shape`) so SwiftUI's
-/// `@Bindable` can round-trip popover changes correctly.
-/// `@ObservationIgnored` on `phase` and `sampleHoldValue` so the
-/// audio thread can mutate them ~200x/sec without firing SwiftUI
-/// invalidation.
+/// user-facing fields (`enabled` / `rateHz` / `shape` / `bindings` /
+/// `rateMode` / `division` / `phaseOffset`) so SwiftUI's `@Bindable`
+/// can round-trip popover changes correctly. `@ObservationIgnored`
+/// on `phase` and `sampleHoldValue` so the audio thread can mutate
+/// them ~200x/sec without firing SwiftUI invalidation.
 ///
-/// Threading: UI thread writes `enabled` / `rateHz` / `shape`. Audio
-/// thread reads those + mutates `phase` and `sampleHoldValue`. UI
+/// Threading: UI thread writes the user-facing fields. Audio thread
+/// reads those + mutates `phase` and `sampleHoldValue`. UI
 /// never reads `phase` / `sampleHoldValue`. Single-aligned-property
 /// reads/writes are atomic on Apple platforms; no locks needed.
 @Observable
