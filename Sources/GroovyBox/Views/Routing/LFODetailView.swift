@@ -105,11 +105,24 @@ struct LFODetailView: View {
 
     @ViewBuilder
     private func bindingRow(index: Int) -> some View {
+        // SwiftUI keeps a row's `Binding(get:set:)` closures alive in
+        // its dependency graph briefly after the row is removed; those
+        // closures fire one more time with the stale `index`, which on
+        // an emptied array crashes with "Index out of range". Each
+        // get/set pair below bounds-guards itself rather than relying
+        // on the outer `if` -- the outer guard only controls whether
+        // the body is rendered, not whether captured closures fire.
         if index < lfo.bindings.count {
             HStack(spacing: 8) {
                 Picker("Track", selection: Binding(
-                    get: { lfo.bindings[index].target.trackIndex },
-                    set: { lfo.bindings[index].target.trackIndex = $0 }
+                    get: {
+                        guard index < lfo.bindings.count else { return 0 }
+                        return lfo.bindings[index].target.trackIndex
+                    },
+                    set: {
+                        guard index < lfo.bindings.count else { return }
+                        lfo.bindings[index].target.trackIndex = $0
+                    }
                 )) {
                     ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, name in
                         Text(name.uppercased()).tag(idx)
@@ -120,8 +133,14 @@ struct LFODetailView: View {
                 .frame(width: 100)
 
                 Picker("Param", selection: Binding(
-                    get: { lfo.bindings[index].target.kind },
-                    set: { lfo.bindings[index].target.kind = $0 }
+                    get: {
+                        guard index < lfo.bindings.count else { return .filterFreq }
+                        return lfo.bindings[index].target.kind
+                    },
+                    set: {
+                        guard index < lfo.bindings.count else { return }
+                        lfo.bindings[index].target.kind = $0
+                    }
                 )) {
                     ForEach(LFOParamKind.allCases, id: \.self) { kind in
                         Text(kind.displayName).tag(kind)
@@ -132,8 +151,14 @@ struct LFODetailView: View {
                 .frame(width: 120)
 
                 Slider(value: Binding(
-                    get: { lfo.bindings[index].depth },
-                    set: { lfo.bindings[index].depth = $0 }
+                    get: {
+                        guard index < lfo.bindings.count else { return 0 }
+                        return lfo.bindings[index].depth
+                    },
+                    set: {
+                        guard index < lfo.bindings.count else { return }
+                        lfo.bindings[index].depth = $0
+                    }
                 ), in: 0...1)
                     .frame(width: 140)
 
@@ -144,6 +169,7 @@ struct LFODetailView: View {
                     .frame(width: 36, alignment: .trailing)
 
                 Button {
+                    guard index < lfo.bindings.count else { return }
                     lfo.bindings.remove(at: index)
                 } label: {
                     Image(systemName: "xmark.circle.fill")

@@ -25,15 +25,22 @@ struct AssignableTargetModifier: ViewModifier {
                 }
             }
             .overlay {
-                // Capture-layer that intercepts both taps and drags
-                // during assign-mode. Without this, dragging on a knob
-                // would write its value instead of committing the bind.
+                // Capture-layer that fully absorbs taps + drags during
+                // assign-mode. A `Button` consumes clicks at the AppKit
+                // layer (unlike `onTapGesture`, which lets focus slip
+                // through to the underlying knob -- causing both the
+                // first-click-to-focus delay and a stuck focus ring).
+                // `focusEffectDisabled()` keeps the capture layer from
+                // drawing its own focus ring.
                 if active {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            engine.modAssign.commit(target: target, on: engine)
-                        }
+                    Button {
+                        engine.modAssign.commit(target: target, on: engine)
+                    } label: {
+                        Color.clear
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                 }
             }
     }
