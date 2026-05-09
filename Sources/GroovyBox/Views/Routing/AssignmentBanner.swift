@@ -6,6 +6,7 @@ import SwiftUI
 /// body, gated by `engine.modAssign.assigningLFO != nil`.
 struct AssignmentBanner: View {
     @Bindable var engine: SequencerEngine
+    @Environment(\.theme) private var theme
 
     var body: some View {
         if let i = engine.modAssign.assigningLFO {
@@ -32,7 +33,7 @@ struct AssignmentBanner: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
-            .background(Color.accentColor.opacity(0.9))
+            .background(theme.accent.opacity(0.9))
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
