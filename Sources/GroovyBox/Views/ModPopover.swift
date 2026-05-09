@@ -90,50 +90,55 @@ struct ModPopover: View {
     @ViewBuilder
     private func bindingRow(lfo: LFO, index: Int) -> some View {
         @Bindable var lfo = lfo
-        HStack(spacing: 8) {
-            Picker("Track", selection: Binding(
-                get: { lfo.bindings[index].target.trackIndex },
-                set: { lfo.bindings[index].target.trackIndex = $0 }
-            )) {
-                ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, name in
-                    Text(name.uppercased()).tag(idx)
+        // Guard against a stale render after the user removes a binding:
+        // captured `index` may briefly outlive its slot before SwiftUI
+        // tears down the row.
+        if index < lfo.bindings.count {
+            HStack(spacing: 8) {
+                Picker("Track", selection: Binding(
+                    get: { lfo.bindings[index].target.trackIndex },
+                    set: { lfo.bindings[index].target.trackIndex = $0 }
+                )) {
+                    ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, name in
+                        Text(name.uppercased()).tag(idx)
+                    }
                 }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .frame(width: 100)
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .frame(width: 100)
 
-            Picker("Param", selection: Binding(
-                get: { lfo.bindings[index].target.kind },
-                set: { lfo.bindings[index].target.kind = $0 }
-            )) {
-                ForEach(LFOParamKind.allCases, id: \.self) { kind in
-                    Text(kind.displayName).tag(kind)
+                Picker("Param", selection: Binding(
+                    get: { lfo.bindings[index].target.kind },
+                    set: { lfo.bindings[index].target.kind = $0 }
+                )) {
+                    ForEach(LFOParamKind.allCases, id: \.self) { kind in
+                        Text(kind.displayName).tag(kind)
+                    }
                 }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .frame(width: 120)
-
-            Slider(value: Binding(
-                get: { lfo.bindings[index].depth },
-                set: { lfo.bindings[index].depth = $0 }
-            ), in: 0...1)
+                .pickerStyle(.menu)
+                .labelsHidden()
                 .frame(width: 120)
 
-            Text(String(format: "%.2f", lfo.bindings[index].depth))
-                .font(.mono(.footnote))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .frame(width: 36, alignment: .trailing)
+                Slider(value: Binding(
+                    get: { lfo.bindings[index].depth },
+                    set: { lfo.bindings[index].depth = $0 }
+                ), in: 0...1)
+                    .frame(width: 120)
 
-            Button {
-                lfo.bindings.remove(at: index)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
+                Text(String(format: "%.2f", lfo.bindings[index].depth))
+                    .font(.mono(.footnote))
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .frame(width: 36, alignment: .trailing)
+
+                Button {
+                    lfo.bindings.remove(at: index)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 }
