@@ -183,6 +183,7 @@ struct PipelineTests {
                         userParams: ["kick": PitchSweepDrum().defaultParams])
 
         let meterState = MeterState()
+        let modMonitor = ModulationMonitorState()
         var lfos = (0..<4).map { _ in LFO() }
         var lfoModulation = (0..<Const.tracks.count).map { _ in FXModulation() }
         for block in 0..<100 {
@@ -195,7 +196,7 @@ struct PipelineTests {
                     currentStep: &currentStep, trackFX: &trackFX,
                     lfos: lfos,
                     lfoModulation: &lfoModulation,
-                    modMonitor: ModulationMonitorState(),
+                    modMonitor: modMonitor,
                     trackDelays: &trackDelays,
                     trackReverbs: &trackReverbs,
                     masterFX: &masterFX, masterBusChain: MasterBusChain(),
@@ -249,6 +250,7 @@ struct PipelineTests {
             var trackDelays = (0..<tc).map { _ in DelayProcessor() }
             var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
             let meterState = MeterState()
+            let modMonitor = ModulationMonitorState()
 
             var lfos = (0..<4).map { _ in LFO() }
             var lfoModulation = (0..<tc).map { _ in FXModulation() }
@@ -263,7 +265,7 @@ struct PipelineTests {
                         currentStep: &currentStep, trackFX: &trackFX,
                         lfos: lfos,
                         lfoModulation: &lfoModulation,
-                        modMonitor: ModulationMonitorState(),
+                        modMonitor: modMonitor,
                         trackDelays: &trackDelays,
                         trackReverbs: &trackReverbs,
                         masterFX: &masterFX, masterBusChain: chain,
