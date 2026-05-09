@@ -146,4 +146,25 @@ struct LFOTests {
         let expected = sin((phaseBefore + 0.5) * 2 * .pi)
         #expect(abs(Double(outAfter) - expected) < 0.0001)
     }
+
+    @Test("resetSyncedLFOPhases zeros phase on synced LFOs only")
+    @MainActor
+    func resetSyncedLFOPhases() {
+        let engine = SequencerEngine()
+        engine.lfos[0].rateMode = .free
+        engine.lfos[0].phase = 0.7
+        engine.lfos[1].rateMode = .sync
+        engine.lfos[1].phase = 0.4
+        engine.lfos[2].rateMode = .sync
+        engine.lfos[2].phase = 0.9
+        engine.lfos[3].rateMode = .free
+        engine.lfos[3].phase = 0.2
+
+        engine.resetSyncedLFOPhases()
+
+        #expect(engine.lfos[0].phase == 0.7)   // free, untouched
+        #expect(engine.lfos[1].phase == 0)     // synced, reset
+        #expect(engine.lfos[2].phase == 0)     // synced, reset
+        #expect(engine.lfos[3].phase == 0.2)   // free, untouched
+    }
 }

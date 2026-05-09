@@ -94,12 +94,22 @@ final class SequencerEngine: @unchecked Sendable {
 
     // MARK: - Playback
 
+    /// Beat-lock synced LFOs to the bar grid. Called from `start()`
+    /// before audio kicks off; free LFOs are left alone so toggling
+    /// `enabled` doesn't snap to a stale phase.
+    func resetSyncedLFOPhases() {
+        for lfo in lfos where lfo.rateMode == .sync {
+            lfo.phase = 0
+        }
+    }
+
     func start() {
         guard isReady, !isPlaying else { return }
 
         // Copy pending into active
         activePattern = patternView.pending
         position.reset(bpm: activePattern.bpm)
+        resetSyncedLFOPhases()
         activePattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
         position.step = -1
         position.sampleInStep = position.stepSamples // force immediate step boundary
