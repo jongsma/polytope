@@ -137,12 +137,20 @@ struct ContentView: View {
                 defaultBypassFX: Preferences.shared.defaultBypassFX
             )
         }
+        .overlay(alignment: .top) {
+            AssignmentBanner(engine: engine)
+                .animation(.easeOut(duration: 0.18),
+                           value: engine.modAssign.assigningLFO)
+        }
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
         .onAppear {
             engine.initBridge()
         }
         .onKeyPress(.escape) {
-            if showExport {
+            if engine.modAssign.assigningLFO != nil {
+                engine.modAssign.cancel()
+                return .handled
+            } else if showExport {
                 showExport = false
                 gridFocused = true
                 return .handled

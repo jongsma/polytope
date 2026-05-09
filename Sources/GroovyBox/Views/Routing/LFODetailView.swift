@@ -90,12 +90,7 @@ struct LFODetailView: View {
                     }
                     if lfo.bindings.count < 4 {
                         Button {
-                            // Slice D Task 2: direct append, matches slice-C behaviour.
-                            // Task 3 replaces this with engine.modAssign.begin(...).
-                            lfo.bindings.append(LFOBinding(
-                                target: LFOTarget(trackIndex: 0, kind: .filterFreq),
-                                depth: 0.5
-                            ))
+                            engine.modAssign.begin(forLFOIndex: lfoIndex)
                         } label: {
                             Text("+ Add binding")
                                 .font(.mono(.footnote))
