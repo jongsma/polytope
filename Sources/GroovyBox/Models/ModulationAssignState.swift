@@ -16,7 +16,7 @@ final class ModulationAssignState: @unchecked Sendable {
     /// nil when not in assign-mode. Set to the LFO index (0..3) when
     /// the user clicks "+ Add binding" on that LFO. Cleared on commit
     /// or cancel. Always read/written on the main thread.
-    var assigningLFO: Int? = nil
+    var assigningLFO: Int?
 
     @MainActor func begin(forLFOIndex i: Int) {
         assigningLFO = i
