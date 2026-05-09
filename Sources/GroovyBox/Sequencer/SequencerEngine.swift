@@ -145,6 +145,7 @@ final class SequencerEngine: @unchecked Sendable {
                 sampleCache: cache,
                 currentStep: &step,
                 trackFX: &self.trackFX,
+                lfos: &self.lfos,
                 trackDelays: &self.trackDelays,
                 trackReverbs: &self.trackReverbs,
                 masterFX: &self.masterFX,

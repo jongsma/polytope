@@ -137,6 +137,7 @@ func sequencerRender(
     sampleCache: SampleCache,
     currentStep: inout Int,
     trackFX: inout [FXState],
+    lfos: inout [LFO],                    // NEW
     trackDelays: inout [DelayProcessor],
     trackReverbs: inout [ReverbProcessor],
     masterFX: inout FXState,
@@ -254,7 +255,32 @@ func sequencerRender(
         vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
     }
 
+    // -- LFO tick + apply per-track filter modulation (slice A) --
+    let sr = Double(Const.sampleRate)
+    let lfo0 = lfos[0].tick(frames: frameCount, sampleRate: sr)
+    _ = lfos[1].tick(frames: frameCount, sampleRate: sr)
+    _ = lfos[2].tick(frames: frameCount, sampleRate: sr)
+    _ = lfos[3].tick(frames: frameCount, sampleRate: sr)
+    let lfo0Offset = lfos[0].enabled ? Double(lfo0) * 0.5 : 0  // -0.5 ... +0.5 normalized
+
     for t in 0..<min(pattern.tracks.count, trackFX.count) {
+        // Apply LFO 1 to this track's filter cutoff (hardcoded slice-A
+        // routing). Only when the filter is on AND LFO 1 is enabled.
+        if trackFX[t].filterOn && lfo0Offset != 0 {
+            let baseFreq = Double(trackFX[t].filterFreq)
+            // Normalize through the same curve KnobView uses for the
+            // FREQ knob (range 20...20000 Hz, curve 2.0).
+            let baseLinear = (baseFreq - 20) / (20000 - 20)
+            let baseNorm = baseLinear > 0 ? pow(baseLinear, 0.5) : 0
+            let modNorm = max(0, min(1, baseNorm + lfo0Offset))
+            let modLinear = pow(modNorm, 2.0)
+            let modFreq = 20 + modLinear * (20000 - 20)
+            trackFX[t].recalculateFilter(
+                sampleRate: Float(Const.sampleRate),
+                cutoffOverride: Float(modFreq)
+            )
+        }
+
         FXProcessor.process(left: &trackBufL[t], right: &trackBufR[t],
                             count: frameCount, state: &trackFX[t],
                             stepSamples: position.stepSamples)

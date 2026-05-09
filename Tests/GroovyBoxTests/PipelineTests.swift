@@ -72,6 +72,7 @@ struct PipelineTests {
         cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
 
         let meterState = MeterState()
+        var lfos = Array(repeating: LFO(), count: 4)
         Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
             sequencerRender(
                 buffer: ablPtr, frameCount: frameCount,
@@ -79,6 +80,7 @@ struct PipelineTests {
                 pendingPattern: pattern, needsSwap: &needsSwap,
                 voicePool: &voicePool, sampleCache: cache,
                 currentStep: &currentStep, trackFX: &trackFX,
+                lfos: &lfos,
                 trackDelays: &trackDelays,
                 trackReverbs: &trackReverbs,
                 masterFX: &masterFX, masterBusChain: MasterBusChain(),
@@ -178,6 +180,7 @@ struct PipelineTests {
                         userParams: ["kick": PitchSweepDrum().defaultParams])
 
         let meterState = MeterState()
+        var lfos = Array(repeating: LFO(), count: 4)
         for block in 0..<100 {
             Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
                 sequencerRender(
@@ -186,6 +189,7 @@ struct PipelineTests {
                     pendingPattern: pattern, needsSwap: &needsSwap,
                     voicePool: &voicePool, sampleCache: cache,
                     currentStep: &currentStep, trackFX: &trackFX,
+                    lfos: &lfos,
                     trackDelays: &trackDelays,
                     trackReverbs: &trackReverbs,
                     masterFX: &masterFX, masterBusChain: MasterBusChain(),
@@ -240,6 +244,7 @@ struct PipelineTests {
             var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
             let meterState = MeterState()
 
+            var lfos = Array(repeating: LFO(), count: 4)
             var peak: Float = 0
             for _ in 0..<blocks {
                 Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
@@ -249,6 +254,7 @@ struct PipelineTests {
                         pendingPattern: pattern, needsSwap: &needsSwap,
                         voicePool: &voicePool, sampleCache: cache,
                         currentStep: &currentStep, trackFX: &trackFX,
+                        lfos: &lfos,
                         trackDelays: &trackDelays,
                         trackReverbs: &trackReverbs,
                         masterFX: &masterFX, masterBusChain: chain,
