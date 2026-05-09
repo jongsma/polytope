@@ -27,6 +27,7 @@ struct AssignmentBanner: View {
                         .foregroundStyle(.white.opacity(0.85))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Cancel assign mode")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)

@@ -139,7 +139,7 @@ struct ContentView: View {
         }
         .overlay(alignment: .top) {
             AssignmentBanner(engine: engine)
-                .animation(.easeOut(duration: 0.18),
+                .animation(reduceMotion ? .none : .easeOut(duration: 0.18),
                            value: engine.modAssign.assigningLFO)
         }
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
