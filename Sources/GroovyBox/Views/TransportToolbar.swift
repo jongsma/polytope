@@ -43,7 +43,14 @@ struct TransportToolbar: ToolbarContent {
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
-            ModButton(engine: engine)
+            Button { openWindow(id: "routing") } label: {
+                Text("MOD")
+                    .font(.mono(.body, weight: .bold))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityLabel("Modulation")
+            .tooltip("Modulation routing (Cmd+Shift+L)")
 
             Button { openWindow(id: "mixer") } label: {
                 Label("Mixer", systemImage: "slider.vertical.3")
@@ -100,26 +107,3 @@ struct TransportToolbar: ToolbarContent {
     }
 }
 
-/// Isolated view that owns the popover state for the MOD button.
-/// Factored out of TransportToolbar (a ToolbarContent, not a View)
-/// so @State has a proper View host.
-private struct ModButton: View {
-    @Bindable var engine: SequencerEngine
-    @State private var shown: Bool = false
-
-    var body: some View {
-        Button {
-            shown.toggle()
-        } label: {
-            Text("MOD")
-                .font(.mono(.body, weight: .bold))
-        }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        .popover(isPresented: $shown, arrowEdge: .bottom) {
-            ModPopover(engine: engine)
-        }
-        .tooltip("Modulation -- 4 LFOs with configurable per-track FX routing")
-        .accessibilityLabel("Modulation")
-    }
-}
