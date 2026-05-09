@@ -22,9 +22,9 @@ final class SequencerEngine: @unchecked Sendable {
     private var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
     private var masterFX = FXState()
     var masterBusChain = MasterBusChain()
-    /// Global LFO bank for the modulation system. Slice A: 4 fixed
-    /// instances; LFO 1 hardcoded to modulate every track's filter
-    /// cutoff when enabled. Slice B introduces configurable routing.
+    /// Global LFO bank for the modulation system. Four fixed instances;
+    /// each carries a `bindings` array that maps it to per-track FX
+    /// parameters with configurable depth.
     ///
     /// Observation flows through the `LFO` class itself: user-facing
     /// fields are observed; `phase` / `sampleHoldValue` are
