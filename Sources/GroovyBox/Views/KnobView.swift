@@ -26,8 +26,14 @@ struct KnobView: View {
     /// Honours the user's `Preferences.tooltipsEnabled` toggle via
     /// the `.tooltip(_:)` modifier (see `Theme/Tooltip.swift`).
     var help: String? = nil
+    /// Optional modulation lookup. Returns the live `ModulationLookup`
+    /// for this knob (offset + bound flag), or nil if no modulation
+    /// applies. When non-nil, the knob renders an outer-arc halo at
+    /// display refresh via `TimelineView(.animation)`.
+    var modulationLookup: (() -> ModulationLookup?)? = nil
 
     @State private var dragStartValue: Double?
+    @Environment(\.theme) private var theme
     @FocusState private var isFocused: Bool
 
     /// The interactive knob disc: arc rings, drag gesture, focus, and key handlers.
@@ -98,9 +104,44 @@ struct KnobView: View {
         })
     }
 
+    /// Outer halo arc shown when `modulationLookup` returns a `bound`
+    /// result. Sits 4pt outside the 28pt-radius `knobDisc`. Trim
+    /// reflects the modulated normalized value (base + offset, clamped
+    /// to 0...1). Opacity is 0.40 when offset is exactly zero (static
+    /// "this is modulated" affordance) and 0.85 when active. Hit
+    /// testing is disabled so taps pass through to the disc and to
+    /// any outer modifiers (e.g. slice-D `assignableTarget`).
+    @ViewBuilder
+    private func haloArc(lookup: ModulationLookup) -> some View {
+        let modNorm = max(0, min(1, normalizedValue + lookup.offset))
+        let trimEnd = 0.15 + modNorm * 0.7
+        Circle()
+            .trim(from: 0.15, to: trimEnd)
+            .stroke(
+                theme.accent.opacity(lookup.offset == 0 ? 0.40 : 0.85),
+                lineWidth: 2
+            )
+            .rotationEffect(.degrees(90))
+            .frame(width: 64, height: 64)
+            .allowsHitTesting(false)
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            knobDisc
+            Group {
+                if let lookup = modulationLookup {
+                    TimelineView(.animation) { _ in
+                        ZStack {
+                            knobDisc
+                            if let m = lookup(), m.bound {
+                                haloArc(lookup: m)
+                            }
+                        }
+                    }
+                } else {
+                    knobDisc
+                }
+            }
             VStack(spacing: 1) {
                 // Always-on value readout above the param label. The
                 // caller-supplied `displayLabel` (e.g. STUTTER's "1/4"
