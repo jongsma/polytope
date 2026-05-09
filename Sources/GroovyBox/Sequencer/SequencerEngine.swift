@@ -178,6 +178,7 @@ final class SequencerEngine: @unchecked Sendable {
                 trackFX: &self.trackFX,
                 lfos: self.lfos,
                 lfoModulation: &self.lfoModulation,
+                modMonitor: self.modMonitor,
                 trackDelays: &self.trackDelays,
                 trackReverbs: &self.trackReverbs,
                 masterFX: &self.masterFX,

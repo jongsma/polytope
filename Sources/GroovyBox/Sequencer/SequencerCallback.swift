@@ -139,6 +139,7 @@ func sequencerRender(
     trackFX: inout [FXState],
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     lfoModulation: inout [FXModulation],
+    modMonitor: ModulationMonitorState,
     trackDelays: inout [DelayProcessor],
     trackReverbs: inout [ReverbProcessor],
     masterFX: inout FXState,
@@ -281,6 +282,17 @@ func sequencerRender(
             case .crushBits:  lfoModulation[trackIdx].crushBitsOffset += offset
             }
         }
+    }
+
+    // -- Publish per-(track, kind) offsets to the UI monitor (slice E) --
+    // Audio thread writes 24 single-aligned Doubles. UI reads at
+    // display refresh via `TimelineView(.animation)` in `KnobView`.
+    for t in 0..<lfoModulation.count {
+        let m = lfoModulation[t]
+        modMonitor.write(trackIndex: t, kind: .filterFreq, offset: m.filterFreqOffset)
+        modMonitor.write(trackIndex: t, kind: .filterRes,  offset: m.filterResOffset)
+        modMonitor.write(trackIndex: t, kind: .crushRate,  offset: m.crushRateOffset)
+        modMonitor.write(trackIndex: t, kind: .crushBits,  offset: m.crushBitsOffset)
     }
 
     for t in 0..<min(pattern.tracks.count, trackFX.count) {
