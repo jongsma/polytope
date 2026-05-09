@@ -28,7 +28,14 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - **Excluded targets:** Master FX (compressor, limiter, tape, transformer, valve, console), master volume, BPM, groove, step toggles.
   - **Storage:** `GroovyPreset.lfos: [LFOConfig × 4]` (global); `GroovyPreset.tracks[i].envFollowers: [EnvFollowerConfig × 4]` (per-track).
   - **Modulated-knob visualisation:** halo / marker showing current modulated value vs base. TBD at design time.
-  - **Open design questions:** what does the envelope follower follow (track audio out, voice gate envelope, external input)? Audio-rate vs block-rate vs UI-rate evaluation? Unipolar vs bipolar depth semantics? Resolve in the formal brainstorm cycle when ready.
+  - **Open design questions:** what does the envelope follower follow (track audio out, voice gate envelope, external input)? Unipolar vs bipolar depth semantics? Resolve as each slice lands.
+  - **Implementation roadmap (slice plan):**
+    - **Slice A (in progress).** LFO core + audio-path block-rate evaluation + hardcoded routing (LFO 1 -> every track's filter cutoff). Per-LFO toggle + rate (Hz) + shape (sine / tri / saw / sq / S&H). Hardcoded depth (50% normalized swing). No persistence. Proves the audio loop end-to-end.
+    - **Slice B.** Configurable routing -- per-LFO destination list (up to 4), per-binding depth control. Simple list-style UI. Preset persistence for LFOs + bindings.
+    - **Slice C.** BPM-sync rate mode + phase offset.
+    - **Slice D.** MOD button + NavigationSplitView routing window with assign-mode (click target to bind).
+    - **Slice E.** Modulated-knob visualisation -- halo / marker showing current vs base value.
+    - **Slice F.** Envelope followers -- 4 per track. Reuses routing infra; same destination mechanism. Resolves the "what does the env follower follow" design question.
 - [ ] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice. Note: the TIMBRE DRIFT knob already ships in PhaseControls and PolyrhythmControls and writes through to `track.timbreDrift`, but no audio path currently reads the value -- the knob is a stored-but-inert UI surface. Implementing this v0.8 feature wires the existing storage to a second cached sample per multi-stem track.
 - [ ] Extend Drunk mode beyond the pattern to the sound -- "Hiccup mode". The `DrunkGenerator` currently only randomises step placement; add per-hit synth-param drift so the sound itself drifts the way the rhythm does. Two new `DrunkControls` params:
   - `hiccupAmount: Float` (0...1) -- scales the per-hit deviation. When 0 the sound stays locked to the engine's current params (today's behaviour).
