@@ -115,21 +115,28 @@ struct KnobView: View {
     private func haloArc(lookup: ModulationLookup) -> some View {
         let modNorm = max(0, min(1, normalizedValue + lookup.offset))
         let trimEnd = 0.15 + modNorm * 0.7
+        // Epsilon instead of `== 0` so a bipolar LFO crossing zero
+        // doesn't strobe the static-affordance opacity each frame.
+        let opacity = abs(lookup.offset) < 1e-9 ? 0.40 : 0.85
         // 36pt radius -- 8pt gap from the 28pt-radius knob disc so the
-        // halo doesn't read as part of the value arc.
-        Circle()
-            .trim(from: 0.15, to: trimEnd)
-            .stroke(
-                // Epsilon instead of `== 0` so a bipolar LFO crossing
-                // zero (slice ?) doesn't strobe the static-affordance
-                // opacity each frame.
-                theme.accent.opacity(abs(lookup.offset) < 1e-9 ? 0.40 : 0.85),
-                lineWidth: 2
-            )
-            .rotationEffect(.degrees(90))
-            .frame(width: 72, height: 72)
-            .shadow(color: theme.accent.opacity(0.45), radius: 3)
-            .allowsHitTesting(false)
+        // halo doesn't read as part of the value arc. Two-layer build:
+        // a wide blurred stroke for the glow, a thin sharp stroke for
+        // the precise position. `.shadow(...)` produces blob artifacts
+        // at the trim endpoints, so we layer + blur instead.
+        ZStack {
+            Circle()
+                .trim(from: 0.15, to: trimEnd)
+                .stroke(theme.accent.opacity(opacity * 0.5), lineWidth: 5)
+                .rotationEffect(.degrees(90))
+                .frame(width: 72, height: 72)
+                .blur(radius: 3)
+            Circle()
+                .trim(from: 0.15, to: trimEnd)
+                .stroke(theme.accent.opacity(opacity), lineWidth: 2)
+                .rotationEffect(.degrees(90))
+                .frame(width: 72, height: 72)
+        }
+        .allowsHitTesting(false)
     }
 
     var body: some View {
