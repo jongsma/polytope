@@ -16,10 +16,6 @@ struct LFODetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("LFO \(lfoIndex + 1)")
-                    .font(.mono(.title3, weight: .bold))
-                    .foregroundStyle(.secondary)
-
                 HStack(spacing: 12) {
                     Toggle("", isOn: $lfo.enabled)
                         .labelsHidden()

@@ -15,12 +15,8 @@ struct RoutingWindowView: View {
                     if let i = newValue { selectedLFO = i }
                 }
             )) { i in
-                LFOSidebarRow(
-                    index: i,
-                    lfo: engine.lfos[i],
-                    isSelected: selectedLFO == i
-                )
-                .tag(i)
+                LFOSidebarRow(index: i, lfo: engine.lfos[i])
+                    .tag(i)
             }
             .navigationTitle("LFOs")
             .frame(minWidth: 220)
@@ -33,6 +29,5 @@ struct RoutingWindowView: View {
             .navigationTitle("LFO \(selectedLFO + 1)")
             .frame(minWidth: 480)
         }
-        .frame(minWidth: 720, minHeight: 420)
     }
 }

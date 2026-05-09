@@ -5,7 +5,6 @@ import SwiftUI
 struct LFOSidebarRow: View {
     let index: Int
     let lfo: LFO
-    let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -21,7 +20,7 @@ struct LFOSidebarRow: View {
                 .font(.mono(.footnote))
                 .foregroundStyle(.secondary)
 
-            if lfo.bindings.count > 0 {
+            if !lfo.bindings.isEmpty {
                 Text("\(lfo.bindings.count)")
                     .font(.mono(.footnote, weight: .semibold))
                     .padding(.horizontal, 6)
