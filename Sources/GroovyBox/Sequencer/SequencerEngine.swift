@@ -13,6 +13,11 @@ final class SequencerEngine: @unchecked Sendable {
     // Voice pool for sample playback
     private var voicePool = VoicePool()
     private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
+    /// Pre-allocated per-track modulation accumulator. Reset to zero at
+    /// the top of each block, then bindings from enabled LFOs add their
+    /// offsets in normalized space. Allocated on the main thread; the
+    /// audio thread only reads / mutates existing entries (no growth).
+    private var lfoModulation: [FXModulation] = (0..<Const.tracks.count).map { _ in FXModulation() }
     private var trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
     private var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
     private var masterFX = FXState()
@@ -154,6 +159,7 @@ final class SequencerEngine: @unchecked Sendable {
                 currentStep: &step,
                 trackFX: &self.trackFX,
                 lfos: self.lfos,
+                lfoModulation: &self.lfoModulation,
                 trackDelays: &self.trackDelays,
                 trackReverbs: &self.trackReverbs,
                 masterFX: &self.masterFX,

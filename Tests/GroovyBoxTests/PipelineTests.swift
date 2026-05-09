@@ -73,6 +73,7 @@ struct PipelineTests {
 
         let meterState = MeterState()
         var lfos = (0..<4).map { _ in LFO() }
+        var lfoModulation = (0..<Const.tracks.count).map { _ in FXModulation() }
         Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
             sequencerRender(
                 buffer: ablPtr, frameCount: frameCount,
@@ -81,6 +82,7 @@ struct PipelineTests {
                 voicePool: &voicePool, sampleCache: cache,
                 currentStep: &currentStep, trackFX: &trackFX,
                 lfos: lfos,
+                lfoModulation: &lfoModulation,
                 trackDelays: &trackDelays,
                 trackReverbs: &trackReverbs,
                 masterFX: &masterFX, masterBusChain: MasterBusChain(),
@@ -181,6 +183,7 @@ struct PipelineTests {
 
         let meterState = MeterState()
         var lfos = (0..<4).map { _ in LFO() }
+        var lfoModulation = (0..<Const.tracks.count).map { _ in FXModulation() }
         for block in 0..<100 {
             Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
                 sequencerRender(
@@ -190,6 +193,7 @@ struct PipelineTests {
                     voicePool: &voicePool, sampleCache: cache,
                     currentStep: &currentStep, trackFX: &trackFX,
                     lfos: lfos,
+                    lfoModulation: &lfoModulation,
                     trackDelays: &trackDelays,
                     trackReverbs: &trackReverbs,
                     masterFX: &masterFX, masterBusChain: MasterBusChain(),
@@ -245,6 +249,7 @@ struct PipelineTests {
             let meterState = MeterState()
 
             var lfos = (0..<4).map { _ in LFO() }
+            var lfoModulation = (0..<tc).map { _ in FXModulation() }
             var peak: Float = 0
             for _ in 0..<blocks {
                 Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
@@ -255,6 +260,7 @@ struct PipelineTests {
                         voicePool: &voicePool, sampleCache: cache,
                         currentStep: &currentStep, trackFX: &trackFX,
                         lfos: lfos,
+                        lfoModulation: &lfoModulation,
                         trackDelays: &trackDelays,
                         trackReverbs: &trackReverbs,
                         masterFX: &masterFX, masterBusChain: chain,
