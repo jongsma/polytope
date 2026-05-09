@@ -38,7 +38,15 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Fibonacci generator -- range controls. Currently the generator places hits at a fixed slice of small Fibonacci numbers (0, 1, 2, 3, 5, 8, 13). Add `begin: Int` and `end: Int` controls so users can pick any range of the Fibonacci sequence. Numbers can be arbitrarily large; positions outside the current step length wrap via modulo so the lane is always within bounds (e.g. step 89 on a 16-step grid lands at position 9). Default `begin = 0`, `end = 34` so users see the wrap-modulo behaviour out of the box (Fibonacci values 21 and 34 wrap to positions 5 and 2 on a 16-step grid). Drop the static "Beats at Fibonacci positions:" descriptive text in favour of showing the resolved positions for the chosen range. Two new `FibonacciControls` inputs (likely small TextField + Stepper rows like the Cellular RULE pattern, since values can be large).
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
 - [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
-- [ ] MatrixEditor -- F-MTX and S-MTX per-step editing
+- [ ] Parameter locks (S-MTX + F-MTX) -- per-step parameter overrides, Elektron-style, with up to 4 locked parameters per step.
+  - **Two matrices:** S-MTX (synth-param locks) and F-MTX (FX-param locks). F-MTX can ship first; S-MTX depends on the Modulation system landing (synth params shape the cached sample, so per-step overrides need the same runtime param-modulation infra).
+  - **MTX button(s) in TransportToolbar** open a `NavigationSplitView` editor (same shape as the modulation routing window).
+  - **Step-overlay edit mode.** When MTX is active, an overlay sits on top of the lanes; regular trigger steps are dimmed. Click a step -> NavigationSplitView shows the track name + step number + an Assign button.
+  - **Routing UX -- Assign + turn a knob.** Click Assign on a step; the editor enters learn mode; turning a knob in the editor binds that param's current value as a P-lock for that step. Repeat up to 4 times per step.
+  - **Indicator on the regular trigger editor.** A small dot in the top-right corner of the step cell signals "this step has a P-lock". Open: visual treatment if both S-MTX and F-MTX locks exist on the same step (two dots? colour-coded one?).
+  - **Storage:** per-step `synthLocks: [String: Double]` and `fxLocks: [String: Double]` on the relevant `TrackPreset` step shape. Empty by default; bounded to 4 entries each per the per-step ceiling.
+  - **Excluded targets:** same exclusion list as the modulation system (master FX / master volume / BPM / groove / step toggles).
+  - **Open design questions:** one MTX button with an S/F sub-mode toggle, or two separate buttons in the toolbar? Indicator treatment for steps with both S- and F-locks? Edit-mode keyboard shortcuts to dismiss the overlay? Resolve in the formal brainstorm cycle.
 - [ ] More bars (2, 4, 8)
 - [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
 - [ ] Rethink groove/shuffle engine
