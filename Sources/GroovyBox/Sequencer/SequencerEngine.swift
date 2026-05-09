@@ -47,6 +47,10 @@ final class SequencerEngine: @unchecked Sendable {
     // Lock-free per-track peak levels published from the audio callback.
     let meterState = MeterState()
 
+    /// Slice-D modulation assign-mode state. Lives here so any view
+    /// with `engine` access can read or mutate it on the main thread.
+    let modAssign = ModulationAssignState()
+
     // UI-side smoothed meter values; observed by MixerWindow.
     let meterUiState: MeterUiState
 
