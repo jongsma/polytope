@@ -16,6 +16,37 @@ enum LFOShape: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// Identifies a single modulation target. Slice B universe: 4 FX
+/// params x 6 tracks = 24 targets. Future slices extend this enum
+/// to cover more parameter classes.
+enum LFOParamKind: String, CaseIterable, Codable, Sendable {
+    case filterFreq, filterRes, crushRate, crushBits
+
+    var displayName: String {
+        switch self {
+        case .filterFreq: return "Filter freq"
+        case .filterRes:  return "Filter Q"
+        case .crushRate:  return "Crush rate"
+        case .crushBits:  return "Crush bits"
+        }
+    }
+}
+
+/// Identifier struct combining track and param. Used as the routing
+/// key from binding -> audio-path slot.
+struct LFOTarget: Codable, Sendable, Equatable {
+    var trackIndex: Int
+    var kind: LFOParamKind
+}
+
+/// One slot in an LFO's destination list. Lists are dynamic (not
+/// 4 fixed slots); bindings are appended and removed by index.
+struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
+    var id: UUID = UUID()
+    var target: LFOTarget
+    var depth: Double = 0.5    // 0...1 unipolar; bipolar deferred to a later slice
+}
+
 /// Low-Frequency Oscillator. Free-running, block-rate evaluated.
 /// Slice A of the modulation system; subsequent slices add BPM-sync,
 /// phase offset, and routing infrastructure.
@@ -36,6 +67,10 @@ final class LFO: @unchecked Sendable {
     var enabled: Bool
     var rateHz: Double
     var shape: LFOShape
+
+    /// Configured destinations. UI-enforced max of 4. Audio path
+    /// applies all of them per block.
+    var bindings: [LFOBinding] = []
 
     /// Audio-thread-mutated. Observation deliberately suppressed.
     @ObservationIgnored

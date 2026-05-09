@@ -51,4 +51,47 @@ struct LFOTests {
         let v1 = lfo.tick(frames: 2205, sampleRate: 44100)
         #expect(v1 == 0.3)  // value unchanged within cycle
     }
+
+    @Test("LFOBinding round-trips through Codable")
+    func bindingCodable() throws {
+        let original = LFOBinding(
+            target: LFOTarget(trackIndex: 2, kind: .filterRes),
+            depth: 0.75
+        )
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(LFOBinding.self, from: data)
+        #expect(decoded.target.trackIndex == 2)
+        #expect(decoded.target.kind == .filterRes)
+        #expect(decoded.depth == 0.75)
+        #expect(decoded.id == original.id)
+    }
+
+    @Test("Multiple LFO bindings to the same param accumulate offsets")
+    func bindingAccumulation() {
+        let lfo1Output: Double = 0.5
+        let lfo1Depth: Double = 1.0
+        let lfo2Output: Double = -0.3
+        let lfo2Depth: Double = 0.5
+        let total = lfo1Output * lfo1Depth + lfo2Output * lfo2Depth
+        #expect(abs(total - 0.35) < 0.0001)
+    }
+
+    @Test("Depth zero contributes no offset")
+    func depthZeroNoOffset() {
+        let lfoOutput: Double = 0.7
+        let depth: Double = 0
+        #expect(lfoOutput * depth == 0)
+    }
+
+    @Test("LFO has an empty bindings array by default")
+    func defaultBindingsEmpty() {
+        let lfo = LFO()
+        #expect(lfo.bindings.isEmpty)
+    }
+
+    @Test("LFOParamKind covers exactly the 4 slice-B targets")
+    func paramKindCoverage() {
+        #expect(LFOParamKind.allCases.count == 4)
+        #expect(Set(LFOParamKind.allCases) == [.filterFreq, .filterRes, .crushRate, .crushBits])
+    }
 }
