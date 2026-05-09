@@ -7,6 +7,7 @@ enum EditorTab: String, CaseIterable {
 
 struct EditorPanel: View {
     @Bindable var patternView: PatternView
+    @Bindable var engine: SequencerEngine
     @Binding var selectedTrack: String
     let onParamsChanged: (String, [String: Double]) -> Void
     var onEngineChanged: ((String, any SynthEngine) -> Void)?
@@ -224,7 +225,8 @@ struct EditorPanel: View {
                         onDelayChanged: onDelayChanged ?? { _, _, _ in },
                         onReverbChanged: onReverbChanged ?? { _, _, _ in },
                         onAnalogChanged: onAnalogChanged ?? { _ in },
-                        masterBusChain: masterBusChain ?? MasterBusChain()
+                        masterBusChain: masterBusChain ?? MasterBusChain(),
+                        engine: engine
                     )
                 }
             }

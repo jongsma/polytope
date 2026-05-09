@@ -70,6 +70,7 @@ struct ContentView: View {
                     if showEditor {
                         EditorPanel(
                             patternView: engine.patternView,
+                            engine: engine,
                             selectedTrack: $selectedTrack,
                             onParamsChanged: { track, params in
                                 engine.updateSynthParams(track: track, params: params)

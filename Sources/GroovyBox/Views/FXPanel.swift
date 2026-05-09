@@ -11,6 +11,7 @@ struct FXPanel: View {
     let onReverbChanged: (Int, Int, [String: Double]) -> Void
     let onAnalogChanged: ([String: Double]) -> Void
     let masterBusChain: MasterBusChain
+    @Bindable var engine: SequencerEngine
 
     @State private var showMaster = false
     @State private var masterBypass = false
@@ -340,8 +341,10 @@ struct FXPanel: View {
             HStack(spacing: 12) {
                 KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz",
                          help: "Filter cutoff frequency (Hz)")
+                    .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterFreq), engine: engine)
                 KnobView(label: "RES", value: trackBinding(\.filterRes), range: 0.5...20, color: color,
                          help: "Filter resonance (0.5–20)")
+                    .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterRes), engine: engine)
 
                 VStack(spacing: 6) {
                     Picker("Filter type", selection: Binding<Double>(
@@ -394,8 +397,10 @@ struct FXPanel: View {
                 HStack(spacing: 12) {
                     KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color,
                              help: "Sample-rate reduction (1–44 kHz)")
+                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushRate), engine: engine)
                     KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color, unit: "bit",
                              help: "Bit-depth reduction (1–16 bit)")
+                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushBits), engine: engine)
                 }
             }
         }
