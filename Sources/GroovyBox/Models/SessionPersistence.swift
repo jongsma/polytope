@@ -54,6 +54,11 @@ enum SessionPersistence {
             engine.lfos[i].rateHz = config.rateHz
             engine.lfos[i].shape = config.shape
             engine.lfos[i].bindings = config.bindings
+            // Slice-C fields fall back to slice-A defaults when absent
+            // (pre-slice-C presets).
+            engine.lfos[i].rateMode = config.rateMode ?? .free
+            engine.lfos[i].division = config.division ?? .quarter
+            engine.lfos[i].phaseOffset = config.phaseOffset ?? 0
         }
     }
 

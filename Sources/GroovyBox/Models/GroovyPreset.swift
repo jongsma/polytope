@@ -8,6 +8,12 @@ struct LFOPersistedConfig: Codable, Sendable {
     var rateHz: Double
     var shape: LFOShape
     var bindings: [LFOBinding]
+    /// Slice-C additions. Optional + decodeIfPresent keeps pre-slice-C
+    /// presets loadable; `applyLFOs` falls back to slice-A defaults
+    /// (`.free`, `.quarter`, `0`) when these are absent.
+    var rateMode: LFORateMode?
+    var division: LFODivision?
+    var phaseOffset: Double?
 }
 
 struct GroovyPreset: Codable {
@@ -195,7 +201,10 @@ extension GroovyPreset {
                     enabled: lfo.enabled,
                     rateHz: lfo.rateHz,
                     shape: lfo.shape,
-                    bindings: lfo.bindings
+                    bindings: lfo.bindings,
+                    rateMode: lfo.rateMode,
+                    division: lfo.division,
+                    phaseOffset: lfo.phaseOffset
                 )
             }
         )

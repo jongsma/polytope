@@ -142,4 +142,56 @@ struct SessionPersistenceTests {
         #expect(loaded.lfos?[0].bindings[0].target.kind == .filterFreq)
         #expect(loaded.lfos?[0].bindings[0].depth == 0.8)
     }
+
+    @Test("Sync-mode LFO config round-trips through save/load")
+    func syncRoundTrip() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let engine = SequencerEngine()
+        engine.lfos[1].rateMode = .sync
+        engine.lfos[1].division = .eighth
+        engine.lfos[1].phaseOffset = 0.25
+
+        try SessionPersistence.save(patternView: engine.patternView, engine: engine, to: dir)
+        let loaded = try SessionPersistence.loadPreset(from: dir)
+
+        #expect(loaded.lfos?[1].rateMode == .sync)
+        #expect(loaded.lfos?[1].division == .eighth)
+        #expect(loaded.lfos?[1].phaseOffset == 0.25)
+    }
+
+    @Test("Pre-slice-C preset JSON decodes with default sync fields")
+    func backwardCompatDecode() throws {
+        let json = """
+        {
+            "version": 1,
+            "bpm": 120,
+            "groove": "straight",
+            "stepCount": 16,
+            "tracks": [],
+            "lfos": [
+                {
+                    "enabled": true,
+                    "rateHz": 3.0,
+                    "shape": "sine",
+                    "bindings": []
+                }
+            ]
+        }
+        """
+        let data = json.data(using: .utf8)!
+        let preset = try GroovyPreset.decode(from: data)
+
+        #expect(preset.lfos?.count == 1)
+        #expect(preset.lfos?[0].rateMode == nil)
+        #expect(preset.lfos?[0].division == nil)
+        #expect(preset.lfos?[0].phaseOffset == nil)
+
+        let engine = SequencerEngine()
+        SessionPersistence.applyLFOs(from: preset, to: engine)
+        #expect(engine.lfos[0].rateMode == .free)
+        #expect(engine.lfos[0].division == .quarter)
+        #expect(engine.lfos[0].phaseOffset == 0)
+    }
 }
