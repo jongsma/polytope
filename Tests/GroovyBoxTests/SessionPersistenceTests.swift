@@ -23,7 +23,7 @@ struct SessionPersistenceTests {
         engine.patternView.bpm = 137
         engine.patternView.setGroove("Straight")
 
-        try SessionPersistence.save(patternView: engine.patternView, to: dir)
+        try SessionPersistence.save(patternView: engine.patternView, engine: engine, to: dir)
 
         let url = dir.appendingPathComponent("last-session.groovy")
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -115,5 +115,31 @@ struct SessionPersistenceTests {
         SessionPersistence.restoreOrSeed(into: engine, preferences: prefs)
         // No bookmark -> early return -> bpm unchanged from applyDefaults.
         #expect(engine.patternView.bpm == bpmBeforeRestore)
+    }
+
+    @Test("LFO config round-trips through save/load")
+    func lfoRoundTrip() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let engine = SequencerEngine()
+        engine.lfos[0].enabled = true
+        engine.lfos[0].rateHz = 4.5
+        engine.lfos[0].shape = .saw
+        engine.lfos[0].bindings = [
+            LFOBinding(target: LFOTarget(trackIndex: 1, kind: .filterFreq), depth: 0.8)
+        ]
+
+        try SessionPersistence.save(patternView: engine.patternView, engine: engine, to: dir)
+        let loaded = try SessionPersistence.loadPreset(from: dir)
+
+        #expect(loaded.lfos?.count == 4)
+        #expect(loaded.lfos?[0].enabled == true)
+        #expect(loaded.lfos?[0].rateHz == 4.5)
+        #expect(loaded.lfos?[0].shape == .saw)
+        #expect(loaded.lfos?[0].bindings.count == 1)
+        #expect(loaded.lfos?[0].bindings[0].target.trackIndex == 1)
+        #expect(loaded.lfos?[0].bindings[0].target.kind == .filterFreq)
+        #expect(loaded.lfos?[0].bindings[0].depth == 0.8)
     }
 }

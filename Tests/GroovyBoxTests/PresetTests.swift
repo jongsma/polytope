@@ -299,7 +299,7 @@ struct PresetTests {
     func customColorRoundTrips() throws {
         let pv = PatternView()
         pv.setCustomColor(track: "kick", hex: "#FF6B35")
-        let preset = GroovyPreset.from(patternView: pv)
+        let preset = GroovyPreset.from(patternView: pv, engine: SequencerEngine())
         let data = try preset.encode()
         let decoded = try GroovyPreset.decode(from: data)
         let kickTrack = decoded.tracks.first { $0.name == "kick" }

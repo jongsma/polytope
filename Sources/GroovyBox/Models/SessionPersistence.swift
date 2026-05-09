@@ -31,8 +31,8 @@ enum SessionPersistence {
     /// chooses `dir`: production passes `defaultDirectory()`; tests
     /// pass a temp directory.
     @MainActor
-    static func save(patternView: PatternView, to dir: URL) throws {
-        let preset = GroovyPreset.from(patternView: patternView)
+    static func save(patternView: PatternView, engine: SequencerEngine, to dir: URL) throws {
+        let preset = GroovyPreset.from(patternView: patternView, engine: engine)
         let data = try preset.encode()
         let url = dir.appendingPathComponent(fileName)
         do {
@@ -40,6 +40,20 @@ enum SessionPersistence {
         } catch {
             log.error("Failed to write last-session file: \(String(describing: error), privacy: .public)")
             throw error
+        }
+    }
+
+    /// Apply persisted LFO configuration to the engine. Called after
+    /// a successful preset decode (both restore-on-launch and
+    /// user-triggered "Open" flows).
+    @MainActor
+    static func applyLFOs(from preset: GroovyPreset, to engine: SequencerEngine) {
+        guard let configs = preset.lfos else { return }
+        for (i, config) in configs.enumerated() where i < engine.lfos.count {
+            engine.lfos[i].enabled = config.enabled
+            engine.lfos[i].rateHz = config.rateHz
+            engine.lfos[i].shape = config.shape
+            engine.lfos[i].bindings = config.bindings
         }
     }
 
@@ -67,6 +81,7 @@ enum SessionPersistence {
                 let dir = try defaultDirectory()
                 let preset = try loadPreset(from: dir)
                 engine.patternView.loadPreset(preset)
+                applyLFOs(from: preset, to: engine)
             } catch {
                 log.info("No last-session file or load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }
@@ -92,6 +107,7 @@ enum SessionPersistence {
                 let data = try Data(contentsOf: url)
                 let preset = try GroovyPreset.decode(from: data)
                 engine.patternView.loadPreset(preset)
+                applyLFOs(from: preset, to: engine)
             } catch {
                 log.info("Default preset load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }

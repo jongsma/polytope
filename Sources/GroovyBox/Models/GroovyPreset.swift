@@ -1,5 +1,15 @@
 import Foundation
 
+/// Codable serialization of an LFO's user-facing state. Audio-only
+/// fields (`phase`, `sampleHoldValue`) are not persisted -- they're
+/// transient runtime state.
+struct LFOPersistedConfig: Codable, Sendable {
+    var enabled: Bool
+    var rateHz: Double
+    var shape: LFOShape
+    var bindings: [LFOBinding]
+}
+
 struct GroovyPreset: Codable {
     var version: Int = 1
     var bpm: Double
@@ -10,6 +20,9 @@ struct GroovyPreset: Codable {
     /// inside each `TrackPreset.notes`.
     var bassNotes: [String]?
     var tracks: [TrackPreset]
+    /// Persisted modulation LFO state. `nil` for pre-slice-B presets;
+    /// loading them leaves the engine's default empty LFO bank in place.
+    var lfos: [LFOPersistedConfig]?
 }
 
 struct TrackPreset: Codable {
@@ -147,8 +160,10 @@ struct RhythmModeCodable: Codable, Equatable {
 // MARK: - Conversion helpers
 
 extension GroovyPreset {
-    /// Create a preset from the current PatternView state.
-    static func from(patternView: PatternView) -> GroovyPreset {
+    /// Create a preset from the current PatternView + SequencerEngine
+    /// state. The `engine` argument is read for LFO config; pattern /
+    /// per-track state still comes from `patternView`.
+    static func from(patternView: PatternView, engine: SequencerEngine) -> GroovyPreset {
         let pattern = patternView.pending
         return GroovyPreset(
             bpm: pattern.bpm,
@@ -173,6 +188,14 @@ extension GroovyPreset {
                     engineName: track.engine.name,
                     displayName: track.displayName,
                     customColor: track.customColor
+                )
+            },
+            lfos: engine.lfos.map { lfo in
+                LFOPersistedConfig(
+                    enabled: lfo.enabled,
+                    rateHz: lfo.rateHz,
+                    shape: lfo.shape,
+                    bindings: lfo.bindings
                 )
             }
         )

@@ -164,7 +164,7 @@ struct ContentView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         do {
-            let preset = GroovyPreset.from(patternView: engine.patternView)
+            let preset = GroovyPreset.from(patternView: engine.patternView, engine: engine)
             let data = try preset.encode()
             try data.write(to: url)
         } catch {
@@ -183,6 +183,7 @@ struct ContentView: View {
             let data = try Data(contentsOf: url)
             let preset = try GroovyPreset.decode(from: data)
             engine.patternView.loadPreset(preset)
+            SessionPersistence.applyLFOs(from: preset, to: engine)
             engine.reRenderAllSamples()
         } catch {
             print("Failed to open preset: \(error)")

@@ -46,7 +46,7 @@ struct GroovyBoxApp: App {
             MainActor.assumeIsolated {
                 do {
                     let dir = try SessionPersistence.defaultDirectory()
-                    try SessionPersistence.save(patternView: engine.patternView, to: dir)
+                    try SessionPersistence.save(patternView: engine.patternView, engine: engine, to: dir)
                 } catch {
                     // App is exiting; the error is already logged inside
                     // SessionPersistence.save — nothing else to do here.
