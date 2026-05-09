@@ -267,7 +267,7 @@ func sequencerRender(
     // from each enabled LFO's bindings into the per-track accumulator.
     let sr = Double(Const.sampleRate)
     for i in 0..<lfos.count {
-        let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr))
+        let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: pattern.bpm))
         guard lfos[i].enabled else { continue }
         for binding in lfos[i].bindings {
             guard binding.depth != 0 else { continue }
