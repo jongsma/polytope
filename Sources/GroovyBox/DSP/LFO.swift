@@ -20,27 +20,35 @@ enum LFOShape: String, CaseIterable, Codable, Sendable {
 /// Slice A of the modulation system; subsequent slices add BPM-sync,
 /// phase offset, and routing infrastructure.
 ///
-/// **Reference type.** `LFO` is a class so the audio thread and UI
-/// thread can write different properties on the same instance
-/// without racing on a struct-copy-and-write-back. With a struct,
-/// `lfos[i].enabled = true` and `lfos[i].tick(...)` would each read
-/// the whole struct, mutate one field, and write the whole struct
-/// back -- last writer wins, and since the audio thread mutates
-/// every block (~200 Hz) it almost always clobbers UI writes.
-/// Class semantics let UI write `enabled` while audio writes `phase`
-/// independently; single-aligned-property reads/writes remain atomic
-/// on Apple platforms.
+/// **Reference type with split observation.** `LFO` is a class so the
+/// audio thread and UI thread can write different properties on the
+/// same instance without racing on a struct-copy-and-write-back.
+/// `@Observable` on the user-facing fields (`enabled` / `rateHz` /
+/// `shape`) lets the popover's bindings round-trip correctly --
+/// without observation, the Toggle's visual state reverts after a
+/// click because SwiftUI never confirms the underlying state changed.
+/// `phase` and `sampleHoldValue` are `@ObservationIgnored` because
+/// the audio thread mutates them ~200x/sec; firing SwiftUI
+/// invalidation at that rate would hammer the main thread and
+/// glitch audio.
 ///
 /// Threading: UI thread writes `enabled` / `rateHz` / `shape`. Audio
 /// thread reads those + mutates `phase` and `sampleHoldValue`. UI
-/// never reads `phase` / `sampleHoldValue`.
+/// never reads `phase` / `sampleHoldValue`. Single-aligned-property
+/// reads/writes are atomic on Apple platforms; no locks needed.
+@Observable
 final class LFO: @unchecked Sendable {
     var enabled: Bool
     var rateHz: Double
     var shape: LFOShape
 
-    /// Internal state. Mutated only by `tick`.
+    /// Audio-thread-mutated. Observation deliberately suppressed -- see
+    /// the type-level doc comment.
+    @ObservationIgnored
     var phase: Double
+
+    /// Audio-thread-mutated. Observation deliberately suppressed.
+    @ObservationIgnored
     var sampleHoldValue: Float
 
     init(enabled: Bool = false,
