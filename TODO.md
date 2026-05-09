@@ -32,7 +32,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - **Implementation roadmap (slice plan):**
     - **Slice A (in progress).** LFO core + audio-path block-rate evaluation + hardcoded routing (LFO 1 -> every track's filter cutoff). Per-LFO toggle + rate (Hz) + shape (sine / tri / saw / sq / S&H). Hardcoded depth (50% normalized swing). No persistence. Proves the audio loop end-to-end.
     - [x] **Slice B (shipped).** Configurable per-LFO routing: up to 4 bindings per LFO, target = (track + FX param), unipolar 0..1 depth. 24-target universe (filter freq / filter res / crusher rate / crusher bits x 6 tracks). Inline binding editor in the temporary popover. Preset + last-session persistence with `decodeIfPresent` back-compat. See `docs/plans/2026-05-09-modulation-lfo-slice-b-design.md`.
-    - **Slice C.** BPM-sync rate mode + phase offset.
+    - [x] **Slice C (shipped).** BPM-sync rate mode (8 straight divisions, 4 bars to 1/32) + phase offset (0..1 cycle fraction). Phase resets on transport start to align synced LFOs with the bar grid. Inline sync toggle + division picker + phase-offset slider in the temporary popover. Persistence with `decodeIfPresent` back-compat. See `docs/plans/2026-05-09-modulation-lfo-slice-c-design.md`.
     - **Slice D.** MOD button + NavigationSplitView routing window with assign-mode (click target to bind).
     - **Slice E.** Modulated-knob visualisation -- halo / marker showing current vs base value.
     - **Slice F.** Envelope followers -- 4 per track. Reuses routing infra; same destination mechanism. Resolves the "what does the env follower follow" design question.
