@@ -32,8 +32,8 @@ struct KnobView: View {
     /// display refresh via `TimelineView(.animation)`.
     var modulationLookup: (() -> ModulationLookup?)? = nil
 
-    @State private var dragStartValue: Double?
     @Environment(\.theme) private var theme
+    @State private var dragStartValue: Double?
     @FocusState private var isFocused: Bool
 
     /// The interactive knob disc: arc rings, drag gesture, focus, and key handlers.
@@ -118,7 +118,10 @@ struct KnobView: View {
         Circle()
             .trim(from: 0.15, to: trimEnd)
             .stroke(
-                theme.accent.opacity(lookup.offset == 0 ? 0.40 : 0.85),
+                // Epsilon instead of `== 0` so a bipolar LFO crossing
+                // zero (slice ?) doesn't strobe the static-affordance
+                // opacity each frame.
+                theme.accent.opacity(abs(lookup.offset) < 1e-9 ? 0.40 : 0.85),
                 lineWidth: 2
             )
             .rotationEffect(.degrees(90))
