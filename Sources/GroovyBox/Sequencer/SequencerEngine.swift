@@ -51,6 +51,10 @@ final class SequencerEngine: @unchecked Sendable {
     /// with `engine` access can read or mutate it on the main thread.
     let modAssign = ModulationAssignState()
 
+    /// Slice-E lock-free modulation snapshot. Audio writes per block;
+    /// FX-panel knobs read at display refresh via `TimelineView`.
+    let modMonitor = ModulationMonitorState()
+
     // UI-side smoothed meter values; observed by MixerWindow.
     let meterUiState: MeterUiState
 

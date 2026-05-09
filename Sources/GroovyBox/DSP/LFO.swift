@@ -183,3 +183,17 @@ final class LFO: @unchecked Sendable {
         }
     }
 }
+
+extension LFOParamKind {
+    /// Stable index for `ModulationMonitorState` slot computation.
+    /// Distinct from the `String` rawValue (which orders alphabetically
+    /// and would shift if cases are renamed).
+    var rawIndex: Int {
+        switch self {
+        case .filterFreq: return 0
+        case .filterRes:  return 1
+        case .crushRate:  return 2
+        case .crushBits:  return 3
+        }
+    }
+}
