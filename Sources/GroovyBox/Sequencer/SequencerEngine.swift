@@ -30,7 +30,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// explicit `Binding(get:set:)` to read/write user-facing fields
     /// instead of relying on `@Bindable`'s synthesised bindings.
     @ObservationIgnored
-    var lfos: [LFO] = Array(repeating: LFO(), count: 4)
+    var lfos: [LFO] = (0..<4).map { _ in LFO() }
     private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
     private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
 
