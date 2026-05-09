@@ -12,18 +12,28 @@ struct AssignableTargetModifier: ViewModifier {
     func body(content: Content) -> some View {
         let active = engine.modAssign.assigningLFO != nil
         content
-            .overlay {
+            .overlay(alignment: .top) {
                 if active {
+                    // Match the 56pt disc geometry of `KnobView.knobDisc`
+                    // so the ring inscribes the actual knob, not the
+                    // surrounding VStack (knob + label).
                     Circle()
                         .stroke(Color.green, lineWidth: 2)
                         .shadow(color: Color.green.opacity(0.6), radius: 6)
                         .allowsHitTesting(false)
+                        .frame(width: 56, height: 56)
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture {
+            .overlay {
+                // Capture-layer that intercepts both taps and drags
+                // during assign-mode. Without this, dragging on a knob
+                // would write its value instead of committing the bind.
                 if active {
-                    engine.modAssign.commit(target: target, on: engine)
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            engine.modAssign.commit(target: target, on: engine)
+                        }
                 }
             }
     }
