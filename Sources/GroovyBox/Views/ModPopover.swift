@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// Temporary slice-A LFO control panel. 4 rows, one per LFO:
-/// enable toggle, shape picker, rate field. Replaced in slice D by
-/// the full NavigationSplitView modulation routing window.
+/// Temporary slice-B LFO control panel. Each LFO row exposes its
+/// toggle / shape / rate plus an inline binding editor (track-FX
+/// destinations with depth). Replaced in slice D by the
+/// NavigationSplitView routing window.
 struct ModPopover: View {
     @Bindable var engine: SequencerEngine
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("LFOs")
                 .font(.mono(.headline, weight: .bold))
                 .foregroundStyle(.secondary)
@@ -15,47 +16,124 @@ struct ModPopover: View {
 
             ForEach(0..<4, id: \.self) { i in
                 lfoRow(index: i, lfo: engine.lfos[i])
+                if i < 3 {
+                    Divider()
+                }
             }
         }
         .padding(16)
-        .frame(width: 460)
+        .frame(width: 560)
     }
 
     @ViewBuilder
     private func lfoRow(index: Int, lfo: LFO) -> some View {
         @Bindable var lfo = lfo
-        HStack(spacing: 12) {
-            Text("LFO \(index + 1)")
-                .font(.mono(.callout, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 60, alignment: .leading)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text("LFO \(index + 1)")
+                    .font(.mono(.callout, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .leading)
 
-            Toggle("", isOn: $lfo.enabled)
+                Toggle("", isOn: $lfo.enabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+
+                Picker("Shape", selection: $lfo.shape) {
+                    ForEach(LFOShape.allCases, id: \.self) { shape in
+                        Text(shape.displayName).tag(shape)
+                    }
+                }
+                .pickerStyle(.menu)
                 .labelsHidden()
-                .toggleStyle(.switch)
+                .frame(width: 110)
 
-            Picker("Shape", selection: $lfo.shape) {
-                ForEach(LFOShape.allCases, id: \.self) { shape in
-                    Text(shape.displayName).tag(shape)
+                HStack(spacing: 4) {
+                    TextField("", value: Binding(
+                        get: { lfo.rateHz },
+                        set: { lfo.rateHz = min(20, max(0.05, $0)) }
+                    ), format: .number.precision(.fractionLength(2)))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 64)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                    Text("Hz")
+                        .font(.mono(.callout))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            // Bindings list, indented under the LFO row.
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(lfo.bindings.enumerated()), id: \.element.id) { offset, _ in
+                    bindingRow(lfo: lfo, index: offset)
+                }
+                if lfo.bindings.count < 4 {
+                    Button {
+                        lfo.bindings.append(LFOBinding(
+                            target: LFOTarget(trackIndex: 0, kind: .filterFreq),
+                            depth: 0.5
+                        ))
+                    } label: {
+                        Text("+ Add binding")
+                            .font(.mono(.footnote))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(.leading, 72)
+        }
+    }
+
+    @ViewBuilder
+    private func bindingRow(lfo: LFO, index: Int) -> some View {
+        @Bindable var lfo = lfo
+        HStack(spacing: 8) {
+            Picker("Track", selection: Binding(
+                get: { lfo.bindings[index].target.trackIndex },
+                set: { lfo.bindings[index].target.trackIndex = $0 }
+            )) {
+                ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, name in
+                    Text(name.uppercased()).tag(idx)
                 }
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .frame(width: 110)
+            .frame(width: 100)
 
-            HStack(spacing: 4) {
-                TextField("", value: Binding(
-                    get: { lfo.rateHz },
-                    set: { lfo.rateHz = min(20, max(0.05, $0)) }
-                ), format: .number.precision(.fractionLength(2)))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 64)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                Text("Hz")
-                    .font(.mono(.callout))
+            Picker("Param", selection: Binding(
+                get: { lfo.bindings[index].target.kind },
+                set: { lfo.bindings[index].target.kind = $0 }
+            )) {
+                ForEach(LFOParamKind.allCases, id: \.self) { kind in
+                    Text(kind.displayName).tag(kind)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(width: 120)
+
+            Slider(value: Binding(
+                get: { lfo.bindings[index].depth },
+                set: { lfo.bindings[index].depth = $0 }
+            ), in: 0...1)
+                .frame(width: 120)
+
+            Text(String(format: "%.2f", lfo.bindings[index].depth))
+                .font(.mono(.footnote))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .frame(width: 36, alignment: .trailing)
+
+            Button {
+                lfo.bindings.remove(at: index)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
                     .foregroundStyle(.secondary)
             }
+            .buttonStyle(.plain)
         }
     }
 }
