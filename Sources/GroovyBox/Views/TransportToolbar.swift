@@ -119,7 +119,7 @@ private struct ModButton: View {
         .popover(isPresented: $shown, arrowEdge: .bottom) {
             ModPopover(engine: engine)
         }
-        .tooltip("Modulation -- 4 LFOs (slice A: LFO 1 modulates every track's filter cutoff)")
+        .tooltip("Modulation -- 4 LFOs with configurable per-track FX routing")
         .accessibilityLabel("Modulation")
     }
 }

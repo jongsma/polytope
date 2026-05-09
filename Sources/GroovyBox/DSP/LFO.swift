@@ -51,8 +51,9 @@ struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
 }
 
 /// Low-Frequency Oscillator. Free-running, block-rate evaluated.
-/// Slice A of the modulation system; subsequent slices add BPM-sync,
-/// phase offset, and routing infrastructure.
+/// Carries a `bindings` list mapping it to per-track FX parameters.
+/// Future slices add BPM-sync, phase offset, assign-mode UI, and
+/// envelope followers atop the same routing model.
 ///
 /// **Reference type with split observation.** `@Observable` on the
 /// user-facing fields (`enabled` / `rateHz` / `shape`) so SwiftUI's
