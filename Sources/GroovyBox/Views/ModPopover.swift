@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Temporary slice-B LFO control panel. Each LFO row exposes its
-/// toggle / shape / rate plus an inline binding editor (track-FX
-/// destinations with depth). Replaced in slice D by the
+/// Temporary slice-C LFO control panel. Each LFO row exposes its
+/// toggle / shape / rate (or sync division) / phase offset plus an
+/// inline binding editor. Replaced in slice D by the
 /// NavigationSplitView routing window.
 struct ModPopover: View {
     @Bindable var engine: SequencerEngine
@@ -48,20 +48,53 @@ struct ModPopover: View {
                 .labelsHidden()
                 .frame(width: 110)
 
-                HStack(spacing: 4) {
-                    TextField("", value: Binding(
-                        get: { lfo.rateHz },
-                        set: { lfo.rateHz = min(20, max(0.05, $0)) }
-                    ), format: .number.precision(.fractionLength(2)))
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 64)
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
-                    Text("Hz")
-                        .font(.mono(.callout))
-                        .foregroundStyle(.secondary)
+                Toggle("Sync", isOn: Binding(
+                    get: { lfo.rateMode == .sync },
+                    set: { lfo.rateMode = $0 ? .sync : .free }
+                ))
+                .toggleStyle(.checkbox)
+                .font(.mono(.footnote))
+
+                if lfo.rateMode == .sync {
+                    Picker("Division", selection: $lfo.division) {
+                        ForEach(LFODivision.allCases, id: \.self) { div in
+                            Text(div.displayName).tag(div)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .frame(width: 80)
+                } else {
+                    HStack(spacing: 4) {
+                        TextField("", value: Binding(
+                            get: { lfo.rateHz },
+                            set: { lfo.rateHz = min(20, max(0.05, $0)) }
+                        ), format: .number.precision(.fractionLength(2)))
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 64)
+                            .multilineTextAlignment(.trailing)
+                            .monospacedDigit()
+                        Text("Hz")
+                            .font(.mono(.callout))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
+
+            // Phase offset row, indented under the LFO row controls.
+            HStack(spacing: 8) {
+                Text("Phase offset")
+                    .font(.mono(.footnote))
+                    .foregroundStyle(.secondary)
+                Slider(value: $lfo.phaseOffset, in: 0...1)
+                    .frame(width: 140)
+                Text(String(format: "%.2f", lfo.phaseOffset))
+                    .font(.mono(.footnote))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .frame(width: 36, alignment: .trailing)
+            }
+            .padding(.leading, 72)
 
             // Bindings list, indented under the LFO row.
             VStack(alignment: .leading, spacing: 4) {
