@@ -20,6 +20,16 @@ final class SequencerEngine: @unchecked Sendable {
     /// Global LFO bank for the modulation system. Slice A: 4 fixed
     /// instances; LFO 1 hardcoded to modulate every track's filter
     /// cutoff when enabled. Slice B introduces configurable routing.
+    ///
+    /// `@ObservationIgnored` is load-bearing: the audio thread mutates
+    /// `phase` (and `sampleHoldValue` on S&H wraps) on every audio
+    /// block (~200 Hz at 1024 frames / 44.1 kHz × 4 LFOs = ~800
+    /// mutations/sec). Without this, every mutation fires a SwiftUI
+    /// invalidation when the ModPopover is open, hammering the main
+    /// thread and starving the audio callback. The popover uses
+    /// explicit `Binding(get:set:)` to read/write user-facing fields
+    /// instead of relying on `@Bindable`'s synthesised bindings.
+    @ObservationIgnored
     var lfos: [LFO] = Array(repeating: LFO(), count: 4)
     private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
     private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
