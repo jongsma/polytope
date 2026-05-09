@@ -34,13 +34,16 @@ enum LFOParamKind: String, CaseIterable, Codable, Sendable {
 
 /// Identifier struct combining track and param. Used as the routing
 /// key from binding -> audio-path slot.
-struct LFOTarget: Codable, Sendable, Equatable {
+struct LFOTarget: Codable, Sendable, Equatable, Hashable {
     var trackIndex: Int
     var kind: LFOParamKind
 }
 
 /// One slot in an LFO's destination list. Lists are dynamic (not
 /// 4 fixed slots); bindings are appended and removed by index.
+/// `Equatable` is id-inclusive: two bindings with same target/depth
+/// but distinct ids compare unequal. Use `target == other.target` for
+/// content-only checks.
 struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
     var id: UUID = UUID()
     var target: LFOTarget
