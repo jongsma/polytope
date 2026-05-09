@@ -3,16 +3,8 @@ import SwiftUI
 /// Temporary slice-A LFO control panel. 4 rows, one per LFO:
 /// enable toggle, shape picker, rate field. Replaced in slice D by
 /// the full NavigationSplitView modulation routing window.
-///
-/// `LFO` is a plain class (not `@Observable`) -- routing audio-thread
-/// reads through Observation-macro getters added per-block overhead
-/// that glitched audio. Plain stored-property loads are pure memory
-/// reads. The popover is non-observing: parent toolbar re-renders
-/// (e.g. from meter updates) re-evaluate the popover body, which
-/// re-reads class state via the bindings' get closures, keeping
-/// controls in sync without needing `@Observable` or `@State`.
 struct ModPopover: View {
-    let engine: SequencerEngine
+    @Bindable var engine: SequencerEngine
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -22,7 +14,7 @@ struct ModPopover: View {
                 .padding(.bottom, 4)
 
             ForEach(0..<4, id: \.self) { i in
-                lfoRow(index: i)
+                lfoRow(index: i, lfo: engine.lfos[i])
             }
         }
         .padding(16)
@@ -30,25 +22,19 @@ struct ModPopover: View {
     }
 
     @ViewBuilder
-    private func lfoRow(index i: Int) -> some View {
-        let lfo = engine.lfos[i]
+    private func lfoRow(index: Int, lfo: LFO) -> some View {
+        @Bindable var lfo = lfo
         HStack(spacing: 12) {
-            Text("LFO \(i + 1)")
+            Text("LFO \(index + 1)")
                 .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(width: 60, alignment: .leading)
 
-            Toggle("", isOn: Binding(
-                get: { lfo.enabled },
-                set: { lfo.enabled = $0 }
-            ))
-            .labelsHidden()
-            .toggleStyle(.switch)
+            Toggle("", isOn: $lfo.enabled)
+                .labelsHidden()
+                .toggleStyle(.switch)
 
-            Picker("Shape", selection: Binding(
-                get: { lfo.shape },
-                set: { lfo.shape = $0 }
-            )) {
+            Picker("Shape", selection: $lfo.shape) {
                 ForEach(LFOShape.allCases, id: \.self) { shape in
                     Text(shape.displayName).tag(shape)
                 }

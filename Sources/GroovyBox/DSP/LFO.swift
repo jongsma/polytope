@@ -20,32 +20,29 @@ enum LFOShape: String, CaseIterable, Codable, Sendable {
 /// Slice A of the modulation system; subsequent slices add BPM-sync,
 /// phase offset, and routing infrastructure.
 ///
-/// **Plain class -- not `@Observable`.** The audio thread reads
-/// `enabled` / `rateHz` / `shape` every block; routing those through
-/// the `@Observable` macro's tracking-context getters added enough
-/// per-block overhead (and contention with the main thread when the
-/// popover was open) to glitch audio. Plain stored-property loads
-/// are pure memory reads. The popover compensates with a `@State`
-/// re-render trigger that bumps on every user write.
-///
-/// Reference type so the audio thread and UI thread can write
-/// different properties on the same instance without racing on a
-/// struct-copy-and-write-back. Single-aligned-property reads/writes
-/// remain atomic on Apple platforms (same audio-thread convention as
-/// the rest of the project).
+/// **Reference type with split observation.** `@Observable` on the
+/// user-facing fields (`enabled` / `rateHz` / `shape`) so SwiftUI's
+/// `@Bindable` can round-trip popover changes correctly.
+/// `@ObservationIgnored` on `phase` and `sampleHoldValue` so the
+/// audio thread can mutate them ~200x/sec without firing SwiftUI
+/// invalidation.
 ///
 /// Threading: UI thread writes `enabled` / `rateHz` / `shape`. Audio
 /// thread reads those + mutates `phase` and `sampleHoldValue`. UI
-/// never reads `phase` / `sampleHoldValue`.
+/// never reads `phase` / `sampleHoldValue`. Single-aligned-property
+/// reads/writes are atomic on Apple platforms; no locks needed.
+@Observable
 final class LFO: @unchecked Sendable {
     var enabled: Bool
     var rateHz: Double
     var shape: LFOShape
 
-    /// Audio-thread-mutated.
+    /// Audio-thread-mutated. Observation deliberately suppressed.
+    @ObservationIgnored
     var phase: Double
 
-    /// Audio-thread-mutated.
+    /// Audio-thread-mutated. Observation deliberately suppressed.
+    @ObservationIgnored
     var sampleHoldValue: Float
 
     init(enabled: Bool = false,
