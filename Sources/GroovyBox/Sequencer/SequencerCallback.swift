@@ -137,7 +137,7 @@ func sequencerRender(
     sampleCache: SampleCache,
     currentStep: inout Int,
     trackFX: inout [FXState],
-    lfos: inout [LFO],                    // NEW
+    lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     trackDelays: inout [DelayProcessor],
     trackReverbs: inout [ReverbProcessor],
     masterFX: inout FXState,

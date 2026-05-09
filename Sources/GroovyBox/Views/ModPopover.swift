@@ -5,19 +5,14 @@ import SwiftUI
 /// the full NavigationSplitView modulation routing window.
 ///
 /// `LFO` is a plain class (not `@Observable`) -- routing audio-thread
-/// reads of `enabled` / `rateHz` / `shape` through the Observation
-/// macro's tracking-context getters added per-block overhead that
-/// glitched audio when the popover was open. Plain stored-property
-/// loads are pure memory reads.
-///
-/// To still re-render after user writes (since SwiftUI has nothing
-/// to observe), every binding's `set` bumps a local `@State version`
-/// counter. The body re-evaluates on each bump, the bindings'
-/// `get` closures read fresh class state, and the controls stay in
-/// sync with the underlying values.
+/// reads through Observation-macro getters added per-block overhead
+/// that glitched audio. Plain stored-property loads are pure memory
+/// reads. The popover is non-observing: parent toolbar re-renders
+/// (e.g. from meter updates) re-evaluate the popover body, which
+/// re-reads class state via the bindings' get closures, keeping
+/// controls in sync without needing `@Observable` or `@State`.
 struct ModPopover: View {
     let engine: SequencerEngine
-    @State private var version: Int = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -45,14 +40,14 @@ struct ModPopover: View {
 
             Toggle("", isOn: Binding(
                 get: { lfo.enabled },
-                set: { lfo.enabled = $0; version &+= 1 }
+                set: { lfo.enabled = $0 }
             ))
             .labelsHidden()
             .toggleStyle(.switch)
 
             Picker("Shape", selection: Binding(
                 get: { lfo.shape },
-                set: { lfo.shape = $0; version &+= 1 }
+                set: { lfo.shape = $0 }
             )) {
                 ForEach(LFOShape.allCases, id: \.self) { shape in
                     Text(shape.displayName).tag(shape)
@@ -65,7 +60,7 @@ struct ModPopover: View {
             HStack(spacing: 4) {
                 TextField("", value: Binding(
                     get: { lfo.rateHz },
-                    set: { lfo.rateHz = min(20, max(0.05, $0)); version &+= 1 }
+                    set: { lfo.rateHz = min(20, max(0.05, $0)) }
                 ), format: .number.precision(.fractionLength(2)))
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 64)
