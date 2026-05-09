@@ -87,6 +87,17 @@ struct GroovyBoxApp: App {
         .windowResizability(.contentMinSize)
         .keyboardShortcut("m", modifiers: [.command, .shift])
 
+        Window("LFO Routing", id: "routing") {
+            RoutingWindowView(engine: engine)
+                .environment(\.theme, theme)
+                .environment(\.preferences, preferences)
+                .preferredColorScheme(theme.preferredColorScheme)
+                .frame(minWidth: 720, minHeight: 420)
+        }
+        .defaultSize(width: 880, height: 540)
+        .windowResizability(.contentMinSize)
+        .keyboardShortcut("l", modifiers: [.command, .shift])
+
         Settings {
             PreferencesView(preferences: preferences)
                 .environment(\.theme, theme)
