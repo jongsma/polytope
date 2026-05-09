@@ -318,6 +318,24 @@ struct FXPanel: View {
         }
     }
 
+    /// Build a `modulationLookup` closure for the given (track, kind)
+    /// target. Reads the live offset from `engine.modMonitor` and
+    /// walks `engine.lfos` to detect any bindings (regardless of LFO
+    /// enabled state or depth -- drives the static affordance).
+    private func modulationLookup(for kind: LFOParamKind) -> () -> ModulationLookup? {
+        let trackIdx = trackIndex
+        return {
+            let target = LFOTarget(trackIndex: trackIdx, kind: kind)
+            let bound = engine.lfos.contains { lfo in
+                lfo.bindings.contains { $0.target == target }
+            }
+            return ModulationLookup(
+                offset: engine.modMonitor.read(trackIndex: trackIdx, kind: kind),
+                bound: bound
+            )
+        }
+    }
+
     @ViewBuilder
     private var filterSection: some View {
         VStack(spacing: 8) {
@@ -340,10 +358,12 @@ struct FXPanel: View {
             if patternView.trackFX(track).filterOn {
             HStack(spacing: 12) {
                 KnobView(label: "FREQ", value: trackBinding(\.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz",
-                         help: "Filter cutoff frequency (Hz)")
+                         help: "Filter cutoff frequency (Hz)",
+                         modulationLookup: modulationLookup(for: .filterFreq))
                     .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterFreq), engine: engine)
                 KnobView(label: "RES", value: trackBinding(\.filterRes), range: 0.5...20, color: color,
-                         help: "Filter resonance (0.5–20)")
+                         help: "Filter resonance (0.5–20)",
+                         modulationLookup: modulationLookup(for: .filterRes))
                     .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterRes), engine: engine)
 
                 VStack(spacing: 6) {
@@ -396,10 +416,12 @@ struct FXPanel: View {
             if patternView.trackFX(track).crushOn {
                 HStack(spacing: 12) {
                     KnobView(label: "RATE", value: trackBinding(\.crushRate), range: 1...44, color: color,
-                             help: "Sample-rate reduction (1–44 kHz)")
+                             help: "Sample-rate reduction (1–44 kHz)",
+                             modulationLookup: modulationLookup(for: .crushRate))
                         .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushRate), engine: engine)
                     KnobView(label: "BITS", value: trackBinding(\.crushBits), range: 1...16, color: color, unit: "bit",
-                             help: "Bit-depth reduction (1–16 bit)")
+                             help: "Bit-depth reduction (1–16 bit)",
+                             modulationLookup: modulationLookup(for: .crushBits))
                         .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushBits), engine: engine)
                 }
             }
