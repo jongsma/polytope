@@ -1,13 +1,9 @@
 import SwiftUI
 
-/// Detail panel for the selected LFO in the routing window. Same
-/// controls as slice-C `ModPopover.lfoRow`: toggle / shape / sync
-/// toggle / rate or division / phase offset slider / bindings list /
-/// "+ Add binding" button.
-///
-/// Slice D Task 3 swaps the "+ Add binding" handler from a direct
-/// `lfo.bindings.append(...)` to `engine.modAssign.begin(...)`. This
-/// task lands the UI; Task 3 wires assign-mode.
+/// Detail panel for the selected LFO in the routing window. Hosts the
+/// per-LFO controls (toggle / shape / sync / rate or division / phase
+/// offset slider) plus the bindings list and "+ Add binding" button,
+/// which enters assign-mode via `engine.modAssign.begin(...)`.
 struct LFODetailView: View {
     let lfoIndex: Int
     @Bindable var lfo: LFO
