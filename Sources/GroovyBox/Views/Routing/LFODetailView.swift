@@ -114,14 +114,14 @@ struct LFODetailView: View {
         // the body is rendered, not whether captured closures fire.
         if index < lfo.bindings.count {
             HStack(spacing: 8) {
-                Picker("Track", selection: Binding(
+                Picker("Track", selection: Binding<Int>(
                     get: {
                         guard index < lfo.bindings.count else { return 0 }
                         return lfo.bindings[index].target.trackIndex
                     },
-                    set: {
+                    set: { newValue in
                         guard index < lfo.bindings.count else { return }
-                        lfo.bindings[index].target.trackIndex = $0
+                        lfo.bindings[index].target.trackIndex = newValue
                     }
                 )) {
                     ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, name in
@@ -132,14 +132,14 @@ struct LFODetailView: View {
                 .labelsHidden()
                 .frame(width: 100)
 
-                Picker("Param", selection: Binding(
+                Picker("Param", selection: Binding<LFOParamKind>(
                     get: {
                         guard index < lfo.bindings.count else { return .filterFreq }
                         return lfo.bindings[index].target.kind
                     },
-                    set: {
+                    set: { newValue in
                         guard index < lfo.bindings.count else { return }
-                        lfo.bindings[index].target.kind = $0
+                        lfo.bindings[index].target.kind = newValue
                     }
                 )) {
                     ForEach(LFOParamKind.allCases, id: \.self) { kind in
@@ -150,14 +150,14 @@ struct LFODetailView: View {
                 .labelsHidden()
                 .frame(width: 120)
 
-                Slider(value: Binding(
+                Slider(value: Binding<Double>(
                     get: {
                         guard index < lfo.bindings.count else { return 0 }
                         return lfo.bindings[index].depth
                     },
-                    set: {
+                    set: { newValue in
                         guard index < lfo.bindings.count else { return }
-                        lfo.bindings[index].depth = $0
+                        lfo.bindings[index].depth = newValue
                     }
                 ), in: 0...1)
                     .frame(width: 140)
