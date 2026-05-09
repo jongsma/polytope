@@ -173,6 +173,10 @@ struct KnobView: View {
             }
         }
         .frame(width: Self.slotWidth)
+        // Knobs with a halo claim extra horizontal space so the
+        // 72pt-wide halo arc + soft glow don't clip against adjacent
+        // dividers or sibling knobs. Plain knobs stay tight.
+        .padding(.horizontal, modulationLookup != nil ? 8 : 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(String(format: "%.0f%%", normalizedValue * 100))
