@@ -31,7 +31,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - **Open design questions:** what does the envelope follower follow (track audio out, voice gate envelope, external input)? Unipolar vs bipolar depth semantics? Resolve as each slice lands.
   - **Implementation roadmap (slice plan):**
     - **Slice A (in progress).** LFO core + audio-path block-rate evaluation + hardcoded routing (LFO 1 -> every track's filter cutoff). Per-LFO toggle + rate (Hz) + shape (sine / tri / saw / sq / S&H). Hardcoded depth (50% normalized swing). No persistence. Proves the audio loop end-to-end.
-    - **Slice B.** Configurable routing -- per-LFO destination list (up to 4), per-binding depth control. Simple list-style UI. Preset persistence for LFOs + bindings.
+    - [x] **Slice B (shipped).** Configurable per-LFO routing: up to 4 bindings per LFO, target = (track + FX param), unipolar 0..1 depth. 24-target universe (filter freq / filter res / crusher rate / crusher bits x 6 tracks). Inline binding editor in the temporary popover. Preset + last-session persistence with `decodeIfPresent` back-compat. See `docs/plans/2026-05-09-modulation-lfo-slice-b-design.md`.
     - **Slice C.** BPM-sync rate mode + phase offset.
     - **Slice D.** MOD button + NavigationSplitView routing window with assign-mode (click target to bind).
     - **Slice E.** Modulated-knob visualisation -- halo / marker showing current vs base value.
