@@ -1,0 +1,216 @@
+import SwiftUI
+
+struct FXPanel: View {
+    let track: String
+    let trackIndex: Int
+    @Bindable var patternView: PatternView
+    let onFXChanged: (Int, FXState) -> Void
+    let onMasterFXChanged: (FXState) -> Void
+    let onDynamicsChanged: ([String: Double]) -> Void
+    let onDelayChanged: (Int, Int, [String: Double]) -> Void
+    let onReverbChanged: (Int, Int, [String: Double]) -> Void
+    let onAnalogChanged: ([String: Double]) -> Void
+    let masterBusChain: MasterBusChain
+    @Bindable var engine: SequencerEngine
+
+    @State private var showMaster = false
+    @State private var masterBypass = false
+
+    // Last-active reverb type per track (ReverbSection is recreated on
+    // TRACK/MASTER toggles, so the restore memory lives here).
+    @State private var lastReverbType: [String: Double] = [:]
+
+    // Last-active delay type per track (DelaySection is recreated on
+    // TRACK/MASTER toggles, so the restore memory lives here).
+    @State private var lastDelayType: [String: Double] = [:]
+
+    // Master analog sections (tape / transformer / valve / console bus).
+    @State private var analog = MasterAnalogUIState()
+
+    @Environment(\.theme) private var theme
+
+    private var color: Color {
+        theme.trackColor(track, custom: patternView.customColor(for: track))
+    }
+
+    var body: some View {
+        panelContent
+            // Equality-gated observer: any write to the current track's
+            // TrackFXUIState (from this panel's sections or from
+            // ChannelStrip) pushes only the payload groups that changed.
+            // Section views are pure state editors -- all engine pushes
+            // happen in these onChange handlers.
+            .onChange(of: patternView.trackFX(track)) { old, new in
+                if !old.fxGroupEquals(new) { pushState() }
+                if !old.delayGroupEquals(new) { pushDelayState() }
+                if !old.reverbGroupEquals(new) { pushReverbState() }
+            }
+            // BPM changes re-derive ms values for sync-locked delays.
+            .onChange(of: patternView.bpm) { pushDelayState() }
+            .onChange(of: analog) { pushAnalogState() }
+    }
+
+    @ViewBuilder
+    private var panelContent: some View {
+        HStack(alignment: .top, spacing: 12) {
+            modeAndBypassStack
+                .padding(.leading, 24)
+                .padding(.vertical, 16)
+
+            Divider()
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                fxScrollContent
+                    .padding(.vertical, 16)
+                    .padding(.trailing, 32)
+            }
+            // Right-edge fade hints "more →" when content overflows the
+            // viewport. Mask cuts the ScrollView's alpha directly so the
+            // rightmost knob fades smoothly regardless of theme background
+            // colour (theme.mantle is near-transparent on the System theme,
+            // so a fade-to-mantle overlay barely shows there).
+            .mask(
+                HStack(spacing: 0) {
+                    Rectangle().fill(Color.black)
+                    LinearGradient(
+                        colors: [Color.black, Color.clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .frame(width: 48)
+                }
+            )
+        }
+        // Lock the row's vertical size to its natural content height.
+        // Without this, the inner ScrollView's vertical flexibility leaks
+        // up and the HStack stretches to fill whatever the editor offers,
+        // leaving empty chrome below the section knobs.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var modeAndBypassStack: some View {
+        VStack(spacing: 6) {
+            Button {
+                showMaster = false
+            } label: {
+                Text("TRACK")
+                    .font(.mono(.subheadline, weight: .bold))
+                    .foregroundStyle(!showMaster ? .black : Color.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(!showMaster ? color : Color.primary.opacity(0.08))
+                    )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                showMaster = true
+            } label: {
+                Text("MASTER")
+                    .font(.mono(.subheadline, weight: .bold))
+                    .foregroundStyle(showMaster ? .black : Color.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(showMaster ? theme.accent : Color.primary.opacity(0.08))
+                    )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                masterBypass.toggle()
+                if masterBypass {
+                    let empty = FXState()
+                    onMasterFXChanged(empty)
+                } else {
+                    pushState()
+                }
+            } label: {
+                Text("BYPASS")
+                    .font(.mono(.subheadline, weight: .bold))
+                    .foregroundStyle(masterBypass ? .black : Color.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(masterBypass ? theme.destructive : Color.primary.opacity(0.08))
+                    )
+            }
+            .buttonStyle(.plain)
+        }
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var fxScrollContent: some View {
+        // .top alignment keeps every section's pill row at the same Y; the
+        // dividers expand to the tallest section's height so short/disabled
+        // sections (e.g. delay or reverb set to Off) don't collapse toward
+        // the middle of the row.
+        HStack(alignment: .top, spacing: 24) {
+            FilterSection(track: track, trackIndex: trackIndex,
+                          patternView: patternView, engine: engine, color: color)
+            Divider()
+            CrushSection(track: track, trackIndex: trackIndex,
+                         patternView: patternView, engine: engine, color: color)
+            Divider()
+            StutterSection(track: track, patternView: patternView, color: color)
+            if !showMaster {
+                Divider()
+                DelaySection(track: track, patternView: patternView, color: color,
+                             lastDelayType: $lastDelayType)
+            }
+            if !showMaster {
+                Divider()
+                ReverbSection(track: track, patternView: patternView, color: color,
+                              lastReverbType: $lastReverbType)
+            }
+            if showMaster {
+                Divider()
+                DynamicsPanel(
+                    chain: masterBusChain,
+                    defaultLimiterCeiling: Double(Preferences.shared.safetyClipCeiling),
+                    onChanged: onDynamicsChanged)
+                Divider()
+                TapeSection(analog: $analog)
+                Divider()
+                XformSection(analog: $analog)
+                Divider()
+                ValveSection(analog: $analog)
+                Divider()
+                BusSection(analog: $analog)
+            }
+        }
+    }
+
+    private func pushDelayState() {
+        let st = patternView.trackFX(track)
+        onDelayChanged(trackIndex, Int(st.delayType), st.delayParams(bpm: patternView.bpm))
+    }
+
+    private func pushReverbState() {
+        let st = patternView.trackFX(track)
+        onReverbChanged(trackIndex, Int(st.reverbType), st.reverbParams)
+    }
+
+    private func pushAnalogState() {
+        onAnalogChanged(analog.toParams())
+    }
+
+    private func pushState() {
+        let state = patternView.trackFX(track).toFXState()
+        if showMaster {
+            onMasterFXChanged(state)
+        } else {
+            onFXChanged(trackIndex, state)
+        }
+    }
+}
+

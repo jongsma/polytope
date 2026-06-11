@@ -278,7 +278,14 @@ groovy.swift/
 │   │   │   └── ManualControls.swift
 │   │   ├── KnobView.swift
 │   │   ├── SoundEditor.swift
-│   │   ├── FXPanel.swift
+│   │   ├── FX/                          # FX panel shell + sections
+│   │   │   ├── FXPanel.swift            # Shell: layout + engine pushes
+│   │   │   ├── FXControls.swift         # FXPillButton, LabeledMenu
+│   │   │   ├── TrackFXSections.swift    # Filter / Crush / Stutter
+│   │   │   ├── DelaySection.swift
+│   │   │   ├── ReverbSection.swift
+│   │   │   ├── AnalogSections.swift     # Tape / Xform / Valve / Bus
+│   │   │   └── MasterAnalogUIState.swift
 │   │   ├── BassPitchEditor.swift
 │   │   └── Mixer/                       # Standalone Mixer window (Cmd+Shift+M)
 │   │       ├── MixerWindow.swift

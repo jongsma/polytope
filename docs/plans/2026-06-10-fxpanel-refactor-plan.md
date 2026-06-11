@@ -12,6 +12,7 @@
 
 - This is a behavior-preserving refactor. No audio-thread code is touched. The only intentional behavior delta: state mutations made by *other* views (e.g. `ChannelStrip` bypass toggles) now also trigger a push from `FXPanel` when it is visible. Pushes are idempotent param-sets, so this is harmless.
 - The master TRACK/MASTER/BYPASS mode buttons and the `masterBypass` flag are *not* part of `TrackFXUIState`; their explicit `pushState()` / `onMasterFXChanged` calls must be kept.
+- Accepted behavior delta (found in Task 2 review): because the On flags are now observed, a `ChannelStrip` filter/crush/stutter toggle on the currently selected track while the FX panel shows MASTER also routes a `pushState()` to `onMasterFXChanged`. Master mode has always displayed the selected track's filter/crush/stutter struct (pre-existing design quirk), so this push makes the engine match what the panel displays. Proper fix is a dedicated master filter/crush/stutter state struct (analogous to `MasterAnalogUIState`) -- out of scope for this refactor.
 - `swift run` manual smoke checks are listed where UI behavior could regress. Run them; do not skip.
 - Work on a feature branch (e.g. `refactor/fxpanel-split`); squash-merge to `main` at the end. Commit prefixes per CLAUDE.md (`refactor:`, `test:`, `docs:`), first line under 70 chars, no emojis.
 
@@ -50,7 +51,7 @@
 
 The three field groups map 1:1 onto the three push functions in FXPanel: `fxGroup` -> `pushState()`, `delayGroup` -> `pushDelayState()`, `reverbGroup` -> `pushReverbState()`. Keypath arrays (rather than hand-written `&&` chains) let the tests iterate every field, and a `Mirror` count test catches any future field that gets added to the struct but forgotten in a group.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `Tests/GroovyBoxTests/TrackFXGroupEqualityTests.swift`:
 
@@ -120,12 +121,12 @@ struct TrackFXGroupEqualityTests {
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `swift test --filter TrackFXGroupEqualityTests`
 Expected: COMPILE ERROR — `fxGroupDoubles`, `fxGroupEquals`, etc. do not exist yet. (A compile failure of the test target is the "failing test" state here.)
 
-- [ ] **Step 3: Implement the helpers**
+- [x] **Step 3: Implement the helpers**
 
 Append to `Sources/GroovyBox/Sequencer/TrackFXUIState.swift`:
 
@@ -182,17 +183,17 @@ extension TrackFXUIState {
 }
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `swift test --filter TrackFXGroupEqualityTests`
 Expected: 4 tests PASS. The coverage test passes with 58 covered == 58 stored (3+6 fx, 3+26 delay, 20 reverb).
 
-- [ ] **Step 5: Run the full suite**
+- [x] **Step 5: Run the full suite**
 
 Run: `swift test`
 Expected: all suites PASS (helpers are additive; nothing else changed).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Sources/GroovyBox/Sequencer/TrackFXUIState.swift Tests/GroovyBoxTests/TrackFXGroupEqualityTests.swift
@@ -208,7 +209,7 @@ git commit -m "test: TrackFXUIState push-group equality helpers"
 
 Replaces the six `.onChange` lines plus `DelayObserverA/B/C` and `ReverbObserverA/B` (5 private structs, ~45 `onChange` calls) with one struct-equality `onChange` + one BPM `onChange`. Also removes the now-redundant manual push calls inside button/menu setters so each change pushes exactly once.
 
-- [ ] **Step 1: Replace the body's observer chain**
+- [x] **Step 1: Replace the body's observer chain**
 
 In `FXPanel.body` (currently lines 108-183), replace everything between `panelContent` and the four analog `.modifier(...)` lines (`TapeObserver`, `XformObserver`, `ValveObserver`, `BusObserver` — those stay until Task 3) with:
 
@@ -230,7 +231,7 @@ In `FXPanel.body` (currently lines 108-183), replace everything between `panelCo
             // ... keep the four analog observers unchanged for now ...
 ```
 
-- [ ] **Step 2: Remove the now-redundant manual pushes**
+- [x] **Step 2: Remove the now-redundant manual pushes**
 
 The consolidated `onChange` fires on every `setTrackFX` write, so these explicit calls would double-push. Remove exactly these (and nothing else):
 
@@ -248,16 +249,16 @@ The consolidated `onChange` fires on every `setTrackFX` write, so these explicit
 
 **Keep** the `pushState()` in the master BYPASS button action (`modeAndBypassStack`) — `masterBypass` is view-local `@State`, not part of `TrackFXUIState`, so the consolidated observer cannot see it.
 
-- [ ] **Step 3: Delete the five track observer structs**
+- [x] **Step 3: Delete the five track observer structs**
 
 Delete `DelayObserverA`, `DelayObserverB`, `DelayObserverC`, `ReverbObserverA`, `ReverbObserverB` (the `// MARK: - Delay onChange helpers` and `// MARK: - Reverb onChange helpers` blocks, currently lines 1260-1402). Keep the four analog observers.
 
-- [ ] **Step 4: Build and run the full suite**
+- [x] **Step 4: Build and run the full suite**
 
 Run: `swift build && swift test`
 Expected: clean build, all tests PASS.
 
-- [ ] **Step 5: Manual smoke check**
+- [x] **Step 5: Manual smoke check**
 
 Run: `swift run`
 - Press Space to start playback. Open the FX tab for a track.
@@ -269,7 +270,7 @@ Run: `swift run`
 
 Expected: identical behavior to before; every knob still drives audio.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Sources/GroovyBox/Views/FXPanel.swift
@@ -285,7 +286,7 @@ git commit -m "refactor: one equality-gated onChange replaces 45 track FX observ
 - Modify: `Sources/GroovyBox/Views/FXPanel.swift`
 - Test: `Tests/GroovyBoxTests/MasterAnalogUIStateTests.swift` (create)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `Tests/GroovyBoxTests/MasterAnalogUIStateTests.swift`:
 
@@ -338,12 +339,12 @@ struct MasterAnalogUIStateTests {
 }
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 Run: `swift test --filter MasterAnalogUIStateTests`
 Expected: COMPILE ERROR — `MasterAnalogUIState` does not exist.
 
-- [ ] **Step 3: Implement the struct**
+- [x] **Step 3: Implement the struct**
 
 Create `Sources/GroovyBox/Views/FX/MasterAnalogUIState.swift` (this creates the `Views/FX/` directory):
 
@@ -435,12 +436,12 @@ struct MasterAnalogUIState: Equatable {
 }
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `swift test --filter MasterAnalogUIStateTests`
 Expected: 3 tests PASS.
 
-- [ ] **Step 5: Swap FXPanel onto the struct**
+- [x] **Step 5: Swap FXPanel onto the struct**
 
 In `Sources/GroovyBox/Views/FXPanel.swift`:
 
@@ -471,19 +472,19 @@ In `Sources/GroovyBox/Views/FXPanel.swift`:
 
 6. Delete the explicit `pushAnalogState()` call from each of the four bypass-pill button actions — `analog.xxxBypass.toggle()` now fires the `onChange(of: analog)` observer, so each button action becomes just the toggle.
 
-- [ ] **Step 6: Build and run the full suite**
+- [x] **Step 6: Build and run the full suite**
 
 Run: `swift build && swift test`
 Expected: clean build, all tests PASS.
 
-- [ ] **Step 7: Manual smoke check**
+- [x] **Step 7: Manual smoke check**
 
 Run: `swift run`
 - Switch the FX panel to MASTER. Enable TAPE; drag DRIVE — audible saturation change.
 - Enable VALVE and BUS; toggle each off again — bypass takes effect immediately.
 - Verify SPEED and CORE menus still change the sound.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add Sources/GroovyBox/Views/FX/MasterAnalogUIState.swift Tests/GroovyBoxTests/MasterAnalogUIStateTests.swift Sources/GroovyBox/Views/FXPanel.swift
@@ -500,7 +501,7 @@ git commit -m "refactor: MasterAnalogUIState replaces 38 loose analog @State var
 
 UI components are verified by build + manual smoke, not unit tests (consistent with the existing suite, which tests knob *logic* but not view bodies).
 
-- [ ] **Step 1: Create the shared controls file**
+- [x] **Step 1: Create the shared controls file**
 
 Create `Sources/GroovyBox/Views/FX/FXControls.swift`:
 
@@ -593,7 +594,7 @@ extension SequencerEngine {
 }
 ```
 
-- [ ] **Step 2: Adopt FXPillButton across FXPanel**
+- [x] **Step 2: Adopt FXPillButton across FXPanel**
 
 Replace the 9 section-header `Button { ... } label: { Text(...).font(.mono(.callout...)).padding... }` blocks. Track sections keep their `.tooltip(...)` by appending it to the `FXPillButton`:
 
@@ -620,7 +621,7 @@ Same shape for CRUSH, STUTTER, DELAY (`isOn: active`, action `toggleDelayBypass(
 
 Do **not** convert the three TRACK/MASTER/BYPASS mode buttons — they use different metrics (subheadline, radius 8, `maxWidth: .infinity`); they stay as-is in `modeAndBypassStack`.
 
-- [ ] **Step 3: Adopt LabeledMenu for the eight caption menus**
+- [x] **Step 3: Adopt LabeledMenu for the eight caption menus**
 
 Replace `chipMenu`, `bandsMenu`, `shiftMenu`, `presetMenu`, `modesMenu`, `tapeSpeedMenu`, `xformCoreMenu`, and the filter TYPE picker. The properties shrink to:
 
@@ -677,7 +678,7 @@ Filter TYPE (inline in `filterSection`, replacing the `VStack { Picker ... Text(
 
 The `delayTypeChip` / `reverbTypeChip` pickers are *not* converted (no caption text, tooltip on the picker itself, custom last-type logic).
 
-- [ ] **Step 4: Switch modulationLookup call sites**
+- [x] **Step 4: Switch modulationLookup call sites**
 
 Delete `FXPanel.modulationLookup(for:)` and change its six call sites (FREQ/RES in `filterSection`, RATE/BITS in `crushSection`) to:
 
@@ -687,14 +688,14 @@ Delete `FXPanel.modulationLookup(for:)` and change its six call sites (FREQ/RES 
 
 (matching `kind` per knob).
 
-- [ ] **Step 5: Build, test, smoke**
+- [x] **Step 5: Build, test, smoke**
 
 Run: `swift build && swift test`
 Expected: clean build, all tests PASS.
 
 Run: `swift run` — verify section pills toggle, all eight menus select and change audio, knob halos still appear on LFO-bound filter/crush knobs.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add Sources/GroovyBox/Views/FX/FXControls.swift Sources/GroovyBox/Views/FXPanel.swift
@@ -709,7 +710,7 @@ git commit -m "refactor: shared FXPillButton + LabeledMenu, fxBinding helper"
 - Move: `Sources/GroovyBox/Views/FXPanel.swift` -> `Sources/GroovyBox/Views/FX/FXPanel.swift`
 - Create: `Sources/GroovyBox/Views/FX/TrackFXSections.swift`
 
-- [ ] **Step 1: Move the file**
+- [x] **Step 1: Move the file**
 
 ```bash
 git mv Sources/GroovyBox/Views/FXPanel.swift Sources/GroovyBox/Views/FX/FXPanel.swift
@@ -719,7 +720,7 @@ git commit -m "refactor: move FXPanel into Views/FX/"
 
 Expected: clean build (SwiftPM globs sources; no manifest change needed).
 
-- [ ] **Step 2: Create the section views**
+- [x] **Step 2: Create the section views**
 
 Create `Sources/GroovyBox/Views/FX/TrackFXSections.swift` with three structs. Bodies move **verbatim** from `FXPanel.filterSection` / `crushSection` / `stutterSection` (plus the `stutterDivisionLabel` and `gcd` helpers), with exactly one mechanical substitution: `trackBinding(\.x)` -> `patternView.fxBinding(track, \.x)`. Shells:
 
@@ -770,7 +771,7 @@ struct StutterSection: View {
 }
 ```
 
-- [ ] **Step 3: Use them in FXPanel**
+- [x] **Step 3: Use them in FXPanel**
 
 In `fxScrollContent`, replace the three property references:
 
@@ -787,14 +788,14 @@ In `fxScrollContent`, replace the three property references:
 
 Delete `filterSection`, `crushSection`, `stutterSection`, `stutterDivisionLabel`, and `gcd` from FXPanel.
 
-- [ ] **Step 4: Build, test, smoke**
+- [x] **Step 4: Build, test, smoke**
 
 Run: `swift build && swift test`
 Expected: clean build, all tests PASS.
 
 Run: `swift run` — filter/crush/stutter pills and knobs work on both TRACK and MASTER modes; the consolidated `onChange` in the shell still fires because the sections write through `setTrackFX`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add Sources/GroovyBox/Views/FX/
@@ -809,7 +810,7 @@ git commit -m "refactor: extract Filter/Crush/Stutter sections from FXPanel"
 - Create: `Sources/GroovyBox/Views/FX/DelaySection.swift`
 - Modify: `Sources/GroovyBox/Views/FX/FXPanel.swift`
 
-- [ ] **Step 1: Create DelaySection**
+- [x] **Step 1: Create DelaySection**
 
 Create `Sources/GroovyBox/Views/FX/DelaySection.swift`. Move from FXPanel **verbatim** (same `trackBinding` -> `patternView.fxBinding(track, ...)` substitution): `delaySection` (becomes `body`), `delayTypeChip`, `toggleDelayBypass`, `setDelayType`, `delayKnobs`, `syncToggle`, `euclidTimeControl`, `bbdTimeControl`, `pitchTimeControl`, `chipMenu`, `bandsMenu`, `shiftMenu`, `presetMenu`. The `lastDelayType` `@State` dictionary moves here too (it is only read/written by delay code):
 
@@ -838,7 +839,7 @@ struct DelaySection: View {
 }
 ```
 
-- [ ] **Step 2: Use it in FXPanel**
+- [x] **Step 2: Use it in FXPanel**
 
 In `fxScrollContent`, replace `delaySection` with:
 
@@ -851,12 +852,12 @@ In `fxScrollContent`, replace `delaySection` with:
 
 Delete the moved members from FXPanel (including `lastDelayType`).
 
-- [ ] **Step 3: Build, test, smoke**
+- [x] **Step 3: Build, test, smoke**
 
 Run: `swift build && swift test` — all PASS.
 Run: `swift run` — enable delay, cycle all five types, verify each knob bank renders and drives audio; toggle pill off/on restores last type; SYNC toggles still switch the TIME knob.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add Sources/GroovyBox/Views/FX/
@@ -871,7 +872,7 @@ git commit -m "refactor: extract DelaySection from FXPanel"
 - Create: `Sources/GroovyBox/Views/FX/ReverbSection.swift`
 - Modify: `Sources/GroovyBox/Views/FX/FXPanel.swift`
 
-- [ ] **Step 1: Create ReverbSection**
+- [x] **Step 1: Create ReverbSection**
 
 Same pattern as Task 6. Move verbatim: `reverbSection` (becomes `body`), `reverbTypeChip`, `toggleReverbBypass`, `setReverbType`, `reverbKnobs`, `modesMenu`, plus the `lastReverbType` `@State` dictionary.
 
@@ -899,7 +900,7 @@ struct ReverbSection: View {
 }
 ```
 
-- [ ] **Step 2: Use it in FXPanel**
+- [x] **Step 2: Use it in FXPanel**
 
 ```swift
             if !showMaster {
@@ -910,12 +911,12 @@ struct ReverbSection: View {
 
 Delete the moved members from FXPanel.
 
-- [ ] **Step 3: Build, test, smoke**
+- [x] **Step 3: Build, test, smoke**
 
 Run: `swift build && swift test` — all PASS.
 Run: `swift run` — cycle all six reverb types; MODES menu works on Modal; pill off/on restores last type.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add Sources/GroovyBox/Views/FX/
@@ -930,7 +931,7 @@ git commit -m "refactor: extract ReverbSection from FXPanel"
 - Create: `Sources/GroovyBox/Views/FX/AnalogSections.swift`
 - Modify: `Sources/GroovyBox/Views/FX/FXPanel.swift`
 
-- [ ] **Step 1: Create the four analog section views**
+- [x] **Step 1: Create the four analog section views**
 
 Move `tapeSection`/`tapeSpeedMenu`, `xformSection`/`xformCoreMenu`, `valveSection`, `busSection` verbatim into four structs, each taking the shared state as a binding:
 
@@ -974,7 +975,7 @@ struct BusSection: View {
 }
 ```
 
-- [ ] **Step 2: Use them in FXPanel**
+- [x] **Step 2: Use them in FXPanel**
 
 In `fxScrollContent`'s `showMaster` branch:
 
@@ -998,12 +999,12 @@ In `fxScrollContent`'s `showMaster` branch:
 
 Delete the moved members from FXPanel. After this step FXPanel should contain only: properties/callbacks, `showMaster`/`masterBypass`/`analog` state, `trackBinding` (delete it if nothing in the shell still uses it), `body` with the three `onChange` handlers, `panelContent`, `modeAndBypassStack`, `fxScrollContent`, and `pushState`/`pushDelayState`/`pushReverbState`/`pushAnalogState`. Roughly 200 lines.
 
-- [ ] **Step 3: Build, test, smoke**
+- [x] **Step 3: Build, test, smoke**
 
 Run: `swift build && swift test` — all PASS.
 Run: `swift run` — full pass over MASTER mode: dynamics, tape, sat, valve, bus all render and drive audio; BYPASS mode button still zeroes master FX and restores on untoggle.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add Sources/GroovyBox/Views/FX/
@@ -1018,7 +1019,7 @@ git commit -m "refactor: extract analog master sections from FXPanel"
 - Modify: `docs/UI_GUIDELINES.md`
 - Modify: `docs/plans/2026-06-10-fxpanel-refactor-plan.md` (check off tasks)
 
-- [ ] **Step 1: Document the new conventions**
+- [x] **Step 1: Document the new conventions**
 
 In `docs/UI_GUIDELINES.md`, add to the control-patterns section (match the doc's existing heading style):
 
@@ -1026,7 +1027,7 @@ In `docs/UI_GUIDELINES.md`, add to the control-patterns section (match the doc's
 - `LabeledMenu` — menu picker with uppercase mono caption below; takes `[(name, tag)]` with `Double` tags; pure state editor, pushes via owner `onChange`.
 - New layout convention: FX panel views live under `Views/FX/`; section views are pure state editors — engine pushes happen only in `FXPanel` via equality-gated `onChange` on `TrackFXUIState` / `MasterAnalogUIState`.
 
-- [ ] **Step 2: Final verification**
+- [x] **Step 2: Final verification**
 
 Run: `swift build && swift test`
 Expected: clean build, full suite PASS.
@@ -1034,7 +1035,7 @@ Expected: clean build, full suite PASS.
 Run: `wc -l Sources/GroovyBox/Views/FX/*.swift`
 Expected: no file over ~600 lines; FXPanel.swift around 200.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs/UI_GUIDELINES.md docs/plans/2026-06-10-fxpanel-refactor-plan.md

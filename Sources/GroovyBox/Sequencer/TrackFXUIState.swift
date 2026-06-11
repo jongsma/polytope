@@ -184,3 +184,54 @@ extension TrackFXUIState {
         return params
     }
 }
+
+// MARK: - Push-group equality
+
+/// FXPanel pushes three independent payloads to the engine
+/// (filter/crush/stutter via `toFXState()`, delay via `delayParams`,
+/// reverb via `reverbParams`). These groups let a single
+/// `onChange(of:)` on the whole struct decide which pushes to fire.
+/// Every stored field MUST appear in exactly one group --
+/// `TrackFXGroupEqualityTests.groupsCoverAllFields` enforces this.
+extension TrackFXUIState {
+    static let fxGroupBools: [any WritableKeyPath<TrackFXUIState, Bool> & Sendable] = [
+        \.filterOn, \.crushOn, \.stutterOn,
+    ]
+    static let fxGroupDoubles: [any WritableKeyPath<TrackFXUIState, Double> & Sendable] = [
+        \.filterType, \.filterFreq, \.filterRes,
+        \.crushRate, \.crushBits, \.stutterLen,
+    ]
+    static let delayGroupBools: [any WritableKeyPath<TrackFXUIState, Bool> & Sendable] = [
+        \.dlSyncEuclid, \.dlSyncBBD, \.dlSyncPitch,
+    ]
+    static let delayGroupDoubles: [any WritableKeyPath<TrackFXUIState, Double> & Sendable] = [
+        \.delayType, \.dlTime, \.dlFeedback, \.dlMix,
+        \.dlSteps, \.dlTaps, \.dlDecay, \.dlFilter,
+        \.dlDrive, \.dlTone, \.dlLfoRate, \.dlLfoDepth, \.dlChip,
+        \.dlBands, \.dlBase, \.dlSpread, \.dlTilt,
+        \.dlShift, \.dlGrain,
+        \.dlFreq, \.dlPreset, \.dlLoss, \.dlImpedance,
+        \.dlDivEuclid, \.dlDivBBD, \.dlDivPitch,
+    ]
+    static let reverbGroupDoubles: [any WritableKeyPath<TrackFXUIState, Double> & Sendable] = [
+        \.reverbType, \.rvSize, \.rvPredelay, \.rvDecay, \.rvDamping,
+        \.rvDiffusion, \.rvLowCut, \.rvHighCut, \.rvMix,
+        \.rvTension, \.rvBounce, \.rvTone, \.rvDrive, \.rvMod,
+        \.rvDensity, \.rvGrain, \.rvPitch, \.rvSpread,
+        \.rvModes, \.rvInharm,
+    ]
+
+    func fxGroupEquals(_ other: Self) -> Bool {
+        Self.fxGroupBools.allSatisfy { self[keyPath: $0] == other[keyPath: $0] }
+            && Self.fxGroupDoubles.allSatisfy { self[keyPath: $0] == other[keyPath: $0] }
+    }
+
+    func delayGroupEquals(_ other: Self) -> Bool {
+        Self.delayGroupBools.allSatisfy { self[keyPath: $0] == other[keyPath: $0] }
+            && Self.delayGroupDoubles.allSatisfy { self[keyPath: $0] == other[keyPath: $0] }
+    }
+
+    func reverbGroupEquals(_ other: Self) -> Bool {
+        Self.reverbGroupDoubles.allSatisfy { self[keyPath: $0] == other[keyPath: $0] }
+    }
+}

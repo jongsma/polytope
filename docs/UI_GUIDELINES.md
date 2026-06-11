@@ -259,6 +259,46 @@ The prefix is a small leading label that names the control (RHYTHM, ENGINE, GRV,
 
 Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor header twin pulldowns.
 
+### FXPillButton
+
+The standard section-header enable/bypass pill used inside every FX section (FILTER, CRUSH, STUTTER, DELAY, REVERB, TAPE, VALVE, BUS, etc.). It is a thin wrapper around the Section title pill recipe above, extracted into a reusable struct so the recipe stays consistent across all FX sections.
+
+```swift
+FXPillButton(label: "FILTER", isOn: state.filterOn, color: color) {
+    // mutate state; FXPanel's onChange handles the engine push
+    state.filterOn.toggle()
+}
+```
+
+Color rules:
+
+- **Track FX sections** (Filter, Crush, Stutter, Delay, Reverb): pass the resolved `color` from the parent (the current track's `theme.trackColor`).
+- **Master FX sections** (Tape, Transformer, Valve, Bus): pass `theme.accent`.
+- Active text is always hard-coded `.black` regardless of context -- the same rule as selector pills on pastel fills (see "Foreground contrast on themed fills" in the colour tokens section).
+
+`FXPillButton` is a **pure state editor**: it mutates `TrackFXUIState` (via `patternView.fxBinding`) or `MasterAnalogUIState` (via `$analog`). It contains no engine push calls. All pushes happen in `FXPanel` via equality-gated `onChange` handlers.
+
+Lives in `Sources/GroovyBox/Views/FX/FXControls.swift`.
+
+### LabeledMenu
+
+A menu picker paired with an uppercase mono caption below it. Used for discrete parameters inside FX sections where the type name is too long or the options list is too deep for a chip row (delay chip selection, filter type, reverb modes, tape speed, transformer core, etc.).
+
+```swift
+LabeledMenu(label: "CHIP", selection: $state.dlChip, options: [
+    ("MN3005", 0), ("MN3205", 1), ("SAD1024", 2), ("PT2399", 3),
+])
+.frame(width: KnobView.slotWidth)
+```
+
+Options are `[(name: String, tag: Double)]` -- the `Double` tag is the value written into state, matching the `Double`-typed discrete fields in `TrackFXUIState` and `MasterAnalogUIState`. The caption is rendered as `.mono(.callout, weight: .semibold)` in `Color.secondary.opacity(0.6)`.
+
+`LabeledMenu` is a **pure state editor**: it writes only to the passed `Binding<Double>`. Engine pushes are fired by the owning view's `onChange`.
+
+Fit `LabeledMenu` into a knob row with `.frame(width: KnobView.slotWidth)` so it occupies one standard slot (64 pt) and stays visually aligned with adjacent `KnobView`s.
+
+Lives in `Sources/GroovyBox/Views/FX/FXControls.swift`.
+
 ---
 
 ## Spacing
@@ -397,7 +437,7 @@ This keeps the section's footprint roughly consistent with its enabled neighbour
 - Sequencer grid (fixed pitch, track list on the left).
 - Editor panel (inspector vs sheet vs inline).
 - Mixer panel (global, moves out of editor into the transport area).
-- FX panel (collapsible effect groups — extends the section-row pattern).
+- FX panel (collapsible effect groups -- extends the section-row pattern; see "FX panel layout convention" in the Per-track vs master state section for the Views/FX/ file layout and pure-state-editor rules).
 - Preferences window (standard sections).
 
 The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example for the broader v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
@@ -454,6 +494,28 @@ Rules:
 - New per-track controls must bind to `patternView.pending` or a per-track dict, never to `@State` on a row view. State bled across tracks once before (see `Done (post-v0.5)` in `TODO.md`); do not re-introduce it.
 - Master controls stay `@State` on the master view. They do not belong in per-track view state.
 - UI writes go to `pending`; the audio thread swaps `activePattern` at the next step boundary.
+
+### FX panel layout convention
+
+FX panel views live under `Sources/GroovyBox/Views/FX/`. The directory contains:
+
+| File | Contents |
+|---|---|
+| `FXPanel.swift` | Shell: mode buttons, scroll layout, three equality-gated `onChange` handlers, four `push*State()` functions |
+| `FXControls.swift` | `FXPillButton`, `LabeledMenu`, `PatternView.fxBinding(_:_:)`, `SequencerEngine.modulationLookup(trackIndex:kind:)` |
+| `TrackFXSections.swift` | `FilterSection`, `CrushSection`, `StutterSection` |
+| `DelaySection.swift` | `DelaySection` -- type chip, per-type knob banks, sync controls |
+| `ReverbSection.swift` | `ReverbSection` -- type chip, per-type knob banks |
+| `AnalogSections.swift` | `TapeSection`, `XformSection`, `ValveSection`, `BusSection` |
+| `MasterAnalogUIState.swift` | `MasterAnalogUIState` struct + `toParams()` engine contract |
+
+Architecture rules:
+
+- **Section views are pure state editors.** They mutate `TrackFXUIState` (via `patternView.fxBinding(_:_:)`) or `MasterAnalogUIState` (via `$analog` binding). No section view contains an engine push call.
+- **All engine pushes happen in `FXPanel`** via three equality-gated `onChange` handlers: one on `patternView.trackFX(track)` (routes to `pushState` / `pushDelayState` / `pushReverbState` based on which group changed), one on `patternView.bpm` (re-derives sync-locked delay times), and one on `analog` (fires `pushAnalogState`).
+- **Restore-memory state that must survive section recreation** (the TRACK/MASTER toggle recreates section views) lives on `FXPanel` as `@Binding`-passed-down state, not as `@State` inside the section. The `lastDelayType` and `lastReverbType` dictionaries are the current examples -- they are owned by `FXPanel` and passed down to `DelaySection` / `ReverbSection` as `@Binding`.
+
+Note: `DynamicsPanel` (`Sources/GroovyBox/Views/DynamicsPanel.swift`) is the one master-bus section still outside `Views/FX/` -- a candidate move in a future cleanup.
 
 ### Per-track custom colours
 
