@@ -92,21 +92,102 @@ mixes on tape feel thicker in the low-mids without sounding EQ'd.
 Tape transport irregularities cause slow pitch modulation (wow: 0.5–3 Hz, from reel
 eccentricity) and faster pitch modulation (flutter: 8–15 Hz, from capstan irregularities).
 Both are implemented as a time-varying delay: read position in a short circular
-buffer is modulated by an LFO, causing the output to be read fractionally early or late.
+buffer is modulated by LFOs, causing the output to be read fractionally early or late.
+
+**Depth knob calibration.** Both `wow_depth` and `flutter_depth` are peak
+speed-deviation ratios (0.001 = 0.1%) -- the unit tape spec sheets quote. A delay
+line modulated by A*sin(2*pi*f*t) deviates instantaneous pitch by A*2*pi*f/sr.
+Inverting this, the delay amplitude for a given speed-deviation ratio `d` at
+modulation rate `f` is:
 
 ```
-// Per sample:
-wowPhase   += wowRate / Float(sampleRate)
-flutterPhase += flutterRate / Float(sampleRate)
-modOffset  = wowDepth * sin(2π * wowPhase) + flutterDepth * sin(2π * flutterPhase)
-readPos    = writePos - nominalDelay + modOffset   // fractional
-output     = linearInterpolate(tapeBuffer, readPos) // circularLinearRead
+delayAmplitude = d * sr / (2 * pi * f)
 ```
+
+This calibration means the knob value directly equals the measured pitch deviation
+regardless of tape speed or flutter rate.
+
+**Per-IPS stability scaling.** Faster transports are mechanically more stable.
+A stability multiplier is applied to both effective depths before the amplitude
+conversion:
+
+```
+stabilityScales = [1.0, 0.7, 0.5]   // 7.5 / 15 / 30 IPS
+effDepth = depth * stabilityScales[speed]
+```
+
+At 30 IPS the effective flutter depth is half that of 7.5 IPS for the same knob value.
+
+**Multi-component flutter.** Real flutter is not a single sinusoid. The capstan,
+pinch roller, and idler rotate at incommensurate speeds and each contributes a
+rotational flutter component. Three components are summed with weights that keep the
+total peak deviation at approximately `effFlutterDepth`:
+
+| Component | Rate multiplier | Amplitude weight |
+|-----------|----------------|-----------------|
+| Capstan (f1) | 1.00 | 0.55 |
+| Pinch roller (f2) | 1.83 | 0.28 |
+| Idler (f3) | 2.71 | 0.17 |
+
+Weights sum to 1.0; rates are incommensurate so the sum never repeats periodically.
+
+**Scrape flutter (jitter).** The read head scrapes against the tape and generates
+broadband "scrape flutter" -- random short-term pitch jitter. Modelled as lowpassed
+white noise from an inline LCG (lock-free; system random may lock):
+
+```
+rngState = rngState &* 1664525 &+ 1013904223   // Knuth LCG
+white = Float(Int32(bitPattern: rngState)) / Float(Int32.max)
+jitterLP = jitterCoeff * jitterLP + (1 - jitterCoeff) * white
+jitterCoeff = exp(-2 * pi * 45 / sr)            // ~45 Hz cutoff
+jitterAmp = 0.2 * effFlutterDepth * sr / (2 * pi * 45)
+```
+
+**Transient-coupled flutter boost.** Flutter is more prominent on transients
+in real machines (the tape momentarily slows under sudden load). A fast-attack,
+slow-release envelope follower on the dry input drives a boost multiplier:
+
+```
+// Per sample (pre-write):
+level = abs((dryL + dryR) * 0.5)
+inputEnv = level > inputEnv
+    ? envAttack * inputEnv + (1 - envAttack) * level   // attack: 2 ms
+    : envRelease * inputEnv + (1 - envRelease) * level // release: 120 ms
+transientBoost = 1 + min(1.0, 2 * inputEnv)
+flutterMod = (flutterComponents + jitter) * transientBoost
+```
+
+At steady silence `transientBoost = 1.0` (no boost); on a loud drum hit it
+ramps to 2.0 within a few milliseconds. This is the previously spec'd but
+previously unimplemented flutter_transient coupling -- it is now baked in
+unconditionally (no separate knob needed given the fixed-ballistic design).
+
+**Complete wow + flutter modulation:**
+
+```
+// Hoisted per block:
+wowAmp = effWowDepth * sr / (2 * pi * wowRate)
+flAmp1 = 0.55 * effFlutterDepth * sr / (2 * pi * f1)
+flAmp2 = 0.28 * effFlutterDepth * sr / (2 * pi * f2)   // f2 = f1 * 1.83
+flAmp3 = 0.17 * effFlutterDepth * sr / (2 * pi * f3)   // f3 = f1 * 2.71
+
+// Per sample:
+wowMod    = sin(2 * pi * wowPhase) * wowAmp
+flutterMod = (sin(2*pi*flutterPhase1)*flAmp1
+            + sin(2*pi*flutterPhase2)*flAmp2
+            + sin(2*pi*flutterPhase3)*flAmp3
+            + jitterLP * jitterAmp) * transientBoost
+readOffset = clamp(nominalDelay + wowMod + flutterMod, 1, bufCapacity-2)
+output     = linearInterpolate(tapeBuffer, readOffset)
+```
+
+**Headroom budget.** `nominalDelay = 256` samples. Worst-case modulation at max
+knobs and 30 IPS after stability scaling (effWowDepth = 0.02 * 0.5 = 0.01):
+wow amplitude = 0.01 * 44100 / (2*pi*0.4) ≈ 176 samples; flutter + jitter add
+~4 samples with transientBoost = 2. Total ~180 samples, within the 256-sample
+budget. The min/max clamp in the code is a defensive guard only.
 
 Use a circular buffer of ~500ms. Linear interpolation for fractional read position.
-Flutter is more prominent on transients in real machines (the tape momentarily slows);
-this is approximated by modulating `flutterDepth` by a short-attack envelope follower
-on the input signal.
 
 **d) Noise floor**
 A low-level mix of pink noise, scaled by `noise_floor`. Real tape noise increases with

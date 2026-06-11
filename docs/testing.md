@@ -36,6 +36,7 @@ non-silent output and correct sample counts rather than bit-exact waveforms.
 | `DelayTests` | `DSP/` delays | `DSPCircularBuffer` read/write, Euclidean/BBD/PerBand/PitchShift/Waveguide delay processors produce tails |
 | `ReverbTests` | `DSP/` reverbs | `ReverbPrimes` tables, FDN/Spring/Diffusion/Granular/Plate/Modal reverb tails and decay |
 | `MasterBusTests` | `DSP/MasterBusChain` | Empty chain is passthrough; compressor/limiter gain reduction; Tape/Transformer/Valve/Console saturation character |
+| `TapeWowFlutterTests` | `DSP/TapeMachine` wow/flutter | Calibration: flutter depth 0.001 -> <0.4% pitch deviation; wow depth 0.003 -> <0.9%; cross-speed consistency; stability ordering (speed 0 > speed 2); transient-coupled flutter boost (loud > quiet) |
 | `PipelineTests` | `Sequencer/SequencerCallback` | 4-pass pipeline end-to-end on a synthetic `AudioBufferList` |
 | `AudioExporterTests` | `Export/AudioExporter` | Correct sample count per tempo/steps, stem-vs-master consistency, bypass-FX option |
 | `MIDIExporterTests` | `Export/MIDIExporter` | Percussion track note mapping, variable-length quantity encoding, tempo meta event |

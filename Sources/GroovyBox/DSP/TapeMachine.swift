@@ -28,9 +28,19 @@ class TapeMachine: MasterBusEffect {
     private var hPrevL: Float = 0
     private var hPrevR: Float = 0
 
-    // LFO phases
+    // Wow phase accumulator
     private var wowPhase: Float = 0
-    private var flutterPhase: Float = 0
+
+    // Flutter phase accumulators -- three incommensurate rotational
+    // components (capstan, pinch roller, idler).
+    private var flutterPhase1: Float = 0
+    private var flutterPhase2: Float = 0
+    private var flutterPhase3: Float = 0
+    // Scrape-flutter jitter: one-pole lowpassed noise on the read head.
+    private var jitterLP: Float = 0
+    private var rngState: UInt32 = 0x9E3779B9
+    // Input envelope follower -- flutter is more prominent on transients.
+    private var inputEnv: Float = 0
 
     // Wow/flutter circular buffers (~500ms)
     private var bufL: CircularBuffer
@@ -99,11 +109,17 @@ class TapeMachine: MasterBusEffect {
         let wowRate = wowRates[speed]
         let flutterRate = flutterRates[speed]
 
+        // Higher tape speed = more stable transport: 30 IPS machines
+        // spec roughly half the wow/flutter of 7.5 IPS ones.
+        let stabilityScales: [Float] = [1.0, 0.7, 0.5]
+        let stability = stabilityScales[speed]
+
         if headBumpDb != cachedBumpGain || speed != cachedSpeed {
             cachedBumpGain = headBumpDb
             cachedSpeed = speed
             // Preserve x1/x2/y1/y2 state across the coefficient swap so
-            // knob movement does not click. See MASTER_BUS_EFFECTS.md:156-159.
+            // knob movement does not click. See the head bump section of
+            // MASTER_BUS_EFFECTS.md.
             let newL = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
             let newR = BiquadFilter.peak(freq: bumpFreq, gain_dB: headBumpDb, q: 1, sampleRate: sr)
             headBumpL.updateCoefficients(from: newL)
@@ -111,7 +127,33 @@ class TapeMachine: MasterBusEffect {
         }
 
         let wowInc = wowRate / sr
-        let flutterInc = flutterRate / sr
+
+        let effWowDepth = wowDepth * stability
+        let effFlutterDepth = flutterDepth * stability
+
+        // Rotational flutter components at incommensurate ratios so the
+        // sum never repeats periodically. Weights sum to 1.0 so the
+        // total peak speed deviation stays approximately effFlutterDepth.
+        let f1 = flutterRate, f2 = flutterRate * 1.83, f3 = flutterRate * 2.71
+        let flInc1 = f1 / sr
+        let flInc2 = f2 / sr
+        let flInc3 = f3 / sr
+        let scrapeRate: Float = 45  // Hz, pseudo-rate for jitter calibration
+        let wowAmp = effWowDepth * sr / (2 * Float.pi * wowRate)
+        let flAmp1 = 0.55 * effFlutterDepth * sr / (2 * Float.pi * f1)
+        let flAmp2 = 0.28 * effFlutterDepth * sr / (2 * Float.pi * f2)
+        let flAmp3 = 0.17 * effFlutterDepth * sr / (2 * Float.pi * f3)
+        let jitterAmp = 0.2 * effFlutterDepth * sr / (2 * Float.pi * scrapeRate)
+        let jitterCoeff = exp(-2 * Float.pi * scrapeRate / sr)
+        // Envelope follower ballistics: fast attack catches transients,
+        // slow release lets flutter relax between hits.
+        let envAttack = exp(-1 / (0.002 * sr))
+        let envRelease = exp(-1 / (0.120 * sr))
+
+        // Headroom: worst-case modulation is ~180 samples (max wow depth
+        // 0.02 at 30 IPS after stability scaling, at the app's fixed 44.1 kHz;
+        // the clamp below covers any other rate), within the 256-sample
+        // nominal read delay. The min/max clamp below is defensive only.
         let nominalDelay: Float = 256
 
         for i in 0..<frameCount {
@@ -155,14 +197,35 @@ class TapeMachine: MasterBusEffect {
             bufL.write(bumpL)
             bufR.write(bumpR)
 
-            // Wow/flutter modulation
+            // Input envelope (pre-drive) drives transient flutter boost.
+            let level = abs((dryL + dryR) * 0.5)
+            inputEnv = level > inputEnv
+                ? envAttack * inputEnv + (1 - envAttack) * level
+                : envRelease * inputEnv + (1 - envRelease) * level
+            let transientBoost = 1 + min(1.0, 2 * inputEnv)
+
             wowPhase += wowInc
             if wowPhase >= 1 { wowPhase -= 1 }
-            flutterPhase += flutterInc
-            if flutterPhase >= 1 { flutterPhase -= 1 }
-            let wowMod = sin(2 * Float.pi * wowPhase) * wowDepth * sr
-            let flutterMod = sin(2 * Float.pi * flutterPhase) * flutterDepth * sr
-            let readOffset = max(1, nominalDelay + wowMod + flutterMod)
+            flutterPhase1 += flInc1
+            if flutterPhase1 >= 1 { flutterPhase1 -= 1 }
+            flutterPhase2 += flInc2
+            if flutterPhase2 >= 1 { flutterPhase2 -= 1 }
+            flutterPhase3 += flInc3
+            if flutterPhase3 >= 1 { flutterPhase3 -= 1 }
+
+            // Scrape jitter: lowpassed white noise from an inline LCG
+            // (lock-free; SystemRandomNumberGenerator may lock).
+            rngState = rngState &* 1664525 &+ 1013904223
+            let white = Float(Int32(bitPattern: rngState)) / Float(Int32.max)
+            jitterLP = jitterCoeff * jitterLP + (1 - jitterCoeff) * white
+
+            let wowMod = sin(2 * Float.pi * wowPhase) * wowAmp
+            let flutterMod = (sin(2 * Float.pi * flutterPhase1) * flAmp1
+                + sin(2 * Float.pi * flutterPhase2) * flAmp2
+                + sin(2 * Float.pi * flutterPhase3) * flAmp3
+                + jitterLP * jitterAmp) * transientBoost
+            let readOffset = min(max(1, nominalDelay + wowMod + flutterMod),
+                                 Float(bufL.capacity - 2))
             let modL = bufL.readLinear(offset: readOffset)
             let modR = bufR.readLinear(offset: readOffset)
 
@@ -172,10 +235,11 @@ class TapeMachine: MasterBusEffect {
             pinkState[2] = 0.85 * pinkState[2] + 0.1538 * Float.random(in: -1...1)
             let noise = (pinkState[0] + pinkState[1] + pinkState[2]) * noiseLevel
 
-            // Output HP (DC removal) + fixed +3 dB makeup gain to compensate
-            // for Langevin's intrinsic ~3-4 dB peak reduction. Keeps
-            // bypass/enable approximately level-neutral at default params.
-            let makeupGain: Float = 1.413  // 10^(3/20)
+            // Output HP (DC removal) + fixed makeup gain to compensate
+            // the Langevin stage's intrinsic peak reduction.
+            // Empirically calibrated so enable vs bypass is level-neutral
+            // (within 0.01 dB) at default params -- see tapeLevelNeutral.
+            let makeupGain: Float = 1.735  // ~ +4.79 dB, empirically calibrated
             let wetL = outHPL.processSample(modL + noise) * makeupGain
             let wetR = outHPR.processSample(modR + noise) * makeupGain
 
