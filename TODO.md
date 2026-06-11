@@ -59,6 +59,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 - [ ] Rethink groove/shuffle engine
 - [ ] Live recording -- capture master bus output to WAV/AIFF while playing for live jam recording
 - [ ] Engine-param API surfaces unit metadata (Hz / ms / dB / % / count) so per-engine knobs in `SoundEditor` get the same always-on value readout the FX / Dynamics knobs have. Today only knobs whose call site hard-codes `unit:` show units; engine knobs fall back to a unit-less numeric.
+- [ ] Tape pink-noise floor uses `Float.random(in:)` per sample inside the render callback (`TapeMachine.swift`, three calls in the pink-noise stage). `SystemRandomNumberGenerator` routes through `arc4random_buf`, which may take a lock -- at odds with the lock-free render invariant. Migrate to the same inline LCG the scrape-flutter jitter uses (`rngState`, Knuth constants); also makes the noise floor deterministic for tests. Found during the 2026-06-11 wow/flutter fix review.
 
 ## v0.9 -- Beta (TestFlight)
 
