@@ -67,7 +67,7 @@ struct DynamicsPanel: View {
                              help: "Compressor attack (ms)")
                     KnobView(label: "RELEASE", value: $release,
                              range: 0...1200, color: theme.accent, unit: "ms",
-                             help: "Compressor release (ms)")
+                             help: "Compressor release (ms; 0 = program-dependent auto)")
                     KnobView(label: "MAKEUP", value: $makeup,
                              range: 0...20, color: theme.accent, unit: "dB",
                              help: "Compressor makeup gain (dB)")

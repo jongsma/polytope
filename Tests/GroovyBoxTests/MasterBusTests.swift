@@ -436,11 +436,19 @@ struct MasterBusTests {
 
     @Test("ConsoleBus slew limiter caps sample deltas")
     func consoleBusSlew() {
+        // Strengthened per the Task 5 console rebuild (2026-06-11 plan):
+        // the old test passed bus_slew 0.5, which updateParams clamps to
+        // 0.85, and asserted a vacuous maxDelta < 1.0 (the unprocessed
+        // step is exactly 1.0, so even a no-op nearly passed). Use the
+        // in-range knob minimum 0.85 explicitly and assert the calibrated
+        // bound: maxDelta = 0.009/(1 - 0.85) = 0.06 FS/sample at 32
+        // channels; the downstream saturator and guard only ever reduce
+        // deltas further.
         let bus = ConsoleBusAccumulation(sampleRate: 44100)
         var left: [Float] = [0, 0, 0, 1, 1, 1, -1, -1]
         var right = left
         let params: [String: Double] = [
-            "bus_slew": 0.5, "bus_channels": 32, "bus_drive": 1.0,
+            "bus_slew": 0.85, "bus_channels": 32, "bus_drive": 1.0,
             "bus_asym": 0.0, "bus_density": 0.0,
             "bus_air_freq": 14000, "bus_air_gain": 0.0, "bus_mix": 1.0
         ]
@@ -451,7 +459,11 @@ struct MasterBusTests {
         for i in 1..<8 {
             maxDelta = max(maxDelta, abs(left[i] - left[i-1]))
         }
-        #expect(maxDelta < 1.0, "Slew limiter should bound sample deltas")
+        // 0.061, not 0.060: the output DC blocker is a first-order highpass
+        // whose gain at Nyquist is 2/(1+R) ~ 1.0004, so a slew-bounded step
+        // lands a hair above the 0.06 asymptote (measured 0.06002).
+        #expect(maxDelta <= 0.061, "Slew at knob minimum must round a unit step to <= ~0.06 FS/sample (got \(maxDelta))")
+        #expect(maxDelta > 0.01, "Output must still move toward the step (got \(maxDelta))")
     }
 
     @Test("ConsoleBus no NaN at extreme settings")
@@ -596,9 +608,14 @@ struct MasterBusTests {
             sumSq += d * d
         }
         let diffRms = (sumSq / Float(n)).squareRoot()
-        // Unfixed code produces diffRms ~0.0001 (negligible).
-        // After the fix, diffRms exceeds 0.01 easily.
-        #expect(diffRms > 0.01,
+        // Threshold history: the original 0.01 pin was calibrated against a
+        // curve whose BIAS knob also swung the output LEVEL (up to +-9 dB --
+        // an audit bug). The Task 3 rebuild (2026-06-11 master-bus fixes
+        // plan) normalizes small-signal gain at every bias, so the diff is
+        // now pure harmonic character: measured diffRms 0.0078 between bias
+        // 0.3 (THD 4.7%) and 0.8 (THD 0.8%), i.e. -28.6 dB relative to the
+        // 0.21 RMS signal -- clearly audible. Pin lowered to 0.005.
+        #expect(diffRms > 0.005,
                 "BIAS sweep should produce audibly different output: diffRms = \(diffRms)")
     }
 
@@ -678,30 +695,35 @@ struct MasterBusTests {
             var params = x.defaultParams
             params["xform_core"] = core
             params["xform_drive"] = 2.5  // push it a little so preset coloration surfaces
+            // HARM at 1: Custom (plan Task 4) shares Neve's satMul and
+            // differs mainly via coreAsym (0.8 vs 1.0), which the HARM
+            // knob scales -- max it so that signature surfaces.
+            params["xform_harmonic"] = 1.0
             x.updateParams(params)
             var l = srcL
             var r = srcL
             x.process(left: &l, right: &r, frameCount: n, sampleRate: sr)
             return l
         }
-        let a = renderAt(core: 0)   // Neve
-        let b = renderAt(core: 1)   // API
-        let c = renderAt(core: 2)   // Vintage
+        // 0=Neve, 1=API, 2=Vintage, 3=Custom (plan Task 4: Custom must be
+        // real and distinct, not a Neve alias).
+        let renders = (0...3).map { renderAt(core: Double($0)) }
 
         func rmsDiff(_ x: [Float], _ y: [Float]) -> Float {
             var s: Float = 0
             for i in 0..<x.count { let d = x[i] - y[i]; s += d * d }
             return (s / Float(x.count)).squareRoot()
         }
-        let ab = rmsDiff(a, b)
-        let ac = rmsDiff(a, c)
-        let bc = rmsDiff(b, c)
-        // Before the fix, all three renders are identical -> diffs are 0.
-        // After the fix, each preset has distinct saturation / harmonic /
-        // resonance character so pairwise RMS differences exceed 0.005.
-        #expect(ab > 0.005, "Neve vs API too similar: rmsDiff \(ab)")
-        #expect(ac > 0.005, "Neve vs Vintage too similar: rmsDiff \(ac)")
-        #expect(bc > 0.005, "API vs Vintage too similar: rmsDiff \(bc)")
+        // Before the fix, Neve/API/Vintage were identical (Custom still is
+        // a Neve alias). After, every pair differs by satMul / resFreq /
+        // coreAsym: measured pairwise rmsDiff 0.014-0.074, min pair is
+        // Neve vs Custom at 0.0135.
+        for a in 0..<3 {
+            for b in (a + 1)...3 {
+                let d = rmsDiff(renders[a], renders[b])
+                #expect(d > 0.005, "Cores \(a) and \(b) too similar: rmsDiff \(d)")
+            }
+        }
     }
 
     @Test("xform stays finite at extreme params across all presets")
@@ -824,11 +846,157 @@ struct MasterBusTests {
         #expect(peak <= ceilingLinear + 0.05,
                 "Drive should not push output past ceiling: peak=\(peak), ceiling=\(ceilingLinear)")
     }
+
+    // MARK: - Auto-release test
+
+    @Test("Auto-release recovers GR faster than slow manual after a burst")
+    func autoReleaseRecoversFasterThanSlowManual() {
+        // BEFORE baseline: auto mode is bit-identical to manual-200ms
+        // (both envelopes share attackCoeff; slow always >= fast so max()
+        //  always returns the slow one -- dead code).
+        // AFTER fix: slowEnvelope uses a slow attack (~30x fast) so that
+        //  after a burst the fast and slow envelopes separate, making
+        //  auto genuinely program-dependent.
+        //
+        // Signal design: hot burst (0.9) for 20 ms, then a QUIET tone at
+        // 0.05 for 80 ms.  0.05 is below the -12 dBFS threshold so the
+        // quiet signal itself doesn't drive new gain reduction, but it IS
+        // non-zero so we can observe whether the GR from the burst has
+        // released: auto releases fast -> quiet tone barely touched;
+        // slow (600 ms) still suppressing -> quiet tone noticeably attenuated.
+        // We compare the mean output level in the quiet tail.
+
+        let sr = 44100
+        let burstSamples = sr * 20 / 1000   // 20 ms burst
+        let tailSamples  = sr * 80 / 1000   // 80 ms quiet tail
+        let total = burstSamples + tailSamples
+        let quietLevel: Float = 0.05        // -26 dBFS, below -12 threshold
+
+        func makeSignal() -> [Float] {
+            var s = [Float](repeating: 0, count: total)
+            for i in 0..<burstSamples { s[i] = 0.9 }
+            for i in burstSamples..<total {
+                let t = Float(i) / Float(sr)
+                s[i] = quietLevel * sin(2 * Float.pi * 440 * t)
+            }
+            return s
+        }
+
+        func renderWith(releaseMs: Double) -> [Float] {
+            let comp = BusCompressor()
+            comp.updateParams([
+                "comp_threshold": -12, "comp_ratio": 8,
+                "comp_attack": 3, "comp_release": releaseMs,
+                "comp_makeup": 0, "comp_mix": 1.0
+            ])
+            var l = makeSignal()
+            var r = makeSignal()
+            comp.process(left: &l, right: &r, frameCount: total, sampleRate: sr)
+            return l
+        }
+
+        // Auto-release (releaseMs < 1, fast 50 ms).
+        let autoOut  = renderWith(releaseMs: 0)
+        // Slow manual: 600 ms (still suppressing 80 ms after burst).
+        let slowOut  = renderWith(releaseMs: 600)
+
+        // Outputs should differ in the quiet tail.
+        var maxDiff: Float = 0
+        for i in burstSamples..<total {
+            let d = abs(autoOut[i] - slowOut[i])
+            if d > maxDiff { maxDiff = d }
+        }
+        #expect(maxDiff > 0.01,
+                "Auto-release should differ from slow manual: maxDiff=\(maxDiff)")
+
+        // Auto recovers faster -> mean absolute level in tail is HIGHER
+        // (less GR) than slow manual.
+        let autoMean = autoOut[burstSamples...].map { abs($0) }.reduce(0, +) / Float(tailSamples)
+        let slowMean = slowOut[burstSamples...].map { abs($0) }.reduce(0, +) / Float(tailSamples)
+        #expect(autoMean >= slowMean,
+                "Auto release should recover faster: auto tail mean=\(autoMean) slow=\(slowMean)")
+    }
+
+    // MARK: - Long-buffer / export path test
+
+    @Test("Long export buffer is fully processed by compressor")
+    func longBufferFullyProcessed() {
+        // Regression test for the export-path truncation bug:
+        // the pre-allocated 8192-sample scratch capacity must not cause
+        // samples beyond index 8191 to be skipped when frameCount > 8192.
+
+        let sr = 44100
+        let n = 30_000
+        let params: [String: Double] = [
+            "comp_threshold": -30, "comp_ratio": 8,
+            "comp_attack": 3, "comp_release": 100,
+            "comp_makeup": 0, "comp_mix": 0.5
+        ]
+
+        // Build a steady 0.5 sine of n samples.
+        func makeSine() -> [Float] {
+            var s = [Float](repeating: 0, count: n)
+            for i in 0..<n {
+                let t = Float(i) / Float(sr)
+                s[i] = 0.5 * sin(2 * Float.pi * 440 * t)
+            }
+            return s
+        }
+
+        // (a) Single n-sample call.
+        let comp1 = BusCompressor()
+        comp1.updateParams(params)
+        var l1 = makeSine()
+        var r1 = makeSine()
+        let rawL = makeSine()  // unprocessed reference
+        comp1.process(left: &l1, right: &r1, frameCount: n, sampleRate: sr)
+
+        // Last 1000 samples must differ from raw input -- compression + mix
+        // were applied across the full buffer, not just the first 8192 frames.
+        let tailStart = n - 1000
+        var diffSumSq: Float = 0
+        for i in tailStart..<n {
+            let d = l1[i] - rawL[i]
+            diffSumSq += d * d
+        }
+        let diffRms = (diffSumSq / 1000).squareRoot()
+        #expect(diffRms > 1e-4,
+                "Tail of single-call output must differ from raw (compression+mix applied): diffRms=\(diffRms)")
+
+        // (b) 30 sequential 1000-sample calls on a second instance must
+        // produce output matching the single-call output within 1e-5 max
+        // difference -- chunked processing must be transparent.
+        let comp2 = BusCompressor()
+        comp2.updateParams(params)
+        var l2 = makeSine()
+        var r2 = makeSine()
+        let chunkSize = 1000
+        for chunk in 0..<(n / chunkSize) {
+            let start = chunk * chunkSize
+            // Process sub-slices via Array copies; write back.
+            var chunkL = Array(l2[start..<(start + chunkSize)])
+            var chunkR = Array(r2[start..<(start + chunkSize)])
+            comp2.process(left: &chunkL, right: &chunkR,
+                          frameCount: chunkSize, sampleRate: sr)
+            l2.replaceSubrange(start..<(start + chunkSize), with: chunkL)
+            r2.replaceSubrange(start..<(start + chunkSize), with: chunkR)
+        }
+
+        var maxDiff: Float = 0
+        for i in 0..<n {
+            let d = abs(l1[i] - l2[i])
+            if d > maxDiff { maxDiff = d }
+        }
+        #expect(maxDiff < 1e-5,
+                "Chunked processing must match single-call output: maxDiff=\(maxDiff)")
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
     let name = "TestGain"
     var bypass = false
+    let bypassParamKey: String? = nil
+    let defaultBypassed = false
     var defaultParams: [String: Double] { [:] }
     let gain: Float
 

@@ -294,7 +294,13 @@ struct PipelineTests {
 
         #expect(activePeak < bypassedPeak,
                 "Active dynamics chain should reduce peaks: active=\(activePeak) bypassed=\(bypassedPeak)")
-        #expect(bypassedPeak > 1.0,
-                "Bypassed chain should pass the gain=5 signal through (got \(bypassedPeak))")
+        // The live soft clip (restored in Task 1) correctly caps all output at
+        // Const.softClipCeiling (0.98) even when the bus chain is fully bypassed.
+        // The gain=5 signal saturates the soft clip, so bypassedPeak sits at
+        // the ceiling rather than exceeding 1.0.
+        #expect(bypassedPeak > 0.9,
+                "Bypassed chain with gain=5 should saturate soft clip near ceiling (got \(bypassedPeak))")
+        #expect(bypassedPeak <= Const.softClipCeiling + 0.001,
+                "Bypassed peak \(bypassedPeak) should not exceed soft-clip ceiling \(Const.softClipCeiling)")
     }
 }

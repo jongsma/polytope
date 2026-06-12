@@ -4,6 +4,8 @@ import Accelerate
 class ValveAmplifier: MasterBusEffect {
     let name = "Valve"
     var bypass = false
+    let bypassParamKey: String? = "valve_bypass"
+    let defaultBypassed = true
 
     let defaultParams: [String: Double] = [
         "valve_drive": 2.0, "valve_bias": 0.5, "valve_sag_amt": 0.3,
@@ -34,8 +36,17 @@ class ValveAmplifier: MasterBusEffect {
     private var outHPL: BiquadFilter
     private var outHPR: BiquadFilter
 
-    // Tube mu presets: 12AX7, 12AU7, EF86, 6SL7, Custom
+    // Tube presets: (mu, asym). `mu` scales the effective drive into the
+    // curve (higher gain tube = hits its knee earlier at the same knob
+    // setting); `asym` is the push-pull half mismatch that sets how much
+    // 2nd harmonic the stage makes (see triode curve comment below).
+    //   0  12AX7  mu 100, asym 0.45  -- studio standard, clear 2nd harmonic
+    //   1  12AU7  mu  20, asym 0.30  -- low gain, open, cleanest
+    //   2  EF86   mu 200, asym 0.35  -- high gain, sensitive, saturates first
+    //   3  6SL7   mu  70, asym 0.55  -- vintage, loosest matching, most 2nd
+    //   4  Custom mu 100, asym 0.20  -- 12AX7 gain with tight matching
     private static let tubeMus: [Float] = [100, 20, 200, 70, 100]
+    private static let tubeAsyms: [Float] = [0.45, 0.30, 0.35, 0.55, 0.20]
 
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
@@ -46,83 +57,160 @@ class ValveAmplifier: MasterBusEffect {
     }
 
     func updateParams(_ params: [String: Double]) {
-        drive     = Float(max(0.5, min(6.0, params["valve_drive"] ?? 2.0)))
-        bias      = Float(max(0.3, min(0.8, params["valve_bias"] ?? 0.5)))
-        sagAmt    = Float(max(0.0, min(1.0, params["valve_sag_amt"] ?? 0.3)))
-        sagAtkMs  = Float(max(1.0, min(50.0, params["valve_sag_atk"] ?? 10)))
-        sagRelMs  = Float(max(50.0, min(1000.0, params["valve_sag_rel"] ?? 250)))
-        even      = Float(max(0.0, min(1.0, params["valve_even"] ?? 0.0)))
-        outGain   = Float(max(0.1, min(2.0, params["valve_out_gain"] ?? 0.7)))
-        mix       = Float(max(0.0, min(1.0, params["valve_mix"] ?? 0.6)))
-        tubeIdx   = max(0, min(4, Int(params["valve_tube"] ?? 0)))
+        // Keep-current-on-missing: only update a field when its key is present.
+        // Defaults live in the field initializers.  A partial dict (e.g. only
+        // console-bus keys) must not silently reset valve parameters.
+        if let v = params["valve_drive"]    { drive    = Float(max(0.5, min(6.0, v))) }
+        if let v = params["valve_bias"]     { bias     = Float(max(0.3, min(0.8, v))) }
+        if let v = params["valve_sag_amt"]  { sagAmt   = Float(max(0.0, min(1.0, v))) }
+        if let v = params["valve_sag_atk"]  { sagAtkMs = Float(max(1.0, min(50.0, v))) }
+        if let v = params["valve_sag_rel"]  { sagRelMs = Float(max(50.0, min(1000.0, v))) }
+        if let v = params["valve_even"]     { even     = Float(max(0.0, min(1.0, v))) }
+        if let v = params["valve_out_gain"] { outGain  = Float(max(0.1, min(2.0, v))) }
+        if let v = params["valve_mix"]      { mix      = Float(max(0.0, min(1.0, v))) }
+        if let v = params["valve_tube"]     { tubeIdx  = max(0, min(Self.tubeMus.count - 1, Int(v))) }
     }
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
         if bypass { return }
 
-        let drive = self.drive
-        let bias = self.bias
         let sagAmt = self.sagAmt
-        let sagAtkMs = self.sagAtkMs
-        let sagRelMs = self.sagRelMs
         let even = self.even
         let outGain = self.outGain
         let mix = self.mix
-        let tubeIdx = self.tubeIdx
-        let mu = Self.tubeMus[tubeIdx]
 
         let sr = Float(sampleRate)
         let envAtk = envCoeff(timeMs: 0.5, sampleRate: sr)
         let sagAtk = envCoeff(timeMs: sagAtkMs, sampleRate: sr)
         let sagRel = envCoeff(timeMs: sagRelMs, sampleRate: sr)
 
+        // ---- Per-block curve constants (everything derivable from params
+        // is hoisted; the per-sample loop is pure arithmetic). ----
+
+        // Quiescent operating point from BIAS: q doubles per +0.2 of knob,
+        // q = 2^((bias - 0.5) * 5), mapping 0.3...0.8 to q = 0.5...2.83 with
+        // q = 1.0 at the default 0.5. q sets where each push-pull half cuts
+        // off (|v| > q), so smaller q means earlier cutoff clipping. The
+        // exponential mapping was chosen by probe: probed THD vs q on a
+        // 0.3-amplitude 200 Hz sine at drive 2 PEAKS near q = 0.5 (4.7%)
+        // and falls on both sides (q below ~0.4 re-approaches a smooth
+        // class-B |v|^1.5 curve and gets cleaner again), so pinning the
+        // knob bottom at q = 0.5 makes THD monotonic across the whole
+        // travel: 4.7% at bias 0.3, 3.0% at 0.5, 0.8% at 0.8 -- the BIAS
+        // tooltip ("0.5 = class A, lower = more saturation") is true
+        // everywhere.
+        let q = exp2((bias - 0.5) * 5.0)
+
+        // Tube character: mu rescales the effective drive with a gentle
+        // fourth-root taper, (mu/100)^0.25 = 0.67 (12AU7) ... 1.19 (EF86),
+        // so a hotter tube reaches the same knee at lower input -- the
+        // small-signal normalization below keeps quiet gain identical, so
+        // presets differ in WHERE they saturate, not in level.
+        let mu = Self.tubeMus[tubeIdx]
+        let asym = Self.tubeAsyms[tubeIdx]
+        let muScale = powf(mu / 100.0, 0.25)
+        let driveEff = drive * muScale
+
+        // Push-pull half mismatch: real push-pull pairs are never perfectly
+        // matched -- unequal quiescent currents in the two halves are what
+        // re-introduce 2nd harmonic in an otherwise odd-symmetric stage.
+        // qp > qn biases one half hotter (soft, grid-conduction-like) and
+        // the other colder (hard cutoff). asym = 0.45 (12AX7) measures
+        // H2/H1 = 0.027 with H3/H1 = 0.013 on a 0.3-amplitude 200 Hz sine
+        // at default drive -- 2nd harmonic dominant, as a triode should be.
+        let qp = q * (1.0 + asym)
+        let qn = q * (1.0 - asym)
+
+        // Quiescent output (curve value at zero input). Subtracted inside
+        // the curve so silence produces exactly zero -- no standing DC to
+        // pre-charge the sag detector (the audit's "no bloom" finding).
+        let g0 = qp * sqrt(qp) - qn * sqrt(qn)
+
+        // Small-signal normalization: the curve derivative at 0 is
+        // 1.5 * (sqrt(qp) + sqrt(qn)); dividing by it (and by driveEff)
+        // makes low-level wet gain exactly unity, so DRIVE and BIAS change
+        // character, not volume (engine invariant: normalize before
+        // saturation).
+        let norm = 1.0 / (driveEff * 1.5 * (sqrt(qp) + sqrt(qn)))
+
+        // Wet makeup so enable vs bypass is level-neutral at the default
+        // out_gain of 0.7 ("triode adds gain, out_gain compensates" per
+        // MASTER_BUS_EFFECTS.md). 1/0.7 = 1.4286; probed enable-vs-bypass
+        // delta at defaults: -0.3 dB at amp 0.1, -1.0 dB at amp 0.4 (the
+        // residual at 0.4 is genuine curve + sag compression).
+        let makeup: Float = 1.0 / 0.7
+
+        // Headroom stage: k * tanh(x / k) with k = 2 keeps the stage
+        // transparent below |x| ~ 0.37 (<0.1 dB) and compresses smoothly
+        // above, so the stage as a whole COMPRESSES with level: probed wet
+        // gain falls monotonically +3.1 dB at amp 0.05 (the 1/0.7 makeup)
+        // to +2.2 dB at 0.6 and +1.8 dB at 0.8 -- the parent-branch audit
+        // baseline was +9.6 dB of EXPANSION over 0.05 -> 0.6 (the original
+        // 2026-06-11 audit measured +16.6 dB at full wet before partial
+        // fixes). The hard 0.98 clamp below is last-resort only.
+        let headroomK: Float = 2.0
+
+        // Squared knob taper: depth = 3 * sagAmt^2. Probed at defaults,
+        // amp 0.4: sag contributes -0.6 dB (total enable-vs-bypass
+        // -1.0 dB, inside the +-1.5 dB neutrality budget) where the old
+        // linear taper's depth 0.9 contributes -1.6 dB (total -2.1 dB,
+        // breaking it). Max sag (depth 3.0) still delivers the pinned
+        // >=2.5 dB of gain reduction (valveSagAudible) and the >=1.5x
+        // attack bloom (sagBloomsOnAttack). Hoisted outside the per-sample
+        // loop -- sagAmt is constant for the duration of this block.
+        let sagDepth = 3.0 * sagAmt * sagAmt
+
         for i in 0..<frameCount {
             let dryL = left[i]
             let dryR = right[i]
 
-            // Input HP
+            // Input HP (coupling cap)
             let hpL = inHPL.processSample(dryL)
             let hpR = inHPR.processSample(dryR)
 
-            // Triode curve
-            let triL = triodeCurve(hpL, mu: mu, drive: drive, bias: bias)
-            let triR = triodeCurve(hpR, mu: mu, drive: drive, bias: bias)
+            // Push-pull class A triode curve, normalized to unity
+            // small-signal gain, then wet makeup.
+            var outL = triodeShape(hpL * driveEff, qp: qp, qn: qn,
+                                   g0: g0, norm: norm) * makeup
+            var outR = triodeShape(hpR * driveEff, qp: qp, qn: qn,
+                                   g0: g0, norm: norm) * makeup
 
-            // Plate sag envelope
-            envL += (abs(triL) - envL) * envAtk
-            envR += (abs(triR) - envR) * envAtk
+            // Headroom compression
+            outL = headroomK * tanhf(outL / headroomK)
+            outR = headroomK * tanhf(outR / headroomK)
+
+            // Plate sag envelope. The detector reads the DC-free curve
+            // output (curve(0) == 0 by construction), so it sits at zero
+            // during silence and the first cycles of a burst pass at full
+            // gain -- the "bloom".
+            envL += (abs(outL) - envL) * envAtk
+            envR += (abs(outR) - envR) * envAtk
             let sagCoL: Float = envL > sagL ? sagAtk : sagRel
             let sagCoR: Float = envR > sagR ? sagAtk : sagRel
             sagL += (envL - sagL) * sagCoL
             sagR += (envR - sagR) * sagCoR
-            // 3× multiplier gives ~-5 dB at max sagAmt with typical program
-            // levels; the previous coefficient of 1 produced only ~-2 dB,
-            // below the perceptibility threshold for "pumping" character.
-            let sagGainL = 1.0 / (1.0 + 3.0 * sagAmt * sagL)
-            let sagGainR = 1.0 / (1.0 + 3.0 * sagAmt * sagR)
+            outL *= 1.0 / (1.0 + sagDepth * sagL)
+            outR *= 1.0 / (1.0 + sagDepth * sagR)
 
-            var outL = triL * sagGainL * outGain
-            var outR = triR * sagGainR * outGain
-
-            // Output HP
-            outL = outHPL.processSample(outL)
-            outR = outHPR.processSample(outR)
-
-            // Even harmonic trim. outL² (no sign multiplication) is an even
-            // function of outL, so for a sine input it generates a 2nd-harmonic
-            // component (plus a DC offset removed by the outHP). Coefficient
-            // 1.0 puts max even at ~-16 dB below fundamental on typical
-            // program material -- clearly audible tube warmth. Previous 0.5
-            // was at -22 dB; user reported it as too subtle.
+            // Even harmonic trim -- BEFORE the output HP so the DC part of
+            // the x^2 term is actually removed (the audit measured +0.149
+            // of standing DC when this ran after the HP). out^2 is an even
+            // function, so for a sine it adds a 2nd harmonic at
+            // ~ even * |out| / 2 relative to the fundamental (-13 dB at
+            // max on 0.4-level program) plus DC the HP now blocks.
             if even > 0.01 {
-                outL = outL + even * 1.0 * (outL * outL)
-                outR = outR + even * 1.0 * (outR * outR)
+                outL = outL + even * (outL * outL)
+                outR = outR + even * (outR * outR)
             }
 
-            // Safety clamp -- hard limit at 0.98 preserves asymmetric peaks
-            // (especially from off-center BIAS) instead of squashing them
-            // through a tanh curve. Same pattern used by TapeMachine.
+            // Output HP (output coupling cap, removes curve/EVEN DC)
+            outL = outHPL.processSample(outL) * outGain
+            outR = outHPR.processSample(outR) * outGain
+
+            // Safety clamp -- last resort only; the tanh headroom stage
+            // keeps program material well inside this. Same pattern as
+            // TapeMachine.
             let cL = max(-0.98, min(0.98, outL))
             let cR = max(-0.98, min(0.98, outR))
 
@@ -131,24 +219,22 @@ class ValveAmplifier: MasterBusEffect {
         }
     }
 
-    /// Child-Langmuir 3/2 power law triode, push-pull approximation.
-    /// pow(x, 1.5) is approximated as x * sqrt(x) for x >= 0.
-    /// Bias is centered at 0.5 (symmetric); moves the cutoff point at
-    /// audio-unit signal scale rather than triode-physical scale. At
-    /// bias=0.5 the two halves clip symmetrically; at bias=0.3 the
-    /// positive half cuts off earlier (cold biasing); at bias=0.8 both
-    /// halves conduct (hot biasing, more second harmonic).
-    private func triodeCurve(_ x: Float, mu: Float, drive: Float, bias: Float) -> Float {
-        let vgk = x * drive
-        // 3x scaling maps the knob range (0.3 to 0.8) to b = (-0.6 ... +0.9).
-        // At the extremes this pushes the triode toward half-wave rectification
-        // (one half of the waveform is fully cut off), producing strong 2nd-
-        // harmonic content and an overtly asymmetric character. Users dial
-        // back for subtler settings. Default bias=0.5 still gives b=0 --
-        // symmetric cutoff, no change to the neutral tone.
-        let b = (bias - 0.5) * 3.0
-        let pos = max(vgk + b, 0)
-        let neg = max(-vgk - b, 0)
-        return pos * sqrt(pos) - neg * sqrt(neg)
+    /// Push-pull class A triode pair (Child-Langmuir 3/2 power law per half,
+    /// `pow(x, 1.5)` computed as `x * sqrt(x)` for x >= 0).
+    ///
+    /// Both halves carry a SAME-signed quiescent offset (qp, qn > 0), so
+    /// around zero both conduct and their 3/2-law curvatures partially
+    /// cancel -- class A operation: low distortion for small signals,
+    /// rising compression as either half approaches cutoff (|v| > q),
+    /// hard cutoff clipping beyond. The qp/qn mismatch (see caller)
+    /// models unmatched quiescent currents and produces the 2nd harmonic.
+    /// `g0` (the curve value at v = 0) is subtracted so silence is exactly
+    /// zero; `norm` divides out the small-signal slope for unity gain.
+    @inline(__always)
+    private func triodeShape(_ v: Float, qp: Float, qn: Float,
+                             g0: Float, norm: Float) -> Float {
+        let pos = max(v + qp, 0)
+        let neg = max(qn - v, 0)
+        return (pos * sqrt(pos) - neg * sqrt(neg) - g0) * norm
     }
 }

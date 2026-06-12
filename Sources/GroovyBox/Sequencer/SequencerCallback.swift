@@ -346,7 +346,24 @@ func sequencerRender(
     masterBusChain.process(left: &masterL, right: &masterR,
                            frameCount: frameCount, sampleRate: Const.sampleRate)
 
-    // Master stereo peak (post-bus-chain).
+    // Soft clip -- in-place on the pre-allocated master buffers; zero allocation.
+    // Restores the documented pass-4 soft clip that was present before
+    // MasterBusChain landed and is used by the exporter for export/live parity.
+    // vvtanhf is the vForce vectorised tanh (allocation-free).
+    masterL.withUnsafeMutableBufferPointer { buf in
+        var n = Int32(frameCount)
+        vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
+        var ceiling = Const.softClipCeiling
+        vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frameCount))
+    }
+    masterR.withUnsafeMutableBufferPointer { buf in
+        var n = Int32(frameCount)
+        vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
+        var ceiling = Const.softClipCeiling
+        vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frameCount))
+    }
+
+    // Master stereo peak (post-soft-clip).
     var masterLeftPeak: Float = 0
     var masterRightPeak: Float = 0
     masterL.withUnsafeBufferPointer { buf in

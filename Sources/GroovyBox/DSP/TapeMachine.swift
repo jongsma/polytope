@@ -4,6 +4,8 @@ import Accelerate
 class TapeMachine: MasterBusEffect {
     let name = "Tape"
     var bypass = false
+    let bypassParamKey: String? = "tape_bypass"
+    let defaultBypassed = true
 
     let defaultParams: [String: Double] = [
         "tape_drive": 1.5, "tape_sat_a": 0.5, "tape_sat_k": 1.2,
@@ -75,15 +77,18 @@ class TapeMachine: MasterBusEffect {
     }
 
     func updateParams(_ params: [String: Double]) {
-        drive        = Float(max(0.5, min(4.0, params["tape_drive"] ?? 1.5)))
-        satA         = Float(max(0.1, min(2.0, params["tape_sat_a"] ?? 0.5)))
-        satK         = Float(max(0.1, min(5.0, params["tape_sat_k"] ?? 1.2)))
-        headBumpDb   = Float(max(0.0, min(8.0, params["tape_head_bump"] ?? 3.0)))
-        wowDepth     = Float(max(0.0, min(0.02, params["tape_wow"] ?? 0.003)))
-        flutterDepth = Float(max(0.0, min(0.01, params["tape_flutter"] ?? 0.001)))
-        noiseLevel   = Float(max(0.0, min(0.05, params["tape_noise"] ?? 0.004)))
-        mix          = Float(max(0.0, min(1.0, params["tape_mix"] ?? 0.85)))
-        speed        = max(0, min(2, Int(params["tape_speed"] ?? 1)))
+        // Keep-current-on-missing: only update a field when its key is present.
+        // Defaults live in the field initializers.  A partial dict (e.g. only
+        // compressor keys) must not silently reset tape parameters.
+        if let v = params["tape_drive"]      { drive        = Float(max(0.5, min(4.0, v))) }
+        if let v = params["tape_sat_a"]      { satA         = Float(max(0.1, min(2.0, v))) }
+        if let v = params["tape_sat_k"]      { satK         = Float(max(0.1, min(5.0, v))) }
+        if let v = params["tape_head_bump"]  { headBumpDb   = Float(max(0.0, min(8.0, v))) }
+        if let v = params["tape_wow"]        { wowDepth     = Float(max(0.0, min(0.02, v))) }
+        if let v = params["tape_flutter"]    { flutterDepth = Float(max(0.0, min(0.01, v))) }
+        if let v = params["tape_noise"]      { noiseLevel   = Float(max(0.0, min(0.05, v))) }
+        if let v = params["tape_mix"]        { mix          = Float(max(0.0, min(1.0, v))) }
+        if let v = params["tape_speed"]      { speed        = max(0, min(2, Int(v))) }
     }
 
     func process(left: inout [Float], right: inout [Float],

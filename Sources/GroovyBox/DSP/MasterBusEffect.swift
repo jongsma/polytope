@@ -5,6 +5,15 @@ protocol MasterBusEffect: AnyObject {
     var bypass: Bool { get set }
     var defaultParams: [String: Double] { get }
 
+    /// Param-dict key controlling this effect's bypass, or nil when the
+    /// effect must never be bypassed (the safety limiter).
+    var bypassParamKey: String? { get }
+
+    /// Bypass state a freshly built chain uses before any UI push.
+    /// Analog colour stages default bypassed (matches MasterAnalogUIState);
+    /// dynamics default active.
+    var defaultBypassed: Bool { get }
+
     /// UI-thread: unpack dict into typed stored fields.
     func updateParams(_ params: [String: Double])
 

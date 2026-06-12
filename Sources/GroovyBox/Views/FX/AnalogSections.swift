@@ -72,9 +72,9 @@ struct XformSection: View {
                     KnobView(label: "RESO", value: $analog.xformResonance, range: 0...0.3, color: theme.accent,
                              help: "Self-resonance injection level (0–0.3)")
                     KnobView(label: "HARM", value: $analog.xformHarmonic, range: 0...1, color: theme.accent,
-                             help: "2nd harmonic shelf boost amount (0–1)")
+                             help: "2nd-harmonic amount (core asymmetry)")
                     KnobView(label: "LEAK", value: $analog.xformFluxLeak, range: 0...0.05, color: theme.accent,
-                             help: "Flux bleed between samples -- slight memory loss")
+                             help: "LF memory loss -- high values audibly thin bass")
                     KnobView(label: "MIX", value: $analog.xformMix, range: 0...1, color: theme.accent,
                              help: "Dry/wet mix (0–1)")
                 }
@@ -152,9 +152,9 @@ struct BusSection: View {
                     KnobView(label: "DRIVE", value: $analog.busDrive, range: 1...1.3, color: theme.accent,
                              help: "Summing bus saturation drive (1.0–1.3)")
                     KnobView(label: "ASYM", value: $analog.busAsym, range: 0...0.3, color: theme.accent,
-                             help: "Summing bus saturation asymmetry (0–0.3)")
+                             help: "Saturation asymmetry -- 2nd harmonic, vanishes on quiet material (0–0.3)")
                     KnobView(label: "DENS", value: $analog.busDensity, range: 0...0.02, color: theme.accent,
-                             help: "Low-end density feedback coefficient (0–0.02)")
+                             help: "Low-end density -- feedback through a 120 Hz lowpass (0–0.02)")
                     KnobView(label: "AIR FQ", value: $analog.busAirFreq, range: 8000...20000, color: theme.accent,
                              help: "Air shelf frequency -- high-end presence boost (Hz)")
                     KnobView(label: "AIR DB", value: $analog.busAirGain, range: -3...6, color: theme.accent,

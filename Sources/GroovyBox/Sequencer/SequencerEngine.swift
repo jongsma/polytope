@@ -44,6 +44,22 @@ final class SequencerEngine: @unchecked Sendable {
     private var masterL = [Float](repeating: 0, count: 1024)
     private var masterR = [Float](repeating: 0, count: 1024)
 
+    // MARK: - Master bus param caches (UI thread only)
+    //
+    // These dicts accumulate every key-value pair ever pushed via
+    // setDynamicsParams / setAnalogParams.  Merging with the new dict
+    // (keeping the new value on conflicts) means the cache always holds the
+    // most recent user setting for every key that has been set at least once.
+    //
+    // The caches are read only in rebuildMasterChain(), which is also
+    // UI-thread (called from start(), which is guarded by the isReady / isPlaying
+    // checks that run on the main thread).  No synchronization is needed.
+    //
+    // If presets ever gain master-bus params, the load path must route through
+    // these setters or the next transport start reverts the loaded values.
+    private var lastDynamicsParams: [String: Double] = [:]
+    private var lastAnalogParams:   [String: Double] = [:]
+
     // Lock-free per-track peak levels published from the audio callback.
     let meterState = MeterState()
 
@@ -123,22 +139,14 @@ final class SequencerEngine: @unchecked Sendable {
         position.sampleInStep = position.stepSamples // force immediate step boundary
         voicePool = VoicePool()
         _needsSwap = false
-        masterBusChain.effects = [
-            BusCompressor(),
-            TapeMachine(sampleRate: Const.sampleRate),
-            TransformerSaturation(sampleRate: Const.sampleRate),
-            ValveAmplifier(sampleRate: Const.sampleRate),
-            ConsoleBusAccumulation(sampleRate: Const.sampleRate),
-            BusLimiter()
-        ]
-        // Disable analog emulation effects by default; the user can enable
-        // them via the FX panel master section.
-        for effect in masterBusChain.effects {
-            if effect is TapeMachine || effect is TransformerSaturation
-                || effect is ValveAmplifier || effect is ConsoleBusAccumulation {
-                effect.bypass = true
-            }
+        // Read the saved safety-clip ceiling from Preferences (main-thread only
+        // access -- start() is always called from the UI thread).  Pass it to
+        // rebuildMasterChain so the limiter is seeded correctly before the first
+        // dynamics-knob interaction.  safetyClipCeiling is already Float.
+        let prefCeiling = MainActor.assumeIsolated {
+            Preferences.shared.safetyClipCeiling
         }
+        rebuildMasterChain(preferenceLimiterCeiling: prefCeiling)
 
         let maxFrames = 1024
         for t in 0..<trackBufL.count {
@@ -337,27 +345,91 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     func setDynamicsParams(_ params: [String: Double]) {
+        // Merge into cache so every key ever set is remembered across rebuilds.
+        // UI thread only -- no synchronization needed.
+        lastDynamicsParams.merge(params) { _, new in new }
         masterBusChain.updateParams(params)
-        let bypassed = (params["comp_bypass"] ?? 0) > 0.5
+        applyBypassKeys(params, coldStart: false)
+    }
+
+    func setAnalogParams(_ params: [String: Double]) {
+        // Merge into cache so every key ever set is remembered across rebuilds.
+        // UI thread only -- no synchronization needed.
+        lastAnalogParams.merge(params) { _, new in new }
+        masterBusChain.updateParams(params)
+        applyBypassKeys(params, coldStart: false)
+    }
+
+    // MARK: - Bypass routing helper
+
+    /// Applies any `*_bypass` keys in `params` to their owning effects;
+    /// effects whose key is absent keep their current state.  When
+    /// `coldStart` is true, effects with no cached key get their
+    /// `defaultBypassed` state instead (analog stages default bypassed,
+    /// dynamics default active -- matching `MasterAnalogUIState` cold state).
+    /// Effects that have no `bypassParamKey` (the safety limiter) are never
+    /// touched regardless of `coldStart`.
+    private func applyBypassKeys(_ params: [String: Double], coldStart: Bool) {
         for effect in masterBusChain.effects {
-            if effect is BusCompressor || effect is BusLimiter {
-                effect.bypass = bypassed
+            guard let key = effect.bypassParamKey else { continue }
+            if let v = params[key] {
+                effect.bypass = v > 0.5
+            } else if coldStart {
+                effect.bypass = effect.defaultBypassed
             }
         }
     }
 
-    func setAnalogParams(_ params: [String: Double]) {
-        masterBusChain.updateParams(params)
-        for effect in masterBusChain.effects {
-            if effect is TapeMachine {
-                effect.bypass = (params["tape_bypass"] ?? 0) > 0.5
-            } else if effect is TransformerSaturation {
-                effect.bypass = (params["xform_bypass"] ?? 0) > 0.5
-            } else if effect is ValveAmplifier {
-                effect.bypass = (params["valve_bypass"] ?? 0) > 0.5
-            } else if effect is ConsoleBusAccumulation {
-                effect.bypass = (params["bus_bypass"] ?? 0) > 0.5
-            }
+    // MARK: - Master bus chain rebuild
+
+    /// Rebuild the master bus effects array with fresh instances, then re-apply
+    /// any params that were previously pushed via setDynamicsParams /
+    /// setAnalogParams (the `lastDynamicsParams` / `lastAnalogParams` caches).
+    ///
+    /// Called from start() on every transport start.  Also called directly from
+    /// tests (hence `internal` rather than `private`) so the rebuild path is
+    /// testable without an AVAudioEngine session.
+    ///
+    /// `preferenceLimiterCeiling`: when non-nil, used to seed the limiter ceiling
+    /// if no `lim_ceiling` key exists in the dynamics cache (i.e. the user has
+    /// never touched a dynamics knob).  Callers on the main thread should pass
+    /// `Preferences.shared.safetyClipCeiling`.  Tests pass their own isolated
+    /// value.  Defaults to `nil`, which applies -0.3 dBFS (the factory default)
+    /// when no cached value exists.
+    ///
+    /// UI thread only.
+    func rebuildMasterChain(preferenceLimiterCeiling: Float? = nil) {
+        masterBusChain.effects = [
+            BusCompressor(),
+            TapeMachine(sampleRate: Const.sampleRate),
+            TransformerSaturation(sampleRate: Const.sampleRate),
+            ValveAmplifier(sampleRate: Const.sampleRate),
+            ConsoleBusAccumulation(sampleRate: Const.sampleRate),
+            BusLimiter()
+        ]
+
+        // Re-apply cached dynamics params if any have been set.
+        // If lim_ceiling was never pushed by the UI, seed it from the preference
+        // ceiling (if provided) so the limiter honours the user's saved safety
+        // ceiling from first use.
+        var dynamicsToApply = lastDynamicsParams
+        if dynamicsToApply["lim_ceiling"] == nil, let ceiling = preferenceLimiterCeiling {
+            dynamicsToApply["lim_ceiling"] = Double(ceiling)
+        }
+        if !dynamicsToApply.isEmpty {
+            masterBusChain.updateParams(dynamicsToApply)
+        }
+
+        // Re-apply bypass state from both caches using the cold-start path so
+        // that effects with no cached key receive their protocol-defined default
+        // (dynamics active, analog stages bypassed -- matching MasterAnalogUIState
+        // cold state).  The limiter has no bypassParamKey and is never touched.
+        let mergedBypassParams = lastDynamicsParams.merging(lastAnalogParams) { _, new in new }
+        applyBypassKeys(mergedBypassParams, coldStart: true)
+
+        // Re-apply cached analog params if any have been set.
+        if !lastAnalogParams.isEmpty {
+            masterBusChain.updateParams(lastAnalogParams)
         }
     }
 

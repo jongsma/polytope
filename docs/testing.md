@@ -36,6 +36,12 @@ non-silent output and correct sample counts rather than bit-exact waveforms.
 | `DelayTests` | `DSP/` delays | `DSPCircularBuffer` read/write, Euclidean/BBD/PerBand/PitchShift/Waveguide delay processors produce tails |
 | `ReverbTests` | `DSP/` reverbs | `ReverbPrimes` tables, FDN/Spring/Diffusion/Granular/Plate/Modal reverb tails and decay |
 | `MasterBusTests` | `DSP/MasterBusChain` | Empty chain is passthrough; compressor/limiter gain reduction; Tape/Transformer/Valve/Console saturation character |
+| `BusLimiterSafetyTests` | `DSP/BusLimiter` | Brickwall ceiling on spike and under drive; Inf/NaN recovery; ceiling-change click budget |
+| `MasterBusParamTests` | `SequencerEngine` + all 6 master effects | Partial dict does not reset unrelated params; chain survives start() rebuild with cached params; limiter ceiling seeded from preference |
+| `ValveHarmonicsTests` | `DSP/ValveAmplifier` | Push-pull H2 dominant at default bias; curve compresses (not expands) with level; bias monotonic; sag bloom on attack; EVEN adds no DC; tube presets differ; level-neutral at defaults |
+| `TransformerHarmonicsTests` | `DSP/TransformerSaturation` | HARM generates real 2nd harmonic; no THD floor at zero knobs; drive is character not volume; level-neutral at defaults; LF saturates first; Custom core differs from Neve; HP knob is absolute Hz; RESO runs without gating sidebands; sustained bass stable at extremes |
+| `ConsoleBusBehaviorTests` | `DSP/ConsoleBusAccumulation` | Clean at minimum drive; drive span >= 3x; asym adds no DC; asym vanishes at low level; slew engages on bright material; slew transparent at knob max; density lifts low end; AIR knob change no click; level-neutral at defaults |
+| `DSPProbeHelpers` | Shared test utility | `harmonicAmplitude(signal:bin:fundamental:sr:)` (Goertzel-style projection), `rmsDb(_:)`, `renderSine(freq:amp:seconds:sr:)` -- reused across the five new master-bus suites |
 | `TapeWowFlutterTests` | `DSP/TapeMachine` wow/flutter | Calibration: flutter depth 0.001 -> <0.4% pitch deviation; wow depth 0.003 -> <0.9%; cross-speed consistency; stability ordering (speed 0 > speed 2); transient-coupled flutter boost (loud > quiet) |
 | `PipelineTests` | `Sequencer/SequencerCallback` | 4-pass pipeline end-to-end on a synthetic `AudioBufferList` |
 | `AudioExporterTests` | `Export/AudioExporter` | Correct sample count per tempo/steps, stem-vs-master consistency, bypass-FX option |

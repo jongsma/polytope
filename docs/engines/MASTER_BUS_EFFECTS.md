@@ -257,300 +257,411 @@ delay line length (more tape = more magnetic coating = more hiss). Model with
 **Technique:** Models the magnetic core of an audio transformer (Neve 1073 input
 transformer, API 2520 output transformer, SSL bus transformer). Physically and sonically
 distinct from tape and tube: transformers saturate on **low-frequency content first**
-because core flux is proportional to the *integral* of the input voltage — bass
+because core flux is proportional to the *integral* of the input voltage -- bass
 frequencies accumulate more flux per cycle than treble frequencies at the same peak
 amplitude. This means a transformer colours the low end even at moderate signal levels
 while leaving the high end largely clean.
 
-The harmonic signature is predominantly **even harmonics** (2nd, 4th) due to the
-symmetric B-H curve of a high-quality core. This produces a different character from
-`asymmetricSaturation` (which is inherently asymmetric and therefore generates odd
-harmonics too).
+**Harmonic physics -- important correction:** The symmetric B-H curve (`fluxSaturate`,
+a purely odd polynomial in flux) generates **odd harmonics only** (3rd, 5th, ...) in the
+differentiated output. The **2nd harmonic** comes entirely from the separate AC-coupled
+asymmetric flux term `asym * sat * (x² - mean(x²))`, where `asym = asymScale *
+coreAsym * harmKnob`. Subtracting the slow-running mean of x² (50 ms one-pole)
+keeps this even term AC-coupled so it adds 2nd harmonic without ratcheting a DC
+operating-point shift into the core. The differentiator inherently blocks the mean's
+DC contribution: probed `|mean(output)| < 1e-3` at full HARM knob.
 
 **Flux integration model:**
 ```
-// State: flux (persists between calls)
+// State per channel: flux, fluxPrev, fluxMsq (persists between calls)
 // Per sample:
 dt    = 1.0 / Float(sampleRate)
-flux += input * dt                        // integrate input → flux
-flux  = fluxSaturate(flux, saturation)    // nonlinear core curve
-output = (flux - flux_prev) / dt          // differentiate back → voltage
-flux_prev = flux
+flux += input * drive * dt                  // integrate driven input -> flux
+
+// Pre-scale into polynomial bite zone, then apply piecewise-transparent
+// soft ceiling (identity for |x| <= 0.8, tanh blend to ceiling 1.2 above):
+xs    = fluxSoftCeil(flux * fluxScale, knee: 0.8, span: 0.4)
+
+// AC-coupled asymmetric even term (2nd harmonic source):
+x2    = xs * xs
+fluxMsq += (x2 - fluxMsq) * fluxMsqCoeff  // 50 ms one-pole mean tracker
+even  = asym * sat * (x2 - fluxMsq)
+
+flux  = (fluxSaturate(xs, sat) + even) / fluxScale
+output = (flux - fluxPrev) * sr             // differentiate back -> voltage
+fluxPrev = flux
+flux *= (1 - fluxLeak)                     // bleed prevents DC buildup
 ```
 
-Where `fluxSaturate` applies the core B-H curve:
+Where the symmetric core B-H curve is:
 ```
-func fluxSaturate(_ x: Float, _ sat: Float) -> Float {
-    // Polynomial even-order saturator: x - sat*x³ + sat²*x⁵ (odd powers drop out
-    // when looking at the *derivative*, leaving even harmonics in the output)
+func fluxSaturate(_ x: Float, sat: Float) -> Float {
+    // Purely odd polynomial -- can only produce odd harmonics.
+    // 2nd harmonic comes from the separate AC-coupled even term above.
     let x2 = x * x
     return x * (1 - sat * x2 * (1 - sat * x2 * 0.333))
 }
 ```
 
-The integration/differentiation around the nonlinearity is what makes bass saturate
-before treble — it is not achievable by a static waveshaper.
+**Soft flux ceiling:** A hard clamp at the old level caused output discontinuities at
+extreme drive (maxDelta 0.847, -43 dB off-harmonic junk at 5-10 kHz). The replacement
+is a C1-continuous piecewise form: identity for `|x| <= 0.8`, then
+`sign(x) * (0.8 + 0.4 * tanh((|x| - 0.8) / 0.4))` above, asymptoting to exactly 1.2.
+The effective output ceiling is ~5.0 (accounting for the sr differentiation factor),
+with `BusLimiter` and the chain's final soft clip as the actual safety downstream.
 
-**Transformer frequency response:**
-Real transformers have:
-- A steep highpass below ~30 Hz (leakage inductance + DC blocking capacitor)
-- A gentle lowpass above ~40–80 kHz (winding capacitance)
-- A self-resonant peak near 40–80 kHz when driven hard
+**HARM knob:** Controls the per-core asymmetry coefficient and is the primary 2nd-harmonic
+control. HARM 0 = only odd harmonics; HARM 1 = maximum 2nd harmonic injection for the
+selected core. The bandpass "harmonic shelf" from the original spec has been deleted --
+HARM is purely the asymmetric flux term.
 
-The audible effect of the HPF is a bass tightening — the transformer removes
-sub-bass energy that accumulates in the flux, making the low end feel punchier.
-Implemented as a `BiquadFilter.highpass` at `hp_freq` Hz.
+**RESO:** A 10 ms / 200 ms envelope follower on the input gates the injection mix through
+a smooth 0-1 ramp (opens above env > 0.2, fully open at env > 0.4). The bandpass runs
+every sample -- no per-sample state chopping. The old per-sample `|out| > 0.3` gate
+sprayed AM sidebands at -47.6 dB; the envelope gate measures below -90 dB.
 
-The resonant ringing above the audible range occasionally aliases down; model it
-as a `BiquadFilter.bandpass` centred at `resonant_freq` Hz (typically 8–15 kHz),
-activated at high drive levels only (`resonance_drive_threshold`).
+**HP knob:** Absolute Hz on every core (range 10-120 Hz). Cores differentiate via
+saturation depth, self-resonance frequency, and 2nd-harmonic asymmetry, not by
+multiplying the HP cutoff.
 
 **Core character presets:**
-| Preset | Reference | Character |
-|--------|-----------|-----------|
-| 0 | Neve-style (laminated silicon steel) | Warm, generous 2nd harmonic, soft |
-| 1 | API-style (toroidal) | Punchy, fast, less 2nd, tighter LF rolloff |
-| 2 | Vintage (permalloy) | More colouration, slower, rounder top end |
-| 3 | Custom | Use `saturation`, `hp_freq`, `resonant_freq` directly |
+| Preset | Reference | satMul | resFreq | coreAsym | Character |
+|--------|-----------|--------|---------|----------|-----------|
+| 0 | Neve-style | 1.0 | 9000 Hz | 1.0 | Warm, generous 2nd harmonic, soft |
+| 1 | API-style | 0.7 | 12000 Hz | 0.5 | Punchy, cleaner, airier sheen |
+| 2 | Vintage | 1.4 | 7000 Hz | 1.4 | Most colour, rounder top, strongest 2nd |
+| 3 | Custom | 1.0 | 10000 Hz | 0.8 | Neutral -- knobs act absolutely |
 
-Each preset sets default values for `saturation`, `hp_freq`, `resonant_freq`, and
-the `fluxSaturate` polynomial coefficients.
+**Drive makeup:** The wet path is divided by `drive * headroomNorm` (headroomNorm = 2.0)
+before the `2.5 * tanh(x / 2.5)` guard and multiplied back after, so DRIVE changes
+character (saturation depth), not volume. Measured span drive 0.5 -> 4.0: < 1 dB after
+makeup (was 17.6 dB before).
 
 **Signal chain:**
-1. Input highpass (transformer leakage inductance / DC blocking): `hp_freq`
-2. Flux integration → core saturation → differentiation
-3. Even-harmonic trim: gentle bandpass shelf to emphasise 2nd harmonic region (200–800 Hz)
-4. High self-resonance excitation: `BiquadFilter.bandpass` at `resonant_freq`, mixed
-   at `resonance_amt * envelope_above_threshold`
-5. `softClip` ceiling guard
-6. Dry/wet mix
+1. Input highpass at `hp_freq` Hz (absolute, 10-120 Hz range, all cores)
+2. Flux integration with drive
+3. Pre-scale + piecewise-transparent soft ceiling (identity below 0.8, tanh blend to 1.2)
+4. Symmetric flux saturation (odd harmonics) + AC-coupled asymmetric even term (2nd harmonic)
+5. Differentiate back to voltage
+6. Flux leak (DC prevention)
+7. Self-resonance sheen: bandpass runs every sample, envelope-gated injection mix
+8. Drive makeup: `wetNorm = 1 / (drive * 2.0)`, then `2.5 * tanh(x / 2.5)`, then restore
+9. Dry/wet mix
 
-**Parameters (11):**
-| Parameter              | Range      | Default | Description                                     |
-|------------------------|------------|---------|-------------------------------------------------|
-| core_preset            | 0–3        | 0       | Core character preset (integer)                 |
-| drive                  | 0.5–4.0    | 1.8     | Input level before flux stage                   |
-| saturation             | 0–1        | 0.4     | Core B-H curve nonlinearity depth               |
-| hp_freq                | 10–120     | 30.0    | LF highpass (transformer coupling rolloff, Hz)  |
-| resonant_freq          | 4000–16000 | 9000.0  | Self-resonance frequency (Hz)                   |
-| resonance_amt          | 0–0.3      | 0.05    | Self-resonance injection level                  |
-| resonance_threshold    | 0.3–1.0    | 0.7     | Signal level above which resonance activates    |
-| harmonic_trim          | 0–1        | 0.3     | 2nd harmonic shelf boost amount                 |
-| flux_leak              | 0–0.05     | 0.001   | Flux bleed between samples (slight memory loss) |
-| mix                    | 0–1        | 0.7     | Dry/wet mix                                     |
-| bypass_flux            | 0–1        | 0       | Debug: bypass flux model (integer bool)         |
+**Parameters (8):**
+| Parameter       | Range      | Default | Description                                        |
+|-----------------|------------|---------|----------------------------------------------------|
+| xform_core      | 0–3        | 0       | Core character preset (integer; 0=Neve, 1=API, 2=Vintage, 3=Custom) |
+| xform_drive     | 0.5–4.0    | 1.8     | Input drive (character, not volume -- makeup applied) |
+| xform_sat       | 0–1        | 0.4     | Core B-H curve nonlinearity depth                  |
+| xform_hp        | 10–120     | 30.0    | Highpass cutoff in Hz (absolute on all cores)      |
+| xform_resonance | 0–0.3      | 0.05    | Self-resonance sheen injection level               |
+| xform_harmonic  | 0–1        | 0.3     | 2nd-harmonic amount (core asymmetry)               |
+| xform_flux_leak | 0–0.05     | 0.001   | Flux bleed (slight LF memory loss, prevents DC buildup) |
+| xform_mix       | 0–1        | 0.7     | Dry/wet mix                                        |
 
 **Swift notes:**
-- `flux` and `flux_prev` are the only persistent state variables needed for the core
-  model. Both are single `Float` values — trivially stored as class properties.
-- `flux_leak`: model imperfect flux retention with `flux *= (1 - flux_leak)` each
-  sample. At `flux_leak = 0` the integrator is perfect (lossless); a small leak
-  prevents DC build-up during long silences and models real core losses.
-- The differentiation `(flux - flux_prev) / dt` amplifies high frequencies. Apply
-  the output highpass *after* differentiation to compensate, or normalise the output
-  gain by `dt` to keep levels sensible: `output = (flux - flux_prev) * Float(sampleRate)`.
-- `resonance_amt`: use a peak envelope follower (10ms attack, 200ms release) on the
-  *input*. Mix the bandpass output only when `env > resonance_threshold`. This prevents
-  the resonance from ringing on tail-off, which sounds unnatural.
-- `core_preset` presets: store as a static lookup of `(saturation, hp_freq, resonant_freq,
-  harmonic_trim)` tuples. Apply with `updateCoefficients(from:)` on the highpass filter.
-- At `mix = 1.0` (full wet) on a full-frequency mix, expect the output to sound
-  slightly darker below 100 Hz (the HPF tightening) and slightly richer in the
-  200–600 Hz region (the 2nd harmonic contribution). These are subtle at `drive = 1.8`.
-  At `drive = 3.0+` the bass compression becomes audible.
+- Six state variables per channel: `fluxL/R`, `fluxPrevL/R`, `fluxMsqL/R`. The running
+  mean tracker `fluxMsq` uses a 50 ms one-pole (coefficient from `envCoeff(timeMs: 50)`).
+- HP filter state is preserved across knob changes via `BiquadFilter.updateCoefficients(from:)`.
+  Resonance bandpass state is similarly preserved on core-preset changes.
+- The `fluxScale = 150` pre-multiplier maps typical audio flux values (~0.001) into the
+  polynomial's bite zone (>0.3). Dividing back out after saturation keeps level stable.
+- At `xform_mix = 1.0` on a full-frequency mix, expect slightly tighter sub-bass (HPF)
+  and 2nd harmonic colouration in the low-mids, subtle at `xform_drive = 1.8`.
+  At `xform_drive = 3.0+` bass compression is audible.
 
 ---
 
 ### 3. Valve Amplifier -- Triode Transfer Characteristic + Plate Sag
 
-**Technique:** Models a triode vacuum tube (12AX7, EF86, 6SL7) used as a gain stage.
-Two physically distinct phenomena combine to create the tube character:
+**Technique:** Models a push-pull class A triode pair (12AX7, 12AU7, EF86, 6SL7) used
+as a gain stage. Two physically distinct phenomena combine to create the tube character.
 
-**a) Triode transfer curve (Child-Langmuir law)**
-The plate current follows a 3/2 power law of the grid voltage:
-```
-Ia = k * max(Vgk + Vak/mu, 0) ^ 1.5
-```
-where `Vgk` is the input (grid-cathode voltage), `mu` is the amplification factor,
-and `k` is a scaling constant. This produces:
-- Predominantly **2nd harmonic** at low drive (3/2 power = asymmetric softening)
-- **3rd harmonic** grows at moderate drive
-- Characteristic "bloom" onset where the harmonic content suddenly enriches
+**a) Push-pull class A triode curve**
+Each half of the push-pull pair follows the Child-Langmuir 3/2 power law from a
+positive quiescent operating point `q > 0`, so both halves conduct at all times
+(class A). The differential output of the pair:
 
-The output compresses the positive half of the waveform more than the negative half —
-the *opposite* asymmetry to `asymmetricSaturation`, which compresses the negative.
-This is why tube-driven material has a forward, present quality rather than a warm, 
-recessed one.
-
-Implementation:
 ```swift
-func triodeCurve(_ x: Float, mu: Float, drive: Float) -> Float {
-    let vgk = x * drive
-    let pos = max(vgk + 1.0/mu, 0)     // 1/mu is the quiescent operating point
-    let neg = max(-vgk + 1.0/mu, 0)    // complementary half
-    // Differential push-pull approximation for audio stages:
-    return pow(pos, 1.5) - pow(neg, 1.5)
+func triodeShape(_ v: Float, qp: Float, qn: Float, g0: Float, norm: Float) -> Float {
+    let pos = max(v + qp, 0)     // positive half, quiescent offset qp
+    let neg = max(qn - v, 0)     // negative half, quiescent offset qn (same sign)
+    return (pos * sqrt(pos) - neg * sqrt(neg) - g0) * norm
 }
 ```
 
+Both offsets are same-signed and positive. Around zero both halves conduct and their
+curvatures partially cancel -- low distortion for small signals, rising compression
+as either half approaches cutoff (`|v| > q`), then hard cutoff clipping beyond.
+
+**Quiescent point from BIAS:** `q = 2^((bias - 0.5) * 5)`, mapping bias 0.3...0.8
+to q = 0.5...2.83 with q = 1.0 at the default 0.5. Smaller q means earlier cutoff
+onset, more THD. Probed monotonic: 4.7% at bias 0.3, 3.0% at 0.5, 0.8% at 0.8.
+Tooltip "0.5 = class A, lower = more saturation" is true everywhere.
+
+**Push-pull mismatch (2nd harmonic source):** Real push-pull pairs are never perfectly
+matched. The per-tube asymmetry coefficient `asym` gives one half a hotter quiescent
+point (`qp = q * (1 + asym)`) and the other cooler (`qn = q * (1 - asym)`). This
+re-introduces 2nd harmonic that the differential cancels when matched: probed
+H2/H1 = 0.027, H3/H1 = 0.013 at 12AX7 defaults (2nd harmonic dominant as a triode
+should be; old code measured H2 = 4e-5).
+
+**Small-signal normalization:** The curve is divided by `driveEff * 1.5 * (sqrt(qp) +
+sqrt(qn))` (the derivative at v = 0) so low-level wet gain is exactly unity regardless
+of BIAS or tube preset. DRIVE and BIAS change character, not volume (engine invariant:
+normalize before saturation).
+
+**Tube preset table (mu, asym):**
+| Preset | Tube | mu | asym | Character |
+|--------|------|----|------|-----------|
+| 0 | 12AX7 | 100 | 0.45 | Studio standard, clear 2nd harmonic |
+| 1 | 12AU7 | 20 | 0.30 | Low gain, more headroom, cleanest |
+| 2 | EF86 | 200 | 0.35 | High gain, sensitive, saturates first |
+| 3 | 6SL7 | 70 | 0.55 | Vintage, loosest matching, strongest 2nd |
+| 4 | Custom | 100 | 0.20 | 12AX7 gain with tight push-pull matching |
+
+`mu` scales effective drive via `muScale = (mu/100)^0.25` (0.67 for 12AU7 to 1.19 for
+EF86), so a hotter tube reaches its saturation knee at lower input. Custom uses mu 100
+and asym 0.20 -- it is NOT a free-form mu knob; it is a fixed tight-matched 12AX7.
+
+**Headroom stage:** After the curve and normalization, `2 * tanh(x / 2)` (headroomK = 2)
+compresses smoothly above `|x| ~ 0.37` (< 0.1 dB deviation up to that point) so the
+stage as a whole compresses with level rather than expanding.
+
 **b) Plate sag (power supply compression)**
-At high signal levels, current drawn by the tube causes the plate voltage to sag —
-the power supply impedance drops the voltage under load. This is a slow, gain-
-reduction effect with a distinctive attack and release that sounds nothing like a VCA
-compressor. It enhances sustain and gives drums a "bloom" on room mics.
+At high signal levels, current drawn by the tube sags the plate voltage -- a slow,
+level-dependent gain reduction with bloom on attack.
 
 ```
-// State: sagState (persists between calls)
-// Per sample:
-env   = abs(input) * envAttack + env * (1 - envAttack)   // fast-attack follower
-sagState += (env - sagState) * sagAttack    // sag charges slowly
-sagGain = 1.0 / (1.0 + sag_amount * sagState)            // gain reduction
-output *= sagGain
+// State per channel: env, sag (persists between calls)
+// Per sample (after curve):
+envL += (abs(outL) - envL) * envAtk              // 0.5 ms fast follower
+sagL += (envL - sagL) * (envL > sagL ? sagAtk : sagRel)
+outL *= 1 / (1 + sagDepth * sagL)
+// sagDepth = 3 * sagAmt^2   (quadratic taper, hoisted outside the sample loop)
 ```
 
-`sagAttack` is typically 5–20 ms; `sagRelease` (the rate at which `sagState` decays
-toward zero) is 100–500 ms. These are the characteristic time constants that
-distinguish plate sag from peak limiting.
+The detector reads the DC-free curve output (`curve(0) == 0` by construction from g0
+subtraction), so it sits at exactly zero during silence -- the first cycles of a burst
+pass at full gain ("bloom"). The old standing DC pre-charge that crushed the first
+cycles has been eliminated.
 
-**Mu presets (amplification factor):**
-| Preset | Tube | mu | Character |
-|--------|------|----|-----------|
-| 0 | 12AX7 | 100 | High gain, smooth, studio standard |
-| 1 | 12AU7 | 20 | Lower gain, more headroom, open |
-| 2 | EF86 | 200 | Very high gain, detailed, sensitive |
-| 3 | 6SL7 | 70 | Vintage, slightly looser, fuller |
-| 4 | Custom | — | Use `mu` parameter directly |
+**EVEN knob:** Adds `even * out^2` to the post-curve signal, run *before* the output HP.
+The x^2 term adds a 2nd harmonic at approximately `even * |out| / 2` relative to the
+fundamental, plus DC that the output HP removes. Running EVEN before the HP keeps
+measured `|mean(output)| < 1e-3` even at max (old post-HP placement measured +0.149
+standing DC).
 
 **Signal chain:**
-1. Input highpass (coupling capacitor, removes DC): 20 Hz
-2. Triode transfer curve: `triodeCurve(input, mu, drive)`
-3. Plate sag gain reduction
-4. Output transformer model (optional, lightweight): single-pole HP at 30 Hz to model
-   the output coupling cap, adds a small amount of phase character
-5. `softClip` ceiling guard
-6. Dry/wet mix
+1. Input HP at 20 Hz (coupling capacitor, removes DC)
+2. Push-pull class A triode curve (normalized to unity small-signal gain)
+3. Wet makeup (1/0.7, compensates `valve_out_gain = 0.7` default)
+4. Headroom compression: `2 * tanhf(out / 2)`
+5. Plate sag gain reduction (detector reads DC-free curve output)
+6. EVEN harmonic trim: `out += even * out^2` (before output HP)
+7. Output HP at 30 Hz (output coupling cap, removes EVEN DC)
+8. Output gain trim (`valve_out_gain`, default 0.7)
+9. Safety clamp at +-0.98 (last resort; headroom tanh makes this rare)
+10. Dry/wet mix
 
-**Parameters (12):**
-| Parameter      | Range     | Default | Description                                       |
-|----------------|-----------|---------|---------------------------------------------------|
-| tube_preset    | 0–4       | 0       | Tube character preset (integer)                   |
-| drive          | 0.5–6.0   | 2.0     | Grid drive level (input gain into triode curve)   |
-| mu             | 10–200    | 100.0   | Amplification factor (preset=4 only)              |
-| bias           | 0.3–0.8   | 0.5     | Operating point (0.5 = class A, lower = more sat) |
-| sag_amount     | 0–1       | 0.3     | Plate sag depth                                   |
-| sag_attack_ms  | 1–50      | 10.0    | Plate sag charge time (ms)                        |
-| sag_release_ms | 50–1000   | 250.0   | Plate sag recovery time (ms)                      |
-| output_transformer | 0–1   | 1       | Output coupling HP model (integer bool)           |
-| even_trim      | 0–1       | 0.0     | Boost even harmonics (2nd/4th) post-curve         |
-| output_gain    | 0.1–2.0   | 0.7     | Output level trim (triode adds gain)              |
-| mix            | 0–1       | 0.6     | Dry/wet mix                                       |
-| bypass_sag     | 0–1       | 0       | Debug: bypass plate sag (integer bool)            |
+**Parameters (9):**
+| Parameter        | Range     | Default | Description                                      |
+|------------------|-----------|---------|--------------------------------------------------|
+| valve_tube       | 0--4       | 0       | Tube preset (0=12AX7, 1=12AU7, 2=EF86, 3=6SL7, 4=Custom) |
+| valve_drive      | 0.5--6.0   | 2.0     | Input drive level                                |
+| valve_bias       | 0.3--0.8   | 0.5     | Operating point (0.5 = class A; lower = more sat) |
+| valve_sag_amt    | 0--1       | 0.3     | Plate sag depth (quadratic taper: depth = 3*amt^2) |
+| valve_sag_atk    | 1--50      | 10.0    | Plate sag charge time (ms)                       |
+| valve_sag_rel    | 50--1000   | 250.0   | Plate sag recovery time (ms)                     |
+| valve_even       | 0--1       | 0.0     | Even-harmonic (2nd) trim, run before output HP   |
+| valve_out_gain   | 0.1--2.0   | 0.7     | Output level trim (triode adds gain)             |
+| valve_mix        | 0--1       | 0.6     | Dry/wet mix                                      |
 
 **Swift notes:**
-- `triodeCurve`: the `pow(x, 1.5)` call is expensive per-sample. Approximate with:
-  `x * sqrt(abs(x))` (equivalent for x ≥ 0) — cheaper and vectorisable with `vvsqrtf`.
-  For the full buffer: compute `abs`, `sqrt`, multiply — three `vDSP` calls.
-- `bias` shifts the quiescent operating point: replace `1.0/mu` in the triode formula
-  with `bias / mu`. At `bias = 0.5` the tube is centred (symmetrical 2nd harmonic).
-  At `bias = 0.3` it runs cold (more asymmetric, stronger 3rd harmonic).
-- Sag state: two floats (`env`, `sagState`), persistent between `process()` calls.
-  Convert `sag_attack_ms` and `sag_release_ms` to per-sample coefficients:
-  `attackCoeff = 1 - exp(-1 / (sampleRate * sag_attack_ms / 1000))`.
-- `even_trim`: after the triode curve, apply a gentle second-pass `waveFold` at very
-  low drive (0.1–0.3) to enhance the even-harmonic content. This is a shortcut that
-  avoids implementing a full harmonic analyser; sonically it approximates the
-  extra 2nd harmonic of real tubes in push-pull circuits.
-- At `mix = 1.0` (full wet) the output will be slightly louder than the input due
-  to the gain of the triode curve. Use `output_gain = 0.7` as a default to compensate.
-  Expose `output_gain` so the user can match levels manually.
+- `pow(x, 1.5)` computed as `x * sqrt(x)` for x >= 0 (faster, same result).
+- Four sag floats per channel (`envL/R`, `sagL/R`) persist between `process()` calls.
+- `sagDepth` is hoisted outside the per-sample loop: `let sagDepth = 3.0 * sagAmt * sagAmt`.
+- `tubeIdx` is clamped to `tubeMus.count - 1` in `updateParams`, not a literal 4.
+- At `valve_mix = 1.0` the output is within +-1.5 dB of the input at default settings
+  (probed: -0.3 dB at amp 0.1, -1.0 dB at amp 0.4 -- the residual at 0.4 is genuine
+  curve + sag compression).
 
 ---
 
 ### 4. Console Bus Accumulation -- Analog Signal Path Glue
 
-**Technique:** Models the cumulative effect of a full mix passing through 24–48 channels
+**Technique:** Models the cumulative effect of a full mix passing through 24-48 channels
 of analog hardware before reaching the master bus. Each channel contributes a small
 amount of three things that are individually inaudible but collectively produce the
-"glued" quality attributed to analog consoles:
+"glued" quality attributed to analog consoles.
 
 **a) Slew-rate limiting (capacitive coupling)**
-Every capacitor-coupled stage softens ultra-fast transients. A slew limiter constrains
-the maximum rate of change of the signal:
-```swift
-// State: prev (persists between calls)
-// Per sample:
-let delta = input - prev
-let limited = prev + clamp(delta, -slewRate, slewRate)
-prev = limited
-output = limited
+Every capacitor-coupled stage softens ultra-fast transients. The stage uses a
+piecewise-transparent soft knee: deltas below `slewKnee = 0.6 * maxDelta` pass
+bit-exactly; above that, a C1-continuous tanh ramp asymptotes to `maxDelta` without
+a hard corner (which caused TIM aliasing in the old implementation).
+
 ```
-At `slewRate = 1.0` (2× peak amplitude per sample) this is completely transparent.
-At `slewRate = 0.92` it rounds transients audibly; `0.97–0.99` is the useful range.
-Unlike a lowpass filter, slew limiting only affects the sharpest transients and
-is otherwise perfectly transparent — this is what distinguishes it from EQ.
+// Knob -> internal max delta at 32 channels:
+// maxDelta = slewMap / (1 - knob)  where slewMap = 0.009
+// knob 1.0 -> stage skipped (bit-transparent by contract)
+// knob 0.97 -> maxDelta = 0.009 / 0.03 = 0.30 FS/sample
+// knob 0.85 -> maxDelta = 0.009 / 0.15 = 0.06 FS/sample (audibly rounds HF)
+// More channels = smaller maxDelta (more accumulation per stage)
+```
 
-**b) Harmonic injection (summing bus distortion)**
-The summing amplifier in an analog console adds a small amount of correlated even
-harmonic content across the mix. Not the same as the tube or transformer models —
-this is a much lower-level, more diffuse coloration. Model as a very gentle
-`asymmetricSaturation` call with `drive = 1.05` and `asymmetry = 0.1` applied at
-the end of the chain.
+The old hard clamp mapped to 0.70-1.0 FS/sample -- zero engagements on bright
+program material at any setting (the knob was a placebo). The new mapping grazes
+only genuinely hot HF transients (measured diff vs slew 1.0: -20 dB at 0.97 default).
 
-**c) HF air (open-reel / console transformer character)**
-A gentle high-shelf boost at 12–18 kHz, ±2–4 dB. Many engineers describe "analog air"
-as this very-high-frequency presence that gets slightly boosted by the combination
-of transformer resonances and class-A output stages. Implemented as `BiquadFilter.highShelf`
-(new primitive). At the master bus, `+2 dB` at 15 kHz is often all that is needed.
+**b) Summing-bus saturation (operating point)**
+The summing amplifier is modelled as a normalized tanh operating point:
 
-**d) Low-end density (console crosstalk / coupling)**
-Adjacent channels in an analog console share a common ground plane; the result is
-a tiny amount of low-frequency coupling that subtly reinforces bass energy. Model
-as a one-pole lowpass of the *previous* output sample fed back in at a very low
-level (`0.002–0.01`). This is a comb filter at subsonic frequencies — inaudible as
-pitch, audible only as a slight thickness.
+```
+// y = (tanh(k * g * x + b) - tanh(b)) * satNormInv
+// k = 0.28  (satScale -- probe-calibrated for THD target < 1.5% at drive min)
+// g = 1 + 5 * (drive - 1)   (internal span 1.0-2.5 from knob 1.0-1.3)
+// b = 1.1 * asym             (asymBias -- bias-style 2nd harmonic)
+// satNormInv = 1 / (k * g * sech^2(b))   (unity small-signal gain)
+```
+
+The division normalizes small-signal gain to exactly unity for any DRIVE, so DRIVE
+changes character (saturation depth), not volume. Measured THD span: 1.03% at
+drive 1.0 (knob min), 3.94% at drive 1.3 (3.8x; target >= 3x).
+
+**c) ASYM bias (level-dependent 2nd harmonic)**
+The `b = asymBias * asym` bias term makes H2 level-dependent: H2/H1 scales as
+`b * |signal| / 2` (from the tanh series expansion), so the colour vanishes on quiet
+material. The old sign-switched asymmetry was crossover-style and level-independent
+(3.4% H2 even at amp 0.01). A 5 Hz one-pole DC blocker after the guard drains
+the residual rectification DC (probed `|mean| < 1e-3` at max asym).
+
+**d) Low-end density (120 Hz lowpass feedback)**
+Feedback through a 120 Hz one-pole lowpass of the stage's own previous output:
+
+```
+// y = x + c * lp120(y_prev)
+// c = density * densScale * ch / 32
+// densScale = 10;  stability: |c| < 1 required
+// Worst case: c = 0.02 * 10 * (64/32) = 0.40 (loop gain 0.40 at DC -- stable)
+// Probed: +1.42 dB at 60 Hz vs -0.01 dB at 1 kHz at max density / 32 ch
+```
+
+The old implementation omitted the 120 Hz lowpass, making it broadband feedback
+(+0.043 dB at EVERY frequency -- placebo).
+
+**e) AIR high shelf**
+`BiquadFilter.highShelf` coefficient swap via `updateCoefficients(from:)` preserves
+filter state across knob changes. The old full biquad rebuild zeroed `x1/x2/y1/y2`
+and measured a 19x-natural boundary delta per tick (audible click). Clamped to
+8000-20000 Hz / -3...+6 dB internally.
 
 **Signal chain:**
-1. Slew-rate limiter
-2. Low-end density coupling feedback
-3. Summing bus `asymmetricSaturation` at very low drive
-4. HF air shelf boost
-5. `softClip` ceiling guard (unity gain clamp only, `ceiling = 0.99`)
-6. Dry/wet mix
+1. Slew limiter with piecewise-transparent soft knee (skipped at knob 1.0)
+2. Low-end density: `y = x + c * lp120(y_prev)`
+3. Summing-bus saturation: `(tanh(k*g*x + b) - tanh(b)) * satNormInv`
+4. AIR high shelf (state-preserving coefficient swap)
+5. Soft output guard: `4.5 * tanh(x / 4.5)` (replaces hard +-0.99 clamp;
+   bound of 4.5 not 0.99 because BusLimiter is directly downstream)
+6. 5 Hz DC blocker (drains bias-asymmetry rectification DC)
+7. Dry/wet mix
 
-**Parameters (10):**
-| Parameter      | Range      | Default | Description                                      |
-|----------------|------------|---------|--------------------------------------------------|
-| slew_rate      | 0.85–1.0   | 0.97    | Max sample-to-sample change (1.0 = transparent)  |
-| n_channels     | 8–64       | 32      | Simulated channel count (scales slew + coupling) |
-| bus_drive      | 1.0–1.3    | 1.06    | Summing bus saturation drive                     |
-| bus_asymmetry  | 0–0.3      | 0.08    | Summing bus saturation asymmetry                 |
-| density_fb     | 0–0.02     | 0.005   | Low-end density feedback coefficient             |
-| air_freq       | 8000–20000 | 14000.0 | Air shelf frequency (Hz)                         |
-| air_gain_db    | -3–6       | 1.5     | Air shelf gain (dB)                              |
-| air_q          | 0.5–2.0    | 0.7     | Air shelf Q                                      |
-| mix            | 0–1        | 1.0     | Dry/wet mix (console is usually full wet)        |
-| bypass_slew    | 0–1        | 0       | Debug: bypass slew limiter (integer bool)        |
+**Parameters (8):**
+| Parameter       | Range        | Default  | Description                                       |
+|-----------------|--------------|----------|---------------------------------------------------|
+| bus_slew        | 0.85--1.0    | 0.97     | Slew knob (1.0 = bit-transparent)                |
+| bus_channels    | 8--64        | 32       | Simulated channel count (scales slew + density)  |
+| bus_drive       | 1.0--1.3     | 1.06     | Summing bus saturation drive                     |
+| bus_asym        | 0--0.3       | 0.08     | Asymmetry (level-dependent 2nd harmonic)         |
+| bus_density     | 0--0.02      | 0.005    | Low-end density -- 120 Hz lowpass feedback       |
+| bus_air_freq    | 8000--20000  | 14000.0  | AIR shelf frequency (Hz)                         |
+| bus_air_gain    | -3--6        | 1.5      | AIR shelf gain (dB)                              |
+| bus_mix         | 0--1         | 1.0      | Dry/wet mix (console is usually full wet)        |
 
 **Swift notes:**
-- `n_channels` scales the effective slew rate: `effectiveSlew = 1.0 - (1.0 - slew_rate) * n_channels / 32.0`.
-  At `n_channels = 32` you get `slew_rate` exactly; at 64 channels the slew is twice
-  as aggressive. This keeps the parameter meaningful regardless of session size.
-- Slew state: one `Float` (`prev`) persisting between calls. Simplest state variable
-  in the entire codebase.
-- `density_fb`: maintain a one-sample delay buffer (one `Float`). Per sample:
-  `output = input + density_fb * prev_output; prev_output = output`.
-  This is a first-order IIR with coefficient `density_fb`. At 0.005 it is barely
-  a filter; it contributes roughly +0.04 dB at DC. The accumulation across a full
-  mix is what matters, not the per-sample value.
-- Air shelf: use new `BiquadFilter.highShelf(freq:gain_dB:q:sampleRate:)` primitive.
-  At `air_gain_db = 0` the shelf does nothing — the parameter can be used as a tone
-  control beyond its "console character" purpose.
-- The bus saturation uses existing `asymmetricSaturation(_:drive:asymmetry:)` directly.
-  At `drive = 1.06`, `asymmetry = 0.08` the effect is subtle — run it in a loop 4
-  times at 1/4 drive each to simulate accumulation across multiple stages if desired.
-- This is the cheapest effect in this document. The full signal chain for `n_channels = 32`
-  at 44100 Hz is: 1 clamp + 1 multiply-add + 1 tanh-based sat + 1 biquad = ~8 FLOPs/sample.
-  Suitable for always-on use even on low-power devices.
+- Slew state: `slewPrevL/R` persisting between calls; stage skipped entirely at knob 1.0
+  so it is bit-transparent (verified by the `slewTransparentAtMax` test).
+- Density state: `densLpL/R` (120 Hz one-pole lowpass) persisting between calls.
+  Coefficient: `densLpCoeff = 1 - exp(-2 * pi * 120 / sr)`.
+- DC blocker state: `dcX1L/R`, `dcY1L/R`, `dcBlockR = 1 - 2*pi*5/sr` (~5 Hz cutoff).
+  Placed after the guard (not before) so the bias-rectification DC that re-emerges
+  in the guard tanh is also blocked.
+- AIR clamps: `bus_air_freq` to 8000-20000, `bus_air_gain` to -3...+6 (UI ranges)
+  enforced in `updateParams` for internal consistency.
+- Output guard `4.5 * tanh(x / 4.5)` is transparent at master levels and rounds
+  the everything-maxed stability hammer peak (probed 1.48) smoothly.
+
+---
+
+### 5. Dynamics -- Compressor and Limiter
+
+**BusCompressor (SSL-style with NY parallel mix):**
+Stereo peak-sensing compressor. Attack and release are per-sample one-pole envelope
+followers. Parallel-mix (NY style) is supported via a pre-allocated scratch buffer
+(no runtime allocation).
+
+Key design points:
+- `comp_release = 0` engages program-dependent auto mode: a dual-envelope detector
+  (`envelope` fast, `slowEnvelope` slow) where `max(fast, slow)` is used as the
+  level estimate. The slow envelope uses `slowAttack = 30 * attackMs` so it charges
+  much later than the fast one -- after a burst ends, the fast envelope releases at
+  `fastReleaseMs` (50 ms) while the slow one holds, extending compression on
+  dense program naturally. The effective slow release scales with ratio:
+  `slowReleaseMs = 200 * ratio / 4`.
+- `comp_mix` is clamped to 0...1; `comp_makeup` to 0...24 dB.
+- The scratch buffers (`dryL`, `dryR`) are pre-allocated at `init` (capacity 8192)
+  and reused every block -- no heap allocation in the audio callback.
+
+**BusLimiter (true brickwall):**
+Smoothed-envelope peak limiter with a hard output clamp at the (5 ms one-pole
+smoothed) ceiling -- true brickwall guarantee.
+
+```
+// Per sample:
+currentCeilingDb += (targetCeilingDb - currentCeilingDb) * smoothCoeff  // 5 ms ramp
+sidechain = raw.isFinite ? min(raw, 8.0) : 8.0   // Inf guard: clamps to +18 dBFS
+envelope  += (sidechain - envelope) * coeff       // attack 0.1 ms / release 50 ms
+// soft-knee gain reduction (3 dB knee)
+// then:
+outL = max(-ceilingLinear, min(ceilingLinear, drivenL * gain))  // hard brickwall clamp
+```
+
+The smoothed envelope does the musical work (gain reduction, knee shaping). The
+hard clamp at the end catches the 1-6 sample attack-lag overshoot (< 0.14 ms at
+44100 Hz -- inaudible). Without the clamp, a single +12 dB drive spike measured
+output 1.99 (audit finding).
+
+The Inf guard clamps any infinite or NaN sidechain value to 8.0 (+18 dBFS), so the
+envelope follower recovers within ~150 ms (3 release time constants) rather than
+being poisoned to NaN permanently.
+
+**Always active:** The limiter does NOT respond to `comp_bypass`. It is the safety
+ceiling on the master bus and is always active regardless of the compressor's bypass
+state. The `bypassParamKey` is `nil` for this reason.
+
+**Inter-sample peak caveat:** The limiter constrains the digital output to the
+ceiling. At ceiling = 0 dBFS, reconstruction filtering can produce inter-sample
+peaks (ISPs) above 0 dBFS by a few tenths of a dB on bright transient-dense material.
+This is not a bug -- it is a property of oversampled D/A conversion. If ISPs are a
+concern, set the ceiling to -0.3 to -1.0 dBFS.
+
+**Parameters (compressor):**
+| Parameter        | Range     | Default | Description                                      |
+|------------------|-----------|---------|--------------------------------------------------|
+| comp_threshold   | -40...0   | -12     | Compressor threshold (dB)                        |
+| comp_ratio       | 1...20    | 4       | Compression ratio (1:N)                          |
+| comp_attack      | 0.1...30  | 3       | Attack time (ms)                                 |
+| comp_release     | 0...1200  | 0       | Release time (ms); 0 = program-dependent auto    |
+| comp_makeup      | 0...24    | 0       | Makeup gain (dB)                                 |
+| comp_mix         | 0...1     | 1.0     | Parallel wet/dry mix (NY compression)            |
+| comp_bypass      | 0/1       | 0       | Bypass compressor (does not affect limiter)      |
+
+**Parameters (limiter):**
+| Parameter        | Range     | Default | Description                                      |
+|------------------|-----------|---------|--------------------------------------------------|
+| lim_ceiling      | -3...0    | -0.3    | Output ceiling (dB); smoothed over 5 ms          |
+| lim_drive        | 0...12    | 0       | Input drive into limiter (dB)                    |
 
 ---
 
