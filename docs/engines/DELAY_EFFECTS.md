@@ -1,19 +1,26 @@
-# Delay Effects -- Swift Implementation Spec
+# Delay Effects -- As-Built Reference
 
-Reference document for implementing eccentric delay effects in Swift.
-Companion to `NEW_SYNTH_ENGINES.md`. All effects follow the same interface pattern:
+> **As-built sync: 2026-06-13.** This document was rewritten to match the
+> audited and fixed implementations in `Sources/GroovyBox/DSP/`. Prior to this
+> date the file described the original proposals, not the shipped code. All
+> engine sections below reflect the current source; unimplemented spec features
+> are noted as proposals.
+
+All delay effects implement the `DelayEffect` protocol:
 
 ```swift
 protocol DelayEffect {
-    func process(input: [Double], sr: Double, params: [String: Double]) -> [Double]
-    var defaultParams: [String: Double] { get }
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int)
+    func updateParams(_ params: [String: Double])
+    func reset()
     var name: String { get }
 }
 ```
 
-Input is a mono signal array. Output is the wet+dry mix at the same length.
-All existing DSP primitives (`_lp`, `_hp`, `_bp`, `_norm`, `_fold`, `_asymm`) are
-assumed available. New primitives are described in the final section.
+Input is stereo (`left` / `right` inout buffers). Output is the wet+dry mix
+in-place. Effects are stateful classes -- circular buffers and filter states
+persist across render calls.
 
 ---
 
@@ -21,514 +28,403 @@ assumed available. New primitives are described in the final section.
 
 ### 1. Euclidean Delay -- Rhythmically Distributed Multi-Tap
 
-**Technique:** Instead of a single delay tap or fixed multi-tap grid, the echo
-positions are determined by a Euclidean rhythm: the Bjorklund algorithm distributes
-`k` taps as evenly as possible across a grid of `n` steps, each step being
-`step_ms` milliseconds wide. This produces delay patterns with the same mathematical
-structure as Euclidean rhythms — maximally even, never isochronous unless k divides n
-exactly. The result sounds neither like a simple slap-back nor a regular triplet grid;
-instead echoes fall on rhythmically meaningful but unexpected positions.
+> As-built sync: 2026-06-13 (Tasks 1 + 3 of the 2026-06-12 delay/reverb campaign).
 
-The same algorithm used for the sequencer's Euclidean rhythm generator applies here
-directly: `bjorklund(k: Int, n: Int) -> [Bool]` returns a boolean array where `true`
-positions become active taps.
+**Technique:** Echo positions are determined by a Euclidean rhythm: the
+Bjorklund algorithm distributes `n_taps` echoes as evenly as possible across a
+grid of `n_steps` slots, each slot being `step_ms` milliseconds wide. This
+produces delay patterns with the mathematical structure of Euclidean rhythms --
+maximally even but never isochronous unless taps divide steps exactly.
 
-**Tap structure:**
-- Grid of `n_steps` slots, each `step_ms` wide → total loop length = `n_steps * step_ms` ms
-- `n_taps` taps distributed across slots via Bjorklund
-- Each tap has the same base feedback coefficient, attenuated by `tap_decay ^ tap_index`
-- Optional: rotation of the Euclidean pattern by `rotation` steps (shifts all taps forward)
-- Optional: second Euclidean layer at a different `n_taps2 / n_steps` ratio, mixed at `layer2_mix`
+**Tap structure (as built):**
+- Grid of `n_steps` slots, each `step_ms` wide. Total loop = `n_steps * step_ms` ms.
+- `n_taps` taps via Bjorklund. Slot 0 is ALWAYS a hit; it maps to a
+  full-grid tap at offset `steps * samplesPerStep` (the latest possible echo,
+  at the grid boundary). Slots 1..N-1 map to their standard offsets. This
+  ensures TAPS=N delivers exactly N echoes.
+- Per-tap gains are precomputed: `tapGains[i] = tapDecay ^ tapIndex` (no
+  per-sample `pow()`).
+- `tapGainSum = sum(tapGains)` -- used for both feedback normalisation and wet
+  normalisation.
 
 **Signal chain:**
-1. Compute Euclidean pattern: `bjorklund(k: n_taps, n: n_steps)` → active tap positions
-2. Convert tap positions to sample offsets: `tap_samples[i] = slot_index * step_ms * sr / 1000`
-3. Allocate circular delay buffer: length = `n_steps * step_ms * sr / 1000` samples
-4. Per input sample:
-   a. Write input + feedback sum into delay buffer at write pointer
-   b. Read all active taps from buffer at their respective offsets
-   c. Sum tap outputs, attenuate by `tap_decay ^ tap_index`
-   d. Feedback = sum of tap outputs × `feedback`
-   e. Output = dry × `(1 - mix)` + wet × `mix`
-5. If `layer2_mix > 0`: compute second Euclidean pattern, process identically, mix in
+1. On `updateParams` / `reset` (UI thread): call `rebuildTaps`. This runs the
+   Bjorklund generator, computes tap offsets + gains, sets up a one-block
+   crossfade if the layout changed. No allocation in `process`.
+2. Per-block NaN flush: check LP states + buffer heads; zero all DSP state if
+   non-finite.
+3. Per sample:
+   a. Effective feedback: `fbEff = feedback / max(1, tapGainSum)`. This bounds
+      loop gain to < 1 regardless of tap count (at max knobs, tapGainSum ~14
+      without the fix would give loop gain ~14 * 0.99 ~ 13.9 -> Inf).
+   b. Sum taps: `wetL += bufferL.read(offset: tapOffsets[ti]) * tapGains[ti]`.
+   c. One-pole lowpass on wet sum.
+   d. DC-blocking highpass on the feedback path (pole at 0.9995, ~3.5 Hz, to
+      remove steady DC offset from asymmetric inputs).
+   e. Write `dryL + dcOut * fbEff` into buffer.
+   f. Output: `dryL * (1 - mix) + wetL * (kWetTrim / tapGainSum) * mix`.
+      `kWetTrim = 1.78` is a calibrated makeup gain (+5 dB) measured 2026-06-13
+      to bring wet/dry ratio to ~0 dB at default settings.
+4. Crossfade (click-free retime): when `n_steps`, `n_taps`, or `step_ms`
+   changes, the old tap set is blended out over 512 samples using a linear
+   ramp. The ramp position is global (not restarted per OS block), so it works
+   correctly with any block size including sub-512-sample buffers.
 
-**Parameters (11):**
-| Parameter      | Range     | Default | Description                                  |
-|----------------|-----------|---------|----------------------------------------------|
-| n_steps        | 4–32      | 16      | Grid length (number of slots)                |
-| n_taps         | 1–16      | 5       | Active taps (Euclidean k)                    |
-| step_ms        | 10–250    | 60.0    | Duration of one grid step (ms)               |
-| feedback       | 0–0.9     | 0.4     | Global feedback coefficient                  |
-| tap_decay      | 0.3–1.0   | 0.75    | Per-tap amplitude rolloff (decay ^ tap_index)|
-| rotation       | 0–31      | 0       | Pattern rotation in steps (integer)          |
-| lp_cutoff      | 500–18000 | 6000    | Lowpass on feedback path (Hz)                |
-| n_taps2        | 0–16      | 0       | Second layer taps (0 = off)                  |
-| n_steps2       | 4–32      | 12      | Second layer grid length                     |
-| layer2_mix     | 0–1       | 0.0     | Second layer blend level                     |
-| mix            | 0–1       | 0.5     | Dry/wet mix                                  |
+**Sync-time clamping:** `samplesPerStep` is clamped so `steps * spp < capacity`
+(8 s buffer at 44100 Hz). Long sync divisions (e.g. 1/1 at 60 BPM = 1000 ms/step,
+16 steps = 16 000 ms >> 8 s) compress the grid to fit the buffer rather than
+wrapping taps. The relative Euclidean pattern is preserved.
 
-**Swift notes:**
-- Reuse the existing `bjorklund` function from the sequencer module directly — no
-  duplication needed. This is the main argument for implementing this effect in the
-  same codebase as the sequencer.
-- The circular buffer only needs to be as long as `n_steps * step_ms * sr / 1000`
-  samples. At 16 steps × 60ms × 44100 = ~42336 samples — negligible memory.
-- Recompute tap positions only when `n_steps`, `n_taps`, `step_ms`, or `rotation`
-  change (parameter change detection). During playback the pattern is static.
-- `tap_decay` models air absorption and speaker rolloff in real room echoes; setting
-  it to 1.0 gives equal-amplitude taps (unnatural but useful for rhythmic effects).
-- The lowpass on the feedback path (`lp_cutoff`) should use a simple one-pole IIR
-  with state variable persisting across the buffer render, not a per-block reset.
+**Parameters (7, as exposed in `FXPanel`):**
+
+| Key           | Range    | Default | Description                                  |
+|---------------|----------|---------|----------------------------------------------|
+| `dl_steps`    | 4--32    | 16      | Grid length (Euclidean n)                    |
+| `dl_taps`     | 1--16    | 5       | Active taps (Euclidean k)                    |
+| `dl_time`     | 10--250  | 60.0    | Duration of one grid step (ms)               |
+| `dl_feedback` | 0--0.9   | 0.4     | Global feedback coefficient                  |
+| `dl_decay`    | 0.3--1.0 | 0.75    | Per-tap amplitude rolloff (tapDecay ^ index) |
+| `dl_filter`   | 500--18000 | 6000  | One-pole lowpass on wet sum (Hz)             |
+| `dl_mix`      | 0--1     | 0.5     | Dry/wet mix                                  |
+
+**Unimplemented spec proposals:** `rotation` (pattern rotation in steps),
+second Euclidean layer (`n_taps2` / `layer2_mix`). These remain proposal-only;
+document any implementation in `NEW_SYNTH_ENGINES.md`.
+
+**Implementation notes:**
+- `EuclideanGenerator` (reuses the sequencer's Bjorklund function directly).
+- Buffers: `CircularBuffer` (two instances: L / R), preallocated to 8 s.
+- `tapOffsets`, `tapGains`, `prevTapOffsets`, `prevTapGains` are all
+  preallocated to capacity 16 -- no allocation after `init`.
+- `rebuildTaps` runs on the UI thread (`updateParams` / `reset`). `process`
+  contains a defensive re-check but normally never reaches it.
 
 ---
 
-### 2. Pitch-Shifting Delay -- Interval Stacking
+### 2. BBD -- Bucket Brigade Device Emulation
 
-**Technique:** Each feedback iteration is pitch-shifted by a fixed interval before
-being mixed back. A single note played into the effect accumulates into a chord or
-melodic cascade: at +7 semitones every repeat stacks perfect fifths (open, medieval);
-at +4 semitones it builds major thirds; at −5 semitones it descends through a scale.
-At small microtonal shifts (1–20 cents) it produces a detuned shimmer similar to a
-Lexicon-style "shimmer reverb" but with discrete, audible repetitions.
+> As-built sync: 2026-06-13 (Tasks 1 + 4 of the 2026-06-12 campaign).
 
-Pitch shifting is implemented via a short overlap-add granular scheme — not FFT-based,
-which would be too expensive for a real-time effect. Each grain is a windowed segment
-of the delay buffer read at a rate proportional to `2^(semitones/12)`, crossfaded
-continuously.
+**Technique:** Models the analog shift-register delay of BBD chips (Reticon
+SAD1024, Panasonic MN3005/MN3205, Princeton Technology PT2399). Audio passes
+through a circular shift register clocked at `f_clock`; delay time is
+`stages / f_clock`. The clock-frequency / bandwidth coupling is physically
+correct: shorter delays use a faster clock, which raises the anti-alias filter
+cutoff, giving a brighter character.
+
+**Clock frequency / delay relationship (as built):**
+```
+f_clock = stages / delay_seconds
+```
+This is the single-advance-per-tick form. The original two-phase-clock
+formula `stages / (2 * delay_seconds)` was removed in Task 4; it produced
+echo times 2x the knob label. **Saved presets will play at half their prior
+delay time** -- this is correct per the labels.
+
+**Chip presets:**
+
+| Preset | Chip    | Stages | Max delay (approx)     | Character                     |
+|--------|---------|--------|------------------------|-------------------------------|
+| 0      | MN3005  | 4096   | ~93 s at min f_clock   | Long, warm; Memory Man        |
+| 1      | MN3205  | 2048   | half of MN3005         | Slightly brighter; Boss DM-3  |
+| 2      | SAD1024 | 1024   | quarter of MN3005      | Brighter, shorter delays      |
+| 3      | PT2399  | 1024   | same stages as SAD1024 | Hard clip, karaoke character  |
+
+Note: SAD1024 and PT2399 have identical stage counts; their sonic difference
+comes entirely from the saturation path (tanh vs asymmetric hard clip). On
+clean signals at low drive they are similar.
 
 **Signal chain:**
-1. Write input into circular delay buffer (length = `delay_ms * sr / 1000`)
-2. Read pointer 1 (dry tap): reads at 1× rate → standard delay output
-3. Read pointer 2 (pitch tap): reads at `ratio = 2^(shift_semitones/12)` rate
-   — two crossfading read heads with Hann-windowed grains of `grain_ms` duration
-4. Pitch tap output × `shift_level` is mixed back into the write pointer (feedback)
-5. Optionally a second pitch-shift layer at `shift2_semitones`, mixed at `shift2_level`
-6. Highpass filter on feedback path to prevent DC buildup at downward shifts
-7. Amplitude envelope on the feedback tail: `feedback ^ repeat_index` natural rolloff
-8. Output = dry + wet mix
+1. Anti-aliasing one-pole lowpass before the shift register.
+   `lpCutoff = f_clock / 3 + (8000 - f_clock / 3) * tone`.
+   `tone` knob blends between physically correct bandwidth (dark at long delays)
+   and a fixed bright ceiling.
+2. Per-sample clock advance: `clockAccum += 1 / samplesPerTick`.
+   **Multi-advance while-loop:** while `clockAccum >= 1`, advance the register
+   one slot and decrement. This makes any delay time down to 10 ms reachable
+   on all chips (the old single-advance code had a dead zone >= ~93 ms on
+   MN3005 at low knob settings).
+3. Saturation inside the register-advance loop:
+   - **MN3005/MN3205/SAD1024 (chips 0-2):** `tanhApprox(x * drive) / denom`
+     where `denom = 0.5 * (drive + tanhApprox(drive))`. Arithmetic-mean
+     denominator keeps RMS within +-0.5 dB across the drive range (the
+     normalize-before-saturate invariant: drive shapes character, not volume).
+   - **PT2399 (chip 3):** hard clip `max(-1.2, min(1.0, x * drive)) / denom`.
+     Asymmetric rails model op-amp headroom; same denominator for level consistency.
+   - Both paths guard `x.isFinite` first and return 0 for non-finite input.
+4. Reconstruction one-pole lowpass after the register (same cutoff as AA).
+5. **PT2399 5 Hz DC blocker:** the asymmetric clip rails inject a net-negative
+   DC; a one-pole highpass (pole at `1 - 2*pi*5/sr`) on the wet signal removes
+   it. Only applied for chip 3.
+6. LFO clock modulation: `fClockL = fClockBase * (1 + sin(2*pi*lfoPhaseL) * lfoDepth)`.
+   L and R channels use separate, persistently-accumulated `lfoPhaseL` /
+   `lfoPhaseR` (R evaluated at +0.25 offset for stereo width). Phases are
+   stored as instance fields and accumulate across blocks -- **the prior code
+   reseeded phase from `clockAccum` each block, producing ~86 Hz phase jitter
+   and making RATE a near-placebo**.
+7. Dry/wet mix.
 
-**Pitch-shifting read head (granular):**
-```
-grain_size = grain_ms * sr / 1000   // e.g. 80ms → 3528 samples at 44100
-Two read heads A and B, offset by grain_size/2 (ping-pong crossfade)
-head_pos advances at ratio instead of 1.0 per sample
-output = A_sample * hann(A_phase) + B_sample * hann(B_phase)
-where hann(p) = 0.5 * (1 - cos(2π * p / grain_size))
-```
+**Parameters (8, as exposed in `FXPanel`):**
 
-**Parameters (12):**
-| Parameter        | Range        | Default | Description                                 |
-|------------------|--------------|---------|---------------------------------------------|
-| delay_ms         | 10–2000      | 300.0   | Base delay time (ms)                        |
-| shift_semitones  | −24–24       | 7.0     | Pitch shift per feedback iteration (st)     |
-| shift_level      | 0–1          | 0.7     | Pitched tap level in feedback mix           |
-| feedback         | 0–0.85       | 0.5     | Overall feedback coefficient                |
-| grain_ms         | 20–120       | 60.0    | Granular read head window size (ms)         |
-| shift2_semitones | −24–24       | 0.0     | Second shift layer (0 = off effectively)    |
-| shift2_level     | 0–1          | 0.0     | Second shift layer blend                    |
-| hp_freq          | 20–500       | 80.0    | Highpass cutoff on feedback path (Hz)       |
-| lp_cutoff        | 1000–20000   | 12000   | Lowpass cutoff on feedback path (Hz)        |
-| n_repeats        | 1–16         | 6       | Maximum number of feedback repeats          |
-| mix              | 0–1          | 0.5     | Dry/wet mix                                 |
-| stereo_spread    | 0–1          | 0.0     | Pan shifted taps L/R alternately (0=mono)   |
+| Key            | Range     | Default | Description                                    |
+|----------------|-----------|---------|------------------------------------------------|
+| `dl_chip`      | 0--3      | 0       | Chip preset (integer: MN3005/MN3205/SAD1024/PT2399) |
+| `dl_time`      | 1--1365   | 200.0   | Target delay time (ms)                         |
+| `dl_feedback`  | 0--0.98   | 0.5     | Feedback coefficient                           |
+| `dl_drive`     | 0.1--3    | 1.0     | Saturation drive                               |
+| `dl_tone`      | 0--1      | 0.5     | Bandwidth: 0 = clock-tracking (dark at long delays), 1 = bright |
+| `dl_lfo_rate`  | 0--10     | 0       | Clock modulation LFO rate (Hz; 0 = static)     |
+| `dl_lfo_depth` | 0--0.5    | 0       | LFO depth (0.1 = +-10% delay swing)            |
+| `dl_mix`       | 0--1      | 0.5     | Dry/wet mix                                    |
 
-**Swift notes:**
-- The granular pitch shifter needs only two read-head positions and a Hann window —
-  no FFT. This is the same `_hann(n)` primitive defined for the Pulsar engine.
-- `ratio = pow(2.0, shift_semitones / 12.0)` — compute once per param change.
-- Wrap read head positions within the delay buffer using modular arithmetic.
-  Both heads must stay behind the write pointer; enforce `read_pos < write_pos`.
-- `n_repeats` can be enforced by counting feedback iterations in a parallel amplitude
-  envelope: `env[i] = feedback ^ i` for i in 0..<n_repeats, then zero.
-  Alternatively, simply let feedback coefficient control natural decay.
-- At `shift_semitones = 0` this degrades gracefully to a standard feedback delay —
-  useful as a sanity check during implementation.
-- Shimmer mode: `shift_semitones = 12`, `feedback = 0.7`, `grain_ms = 80`,
-  `delay_ms = 80` gives the characteristic shimmer reverb effect.
-- `stereo_spread`: route odd repeat indices to L, even to R with `spread` amount.
-  Produces a wide stereo cascade from a mono input with zero extra processing cost.
+**Unimplemented spec proposals:** companding (input compression + output
+expansion, period-authentic for some chips), clock noise injection, thermal
+noise floor per stage, MN3007 and Custom stage-count presets. The spec's
+`n_stages`, `noise_floor`, `clock_noise`, `lfo_shape`, `pre_emphasis`,
+`bypass_filters` parameters are not exposed.
+
+**Implementation notes:**
+- Shift register: one `[Float]` of `maxStages = 4096` preallocated per channel
+  in `init`. Chip switches zero the active portion via `vDSP_vclr`; no
+  reallocation.
+- `tanhApprox`: Pade approximant, clamped at +-3 -> +-1.
+- `clockAccum` is bounded by the multi-advance loop; no unbounded growth.
 
 ---
 
 ### 3. Per-Band Delay -- Frequency-Dispersive Echo
 
-**Technique:** The input signal is split into frequency bands using a filterbank; each
-band is independently delayed by a different amount before recombination. This models
-the frequency-dependent propagation speed found in physical media (waveguides, rooms
-with modal resonances, strings) and produces an effect with no hardware equivalent.
-Low frequencies arrive later than highs (or vice versa), creating an "unfolding" or
-"smearing" echo character. At extreme settings it sounds like a dispersion effect on
-a resonant string; at subtle settings it adds a distinctive shimmer-without-pitch-shift
-to percussive transients.
+> As-built sync: 2026-06-13 (Tasks 1 + 3, primarily the stereo bleed fix).
 
-**Filterbank topology (Linkwitz-Riley crossovers):**
-```
-Band 0:  0         – xover_1    (low)
-Band 1:  xover_1   – xover_2    (low-mid)
-Band 2:  xover_2   – xover_3    (mid-high)
-Band 3:  xover_3   – sr/2       (high)
-```
-All crossovers use 4th-order Linkwitz-Riley filters (two cascaded 2nd-order
-Butterworth) for flat summed magnitude response. The number of active bands is
-controlled by `n_bands` (2–4); unused crossover frequencies are ignored.
-
-**Delay time mapping:**
-- `delay_mode = 0` (linear): `delay[i] = delay_base + i * delay_spread`
-  → each band later by a fixed increment. Low band = shortest by default.
-- `delay_mode = 1` (inverse): high bands are delayed more than low bands.
-  Produces a "dark smear" character opposite to mode 0.
-- `delay_mode = 2` (random): each band gets an independent random delay drawn once
-  at initialization within `[delay_base, delay_base + delay_spread]`.
-  Recalculated when `randomize` parameter toggles.
+**Technique:** The input is split into `n_bands` frequency bands via
+Linkwitz-Riley crossovers (4th-order, complementary: LP + HP summing flat).
+Each band is independently delayed and fed back before recombination. Low
+frequencies arrive at a different time than highs, creating a dispersive,
+"unfolding" echo character.
 
 **Signal chain:**
-1. Split input into `n_bands` bands via Linkwitz-Riley filterbank
-2. For each band i:
-   a. Write into independent circular delay buffer (length = max delay for this band)
-   b. Apply per-band delay time `delay[i]` from mapping function
-   c. Apply per-band feedback `feedback * feedback_tilt^i` (tilt = high-band rolloff)
-   d. Apply per-band lowpass on feedback path (optional, single pole)
-3. Sum all delayed bands
-4. Global output lowpass + drive
-5. Dry/wet mix
+1. Band split (per channel, independent L/R crossover instances -- see below).
+   3-band (default): `[0..400 Hz]`, `[400..3000 Hz]`, `[3000..sr/2 Hz]`.
+   Crossovers: two cascaded Butterworth biquad lowpasses; HP = input - LP.
+2. Per band: write dry-band + feedback into a `CircularBuffer`; read back at
+   the band's delay offset.
+3. Per-band feedback gain: `min(feedback * pow(tilt, Float(i)), 0.78)`.
+   The 0.78 clamp prevents divergence at max-knob settings (without clamp,
+   max knobs give loop gain ~0.99^4 * 0.99 > 0.78 -> instability at
+   sustained input).
+4. One-pole lowpass on per-band feedback (before write-back).
+5. Sum all band outputs; dry/wet mix.
 
-**Parameters (13):**
-| Parameter      | Range      | Default | Description                                    |
-|----------------|------------|---------|------------------------------------------------|
-| n_bands        | 2–4        | 3       | Number of frequency bands (integer)            |
-| xover_1        | 100–800    | 300.0   | First crossover frequency (Hz)                 |
-| xover_2        | 500–4000   | 1200.0  | Second crossover frequency (Hz)                |
-| xover_3        | 2000–12000 | 5000.0  | Third crossover frequency (Hz, n_bands=4 only) |
-| delay_base     | 10–1000    | 80.0    | Shortest band delay time (ms)                  |
-| delay_spread   | 0–500      | 120.0   | Additional delay range across bands (ms)       |
-| delay_mode     | 0–2        | 0       | Delay time mapping (0=lin, 1=inv, 2=random)    |
-| feedback       | 0–0.85     | 0.45    | Base feedback coefficient                      |
-| feedback_tilt  | 0.5–1.5    | 0.85    | Per-band feedback multiplier (high band)       |
-| lp_feedback    | 500–18000  | 5000.0  | Lowpass on all feedback paths (Hz)             |
-| drive          | 0.5–3      | 1.1     | Output saturation                              |
-| mix            | 0–1        | 0.5     | Dry/wet mix                                    |
-| randomize      | 0–1        | 0       | Toggle: re-draw random delays (mode 2)         |
+**Stereo isolation:** L and R channels use dedicated `LRCrossover` instances.
+**Before the fix** (audit 2026-06-12), a single shared crossover set caused
+-9.4 dB L->R bleed on an impulse in only the left channel.
 
-**Swift notes:**
-- Linkwitz-Riley 4th-order: implement as two cascaded biquad lowpass stages (each
-  Butterworth Q = 0.7071). The highpass complement is `signal - lowpass_output`.
-  Persist four biquad state pairs (two per crossover direction) across the buffer.
-- Each band needs its own circular delay buffer. At 4 bands and max 1500ms total,
-  peak memory = 4 × 1.5s × 44100 × 8 bytes ≈ 2.1 MB — acceptable.
-- `feedback_tilt < 1.0`: high bands lose energy faster per repeat → natural damping.
-  `feedback_tilt > 1.0`: high bands accumulate → bright, ringing build-up.
-- `delay_mode = 2` with `delay_spread = 0` collapses to a standard multi-tap delay.
-- A compelling musical use: set `n_bands = 4`, `delay_base = 20`, `delay_spread = 300`,
-  `delay_mode = 0`, `feedback = 0.5` on a percussive hit. The transient unfolds across
-  300ms with each frequency layer arriving separately.
-- Linkwitz-Riley crossovers sum to flat magnitude but introduce phase shift. This is
-  correct and desirable — the phase relationships contribute to the dispersive character.
+**NaN flush:** per-block check on all band LP states; clears all buffers and
+crossover filter states when non-finite.
+
+**Parameters (7, as exposed in `FXPanel`):**
+
+| Key            | Range     | Default | Description                                    |
+|----------------|-----------|---------|------------------------------------------------|
+| `dl_bands`     | 2--4      | 3       | Number of frequency bands (integer)            |
+| `dl_base`      | 10--1000  | 80.0    | Shortest band delay time (ms)                  |
+| `dl_spread`    | 0--500    | 120.0   | Additional delay range spread across bands (ms)|
+| `dl_feedback`  | 0--0.85   | 0.4     | Base feedback coefficient                      |
+| `dl_tilt`      | 0.5--1.5  | 0.85    | Per-band feedback multiplier (pow(tilt, band)) |
+| `dl_filter`    | 500--18000 | 5000   | One-pole lowpass on per-band feedback (Hz)     |
+| `dl_mix`       | 0--1      | 0.5     | Dry/wet mix                                    |
+
+**Unimplemented spec proposals:** `delay_mode` (linear / inverse / random
+mapping), `randomize` toggle, `xover_1/2/3` user-defined crossover frequencies.
+Crossover frequencies are fixed per band-count in `crossoverFreqs(for:)`.
+
+**Implementation notes:**
+- Delay buffers: 4 `BandState` structs with `CircularBuffer` pairs (L/R),
+  preallocated to 1.5 s max.
+- Band-count changes trigger a `rebuild(bandCount:maxSamples:)` on the audio
+  thread (inside `process`); this allocates new crossover and buffer arrays.
+  Could be moved to `updateParams` in a future cleanup pass.
+- NaN flush covers all bands and both crossover filter sets.
 
 ---
 
-### 4. Waveguide Network -- Coupled Resonator Delay
+### 4. PitchShift Delay -- Interval-Stacking Granular Shimmer
 
-**Technique:** Digital waveguides model the propagation of waves in physical tubes,
-strings, and rooms. A waveguide delay line carries a wave at a given speed; a
-scattering junction connects multiple waveguides and exchanges energy between them
-according to impedance ratios. Unlike reverb (which approximates a statistical
-diffuse field), a waveguide network has *modes* — specific resonant frequencies
-determined by the delay line lengths. The result is a ringing, metallic, deeply
-resonant effect that responds differently to every input frequency.
+> As-built sync: 2026-06-13 (Task 1 NaN recovery only; the pitch quantization
+> defect is deferred -- see note below).
 
-This implementation uses a network of 4 waveguide delay lines connected in a
-feedback loop via a scattering matrix. The lengths of the delay lines determine
-the resonant pitches; the scattering matrix determines how energy moves between lines.
+**Technique:** Each feedback echo is pitch-shifted by `shift_semitones` via
+a two-head granular read scheme. At +7 semitones successive echoes stack perfect
+fifths; at +12 each echo is an octave higher (shimmer reverb); at 0 it
+degrades to a plain transparent delay.
+
+**Algorithm (granular pitch shifter):**
+- Two read heads (A and B) stride through a circular delay buffer at `ratio =
+  2^(shift/12)` samples per output sample. They are 180 degrees out of phase
+  (heads start `delaySamples` and `delaySamples` apart, each half a grain
+  behind the other in grain-phase).
+- Crossfade: `output = sampleA * hann(grainPhaseA) + sampleB * hann(grainPhaseB)`
+  where `hann(p) = 0.5 * (1 - cos(2*pi*p))`.
+- When a head completes a grain (`phase >= 1`), it snaps back to `delaySamples`
+  behind the write cursor and starts a fresh grain.
+- Read-offset update: `offset += (1 - ratio)`. At ratio=1, offset is unchanged
+  (plain delay). At ratio>1, offset shrinks each sample (read head moves toward
+  present = pitch up). At ratio<1, offset grows (pitch down).
+
+**KNOWN LIMITATION (deferred to redesign):** The single-anchor grain scheme
+quantizes the output pitch to a comb. The 2026-06-12 audit measured up to
+**~109 cents pitch error** and **~68% AM ripple** at default shift and grain
+settings. This is a fundamental limitation of single-anchor granular pitch
+shifting; a redesign using phase-aligned splicing or pitch-synchronous
+re-anchoring is needed. Only NaN recovery was added in this campaign.
+See `TODO.md` (v0.8 section) for the deferred redesign entry.
+
+**Signal chain:**
+1. Write `dry + feedback * lpState` into circular delay buffer.
+2. Read two grain heads at their respective offsets (linear interpolation).
+3. One-pole LP on wet sum (feedback filter); NaN guard on `lpState`.
+4. Advance grain phases and offsets; snap completed grains.
+5. Output: `dry * (1 - mix) + wetSample * mix`.
+
+**NaN recovery:** per-block check on `lpState` and buffer head; resets buffer
+and reanchor offsets when non-finite.
+
+**Parameters (6, as exposed in `FXPanel`):**
+
+| Key            | Range      | Default | Description                                 |
+|----------------|------------|---------|---------------------------------------------|
+| `dl_time`      | 1--2000    | 200.0   | Base delay time (ms)                        |
+| `dl_shift`     | -24--24    | 0.0     | Pitch shift per feedback echo (semitones)   |
+| `dl_feedback`  | 0--0.95    | 0.5     | Feedback coefficient                        |
+| `dl_grain`     | 10--120    | 60.0    | Granular window size (ms)                   |
+| `dl_filter`    | 20--20000  | 12000   | One-pole lowpass on feedback path (Hz)      |
+| `dl_mix`       | 0--1       | 0.5     | Dry/wet mix                                 |
+
+**Unimplemented spec proposals:** `shift2_semitones` / `shift2_level` (second
+pitch-shift layer), `stereo_spread` (ping-pong), `n_repeats` (explicit decay
+count). These remain spec-only.
+
+---
+
+### 5. Waveguide Delay -- Coupled Resonator Network
+
+> As-built sync: 2026-06-13 (Tasks 1 + 5 of the 2026-06-12 campaign).
+
+**Technique:** Four digital waveguide delay lines connected via lossless
+2-port scattering junctions (Kelly-Lochbaum orthogonal form). Resonant pitches
+are set by delay-line lengths; the ONLY energy sink is the per-line RT60 gain.
+The DECAY knob controls tail length identically at any IMPED setting.
 
 **Network topology:**
 ```
-Input → junction J1 → WG1 ──┐
-              ↑              ↓
-             WG4            WG2
-              ↑              ↓
-              └──── WG3 ← J2 ┘  → Output tap
+L input --> lines[0], lines[1]  (L injection)
+R input --> lines[2], lines[3]  (R injection)
+Scattering: J1 couples lines[0] <-> lines[3]
+            J2 couples lines[1] <-> lines[2]
+L wet = (out[0] + out[1]) * 0.5   (L taps lines 0+1)
+R wet = (out[2] + out[3]) * 0.5   (R taps lines 2+3)
 ```
-Each waveguide delay line `WGn` has:
-- Length `L_n` samples (determines resonant frequency: `f_n = sr / (2 * L_n)`)
-- A one-pole lowpass filter at its termination (loss filter, models absorption)
-- Output tapped from one end
 
-**Scattering at each junction (2-port):**
+**Lossless 2-port scattering (Kelly-Lochbaum orthogonal form):**
 ```
-// Junction between WGn and WGm with impedances Z_n, Z_m:
-reflected_n = ((Z_n - Z_m) / (Z_n + Z_m)) * incoming_n + (2*Z_m / (Z_n + Z_m)) * incoming_m
-reflected_m = (2*Z_n / (Z_n + Z_m)) * incoming_n + ((Z_m - Z_n) / (Z_n + Z_m)) * incoming_m
+r = (impedance - 1) / (impedance + 1)   -- reflection coefficient
+c = r,  s = sqrt(1 - r^2)
+out_a = c*a + s*b
+out_b = s*a - c*b
 ```
-In practice: with equal impedances (`Z_n = Z_m`) this simplifies to a lossless
-crossover: `reflected_n = incoming_m`, `reflected_m = incoming_n`. Impedance mismatch
-introduces partial reflection, creating standing waves.
+This matrix is orthogonal (M^T M = I): `out_a^2 + out_b^2 == in_a^2 + in_b^2`
+for any impedance -- no energy created or destroyed at the junction. At
+impedance=1, r=0, the junction is a pure lossless swap. At large impedance,
+each line reflects into itself (decoupled resonators). IMPED is therefore a
+pure coupling/tone control; it does NOT affect the RT60.
 
-**Delay line length presets (resonant pitches):**
-- `preset 0` — Unison cluster: all four lines within a semitone of `base_freq`
-  (lengths ≈ sr/base_freq with small integer offsets). Produces dense beating.
-- `preset 1` — Fifth+octave: lengths tuned to `f`, `3f/2`, `2f`, `3f`. Clean harmonics.
-- `preset 2` — Inharmonic metal: lengths at irrational ratios [1.0, 1.41, 1.73, 2.24]
-  × base. Bell/cymbal-like, no harmonic convergence.
-- `preset 3` — Custom: use `len_1..len_4` parameters (lengths in ms).
+**The old M = I - r*J junction was NOT energy-preserving** (audit: T60
+collapsed to ~0.12 s at default IMPED regardless of the DECAY knob; the new
+orthogonal form restores DECAY to its labeled function).
 
-**Signal chain:**
-1. Compute delay line lengths from `preset` and `base_freq` (or custom `len_n`)
-2. Initialize 4 circular delay buffers
-3. Per input sample:
-   a. Inject input into junction J1, scale by `input_gain`
-   b. Compute scattering at J1: exchange wave between WG1 end and WG4 end
-   c. Propagate one sample through each delay line (read from tail, write to head)
-   d. At far-end termination: apply loss filter, optionally invert sign (rigid termination)
-   e. Compute scattering at J2: exchange between WG2 and WG3
-   f. Output tap = sum of all WG outputs × `tap_weight[n]`
-4. Global: highpass to remove DC, drive, dry/wet mix
+**Fractional tuning + damper compensation:** line lengths are fractional
+(`readLinear` interpolation). A 12 kHz one-pole HF damper adds ~0.22 samples
+of phase delay; read offsets are shortened by `damperDelay = (1-hfCoeff)/hfCoeff`
+so the total loop period hits `sr / (freq * ratio)` exactly. This fixed the
+audit's -53 cent detune on Fifth at 1.5 kHz and the Unison collapse >= 1 kHz.
 
-**Parameters (12):**
-| Parameter     | Range       | Default | Description                                         |
-|---------------|-------------|---------|-----------------------------------------------------|
-| base_freq     | 40–2000     | 220.0   | Fundamental resonant pitch (Hz)                     |
-| preset        | 0–3         | 1       | Length ratio preset (integer)                       |
-| len_1         | 1–500       | 50.0    | WG1 custom length (ms, preset=3 only)               |
-| len_2         | 1–500       | 75.0    | WG2 custom length (ms, preset=3 only)               |
-| len_3         | 1–500       | 100.0   | WG3 custom length (ms, preset=3 only)               |
-| len_4         | 1–500       | 150.0   | WG4 custom length (ms, preset=3 only)               |
-| loss          | 0.8–0.9999  | 0.995   | Loss filter coefficient (energy per round trip)     |
-| impedance     | 0.1–10      | 1.0     | Junction impedance ratio WG1/WG2 (scattering mix)  |
-| input_gain    | 0.1–2       | 0.8     | Input injection level                               |
-| termination   | 0–1         | 0       | 0 = free end (sign flip), 1 = rigid end             |
-| drive         | 0.5–3       | 1.15    | Output saturation                                   |
-| mix           | 0–1         | 0.5     | Dry/wet mix                                         |
+**Presets (ratio sets applied to `base_freq`):**
+- **0 Unison:** `[1.0, 1.003, 0.997, 1.006]` -- near-unison beating cluster
+- **1 Fifth+Oct:** `[1.0, 1.5, 2.0, 3.0]` -- harmonic series
+- **2 Metal:** `[1.0, sqrt(2), sqrt(3), sqrt(5)]` -- algebraically independent (inharmonic)
+- **3 Custom:** `[1.0, 1.003, 1.5, 2.001]` -- detuned hybrid: near-unison pair under a fifth+octave
 
-**Swift notes:**
-- The loss filter at each termination is a simple one-pole lowpass:
-  `y = loss * (x + prev_x) * 0.5` where `prev_x` is the previous input.
-  The `loss` parameter controls both the pole position and therefore the
-  high-frequency absorption rate — exactly as in a real string or tube.
-- Sign inversion at termination (`termination = 0`) models an open tube end
-  where the reflected pressure wave inverts. This halves the effective resonant
-  frequency. Setting `termination = 1` (rigid) keeps the sign, simulating a
-  closed tube or a bridge on a string.
-- Fractional delay: when `base_freq` is not exactly `sr / (2 * L)`, use a
-  first-order allpass interpolator as the last element of the delay line.
-  Allpass coefficient: `c = (1 - frac) / (1 + frac)` where frac is the
-  fractional sample offset. This gives accurate pitch tuning across all frequencies.
-- `preset 2` (inharmonic): lengths at `[1.0, 1.414, 1.732, 2.236]` × `sr/base_freq`.
-  These are √1, √2, √3, √5 — algebraically independent, guaranteeing no harmonic
-  convergence regardless of input pitch.
-- Instability risk: if `loss ≥ 1.0` with strong `input_gain`, the network will
-  self-oscillate. This is intentional at high settings but clamp output to [-1, 1]
-  (or use `_fold`) to prevent digital overflow.
-- The waveguide network is the only effect here that *synthesizes* — with no input
-  signal and `loss` near 1.0, a brief impulse will ring for seconds. This makes it
-  usable as a resonator/body model inserted after a percussion engine.
+Custom (preset 3) is audibly distinct from Fifth (preset 1) -- it combines
+near-unison beating with harmonic partials.
+
+**DECAY knob maps `dl_loss` (0.8--0.9999) to decay time:**
+```
+position = (dl_loss - 0.8) / 0.1999
+decay_seconds = 0.1 * 100^position   -- 0.1 s to 10 s
+lineGains[i] = exp(-6.908 * tripTime / decaySeconds)
+```
+The UI surfaces this in seconds via `DelaySection.displayLabel`. `dl_feedback`
+is a dead parameter (no audio wiring; no UI knob) -- noted in the param
+description and source.
+
+**Drive (normalized tanh):**
+```
+driven = tanhApprox(wet * drive) / drive
+```
+At drive=1 this is linear; at higher values it clips. Dividing by `drive`
+keeps small-signal gain ~1 (character control, not volume). Measured wet-RMS
+span across drive 0.5--3.0: ~1.7 dB.
+
+**In-loop soft clamp:** `lp = max(-4.0, min(4.0, lp))`. This is a dormant
+safety net only; the orthogonal junction + lineGains < 1 already guarantee
+strict contraction. It does not fire in steady state and is not the termination
+mechanism.
+
+**Stereo output:** L and R taps draw from different line pairs (0+1 vs 2+3),
+so L and R tail are not bit-identical (L/R injection is also separate). The
+tail is genuinely stereo.
+
+**Parameters (6, as exposed in `FXPanel`):**
+
+| Key             | Range       | Default | Description                                         |
+|-----------------|-------------|---------|-----------------------------------------------------|
+| `dl_freq`       | 20--sr/4    | 440.0   | Resonant base frequency (Hz)                        |
+| `dl_preset`     | 0--3        | 1       | Line ratio preset (0=Unison, 1=Fifth+Oct, 2=Metal, 3=Custom) |
+| `dl_loss`       | 0.8--0.9999 | 0.93    | Maps to decay time in seconds (UI shows seconds)    |
+| `dl_impedance`  | 1--10       | 2.0     | Junction impedance ratio (coupling/tone control)    |
+| `dl_drive`      | 0.1--3      | 1.0     | Output saturation drive (normalized tanh)           |
+| `dl_mix`        | 0--1        | 0.5     | Dry/wet mix                                         |
+
+`dl_feedback` is parsed but unused (dead param, no audio wiring).
+
+**Unimplemented spec proposals:** `len_1`..`len_4` custom line lengths (ms),
+`termination` (free vs rigid end), `input_gain` as a separate knob. Custom
+preset (3) uses a hardcoded ratio set rather than user-editable lengths.
 
 ---
 
-### 5. BBD -- Bucket Brigade Device Emulation
+## New DSP Primitives Used
 
-**Technique:** Bucket Brigade Devices (Reticon SAD1024, MN3005, MN3205 etc.) are
-analog shift registers — a chain of capacitors that pass charge from one to the next
-on each clock pulse. Audio enters at one end and emerges at the other after N clock
-cycles. The delay time is `N / (2 * f_clock)` (factor 2 because each stage needs
-two clock phases). Classic hardware uses 512–4096 stages; consumer pedals (Boss DM-2,
-MXR Analog Delay, Electro-Harmonix Memory Man) typically 1024–2048 stages.
+The delay engines share these DSP utilities from `Sources/GroovyBox/DSP/`:
 
-BBDs produce a characteristic sonic fingerprint that is distinct from tape and digital:
-- **Bandwidth compression**: the input anti-aliasing and output reconstruction filters
-  track the clock frequency. Slower clock = longer delay but also narrower bandwidth.
-  At maximum delay time the high end rolls off significantly.
-- **Clock noise**: the clock frequency bleeds into the audio path as a faint whistle.
-  Its frequency is `f_clock` (or harmonics), modulated if the delay time is swept.
-- **Noise floor**: each stage adds a small amount of thermal noise; the total noise
-  scales with the number of active stages (longer delay = noisier).
-- **Soft saturation**: capacitor charge transfer is nonlinear at high signal levels;
-  the BBD compresses gently before hard clipping.
-- **Chorus/vibrato mode**: modulating the clock with a slow LFO produces the classic
-  analog chorus/vibrato character (used in the Roland Juno chorus, CE-1 Chorus Ensemble).
-
-**Physical model parameters (MN3005 / 4096-stage reference):**
-```
-N_stages      = 4096 (or 1024/2048 for shorter variants)
-f_clock range = 1.5 kHz – 100 kHz
-delay_ms      = N_stages / (2 * f_clock)   →  20ms–1365ms for MN3005
-bandwidth     ≈ f_clock / 3                →  500 Hz–33 kHz tracking
-```
-
-**Signal chain:**
-1. Input highpass (remove subsonic): `hp_freq = 20 Hz`, one-pole
-2. Input anti-aliasing lowpass: `lp_in_cutoff = f_clock / 3.0` — tracks clock
-3. Soft saturation on input (BBD input stage): `tanh(x * input_drive) / input_drive`
-4. BBD shift register: circular buffer of `N_stages` samples, write on each clock tick.
-   Between clock ticks, output holds the last read value (sample-and-hold character).
-   Clock tick rate = `f_clock` Hz → one stage advance every `sr / f_clock` samples.
-5. Clock noise injection: add `clock_noise * sin(2π * f_clock * t)` to output
-6. Thermal noise floor: add gaussian noise at level `noise_floor * sqrt(n_active_stages)`
-7. Output reconstruction lowpass: same cutoff as input anti-aliasing (`f_clock / 3.0`)
-8. Feedback path: output → optional pre-emphasis filter → mix back to input
-9. LFO modulation of `f_clock` (for chorus/vibrato): `f_clock(t) = f_clock_base * (1 + lfo_depth * sin(2π * lfo_rate * t))`
-10. Dry/wet mix
-
-**Clock frequency ↔ delay time relationship:**
-```swift
-// Forward: delay → clock
-f_clock = Double(n_stages) / (2.0 * delay_ms / 1000.0)
-
-// Inverse: clock → delay
-delay_ms = Double(n_stages) / (2.0 * f_clock) * 1000.0
-```
-Expose `delay_ms` to the user; compute `f_clock` internally. This makes it intuitive
-while keeping the bandwidth compression physically correct.
-
-**Chip presets:**
-
-| Preset | Chip      | Stages | Delay range  | Character                        |
-|--------|-----------|--------|--------------|----------------------------------|
-| 0      | MN3005    | 4096   | 40–1365 ms   | Long, warm; Memory Man territory |
-| 1      | MN3205    | 2048   | 20–683 ms    | Slightly brighter; Boss DM-3     |
-| 2      | SAD1024   | 1024   | 10–341 ms    | Noisier, grittier; early Electro-Harmonix |
-| 3      | MN3007    | 1024   | 10–341 ms    | Similar to SAD1024, slightly smoother |
-| 4      | Custom    | —      | user-defined | `n_stages` parameter active      |
-
-**Parameters (14):**
-| Parameter     | Range       | Default | Description                                          |
-|---------------|-------------|---------|------------------------------------------------------|
-| delay_ms      | 10–1365     | 200.0   | Target delay time (ms); sets f_clock internally      |
-| chip_preset   | 0–4         | 0       | BBD chip character preset (integer)                  |
-| n_stages      | 512–4096    | 4096    | Stage count (preset=4 / custom only)                 |
-| feedback      | 0–0.9       | 0.4     | Feedback coefficient                                 |
-| input_drive   | 0.5–3       | 1.2     | Input saturation drive (tanh softclip)               |
-| noise_floor   | 0–0.02      | 0.003   | Thermal noise amplitude per stage                    |
-| clock_noise   | 0–0.05      | 0.008   | Clock bleed amplitude                                |
-| lfo_rate      | 0–10        | 0.0     | Clock modulation LFO rate (Hz; 0 = static delay)     |
-| lfo_depth     | 0–0.5       | 0.0     | Clock modulation depth (0.1 = ±10% delay swing)      |
-| lfo_shape     | 0–1         | 0       | LFO waveform: 0 = sine, 1 = triangle                 |
-| pre_emphasis  | 0–1         | 0.3     | High-frequency boost on feedback path (0 = flat)     |
-| tone          | 0–1         | 0.5     | Output tone: 0 = dark (strong anti-alias), 1 = open  |
-| mix           | 0–1         | 0.5     | Dry/wet mix                                          |
-| bypass_filters| 0–1         | 0       | Debug: bypass anti-aliasing filters (integer bool)   |
-
-**Swift notes:**
-- The BBD shift register is just a circular buffer of `n_stages` doubles, advanced
-  one position per clock tick. A clock tick occurs every `sr / f_clock` samples —
-  maintain a fractional clock accumulator to handle non-integer tick spacing:
-  ```swift
-  clockAccum += 1.0
-  if clockAccum >= sr / f_clock {
-      clockAccum -= sr / f_clock
-      bbdBuffer[writePos] = currentInput
-      writePos = (writePos + 1) % n_stages
-  }
-  output = bbdBuffer[readPos]   // readPos = (writePos + 1) % n_stages
-  ```
-  The held output between ticks is what gives BBD its characteristic "grainy" texture
-  at slow clock speeds — it is not a bug, it is the sample-and-hold behaviour of the
-  capacitor array.
-- Anti-aliasing filters: implement as one-pole lowpass with coefficient updated when
-  `delay_ms` changes. `f_cut = f_clock / 3.0`, `a = 1 - exp(-2π * f_cut / sr)`.
-  Two separate filter instances (input and output), each with own state variable.
-- `tone` parameter: blends between `f_clock / 3` (physically correct, dark at long
-  delays) and a fixed 8 kHz cutoff (artificially bright). Gives the user control over
-  authenticity vs. brightness without breaking the physical model.
-- Clock noise: `clock_noise * sin(2π * f_clock * t)`. When `lfo_depth > 0`, `f_clock`
-  is time-varying, so the clock noise sweeps in frequency — this produces the classic
-  "chirp" artefact heard in chorus pedals when you wiggle the rate knob.
-- `pre_emphasis` on feedback: a simple one-pole shelving boost at ~3 kHz. Models the
-  treble-restoration trick used in hardware (e.g. Boss DM-2 uses a feedback EQ to
-  counteract the bandwidth loss on each pass). At `pre_emphasis = 0` the feedback gets
-  progressively duller with each repeat, which is authentic. At `pre_emphasis = 1` it
-  stays bright — useful for slapback.
-- `n_stages` maximum is 4096; allocate buffer for 4096 at init regardless of preset,
-  use only the required portion. Avoids real-time allocation when switching presets.
-- Chorus mode recipe: `delay_ms = 15`, `lfo_rate = 0.5`, `lfo_depth = 0.3`,
-  `feedback = 0.0`, `mix = 0.5`. Vibrato: same but `mix = 1.0` (full wet).
-  Memory Man slapback: `delay_ms = 120`, `feedback = 0.55`, `lfo_depth = 0`.
-
----
-
-## New DSP Primitives Required
-
-| Function | Used by | Description | Complexity |
-|---|---|---|---|
-| `_linkwitz_riley(sig, cutoff, sr, state)` | Per-Band | 4th-order L-R crossover pair (LP+HP) | Medium |
-| `_allpass_interp(buf, pos, c)` | Waveguide | First-order allpass fractional delay | Easy |
-| `_scatter(a, b, z_ratio)` | Waveguide | 2-port scattering junction | Easy |
-| `_circ_write(buf, pos, val)` | All | Circular buffer write with wrap | Easy |
-| `_circ_read(buf, pos, offset)` | All | Circular buffer read with wrap | Easy |
-| `_grain_pitch(buf, read_pos, ratio, grain_n, hann_n)` | Pitch-shift | Two-head granular pitch read | Medium |
-| `_one_pole_lp(x, state, a)` | BBD, Per-Band | Single-pole IIR lowpass, returns (y, new_state) | Easy |
-| `_tanh_drive(x, drive)` | BBD | Soft saturation: `tanh(x * drive) / drive` | Easy |
-
-### Implementation Notes
-
-**`_linkwitz_riley`:** Two cascaded biquad lowpass filters, each with Butterworth
-Q = 1/√2 ≈ 0.7071, same cutoff. Returns `(lp_output, hp_output)` where
-`hp = input - lp_output` (complementary). State = four floats per crossover (two
-biquads × two state vars). Must persist across render calls.
-
-**`_allpass_interp`:** Allpass coefficient `c = (1 - d) / (1 + d)` for fractional
-delay `d ∈ [0, 1)`. Output: `y[n] = c * x[n] + x[n-1] - c * y[n-1]`. One state
-variable per waveguide delay line. Accurate to within 1% pitch error across 20–2000 Hz.
-
-**`_scatter`:** Given waves `a` (travelling right) and `b` (travelling left) meeting
-at a junction with impedance ratio `z = Z_a / Z_b`:
-```swift
-func _scatter(_ a: Double, _ b: Double, _ z: Double) -> (Double, Double) {
-    let r = (z - 1) / (z + 1)
-    return (r * a + (1 - r) * b,   // reflected from a
-           (1 + r) * a - r * b)    // reflected from b
-}
-```
-At `z = 1.0` this returns `(b, a)` — lossless energy exchange with no reflection.
-
-**`_grain_pitch`:** Maintains two read head positions `h1, h2` offset by
-`grain_n / 2` samples. Each advances at `ratio` samples per sample.
-Output = `h1_sample * hann(h1_phase) + h2_sample * hann(h2_phase)`.
-State = `(h1_pos, h2_pos, h1_phase, h2_phase)`. Wraps within delay buffer bounds.
-
----
-
-## Implementation Priority
-
-| Priority | Effect | Reason |
-|----------|--------|--------|
-| 1 | Euclidean Delay | Reuses existing `bjorklund` code; minimal new DSP |
-| 2 | BBD | Well-understood model; clock accumulator + one-pole filters + tanh |
-| 3 | Per-Band Delay | Self-contained; Linkwitz-Riley is a reusable primitive |
-| 4 | Pitch-Shifting Delay | Reuses `_hann` from Pulsar; granular read head is new |
-| 5 | Waveguide Network | Most complex state; build after primitives are stable |
+| Primitive | Used by | Notes |
+|---|---|---|
+| `CircularBuffer` | All | `read(offset:)` integer tap, `readLinear(offset:)` fractional, `write(_:)`, `clear()` |
+| `BiquadFilter` | PerBand crossovers | `.lowpass(cutoff:sampleRate:)`, `.processSample(_:)` |
+| `EuclideanGenerator` | Euclidean | Reuses sequencer Bjorklund; `generate() -> [Bool]` |
+| `tanhApprox` | BBD, Waveguide | Pade approximant, clamped +-3 -> +-1 |
 
 ---
 
 ## Shared Architecture Notes
 
-All delay effects share a common pattern distinct from synthesis engines: they are
-**stateful processors** — the circular buffers and filter states must persist between
-render calls and cannot be reinitialized per buffer.
+All delay effects are `class` types with persistent state (circular buffers,
+filter states). The audio thread calls `process`; the UI thread calls
+`updateParams` and `reset`. The type-swap mechanism in `DelayProcessor` swaps
+the effect reference on the UI thread; the audio thread reads the old reference
+until the next call. This is an accepted torn-read posture (noted as a future
+synchronization improvement in TODO.md).
 
-In Swift, implement each effect as a **class** (not a struct) with `var` state:
-
-```swift
-class EuclideanDelay: DelayEffect {
-    private var buffer: [Double]
-    private var writePos: Int = 0
-    private var filterState: Double = 0.0
-    private var tapPositions: [Int] = []
-
-    init(maxDelayMs: Double, sr: Double) {
-        let maxSamples = Int(maxDelayMs * sr / 1000) + 1
-        buffer = [Double](repeating: 0, count: maxSamples)
-    }
-
-    func process(input: [Double], sr: Double, params: [String: Double]) -> [Double] {
-        // ...
-    }
-}
-```
-
-When `delay_ms` or `n_steps` changes mid-render, do **not** reallocate the buffer —
-allocate for maximum possible length at `init` and only use a portion. This avoids
-real-time allocation in the audio thread.
-
-Integer parameters (`n_bands`, `preset`, `delay_mode`, `termination`) should be
-passed as `Double` and cast with `Int(params["key"] ?? default)` — same convention
-as the synthesis engines.
+`PerBandDelay` currently rebuilds band arrays in `process` when band count
+changes; the other engines do all heavy work in `updateParams` / `reset` so
+`process` is strictly allocation-free.

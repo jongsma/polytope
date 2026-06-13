@@ -121,6 +121,20 @@ class PitchShiftDelay: DelayEffect {
                                  feedback: Float,
                                  lpCoeff: Float,
                                  mix: Float) {
+        // Per-block NaN flush: lpState is on the feedback path; if it becomes
+        // non-finite it re-poisons every subsequent write.  Also check the buffer
+        // head -- a NaN already written into the circular buffer must be cleared.
+        // Root cause: one NaN input sample produced feedbackSample = NaN, which
+        // was written into the buffer and then read back on every future call.
+        if !state.lpState.isFinite || !state.buffer.read(offset: 1).isFinite {
+            state.buffer.clear()
+            state.lpState = 0
+            state.readOffsetA = delaySamples
+            state.readOffsetB = delaySamples
+            state.grainPhaseA = 0
+            state.grainPhaseB = 0.5
+        }
+
         for i in 0..<frameCount {
             let dry = signal[i]
 
@@ -133,8 +147,12 @@ class PitchShiftDelay: DelayEffect {
             let sampleB = state.buffer.readLinear(offset: state.readOffsetB)
             let wetSample = sampleA * winA + sampleB * winB
 
-            // One-pole LP on feedback path
-            state.lpState += lpCoeff * (wetSample - state.lpState)
+            // One-pole LP on feedback path.
+            // Guard: if wetSample is non-finite (e.g. from a poisoned buffer),
+            // clamp to 0 so the lpState doesn't absorb the NaN.  The per-block
+            // flush above handles recovery from a pre-existing poisoned state.
+            let safWet = wetSample.isFinite ? wetSample : 0
+            state.lpState += lpCoeff * (safWet - state.lpState)
             let feedbackSample = state.lpState * feedback
 
             // Write dry + feedback into buffer

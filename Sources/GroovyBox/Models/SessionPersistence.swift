@@ -87,6 +87,12 @@ enum SessionPersistence {
                 let preset = try loadPreset(from: dir)
                 engine.patternView.loadPreset(preset)
                 applyLFOs(from: preset, to: engine)
+                // Re-sync BPM-locked delays after preset load.  loadPreset writes
+                // pending.bpm directly; calling setBPM propagates the new BPM to
+                // resyncBPMLockedDelays so every track whose delay has a dlSync*
+                // flag gets its echo timing updated immediately (idempotent write
+                // + resync).
+                engine.setBPM(engine.patternView.bpm)
             } catch {
                 log.info("No last-session file or load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }
@@ -113,6 +119,11 @@ enum SessionPersistence {
                 let preset = try GroovyPreset.decode(from: data)
                 engine.patternView.loadPreset(preset)
                 applyLFOs(from: preset, to: engine)
+                // Re-sync BPM-locked delays after preset load.  Same reasoning
+                // as the .lastPattern path above: idempotent setBPM write so
+                // every sync-enabled track's delay echo timing follows the
+                // loaded BPM.
+                engine.setBPM(engine.patternView.bpm)
             } catch {
                 log.info("Default preset load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }

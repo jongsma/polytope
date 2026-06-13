@@ -138,8 +138,10 @@ struct DelaySection: View {
             KnobView(label: "FREQ", value: patternView.fxBinding(track, \.dlFreq), range: 40...2000, color: color, curve: 2.0, unit: "Hz",
                      help: "Fundamental resonant pitch (Hz)")
             presetMenu
-            KnobView(label: "DECAY", value: patternView.fxBinding(track, \.dlLoss), range: 0.8...0.9999, color: color,
-                     help: "Loss filter coefficient -- energy per round trip (0.8–0.9999)")
+            KnobView(label: "DECAY",
+                     displayLabel: waveguideDecayLabel(patternView.trackFX(track).dlLoss),
+                     value: patternView.fxBinding(track, \.dlLoss), range: 0.8...0.9999, color: color,
+                     help: "Resonator decay time (T60). 0.8–0.9999 maps exponentially to 0.1–10 s.")
             KnobView(label: "IMPED", value: patternView.fxBinding(track, \.dlImpedance), range: 1...4, color: color,
                      help: "Junction impedance ratio WG1/WG2 -- scattering mix")
             KnobView(label: "DRIVE", value: patternView.fxBinding(track, \.dlDrive), range: 0.5...3, color: color,
@@ -149,6 +151,19 @@ struct DelaySection: View {
         default:
             EmptyView()
         }
+    }
+
+    /// Format the Waveguide DECAY knob as a T60 in seconds. Mirrors the
+    /// exponential mapping in WaveguideDelay.process:
+    ///   position = (loss - 0.8) / 0.1999 ; decay = 0.1 * 100^position.
+    /// Surfaces the honest decay time instead of the raw 0.8–0.9999 coefficient.
+    private func waveguideDecayLabel(_ loss: Double) -> String {
+        let position = (loss - 0.8) / 0.1999
+        let seconds = 0.1 * pow(100.0, position)
+        if seconds < 1 {
+            return String(format: "%.0f ms", seconds * 1000)
+        }
+        return String(format: "%.2f s", seconds)
     }
 
     private func syncToggle(isOn: Binding<Bool>) -> some View {

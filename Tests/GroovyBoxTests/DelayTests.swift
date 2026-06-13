@@ -267,10 +267,14 @@ struct DelayTests {
         var l2 = [Float](repeating: 0, count: 22050)
         var r2 = [Float](repeating: 0, count: 22050)
         l1[0] = 1.0; r1[0] = 1.0; l2[0] = 1.0; r2[0] = 1.0
+        // IMPED=2 (default), not 1: the audit showed the old M = I - r*J junction
+        // only coupled the lines at impedance 1 (4 uncoupled combs otherwise), so
+        // pinning at 1 dodged the bug. The lossless junction couples at any
+        // impedance, so presets must differ at the default IMPED=2.
         let p1: [String: Double] = ["dl_freq": 220, "dl_preset": 1, "dl_loss": 0.995,
-                                     "dl_impedance": 1.0, "dl_drive": 1.0, "dl_mix": 1.0]
+                                     "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0]
         let p2: [String: Double] = ["dl_freq": 220, "dl_preset": 2, "dl_loss": 0.995,
-                                     "dl_impedance": 1.0, "dl_drive": 1.0, "dl_mix": 1.0]
+                                     "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0]
         d1.updateParams(p1)
         d1.process(left: &l1, right: &r1, frameCount: 22050, sampleRate: 44100)
         d2.updateParams(p2)

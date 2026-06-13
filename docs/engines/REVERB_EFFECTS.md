@@ -1,24 +1,28 @@
-# Reverb Effects -- Swift Implementation Spec
+# Reverb Effects -- As-Built Reference
 
-Reference document for implementing reverb effects in Swift.
-Companion to `DELAY_EFFECTS.md` and `NEW_SYNTH_ENGINES.md`. All effects follow the
-same interface pattern as delay effects:
+> **As-built sync: 2026-06-13.** This document was rewritten to match the
+> audited and fixed implementations in `Sources/GroovyBox/DSP/`. Prior to this
+> date the file described the original proposals, not the shipped code. All
+> engine sections below reflect the current source; unimplemented spec features
+> are noted as proposals.
+
+All reverb effects implement the `ReverbEffect` protocol:
 
 ```swift
 protocol ReverbEffect {
-    func process(input: [Double], sr: Double, params: [String: Double]) -> [Double]
-    var defaultParams: [String: Double] { get }
+    func process(left: inout [Float], right: inout [Float],
+                 frameCount: Int, sampleRate: Int)
+    func updateParams(_ params: [String: Double])
+    func reset()
     var name: String { get }
 }
 ```
 
-Input is a mono signal array. Output is the wet+dry mix at the same length.
-All existing DSP primitives (`_lp`, `_hp`, `_bp`, `_norm`, `_fold`, `_asymm`) and
-delay primitives (`_one_pole_lp`, `_allpass_interp`, `_circ_write`, `_circ_read`)
-are assumed available. New primitives are described in the final section.
+Input is stereo (`left` / `right` inout buffers). Output is the wet+dry mix
+in-place. Effects are stateful classes.
 
-Reverb effects are stateful processors. Implement each as a **class** (not a struct)
-with persistent buffer and filter state — the same pattern as the delay effects.
+FDN is the reference engine; wet level calibration for Diffusion and other
+engines is measured against FDN's output RMS.
 
 ---
 
@@ -26,631 +30,503 @@ with persistent buffer and filter state — the same pattern as the delay effect
 
 ### 1. FDN -- Feedback Delay Network
 
-**Technique:** The mathematical core of modern algorithmic reverb (Jot 1992, following
-Schroeder/Moorer). N delay lines are connected in a feedback loop through a mixing matrix.
-The matrix determines how energy flows between lines on each feedback pass; if the matrix
-is unitary (energy-preserving), the reverb is lossless and must be damped explicitly. A
-Hadamard matrix of order N is the canonical choice: it is unitary, maximally mixing, and
-trivially computable as a butterfly operation identical to the Fast Hadamard Transform.
+> As-built sync: 2026-06-13 (Tasks 1 + 6; FDN was the calibration reference
+> and was correct; main fix was RT-safety: per-sample arrays -> scalars).
 
-The character of the reverb is determined almost entirely by the delay line lengths and
-the loss filter on each line. Lengths chosen as mutually prime integers produce dense,
-non-resonant tails. Lengths tuned to harmonic ratios produce pitched, metallic decay.
-This is the same network used in Lexicon, Eventide, and most DAW algorithmic reverbs.
+**Technique:** Eight delay lines connected through a unitary Hadamard mixing
+matrix. Maximally mixing (energy distributed evenly) and energy-preserving so
+damping is explicit per line. This is the modern algorithmic reverb baseline
+(Jot 1992). FDN produces excellent stereo decorrelation (interchannel correlation
+~0.032, measured) and is the reference against which other reverb engines are
+level-matched.
 
-**Hadamard mixing (N=8, one butterfly pass per sample):**
+**Hadamard butterfly (N=8, 3 stages, scaled by 1/sqrt(8)):**
 ```
-// Input vector x[0..7], output y[0..7]
-// Stage 1: add/subtract pairs
-for i in stride(from: 0, to: 8, by: 2) {
-    y[i]   = x[i] + x[i+1]
-    y[i+1] = x[i] - x[i+1]
-}
-// Stage 2, 3: repeat with stride 4, 8
-// Scale by 1/sqrt(N) for energy preservation
+Stage 1: y[i] = x[i]+x[i+1], y[i+1] = x[i]-x[i+1]  for i in stride(0, 8, 2)
+Stage 2: stride-2 add/subtract
+Stage 3: stride-4 add/subtract; multiply by invSqrtN = 1/sqrt(8)
 ```
+All operations are inlined as scalars -- **no per-sample array allocation**.
 
-**Delay line lengths (mutually prime, scaled by room_size):**
+**Delay line lengths (mutually prime, scaled by `room_size` and `sr/44100`):**
 ```
-base lengths (samples at 44100 Hz):
-  [1559, 1481, 1367, 1249, 1171, 1049, 983, 877]
-actual length = base[i] * room_size (clamped to buffer max)
+base (at 44100 Hz): [1559, 1481, 1367, 1249, 1171, 1049, 983, 877]
 ```
-These primes were chosen to avoid common factors below 100, ensuring echo density
-grows smoothly rather than clustering at predictable intervals.
+These primes avoid common factors < 100.
 
 **Signal chain:**
-1. Pre-delay: short delay before reverb onset (`predelay_ms`)
-2. Input diffusion: two allpass stages to smear transients before FDN entry
-3. FDN loop (per sample):
-   a. Read current tail of each delay line → vector `x[0..N-1]`
-   b. Apply loss filter to each: one-pole lowpass, attenuates highs per round trip
-   c. Multiply by Hadamard matrix → vector `y[0..N-1]`
-   d. Add input signal (injected into all lines or subset)
-   e. Write `y[i]` into head of each delay line
-4. Output tap: sum of all delay line reads (or subset for stereo)
-5. Stereo decorrelation: two taps from different lines, offset by `width`
-6. Global highpass (DC removal) + output lowpass (tone)
-7. Dry/wet mix
+1. Pre-delay buffer (`predelay_ms`).
+2. Input diffusion: 2-stage allpass (lengths 142, 107 at 44100 Hz, scaled).
+3. Per-line: read tail, apply one-pole damping LP, multiply by RT60 gain.
+   `lineGains[i] = exp(-6.908 * delayS / decayS)` where `delayS = lineLength / sr`.
+4. Hadamard mix (inline scalars).
+5. Inject input into all 8 lines and write back.
+6. Stereo output taps: L from lines [0]+[2], R from lines [4]+[6] at 1/3 offset.
+7. Highpass (DC removal) + lowpass (tone) per channel.
+8. Dry/wet mix.
 
-**Parameters (13):**
-| Parameter     | Range       | Default | Description                                      |
-|---------------|-------------|---------|--------------------------------------------------|
-| room_size     | 0.1–3.0     | 1.0     | Scale factor on all delay line lengths           |
-| predelay_ms   | 0–100       | 12.0    | Pre-delay before reverb onset (ms)               |
-| decay_time    | 0.1–20      | 2.5     | RT60 target (seconds at 1 kHz)                   |
-| damping       | 0–1         | 0.4     | High-frequency loss per round trip (0=bright)    |
-| diffusion     | 0–1         | 0.65    | Input diffusion allpass coefficient              |
-| modulation    | 0–1         | 0.15    | Delay line length modulation depth (chorus)      |
-| mod_rate      | 0–5         | 0.5     | Modulation LFO rate (Hz)                         |
-| low_cut       | 20–500      | 80.0    | Highpass on output (Hz)                          |
-| high_cut      | 1000–20000  | 8000.0  | Lowpass on output (Hz)                           |
-| width         | 0–1         | 0.8     | Stereo decorrelation amount                      |
-| n_lines       | 4–8         | 8       | Number of delay lines (4 or 8; integer)          |
-| input_mode    | 0–1         | 0       | 0 = inject all lines, 1 = inject first line only |
-| mix           | 0–1         | 0.3     | Dry/wet mix                                      |
+**RT-safety:** `lineGains` is an instance field, recomputed only when
+`size`, `decay`, or `sampleRate` changes (eliminates the per-block `[Float]`
+allocation that existed before). Per-sample tap reads use 8 scalar `lossState`
+variables (no per-sample array).
 
-**Swift notes:**
-- Loss filter coefficient per line: `g = exp(-6.908 * delay_length_s / decay_time)`.
-  This is the standard RT60 formula: 6.908 = 60 dB / (20 * log10(e)). Apply it to
-  the one-pole lowpass `loss` parameter for each line independently so the low end
-  decays slower than the high end naturally.
-- `n_lines = 4`: use the first four primes from the table and a 4×4 Hadamard matrix
-  (two butterfly stages instead of three). Cheaper and sufficient for short rooms.
-- Modulation: vary each delay line length by ±`modulation` samples using a per-line
-  LFO at slightly different phases (offset by `2π * i / N`). This eliminates metallic
-  resonances at the cost of mild pitch modulation — the same trick used in all
-  hardware reverbs. Implement as fractional delay using `_allpass_interp`.
-- `input_mode = 1` (single line injection) gives a more pronounced early-echo pattern
-  before the tail densifies. Closer to a plate model character.
-- Stereo: route even-indexed line outputs to L, odd-indexed to R, blended by `width`.
-  At `width = 0`: mono sum. At `width = 1`: maximally decorrelated.
-- The FDN is the most general reverb here. Other reverbs in this document are
-  specializations or alternatives for specific sonic characters.
+**NaN flush:** per-block check on `lossStates[0]`; clears all lines, diffuser,
+and HP/LP states if non-finite.
+
+**Parameters (8, as exposed in `FXPanel`):**
+
+| Key            | Range      | Default | Description                                      |
+|----------------|------------|---------|--------------------------------------------------|
+| `rv_size`      | 0.1--3.0   | 1.0     | Scale factor on all delay line lengths           |
+| `rv_predelay`  | 0--100     | 12.0    | Pre-delay before reverb onset (ms)               |
+| `rv_decay`     | 0.1--20    | 2.5     | RT60 target (seconds)                            |
+| `rv_damping`   | 0--1       | 0.4     | Per-line HF loss (0=bright, 1=dark)              |
+| `rv_diffusion` | 0--1       | 0.65    | Input diffusion allpass coefficient              |
+| `rv_low_cut`   | 20--500    | 80.0    | Highpass on output (Hz)                          |
+| `rv_high_cut`  | 1000--20000 | 8000  | Lowpass on output (Hz)                           |
+| `rv_mix`       | 0--1       | 0.3     | Dry/wet mix                                      |
+
+**Unimplemented spec proposals:** `modulation` / `mod_rate` (delay-line LFO
+modulation to suppress metallic resonances), `n_lines` (4 vs 8 selection),
+`width` (stereo decorrelation blend), `input_mode` (single-line vs all-line
+injection). These remain spec-only.
 
 ---
 
-### 2. Spring Reverb -- Coiled Spring Physical Model
+### 2. Diffusion Reverb -- Schroeder Comb/Allpass Network
 
-**Technique:** A physical spring reverb (Hammond organ tank, guitar amp spring, AKG
-BX series) propagates audio through a coiled metal spring. The spring's dispersion
-relation is non-linear: high frequencies travel faster than low frequencies, producing
-the characteristic "chirp" on transients — a descending glide of frequencies that
-arrives tail-first. Additionally the spring resonates at its fundamental and harmonics,
-creating a pitched, boingy character absent from all other reverb types.
+> As-built sync: 2026-06-13 (Tasks 1 + 6: stereo, level match, RT-safety).
 
-The dispersion is modeled by an allpass ladder filter: each allpass stage adds a
-frequency-dependent phase shift that approximates the spring's dispersion curve. More
-stages = more accurate dispersion = more pronounced chirp. The spring resonance is
-modeled as a comb filter tuned to the spring's mechanical resonant frequency.
+**Technique:** Schroeder / Moorer topology: parallel comb filters (which create
+pitched resonances) summed and fed through a series allpass cascade (which
+diffuses the echoes into a smoother tail). Computationally cheap; historically
+significant; character-heavy.
 
-**Dispersion model:**
-A first-order allpass has transfer function `H(z) = (c + z⁻¹) / (1 + c * z⁻¹)`.
-Its group delay is `τ(ω) = (1 - c²) / (1 + c² + 2c * cos(ω))` — maximum at DC,
-minimum at Nyquist for `c > 0`. Cascading K such stages multiplies the group delay
-difference; K=8–16 gives audible spring-like dispersion.
+**As-built topology (differs from spec):**
+- **4 parallel combs** (spec proposed 5). Using `diffusionCombLengths` from
+  `ReverbPrimes` (prime values scaled by `size`).
+- **2 series allpasses** (spec proposed 3). Using `diffusionAllpassLengths`
+  from `ReverbPrimes`.
+- 1 decorrelation allpass (length 241 at 44100 Hz, scaled by `size`), applied
+  to a side signal derived from the comb-pair difference.
 
-The allpass coefficient `c` relates to the "crossover frequency" where group delay
-is at its midpoint: `c = (1 - π * f_cross / sr) / (1 + π * f_cross / sr)`.
+**Comb gain (RT60):**
+```
+combGains[i] = exp(-6.908 * combDelayS / decayS)
+```
+**RT-safety:** `combGains` is an instance field; no per-block allocation.
+
+**Stereo (mono-compatible mid/side):**
+The 4 combs are split into two pairs (0+2 vs 1+3). Their sum is the mono wet
+base; their cross-pair difference is a decorrelation source. The decorrelation
+allpass (prime 241, distinct from the diffusion allpasses) adds independent
+phase to the side signal.
+```
+wetMonoL = (apSig + side * 0.6) * makeup
+wetMonoR = (apSig - side * 0.6) * makeup
+```
+`(L+R)/2 == apSig * makeup` -- perfectly mono-compatible.
+
+**Wet makeup:** `x1.8`. Audit measured Diffusion wet -10 dB vs FDN -4.8 dB
+(the 0.25 normalization + two allpass stages lose ~5 dB). The x1.8 makeup
+brings wet-only RMS within +-3 dB of FDN/Plate on a noise probe.
+
+**NaN flush:** per-block check on `combStates[0]`; clears all combs, allpasses,
+decorrelation buffer, and HP/LP states if non-finite.
+
+**Parameters (8, as exposed in `FXPanel`):**
+
+| Key            | Range      | Default | Description                                      |
+|----------------|------------|---------|--------------------------------------------------|
+| `rv_size`      | 0.2--2.0   | 1.0     | Scale all delay lengths                          |
+| `rv_decay`     | 0.3--8.0   | 1.5     | RT60 in seconds (honest: combGains from formula) |
+| `rv_diffusion` | 0--1       | 0.7     | Allpass coefficient (all stages)                 |
+| `rv_damping`   | 0--1       | 0.4     | Loss-filter depth per comb pass                  |
+| `rv_mod`       | 0--1       | 0.2     | LFO depth for comb modulation (offset scatter)   |
+| `rv_low_cut`   | 20--500    | 80.0    | Highpass on output (Hz)                          |
+| `rv_high_cut`  | 1000--20000 | 10000 | Lowpass on output (Hz)                           |
+| `rv_mix`       | 0--1       | 0.3     | Dry/wet mix                                      |
+
+**Unimplemented spec proposals:** per-comb modulation phases (currently a single
+shared LFO offset, which reduces decorrelation per unit depth -- noted in
+`TODO.md`), `predelay_ms`, `n_combs` selection, early reflections (`n_early`,
+`early_decay`, `early_spread`).
+
+---
+
+### 3. Plate Reverb -- Dattorro Tank
+
+> As-built sync: 2026-06-13 (Tasks 1 + 6: DAMP polarity fix, tank capacity,
+> T60 from true loop period).
+
+**Technique:** Dattorro-style plate: 4-stage input diffusion allpass cascade
+feeding two cross-coupled tank loops. This is a 2-arm tank (L/R), NOT the
+spec's proposed 8-line FDN with Householder mixing. The Dattorro topology
+produces the characteristic plate brightness and smooth, dense tail.
 
 **Signal chain:**
-1. Pre-delay (`predelay_ms`) — models physical distance to spring
-2. Input into delay line of `spring_length_ms` (models wave travel time)
-3. At delay output: cascade of K allpass stages (dispersion)
-4. Comb filter feedback at `resonant_freq` (spring resonance)
-5. Second dispersion chain at different coefficient (models real double-helix springs)
-6. Low-pass loss filter: high frequencies dissipate faster in metal
-7. Feedback back into delay line input × `feedback`
-8. LFO modulation of spring length (wobble on tremolo/vibrato arm)
-9. Dry/wet mix
+1. 4-stage input diffusion (allpass cascade, gain `diffusion * 0.625`).
+2. Two cross-coupled tank loops (L and R):
+   - `tankInL = sig + prevTankR * tankFb`
+   - Tank delay read at `scaledTankLength + modOffset` (clamped to `[1, capacity-1]`).
+   - One-pole damping LP on tank output (smoothing form: `c*state + (1-c)*x`).
+   - Tank allpass for extra diffusion.
+   - `prevTankL = afterApL` (cross-coupling state).
+3. Multi-tap output: `wetL = afterApL + tankR.read(1/3 offset) * 0.5`.
+4. Highpass (DC removal).
+5. Dry/wet mix.
 
-**Parameters (12):**
-| Parameter       | Range      | Default | Description                                       |
-|-----------------|------------|---------|---------------------------------------------------|
-| spring_length_ms| 10–100     | 35.0    | Physical spring travel time (ms)                  |
-| dispersion      | 0–1        | 0.7     | Allpass dispersion amount (sets c coefficient)    |
-| n_stages        | 2–16       | 8       | Number of allpass dispersion stages               |
-| resonant_freq   | 40–400     | 80.0    | Spring mechanical resonance (Hz)                  |
-| resonance_amt   | 0–0.9      | 0.5     | Resonance feedback strength                       |
-| feedback        | 0–0.9      | 0.55    | Main feedback (decay)                             |
-| damping         | 0–1        | 0.5     | High-frequency loss (0=bright, 1=dark)            |
-| dual_spring     | 0–1        | 1       | Second dispersion chain (0=off, integer bool)     |
-| wobble_rate     | 0–5        | 0.3     | LFO modulation of spring length (Hz)              |
-| wobble_depth    | 0–0.5      | 0.05    | LFO depth on spring length                        |
-| low_cut         | 20–200     | 40.0    | Highpass to remove DC buildup (Hz)                |
-| mix             | 0–1        | 0.4     | Dry/wet mix                                       |
+**DAMP polarity fix:** the old code used `dampL += c*(x - dampL)` (one-pole
+pass coefficient where larger c = brighter). The label says 0=bright, 100=dark,
+so the coefficient must DECREASE as damping rises. The fixed form:
+```
+dampCoeff = 0.05 + damping * 0.7   -- higher damping = MORE smoothing = darker
+dampL = dampCoeff * dampL + (1 - dampCoeff) * tankDelayedL
+```
+Audit: old code gave HF index 0.053 at damp=0 (dark) and 0.853 at damp=1
+(bright) -- completely backwards. Fixed direction confirmed by test
+`plateDampDirection`.
 
-**Swift notes:**
-- Allpass ladder state: K state variables `s[0..K-1]`, one per stage. Per sample:
-  ```swift
-  var x = input
-  for k in 0..<K {
-      let y = c * x + s[k]
-      s[k] = x - c * y
-      x = y
-  }
-  ```
-  This is the standard direct form II allpass. All state persists across buffer calls.
-- `dispersion` parameter maps to `f_cross`: `f_cross = sr * 0.5 * (1 - dispersion)`.
-  At `dispersion = 0`: `f_cross = sr/2` → c ≈ 0, no dispersion. At `dispersion = 1`:
-  `f_cross → 0` → c → 1, maximum low-pass group delay peak.
-- `dual_spring`: run a second allpass ladder at a slightly different coefficient
-  (`c2 = c * 0.92`) and mix at 0.7 level. Real Accutronics tanks have two or three
-  springs with slightly different characteristics; the beating between them adds width.
-- Comb filter for resonance: delay of `sr / resonant_freq` samples, feedback of
-  `resonance_amt`. This is the same `_comb` primitive from the stochastic engine.
-- This is the only reverb here with a recognizable "voice" — even at low mix levels
-  the chirp is audible. Most useful on drums, percussive synth hits, guitar sounds.
+**T60 from true loop period:** the feedback loop traverses tank delay +
+tank allpass per arm. The loop period is the mean across L/R:
+```
+loopPeriod = (scaledTankLength + scaledTankApL + scaledTankLength + scaledTankApR) * 0.5
+tankFb = exp(-6.908 * loopPeriodS / decayS)
+```
+The old code used only `scaledTankLength`, overcounting loop gain and producing
+T60 ~1.7x the label (label 2 s -> 3.37 s). Fixed direction confirmed by
+`plateT60Honest`.
+
+**Tank capacity fix:** old capacity was 6008 samples (at 44100 Hz), which was
+less than the 8000 needed for SIZE 2. SIZE > 1.5 was a placebo and MOD could
+wrap to a 7-sample tap (tail RMS halved). New capacity:
+`Int(4000 * 2.0 * sr / 44100) + 8 + modDepthMax`. Confirmed by `plateSizeTwoWorks`.
+
+**Parameters (7, as exposed in `FXPanel`):**
+
+| Key            | Range     | Default | Description                                      |
+|----------------|-----------|---------|--------------------------------------------------|
+| `rv_size`      | 0.3--2.0  | 1.0     | Physical plate scale (scales all delay lengths)  |
+| `rv_decay`     | 0.3--10.0 | 2.0     | RT60 (seconds); from true loop period            |
+| `rv_damping`   | 0--1      | 0.35    | HF damping: 0=bright, 1=dark (FIXED direction)  |
+| `rv_diffusion` | 0--1      | 0.75    | Input diffusion allpass coefficient              |
+| `rv_mod`       | 0--1      | 0.25    | Tank modulation depth (suppresses metallic res.) |
+| `rv_low_cut`   | 20--500   | 100.0   | Highpass on output (Hz)                          |
+| `rv_mix`       | 0--1      | 0.3     | Dry/wet mix                                      |
+
+**Implementation notes:**
+- Not an 8-line FDN (the spec proposed Householder mixing); this is a 2-arm
+  Dattorro tank. The `ReverbPrimes.plateAllpassLengths` array provides lengths
+  for the 4 input allpasses (indices 0--3) and 2 tank allpasses (indices 6--7).
+- NaN flush: per-block check on `prevTankL`; clears all tank and input states.
 
 ---
 
-### 3. Diffusion Reverb -- Schroeder Allpass / Comb Network
+### 4. Spring Reverb -- Allpass Dispersion Chain
 
-**Technique:** The original Schroeder (1962) and Moorer (1979) reverb algorithms.
-A network of comb filters (which create pitched resonances at their delay lengths)
-is fed through a cascade of allpass filters (which diffuse the echoes into a smooth
-tail). Computationally cheap, tonally distinctive, and historically significant —
-essentially every hardware reverb from 1980–1995 is a variation of this topology.
-The characteristic coloration (audible resonances from the comb filters) is a bug in
-physical room modeling but a feature in musical use.
+> As-built sync: 2026-06-13 (Task 7: TONE routed, DAMP polarity fixed, DECAY
+> calibrated, BOUNCE energy-preserving).
 
-**Schroeder topology:**
-```
-Input ──┬──► Comb 1 ──┐
-        ├──► Comb 2 ──┤
-        ├──► Comb 3 ──┤  sum ──► AP1 ──► AP2 ──► AP3 ──► Output
-        ├──► Comb 4 ──┤
-        └──► Comb 5 ──┘
-```
-All comb filters run in parallel; their outputs sum. The allpass cascade then
-diffuses the summed output into a smoother tail. Moorer added an early-reflection
-tap before the comb bank and a loss filter in each comb feedback loop.
-
-**Comb filter delays (mutually prime, at 44100 Hz):**
-```
-[1687, 1601, 2053, 2251, 1949]  ×  room_scale
-```
-**Allpass delays and coefficients:**
-```
-AP1: 347 samples, g = 0.7
-AP2: 113 samples, g = 0.7
-AP3: 41  samples, g = 0.7
-```
-These values are Schroeder's original numbers; they produce a recognizable vintage
-character. Scaling them up (via `room_scale`) gives a larger, denser space.
+**Technique:** Three parallel allpass-ladder springs (4 allpass stages each)
+with cross-feedback. The allpass chain approximates the spring's dispersive
+propagation curve (frequency-dependent group delay). TENS(ion) controls the
+allpass stage lengths.
 
 **Signal chain:**
-1. Early reflections tap: `n_early` sparsely placed taps at short delays (< 80ms),
-   amplitudes decaying by `early_decay ^ tap_index`
-2. Pre-delay into comb bank
-3. N parallel comb filters with loss filter in feedback: `g * _one_pole_lp(x, ...)`
-4. Sum comb outputs
-5. Cascade of 3 allpass filters
-6. Output lowpass + highpass (tone shaping)
-7. Sum early reflections + diffuse tail
-8. Dry/wet mix
+1. Soft saturation on input (character drive; no /drive post-divide per
+   d8615e5 invariant).
+2. One-pole input highpass (pole 0.98, blocks DC).
+3. Per spring: allpass ladder (4 stages, g = 0.7). Loop:
+   `sig_j+1 = delayed_j - sig_j * 0.7; write(sig_j + delayed_j * 0.7)`.
+4. Per-spring one-pole damping LP: `lpState += dampCoeff * (sig - lpState)`.
+5. Cross-feedback (BOUNCE energy-preserving rotation).
+6. TONE tilt on per-channel output.
+7. Dry/wet mix.
 
-**Parameters (12):**
-| Parameter     | Range      | Default | Description                                     |
-|---------------|------------|---------|--------------------------------------------------|
-| room_scale    | 0.2–3.0    | 1.0     | Scale all delay lengths                          |
-| predelay_ms   | 0–50       | 8.0     | Pre-delay before comb bank (ms)                  |
-| feedback      | 0–0.98     | 0.82    | Comb filter feedback gain (controls decay time)  |
-| damping       | 0–1        | 0.35    | Loss filter depth per comb pass                  |
-| n_combs       | 2–5        | 5       | Number of parallel comb filters                  |
-| diffusion     | 0–1        | 0.7     | Allpass coefficient g (all 3 stages)             |
-| n_early       | 0–12       | 7       | Number of early reflection taps (0 = off)        |
-| early_decay   | 0.3–1.0    | 0.6     | Early reflection amplitude rolloff per tap       |
-| early_spread  | 5–80       | 40.0    | Time span of early reflections (ms)              |
-| low_cut       | 20–300     | 60.0    | Highpass on output (Hz)                          |
-| high_cut      | 2000–20000 | 7000.0  | Lowpass on output (Hz)                           |
-| mix           | 0–1        | 0.25    | Dry/wet mix                                      |
+**BOUNCE (energy-preserving Rodrigues rotation):**
+The 3-spring state vector is rotated about the (1,1,1) axis by angle
+`theta = bounce * (2*pi/3)`. Rodrigues' rotation about the symmetric axis is
+an orthogonal circulant -- ALL eigenvalues have unit modulus, so every mode
+decays only via `feedback`, making tail length bounce-invariant.
 
-**Swift notes:**
-- Comb filter with loss: `y = delay_out; feedback_val = g * lp(y)` where `g` is
-  the feedback gain and `lp` is a one-pole lowpass tracking `damping`. The lowpass
-  state must persist across buffer calls inside each comb instance.
-- `feedback` controls decay time: `RT60 ≈ -60 / (20 * log10(feedback) * sr / delay_length)`.
-  At `feedback = 0.82` and average delay 1800 samples at 44100 Hz, RT60 ≈ 2.1s.
-- Early reflections: use a single longer delay buffer (80ms × sr samples). Read
-  `n_early` taps at positions distributed over `early_spread` ms. Positions should
-  be fixed (e.g. prime fractions of the spread) not random — randomize them once at
-  `init`, then hold. Real room early reflections are static for a given position.
-- This reverb sounds most "vintage" and colored of the set. The comb resonances are
-  audible on sustained notes. For clean, neutral reverb use FDN instead. For
-  deliberately lo-fi, vintage, or character-heavy reverb this is the right choice.
-- At `n_combs = 2` and `room_scale = 0.3` with high `feedback` this produces an
-  audible metallic resonance useful as a snare or tom body effect.
+The old circulant mix `[next*b + self*(1-b)]` had two eigenvalues with modulus
+as low as 0.5 at b=0.5 -- those modes decayed 2x faster, cutting the tail
+~17 dB at 2 s (audit 2026-06-12). Confirmed by `bouncePreservesEnergy`.
+
+**DAMP polarity fix:** old form `0.05 + damping*0.5` was inverted (audit:
+tilt -10.9 dB at damp=0 to +5.9 dB at damp=1). Fixed to:
+```
+dampCoeff = 0.55 - damping * 0.5
+```
+`lpState += dampCoeff * (sig - lpState)` -- a one-pole LP where larger
+coefficient passes more HF (brighter). So damp=0 -> coefficient=0.55 (passable);
+damp=1 -> coefficient=0.05 (very dark). Confirmed by `springDampDirection`.
+
+**DECAY calibration:** the group delay of each allpass stage at DC is
+`L*(1+g)/(1-g)` = L*5.67. Full correction over-corrects for HF; a partial
+factor `groupDelayFactor = 1.35` is applied to the chain's mean length when
+computing the feedback coefficient. Probe basis: label 2.0 s, default damp 0.3
+-> measured ~2.0 s at 400 Hz. Confirmed by `springT60Honest`.
+
+**TONE routing (was dead):** previously TONE was computed but the result
+discarded. Now it tilts the output between dark (lowpass) and bright (highpass
+complement) per channel:
+```
+toneStateL += toneCoeff * (rawL - toneStateL)
+wetL = toneStateL * (1 - tone) + (rawL - toneStateL) * tone * 2
+```
+`toneCoeff` is a one-pole coefficient at frequency `500 + tone * 6000 Hz`.
+Confirmed by `toneIsAudible`.
+
+**NaN flush:** per-block check on `springState[0]`; clears all spring buffers
+and LP/HP/tone states if non-finite.
+
+**Parameters (7, as exposed in `FXPanel`):**
+
+| Key          | Range     | Default | Description                                         |
+|--------------|-----------|---------|-----------------------------------------------------|
+| `rv_tension` | 0--1      | 0.5     | TENS: allpass stage length scale (0=loose, 1=tight) |
+| `rv_decay`   | 0.5--8.0  | 2.0     | RT60 in seconds (calibrated via group-delay factor) |
+| `rv_bounce`  | 0--1      | 0.3     | Cross-spring coupling (Rodrigues rotation angle)    |
+| `rv_tone`    | 0--1      | 0.55    | Output tilt: 0=dark, 1=bright (now routed)          |
+| `rv_damping` | 0--1      | 0.3     | HF damping: 0=bright, 1=dark (FIXED direction)      |
+| `rv_drive`   | 0.5--3    | 1.2     | Input saturation drive                              |
+| `rv_mix`     | 0--1      | 0.35    | Dry/wet mix                                         |
+
+**Implementation notes:**
+- 3 springs, each with 4 `CircularBuffer` allpass stages. Allpass lengths from
+  `ReverbPrimes.springAllpassLengths`, scaled by `tensionScale * sr/44100`.
+- `springLengths` are preallocated (2D array) and hoisted from per-sample
+  `Int()` conversion to a per-block update guarded by `tension != cachedTension`.
+- Stereo: L = avg(spring0, spring1), R = avg(spring1, spring2). Spring 1 is
+  intentionally shared (real three-spring tanks have mechanical cross-coupling).
+
+**Unimplemented spec proposals:** `predelay_ms`, `resonant_freq` / `resonance_amt`
+comb-filter spring resonance, `dual_spring` toggle, `wobble_rate` / `wobble_depth`
+LFO modulation of spring length.
 
 ---
 
-### 4. Granular Reverb -- Time-Scattered Grain Cloud
+### 5. Modal Reverb -- Resonator Bank
 
-**Technique:** The input signal is continuously chopped into short overlapping grains
-which are then re-scattered randomly across a longer time window before being
-recombined. Unlike FDN or Schroeder reverbs (which are deterministic networks),
-granular reverb is stochastic: no two passes through the same input produce the same
-exact output. The character is smeared, washy, and pitched depending on grain size
-and randomization. Large grains (> 100ms) with small scatter produce a smooth reverb
-tail; small grains (< 20ms) with large scatter produce a characteristic "shimmer-sand"
-texture. Pitch randomization per grain produces a chorus-like pitch spread.
+> As-built sync: 2026-06-13 (Task 7: T60 fix, DAMP tilt, per-mode normalization,
+> DRIVE to output, INHRM as deterministic quadratic stretch).
 
-**Grain parameters:**
-- `grain_size_ms`: duration of each grain, Hann-windowed
-- `scatter_ms`: time window over which grains are randomly placed (reverb "tail length")
-- `density`: average number of grains active simultaneously (controls overlap)
-- `pitch_spread`: each grain reads at a slightly different rate drawn from
-  `N(1.0, pitch_spread)` — gives a de-tuned shimmer without a fixed interval
+**Technique:** Bank of damped-sinusoidal resonators (second-order bandpass
+biquads), each modeling one acoustic mode. Input excites all modes in parallel;
+output is their sum. No feedback stability concerns; modes are decoupled.
+
+**Per-mode biquad parameters:**
+```
+stretch = 1.0 + inharm * 0.02 * (idx^2)  -- quadratic frequency stretch
+freq_k  = tone * modeRatio[k] * stretch  (clamped to sr*0.45)
+decayPerMode = decayS / (k+1)           -- higher modes decay faster
+
+// T60 from true biquad pole: T60 = ln(1000) * Q / (pi * f) => Q = pi * f * T60 / 6.908
+Q_k = max(pi * freq_k * decayPerMode / 6.908, 0.5)
+bw_k = freq_k / Q_k
+```
+The old formula `Q = pi * f * T60` omitted the ln(1000) = 6.908 divisor,
+making the decay **6.9x too long** (label 2 s -> measured 13.08 s). Confirmed
+by `modalT60Honest`.
+
+**Per-mode gain (modeGain[k]):**
+Three factors multiplied:
+1. **Impulse normalization:** a unit-gain bandpass has peak impulse response
+   ~`alpha = sin(w0) / (2Q)`. Normalizing by `1/alpha` (capped at 80) makes
+   the ring-out level decay-invariant and audible on percussion. Before this
+   fix: unit impulse -> wet -43 dB (inaudible on drums); sustained sine hit
+   +13.9 dB (57 dB program swing). Confirmed by `audibleOnImpulse`.
+2. **DAMP tilt:** `pow(1 - damping*0.85, idx)`. Mode 0 unaffected; higher
+   modes attenuated progressively as damping rises (frequency-dependent rolloff,
+   not a flat trim). Confirmed by `dampTiltsSpectrum`.
+3. **Count normalization:** `1/sqrt(modeCount)` so adding modes does not raise
+   the level.
+4. Scaler 0.9 for headroom balance.
+
+**INHRM (deterministic quadratic stretch):** the `stretch` factor above is NOT
+random jitter per grain -- it is a deterministic quadratic function of mode
+index. This means INHRM produces a reproducible inharmonicity pattern, not a
+stochastic spread. The old "jitter" wording in the UI tooltip was misleading.
+
+**DRIVE at output (per label):** the old code placed drive at the input via
+`tanh(x*drive)/drive`, which attenuated -1.77 dB and contradicted the "output"
+label. Now:
+```
+driveNorm = tanh(drive)
+wet = tanh(wet * drive) / driveNorm   -- output saturation, level-flat
+```
+Confirmed by `driveIsCharacterNotVolume`.
+
+**Transparent output limiter:** after drive saturation, a soft knee at ~0.92
+(`tanh(wet * 1.087) * 0.92`) prevents a sustained tone parked on a resonance
+from pinning the +-1 rail (Q buildup), while transient ring-outs pass
+linearly. This allows the impulse normalization to be set aggressively.
+
+**Presets:**
+
+| Preset | Name   | Mode ratios                           | Note                       |
+|--------|--------|---------------------------------------|----------------------------|
+| 0      | Bell   | [1.0, 2.76, 5.40, 8.93, 13.34, 18.64] | Tubular bell               |
+| 1      | Bar    | [0.5, 1.38, 2.70, 4.47, 6.67, 9.32]  | Bar == Bell/2 (transposed octave down) |
+| 2      | Plate  | [1.0, 1.41, 1.73, 2.08, 2.45, 2.88]  | Bessel-like                |
+| 3      | Cymbal | 12 inharmonic ratios from 1.0 to 4.77 | Max mode count (12)        |
+| 4      | Custom | [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]       | Harmonic series            |
+
+Note: **Bar preset == Bell transposed an octave down** (all ratios halved).
+They will sound different pitched to different `rv_tone` values but have
+identical interval structure.
+
+**State-preserving coefficient update:** `rebuildBank` uses
+`filtersL[k].updateCoefficients(from:)` for existing active modes so the
+ringing tail survives a live knob drag. Only newly-activated slots are replaced.
+Confirmed by `modalParamDragKeepsTail`.
+
+**RT-safety:** Fixed-capacity bank of 12 `BiquadFilter` instances preallocated
+in `init`. Mode-count changes zero only newly-deactivated slots. No allocation
+in `process`.
+
+**NaN flush:** per-block check on `nanProbe` (last wet output); resets all
+active filter states if non-finite.
+
+**Parameters (7, as exposed in `FXPanel`):**
+
+| Key         | Range      | Default | Description                                         |
+|-------------|------------|---------|-----------------------------------------------------|
+| `rv_decay`  | 0.3--10.0  | 2.0     | RT60 in seconds (honest: ln(1000) divisor fixed)    |
+| `rv_damping`| 0--1       | 0.3     | Per-mode amplitude tilt (0=flat, 1=dark high-mode rolloff) |
+| `rv_tone`   | 20--4000   | 200.0   | Fundamental frequency Hz (= freq of mode 0)         |
+| `rv_modes`  | 0--4       | 0       | Preset: Bell/Bar/Plate/Cymbal/Custom (integer)      |
+| `rv_inharm` | 0--1       | 0.3     | Inharmonicity: deterministic quadratic frequency stretch |
+| `rv_drive`  | 0.5--3     | 1.2     | Output saturation drive (normalized tanh at output) |
+| `rv_mix`    | 0--1       | 0.3     | Dry/wet mix                                         |
+
+**Unimplemented spec proposals:** `preset 0` Schroeder room-mode distribution,
+`preset 1` hall mode distribution, `n_modes` variable count (currently fixed
+per preset), `decay_spread`, `freq_jitter`, `diffusion` output allpass,
+`low_cut` / `high_cut` output filters.
+
+---
+
+### 6. Granular Reverb -- Grain Cloud with Real Feedback
+
+> As-built sync: 2026-06-13 (Task 7: PITCH fix, real DECAY feedback, per-grain
+> shimmer, continuous SPRD, DENS normalization, LCG high-bits, deactivate
+> clamped grains).
+
+**Technique:** Input signal is continuously recorded into a circular buffer.
+A grain scheduler triggers short Hann-windowed grains read back from random
+positions in the buffer, creating a washy, pitched or unpitched reverb cloud.
+Feedback (DECAY) recirculates the grain cloud into the input buffer, extending
+the tail.
 
 **Signal chain:**
-1. Circular input buffer of `scatter_ms` duration — continuously records input
-2. Grain scheduler: Poisson process at average rate `density / grain_size_ms`
-   triggers new grain onsets. Each grain:
-   a. Start position: random within `[read_pos - scatter_ms, read_pos]`
-   b. Duration: `grain_size_ms` (can jitter ±`size_jitter`)
-   c. Pitch rate: `1.0 + N(0, pitch_spread)` (1.0 = no pitch shift)
-   d. Amplitude: `1 / density` (normalized so total output amplitude ≈ constant)
-   e. Pan: uniform random in `[-width, +width]` (stereo)
-3. Sum all active grains (windowed with Hann, overlapping)
-4. Feedback: mix grain cloud output back into input buffer at `feedback` level
-5. Output lowpass (tone) + drive
-6. Dry/wet mix
+1. Write `dry + fbInject` into circular input buffer (L and R separate).
+   `fbInject` carries the HP-filtered grain-cloud output from the previous
+   sample.
+2. Grain scheduler: every `spawnInterval` samples, activate a free grain slot
+   with random offset in `[0, maxOffset]`.
+3. Per active grain: read from buffer at `readPos` (linear interpolation),
+   multiply by Hann window (`0.5 - 0.5 * cos(2*pi*phase)`).
+4. Sum grain outputs; apply DENS normalization `1/sqrt(grainsActive)`.
+5. Feedback path: `fb = wetL * decayFb`, one-pole HP to block DC, stash as
+   `fbInject` for next sample.
+6. Output: `dry * (1-mix) + wet * mix`.
 
-**Grain pool implementation:**
-Maintain a fixed-size grain pool (max `max_grains = 32`). Each grain is a small
-struct: `{startSample, currentOffset, rate, amplitude, windowSize}`. On each audio
-sample, advance active grains; retire completed ones; schedule new ones according to
-Poisson rate. This is O(max_grains) per sample — at 32 grains and 44100 Hz, trivial.
+**PITCH fix (was octave-up bug):** the old code used `offset -= ratio` per
+sample. At ratio=1 the offset decreased by 1 per sample, matching the write
+head advance -- but that is octave up (read head moves toward the present at
+twice normal rate). The fix: `offset -= (ratio - 1)`. At PITCH 0, `ratio=1`,
+`offset -= 0` so the grain tracks the write head (unison). At PITCH -12,
+`ratio=0.5`, `offset += 0.5` per sample (read head lags write head = pitch
+down). Confirmed by `pitchZeroIsUnison` and `pitchDownWorks`.
 
-**Parameters (12):**
-| Parameter     | Range      | Default | Description                                       |
-|---------------|------------|---------|---------------------------------------------------|
-| scatter_ms    | 50–4000    | 800.0   | Reverb tail / scatter window length (ms)          |
-| grain_size_ms | 10–200     | 60.0    | Individual grain duration (ms)                    |
-| size_jitter   | 0–0.5      | 0.2     | Random variation on grain size (fraction)         |
-| density       | 1–32       | 8       | Average simultaneous grain count (integer)        |
-| pitch_spread  | 0–0.05     | 0.005   | Pitch rate standard deviation per grain           |
-| feedback      | 0–0.8      | 0.3     | Grain cloud feedback into input buffer            |
-| width         | 0–1        | 0.6     | Stereo random pan spread                          |
-| freeze        | 0–1        | 0       | Freeze: stop recording to input buffer (bool)     |
-| low_cut       | 20–500     | 80.0    | Highpass on output (Hz)                           |
-| high_cut      | 1000–20000 | 9000.0  | Lowpass on output (Hz)                            |
-| drive         | 0.5–3      | 1.1     | Output saturation                                 |
-| mix           | 0–1        | 0.35    | Dry/wet mix                                       |
-
-**Swift notes:**
-- Grain struct in Swift:
-  ```swift
-  struct Grain {
-      var bufferOffset: Int      // start position in circular input buffer
-      var sampleOffset: Double   // current read position within grain (fractional)
-      var rate: Double           // playback rate (1.0 ± pitch_spread)
-      var windowSize: Int        // Hann window length in samples
-      var amplitude: Double
-      var panL: Double           // stereo pan coefficient
-      var panR: Double
-  }
-  var grainPool: [Grain] = Array(repeating: Grain(), count: 32)
-  ```
-- Poisson grain scheduling: maintain a fractional accumulator of expected grains
-  per sample (`grains_per_sample = density / (grain_size_ms * sr / 1000)`). Each
-  sample, add this value; when it exceeds a threshold drawn from `Exponential(1)`,
-  spawn a grain. In practice: draw a random `u ∈ [0,1]`, spawn if
-  `u < grains_per_sample`. Simple and accurate for moderate densities.
-- `freeze = 1`: stops updating the input circular buffer; grains continue reading
-  from the frozen content. This produces the "infinite reverb" effect — a cloud
-  of a moment in time, circulating forever. Toggle with a button in the UI.
-- Pitch-shifted grain reading: advance `sampleOffset` by `rate` per audio sample,
-  use linear interpolation into the circular buffer at fractional positions.
-- At `grain_size_ms = 10`, `scatter_ms = 50`, `pitch_spread = 0`: this degrades
-  toward a standard reverb tail (useful sanity check). At `grain_size_ms = 200`,
-  `scatter_ms = 3000`, `pitch_spread = 0.02`: characteristic "heaven gate" shimmer.
-
----
-
-### 5. Plate Reverb -- 2D Wave Equation on Metal
-
-**Technique:** A plate reverb (EMT 140, AKG BX-20) suspends a large thin steel plate
-under tension and excites it with a transducer. The plate's wave equation produces a
-specific dispersion relation: unlike a spring (strongly dispersive), a plate is
-*mildly* dispersive, giving a dense, smooth, relatively colorless diffuse tail with
-a characteristic bright metallic onset. The plate reverb became the studio standard
-for vocals and drums from the 1960s through the 1980s precisely because it is dense
-without the resonances of a spring or the coloration of a Schroeder comb network.
-
-The physical plate is approximated by a 2D waveguide mesh — a grid of bidirectional
-delay elements. For efficiency, this is further reduced to a 1D approximation using
-a dense FDN where the delay lengths are computed from the plate's aspect ratio and
-wave speed, and the mixing matrix is a Householder reflection matrix (a different
-unitary matrix from Hadamard, which produces a slightly different diffusion character).
-
-**Householder mixing matrix (N=8):**
+**Real DECAY feedback:** the old code used DECAY as a static output trim
+(tail shape identical at DECAY 0.5 vs 10 s). Now DECAY maps to a feedback
+gain and is injected into the input buffer:
 ```
-H = I - (2/N) * u * uᵀ  where u = [1, 1, ..., 1]ᵀ
-// Per sample: y = x - (2/N) * sum(x) * [1, 1, ..., 1]
-// i.e.: mean-subtract with scaling factor.
-sum_x = x.reduce(0, +)
-y[i] = x[i] - (2.0 / Double(N)) * sum_x
+fb = min(0.85, 0.2 + 0.65 * (decayS - 0.5) / 9.5)
+fbInject = hp_filter(wet * fb)
+bufferL.write(dry + fbInjectL)
 ```
-This is cheaper than Hadamard (one sum + N subtractions vs N log N butterflies)
-and produces a flatter, more diffuse character suitable for the plate model.
+The HP filter (one-pole first-difference, ~20 Hz) prevents DC buildup in the
+feedback loop. Confirmed by `decayExtendsTail`.
 
-**Delay line lengths for plate (aspect ratio 2:1, EMT 140 reference):**
+**Per-grain pitch shimmer:** each grain gets its own pitch ratio:
 ```
-base = [1021, 1129, 1213, 1327, 1447, 1559, 1663, 1789]  // at 44100 Hz
-// Plate wave speed determines overall scale; use plate_size to scale all lengths.
+jitter = (nextRand() - 0.5) * 2   -- zero-centered in [-1, 1]
+grainRatio = basePitchRatio * pow(2, semis * jitter * 0.04 / 12)
 ```
+This spreads the cloud around the base pitch without a fixed interval per grain.
 
-**Signal chain:**
-1. Predelay (very short, `predelay_ms` typically 5–20ms for plates)
-2. Input diffusion: one allpass pair (shorter than FDN, plates are naturally diffuse)
-3. Plate FDN loop (Householder mixing, 8 lines):
-   a. Apply dispersive allpass per line (2 stages each, light dispersion)
-   b. Apply loss filter: two-pole lowpass (models steel high-freq damping — steeper
-      than one-pole, more characteristic of real plate behaviour)
-   c. Householder mix
-   d. Inject input
-4. Stereo output taps: two adjacent lines for L/R
-5. Output tone: shelf EQ (plates have characteristic 3–6 kHz brightness)
-6. Dry/wet mix
-
-**Parameters (11):**
-| Parameter     | Range      | Default | Description                                       |
-|---------------|------------|---------|---------------------------------------------------|
-| plate_size    | 0.3–2.0    | 1.0     | Physical plate scale (scales delay lengths)       |
-| predelay_ms   | 0–30       | 8.0     | Pre-delay (ms)                                    |
-| decay_time    | 0.3–10     | 3.0     | RT60 at 1 kHz (s)                                 |
-| damping       | 0–1        | 0.3     | High-frequency damping (0=bright, 1=dark)         |
-| dispersion    | 0–1        | 0.2     | Allpass dispersive character per line             |
-| diffusion     | 0–1        | 0.6     | Input diffusion allpass coefficient               |
-| brightness    | -1–1       | 0.3     | Output shelf EQ: +1=boosted highs, -1=rolled off  |
-| modulation    | 0–0.5      | 0.08    | Delay line modulation depth (reduces metallic res)|
-| mod_rate      | 0.1–3      | 0.7     | Modulation LFO rate (Hz)                          |
-| width         | 0–1        | 0.85    | Stereo width                                      |
-| mix           | 0–1        | 0.3     | Dry/wet mix                                       |
-
-**Swift notes:**
-- The Householder mix is cheaper than Hadamard: one `sum` across N elements, then
-  subtract `(2/N) * sum` from each element. At N=8: 8 multiplications vs 24 for
-  Hadamard. Perceptible difference in character justifies having both algorithms.
-- Two-pole loss filter: cascade two one-pole lowpass stages per delay line, same
-  state management as one-pole but applied twice. Cutoff tracks `damping` parameter:
-  `f_cut = sr/2 * (1 - damping)^2`. The squaring gives finer control in the upper
-  range where ear sensitivity is highest.
-- `brightness` shelf EQ: `output = signal + brightness * hp_signal` where
-  `hp_signal = _hp(signal, 3000, sr)`. Simple but effective; real EMT 140 had a
-  physical damper pad that worked similarly.
-- `dispersion = 0.2` default is intentionally low — plates have much less dispersion
-  than springs. Increasing it produces a hybrid plate-spring character.
-- At `decay_time > 6` and `modulation = 0`, metallic resonances become audible.
-  `modulation > 0` suppresses them by making the delay lengths time-varying. The
-  EMT 140 had a physical damper for this reason; modulation is the digital equivalent.
-
----
-
-### 6. Modal Reverb -- Resonant Mode Bank
-
-**Technique:** Models a resonant space as a bank of damped sinusoidal resonators,
-each corresponding to an acoustic mode (room resonance, body resonance, or chamber
-frequency). Every mode oscillates at a specific frequency with a specific decay time;
-the input signal excites all modes simultaneously, and the output is the sum of their
-decays. This is mathematically dual to the Modal synthesis engine: where that engine
-uses modes to model struck objects, here the same resonator bank models the acoustic
-*space* rather than the source. The overlap is intentional — a short, resonant room
-is acoustically indistinguishable from a large, resonant object.
-
-Because modes are decoupled, the reverb is perfectly parallelizable and has no
-feedback stability concerns. The density and character of the tail is entirely
-determined by the mode frequency distribution and decay times.
-
-**Mode frequency distributions:**
-- `preset 0` — Small room: modes drawn from `f_n = n * c / 2L` (Schroeder formula),
-  where `c = 343 m/s`, `L = room_length_m`. Spaced, identifiable low modes
-  plus a denser high-mode region. Floor/ceiling/wall modes included.
-- `preset 1` — Hall: larger `L`, lower mode density, long decay for all modes.
-  Characteristic cathedral/concert hall bloom.
-- `preset 2` — Metal box / chamber: inharmonic mode spacing using geometric series.
-  Metallic, non-room character; similar to a snare wire or drum shell.
-- `preset 3` — Tuned resonators: modes locked to a harmonic series at `base_freq`.
-  Produces pitched reverb — input is colored toward the chosen fundamental.
-  Useful for tonal instruments where the room should reinforce the key.
-- `preset 4` — Custom: `freq_1..freq_8` and `decay_1..decay_8` are user-specified.
-
-**Per-mode resonator (second-order IIR, matched z-transform of a damped sine):**
+**SPRD (continuous scatter):**
 ```
-// For mode at frequency f_k with decay τ_k:
-pole_radius  = exp(-π * bw_k / sr)     // bw_k = 1 / τ_k
-pole_angle   = 2π * f_k / sr
-a1 = -2 * pole_radius * cos(pole_angle)
-a2 = pole_radius²
-b0 = 1.0    // input coefficient (scale to normalize peak gain if desired)
-
-// Per sample update:
-y = b0 * x - a1 * s1 - a2 * s2
-s2 = s1;  s1 = y
+offsetL = nextRand() * maxOffset
+scatter = spread * (nextRand() - 0.5) * maxOffset
+offsetR = clamp(offsetL + scatter, 1, maxOffset)
 ```
-This is a direct form II resonator with two state variables per mode. Trivially
-parallelizable; no mixing matrices or delay buffer management.
+At spread=0, L and R share the same tap (mono). At spread=1, maximum stereo
+scatter. The old code used a binary all-or-nothing switch.
+Confirmed by `spreadIsContinuous`.
 
-**Signal chain:**
-1. Optional pre-filter (shape input spectrum going into modes)
-2. N mode resonators in parallel, each receives the full input sample
-3. Sum all mode outputs, scaled by `1 / sqrt(n_modes)` for normalization
-4. Optional output allpass diffusion (smooth the sparse low-mode region)
-5. Tone filter + dry/wet mix
+**DENS normalization:** `densityNorm = 1/sqrt(grainsActive)` where
+`grainsActive = 1 + density * 7`. This keeps output amplitude roughly constant
+across DENS settings (was +8.7 dB unnormalized at max DENS).
+Confirmed by `densityLevelNormalized`.
 
-**Parameters (12):**
-| Parameter     | Range      | Default | Description                                       |
-|---------------|------------|---------|---------------------------------------------------|
-| preset        | 0–4        | 0       | Mode distribution preset (integer)                |
-| room_length_m | 1–30       | 8.0     | Room length for mode spacing (presets 0–1)        |
-| base_freq     | 20–500     | 55.0    | Fundamental for tuned/harmonic presets (Hz)       |
-| n_modes       | 4–64       | 32      | Number of active resonators                       |
-| decay_scale   | 0.1–5      | 1.0     | Global decay time multiplier                      |
-| decay_spread  | 0–1        | 0.4     | Per-mode decay variation (0=all equal)            |
-| freq_jitter   | 0–0.05     | 0.01    | Random per-mode frequency offset (fraction)       |
-| damping       | 0–1        | 0.3     | High-mode rolloff (reduces high mode amplitudes)  |
-| diffusion     | 0–1        | 0.4     | Output allpass diffusion coefficient              |
-| low_cut       | 20–500     | 60.0    | Highpass on output (Hz)                           |
-| high_cut      | 1000–20000 | 8000.0  | Lowpass on output (Hz)                            |
-| mix           | 0–1        | 0.3     | Dry/wet mix                                       |
+**LCG high bits:** the inline LCG uses `rng >> 8` (bits 8--31). The low bits
+of a linear congruential generator have a very short period; high bits give a
+far better-distributed sequence.
 
-**Swift notes:**
-- Resonator bandwidth `bw_k = 1 / τ_k` where `τ_k = decay_scale * base_decay[k]`.
-  `base_decay[k]` from preset tables (lower modes decay slower in real rooms:
-  `base_decay[k] ∝ 1 / f_k^0.5` is a reasonable approximation for preset 0).
-- `decay_spread`: perturb each `τ_k` by `τ_k * (1 + uniform(-decay_spread, decay_spread))`.
-  Without spread all modes start and end together → unnatural. With spread the tail
-  becomes irregular and realistic.
-- `freq_jitter`: similarly perturb `f_k` slightly. Prevents harmonic modes from
-  building up periodically at exact multiples. Critical for preset 3 (tuned modes)
-  to avoid obvious periodicity.
-- `damping`: reduce amplitude of mode k by `damping^(k / n_modes)`. High-index modes
-  (high frequencies) are progressively quieter, matching physical absorption.
-- This engine shares the resonator kernel exactly with the Modal synthesis engine
-  (`SynthEngine` #4). Both use the same second-order IIR. Factor the resonator loop
-  into a shared utility function `_modal_resonators(input:, freqs:, decays:, sr:)`
-  to avoid duplication — the synth engine excites with an impulse, this one excites
-  with a continuous input signal.
-- At `preset = 3` (tuned), `base_freq = 55` (A1), `n_modes = 16`, `decay_scale = 4`:
-  a bass guitar note will bloom into a sustained pitched halo. Works as a primitive
-  resonator-based harmonizer effect as well as a reverb.
-- `n_modes = 64` at 44100 Hz: 64 × 2 multiplications + 2 state updates per sample
-  = 256 multiply-accumulates. Easily handled by Accelerate (`vDSP_biquad`).
-  Group all resonator states into a contiguous array and batch-process with
-  `vDSP_biquadm` for maximum throughput.
+**Deactivate clamped grains:** grains are retired when `phase >= 1` OR
+`readPosL < 1` OR `readPosR < 1`. The old code let offset-clamped grains freeze
+at the write head (3.8% of grains at typical settings), causing a dry-signal
+leak.
 
----
+**Hann window:** `0.5 - 0.5 * cos(2*pi*phase)` (standard Hann; normalized to
+peak 1.0 at phase=0.5).
 
-## New DSP Primitives Required
+**NaN flush:** per-block check on `fbInjectL` / `fbInjectR`; clears buffer and
+deactivates all grains if non-finite.
 
-Primitives not present in the current delay or synthesis codebase that these reverb
-engines require:
+**Parameters (7, as exposed in `FXPanel`):**
 
-| Function | Used by | Description | Complexity |
-|---|---|---|---|
-| `_hadamard(x: inout [Double])` | FDN | In-place Hadamard transform (N must be power of 2) | Easy |
-| `_householder(x: inout [Double])` | Plate | In-place Householder mix: `x[i] -= (2/N)*sum` | Easy |
-| `_allpass_cascade(x, stages, c, state)` | Spring, Plate | K allpass stages in series, persistent state | Easy |
-| `_resonator(x, f, bw, sr, state)` | Modal | Second-order resonator, returns (y, new_state) | Easy |
-| `_grain_read(buf, offset, rate, window_n)` | Granular | Single Hann-windowed grain read at fractional rate | Medium |
-| `_poisson_trigger(accum, rate_per_sample)` | Granular | Probabilistic event trigger, returns (triggered, new_accum) | Easy |
-| `_shelf_eq(x, freq, gain_db, sr, state)` | Plate | High-shelf EQ as biquad, persistent state | Easy |
+| Key          | Range      | Default | Description                                         |
+|--------------|------------|---------|-----------------------------------------------------|
+| `rv_size`    | 0.1--4.0   | 1.5     | Grain read window (seconds; `maxOffset` scale)      |
+| `rv_density` | 0--1       | 0.6     | Grain density (0--1 maps to 1--8 concurrent grains) |
+| `rv_grain`   | 20--500    | 120.0   | Grain duration (ms)                                 |
+| `rv_decay`   | 0.5--10    | 3.0     | Feedback tail length (seconds; maps to fb gain < 0.85) |
+| `rv_pitch`   | -12--12    | 0       | Base pitch shift (semitones; 0=unison, FIXED)       |
+| `rv_spread`  | 0--1       | 0.7     | L/R stereo scatter (0=mono, 1=max scatter)          |
+| `rv_mix`     | 0--1       | 0.4     | Dry/wet mix                                         |
 
-### Implementation Notes
+**Implementation notes:**
+- 16-voice grain pool, preallocated in `init`. Grain struct: `active`, `readPosL`,
+  `readPosR`, `phase`, `length`, `pitchRatio`, `panL`, `panR`.
+- Circular input buffers: 2 x 10 s at 44100 Hz.
+- `spawnInterval = max(32, grainSamples / grainsActive)` controls grain spawn
+  rate (periodic, not Poisson -- simpler and sufficient for the drum-machine
+  use case).
 
-**`_hadamard`:** Butterfly in-place, exactly like FFT butterfly but with only additions.
-N must be a power of 2. For N=8: 3 butterfly stages × 4 pairs = 24 add/sub operations.
-Scale output by `1/sqrt(N)` for energy preservation. This is a standard operation;
-look up the "Fast Walsh-Hadamard Transform" for the exact butterfly pattern.
-
-**`_householder`:** Two lines of code:
-```swift
-func _householder(_ x: inout [Double]) {
-    let n = x.count
-    let s = x.reduce(0, +) * (2.0 / Double(n))
-    for i in 0..<n { x[i] -= s }
-}
-```
-At N=8: 9 operations total (1 sum + 8 subtracts). The simplest unitary mix.
-
-**`_allpass_cascade`:** K iterations of the standard first-order allpass with a
-persistent state array `[Double]` of length K. The state array must be a reference
-type (or `inout`) to persist across calls. This is a straightforward extension of
-the single-stage allpass already used in the waveguide effect.
-
-**`_resonator`:** Second-order IIR resonator in direct form II. State = two doubles
-`(s1, s2)`. Coefficients computed from `f` (Hz) and `bw` (Hz bandwidth). Returns
-`(y, s1_new, s2_new)`. The biquad coefficients follow the standard matched z-transform
-derivation; see the Spring Reverb notes above for the formula.
-
-**`_grain_read`:** Read one sample from a circular buffer at a fractional position,
-windowed by a Hann envelope. Requires the grain's current phase within its window
-(for the Hann weight) and its current buffer position (for the sample value).
-Uses `_interp_linear` from the Scanned engine for the fractional read.
-Returns `(sample * hann_weight, advanced_position, advanced_phase)`.
-
-**`_poisson_trigger`:** Maintains a float accumulator. Each call adds
-`rate_per_sample`; draws a uniform random `u`; if `accum > -log(u)`, returns
-`(true, accum - (-log(u)))`. Correct implementation of a Poisson point process
-in discrete time. At low rates this simplifies to `return (Float.random() < rate_per_sample, ...)`.
-
----
-
-## Relationship to Existing Engines
-
-Several reverb effects reuse primitives or share structure with previously defined
-synthesis engines and delay effects:
-
-| Reverb | Shares with | What is reused |
-|--------|-------------|----------------|
-| FDN | Waveguide Network (delay) | `_allpass_interp`, `_circ_write/read` |
-| Spring | Stochastic Engine (synth) | `_comb` primitive |
-| Granular | Pulsar Engine (synth) | `_hann` window, grain scheduling pattern |
-| Modal | Modal Engine (synth) | Resonator IIR kernel, preset frequency tables |
-| Plate | FDN reverb | Delay line management, modulation pattern |
-| Diffusion | All comb-based effects | `_one_pole_lp`, circular buffer |
-
-The most valuable cross-connection is the **Modal Engine ↔ Modal Reverb** pair:
-the same resonator IIR can model either a struck source (synth) or a resonant space
-(reverb). A percussion sound from the Modal synth engine fed through the Modal reverb
-at `preset = 3` (tuned modes) creates a matched source-space pair — both the sound
-and the room are tuned to the same fundamental. This is not achievable with any other
-reverb topology.
-
----
-
-## Implementation Priority
-
-| Priority | Reverb | Reason |
-|---|---|---|
-| 1 | Diffusion (Schroeder) | Simplest structure; shares existing comb/allpass primitives |
-| 2 | Modal | Reuses Modal synth resonator; immediately useful on percussion |
-| 3 | FDN | Foundation for modern reverb; Hadamard is one new primitive |
-| 4 | Plate | Extends FDN with Householder mix + dispersion; low incremental cost |
-| 5 | Spring | New allpass cascade primitive; distinctive character worth the effort |
-| 6 | Granular | Most complex scheduler; implement after grain primitives proven in Pulsar |
+**Unimplemented spec proposals:** Poisson grain scheduling (exact stochastic
+rate); `freeze` mode (stop writing to input buffer; current loop continues
+indefinitely); `size_jitter` (random per-grain duration variation).
 
 ---
 
 ## Shared Architecture Notes
 
-All reverb effects share the same stateful class pattern as delay effects:
+All reverb effects are `class` types. Audio thread calls `process`; UI thread
+calls `updateParams` and `reset`. The type-swap in `ReverbProcessor` swaps the
+effect reference on the UI thread; the audio thread reads the old reference
+until the next call. This is an accepted torn-read posture -- a future
+synchronization pass covering the full effect chain is noted in `TODO.md`.
 
-```swift
-class FDNReverb: ReverbEffect {
-    private var delayLines: [[Double]]      // N delay line buffers
-    private var writePositions: [Int]       // one write pointer per line
-    private var lossStates: [Double]        // one-pole state per line
-    private var diffuseState: (Double, Double) = (0, 0)  // input allpass states
-    private var modPhase: Double = 0.0      // LFO phase for modulation
+Each engine stores typed parameters as instance fields (updated in
+`updateParams`, which runs on the UI thread) and reads local copies at the top
+of `process`. This is the same accepted torn-read posture as all effects.
 
-    init(sr: Double) {
-        // Allocate for maximum room_size = 3.0
-        let maxLength = Int(1789 * 3.0) + 64  // largest prime × max scale + headroom
-        delayLines = Array(repeating: [Double](repeating: 0, count: maxLength),
-                           count: 8)
-        writePositions = [Int](repeating: 0, count: 8)
-        lossStates = [Double](repeating: 0, count: 8)
-    }
-
-    func process(input: [Double], sr: Double, params: [String: Double]) -> [Double] {
-        // ...
-    }
-}
-```
-
-When parameters change mid-render (e.g. `room_size` changes): do **not** reallocate
-buffers. Allocate at `init` for maximum parameter values and use only a portion.
-For parameters that change delay line lengths (room_size, spring_length_ms), allow
-the change to take effect gradually — the new length will be correct after one full
-delay line cycle, which is inaudible in practice.
-
-Parameter convention: all integer parameters (`preset`, `n_lines`, `n_modes`,
-`n_combs`, `freeze`, `dual_spring`) are passed as `Double` and cast with
-`Int(params["key"] ?? defaultValue)` — same convention as all other engines.
-
-**Stereo output:** All six reverb effects output a stereo signal internally. The
-`process` function returns a mono-compatible signal (L+R summed) unless the calling
-code requests stereo via a separate `processStereo` variant. For the step sequencer,
-a mono output is sufficient; add `processStereo` when a stereo mixer layer is added.
+For dry/wet calibration, reverb engines are matched against FDN (the reference):
+wet-only RMS within +-3 dB of FDN/Plate on a broadband noise probe, verified
+by `wetLevelsMatched` in `ReverbCalibrationTests`.

@@ -1,4 +1,5 @@
 import Foundation
+import Accelerate
 
 // BBD (Bucket Brigade Device) / PT2399 delay emulation.
 //
@@ -7,48 +8,81 @@ import Foundation
 // frequency, soft saturation, and LFO clock modulation for chorus/vibrato.
 //
 // Chip presets:
-//   0 = MN3005  (4096 stages) — vintage Echoplex / Space Echo character
-//   1 = MN3205  (2048 stages) — compact chorus/delay
-//   2 = SAD1024 (1024 stages) — brighter, shorter max delay
-//   3 = PT2399  (1024 stages) — harder clipping, karaoke delay character
+//   0 = MN3005  (4096 stages) -- vintage Echoplex / Space Echo character
+//   1 = MN3205  (2048 stages) -- compact chorus/delay
+//   2 = SAD1024 (1024 stages) -- brighter, shorter max delay
+//   3 = PT2399  (1024 stages) -- harder clipping, karaoke delay character
 
 class BBDDelay: DelayEffect {
     let name = "BBD"
 
     // Per-channel state
     private struct ChannelState {
+        // Shift register is preallocated to maxStages (4096) once in init.
+        // On chip switch the register is zeroed via vDSP_vclr; `stages` is
+        // the logical length used for read/write modulo.  This avoids
+        // per-chip-switch heap allocation on the audio thread.
         var shiftRegister: [Float]
         var writeIdx: Int = 0
         var clockAccum: Float = 0
+        // LFO phases stored persistently so the LFO accumulates across blocks
+        // instead of restarting each block (which caused ~86 Hz jitter before).
+        var lfoPhase: Float = 0
         var lastOutput: Float = 0
         var aaState: Float = 0      // anti-aliasing LP before write
         var reconState: Float = 0  // reconstruction LP after read
+        // DC-blocker state for the PT2399 wet path.
+        // A 5 Hz one-pole HP removes the net-negative DC that the asymmetric
+        // hard-clip rails (-1.2/+1.0) inject at high drive settings
+        // (audit 2026-06-12: mean = -0.107 at drive=3, mix=1).
+        // Only used for chip=3; other chips use symmetric tanh saturation.
+        var dcBlockX: Float = 0   // input delay
+        var dcBlockY: Float = 0   // output delay
 
-        init(stages: Int) {
-            shiftRegister = [Float](repeating: 0, count: stages)
+        init(maxStages: Int) {
+            shiftRegister = [Float](repeating: 0, count: maxStages)
         }
 
-        mutating func reset(stages: Int) {
-            shiftRegister = [Float](repeating: 0, count: stages)
+        // Zero out the full allocated register (not just logical stages) and
+        // reset all state. Called on chip switch (uses vDSP for RT-safety).
+        mutating func clearRegister(maxStages: Int) {
+            shiftRegister.withUnsafeMutableBufferPointer { buf in
+                vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(maxStages))
+            }
             writeIdx = 0
             clockAccum = 0
+            lfoPhase = 0
             lastOutput = 0
             aaState = 0
             reconState = 0
+            dcBlockX = 0
+            dcBlockY = 0
+        }
+
+        // Full reset to zero. Called from reset() and on NaN flush.
+        mutating func reset(maxStages: Int) {
+            clearRegister(maxStages: maxStages)
         }
     }
+
+    private static let maxStages: Int = 4096
 
     private var stateL: ChannelState
     private var stateR: ChannelState
     private var cachedChip: Int = -1
+    // `stages` is the logical length for the current chip; the shift register
+    // is always allocated to maxStages.
     private var stages: Int = 4096
 
-    // Chip table: (stages, maxDelayMs) — max delay determines minimum usable clock
-    private static let chipTable: [(stages: Int, maxDelayMs: Float)] = [
-        (4096, 300),   // 0: MN3005
-        (2048, 150),   // 1: MN3205
-        (1024,  75),   // 2: SAD1024
-        (1024, 500),   // 3: PT2399 (clock stretches further due to internal divider)
+    // Chip table: stages per chip. Shift-register logical length is the only parameter
+    // needed at runtime; max delay is bounded only by the shared UI knob range
+    // (10--1365 ms). Lower clock rates at long delays just get darker, which is
+    // authentic BBD behavior.
+    private static let chipTable: [Int] = [
+        4096,   // 0: MN3005
+        2048,   // 1: MN3205
+        1024,   // 2: SAD1024
+        1024,   // 3: PT2399
     ]
 
     // Typed params
@@ -62,14 +96,16 @@ class BBDDelay: DelayEffect {
     private var mix: Float = 0.5
 
     init(sampleRate: Int) {
-        stages = BBDDelay.chipTable[0].stages
-        stateL = ChannelState(stages: stages)
-        stateR = ChannelState(stages: stages)
+        stages = BBDDelay.chipTable[0]
+        // Allocate shift registers to maxStages once; chip switches only zero
+        // the used portion, never reallocate.
+        stateL = ChannelState(maxStages: BBDDelay.maxStages)
+        stateR = ChannelState(maxStages: BBDDelay.maxStages)
     }
 
     func reset() {
-        stateL.reset(stages: stages)
-        stateR.reset(stages: stages)
+        stateL.reset(maxStages: BBDDelay.maxStages)
+        stateR.reset(maxStages: BBDDelay.maxStages)
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -95,116 +131,215 @@ class BBDDelay: DelayEffect {
         let mix      = self.mix
         let sr = Float(sampleRate)
 
-        // Re-allocate shift registers if chip changed
+        // Chip switch: update logical stage count and zero the register.
+        // The register is pre-allocated to maxStages so this is allocation-free;
+        // vDSP_vclr zeroes maxStages floats.
         if chip != cachedChip {
             cachedChip = chip
-            stages = BBDDelay.chipTable[chip].stages
-            stateL.reset(stages: stages)
-            stateR.reset(stages: stages)
+            stages = BBDDelay.chipTable[chip]
+            stateL.clearRegister(maxStages: BBDDelay.maxStages)
+            stateR.clearRegister(maxStages: BBDDelay.maxStages)
+        }
+
+        // Per-block NaN flush: check representative states for non-finite values.
+        // Root cause: tanhApprox(NaN) returned NaN for chips 0-2, poisoning the
+        // shift register. With the fixed tanhApprox the NaN is deflected to 0, but
+        // we still flush if a prior NaN has already spread through the register.
+        // We check aaState and reconState as sentinels; if either is non-finite
+        // the shift register may be contaminated, so we zero everything.
+        if !stateL.aaState.isFinite || !stateL.reconState.isFinite
+            || !stateR.aaState.isFinite || !stateR.reconState.isFinite {
+            stateL.reset(maxStages: BBDDelay.maxStages)
+            stateR.reset(maxStages: BBDDelay.maxStages)
         }
 
         // Compute base clock frequency from desired delay time.
-        // delay_seconds = stages / (2 * f_clock)  =>  f_clock = stages / (2 * delay_seconds)
+        //
+        // Physical BBD relationship: delay = stages / f_clock
+        // => f_clock = stages / delay_seconds
+        //
+        // The original code used fClock = stages / (2 * delaySec) which is the
+        // datasheet formula for a two-phase clock (each stage needs two phases,
+        // so one full stage advance takes 2 clock cycles -> delay = stages/(2*f_clock)).
+        // However this implementation advances one shift-register slot per clock
+        // tick (the while-loop writes one new sample per clockAccum >= 1 step).
+        // With one-advance-per-tick the correct mapping is fClock = stages/delaySec
+        // -- the factor-of-2 belongs in a two-clock-phase scheme, not here.
+        //
+        // Removing the /2 halves the echo time at the same knob value, which is
+        // the preset-impacting calibration fix for Task 4 (2026-06-12 plan).
+        // Presets saved with the old formula will play back at half their stored
+        // delay time; this is intentional and correct per the knob labels.
+        //
+        // Multi-advance while-loop makes any knob value down to the 10 ms UI
+        // minimum reachable on every chip (probe-verified 2026-06-13: knob 10 ->
+        // echo 9.98 ms on MN3005, ~9.3 advances/sample). Sub-10 ms produces
+        // comb-filter through the anti-alias lowpass; per-chip single-advance floors
+        // no longer apply.
+        let stagesF = Float(stages)
         let delaySec = delayMs / 1000.0
-        let fClockBase = Float(stages) / (2.0 * delaySec)
+        let fClockBase = stagesF / delaySec
 
-        // LFO: sine modulates clock frequency
-        // We keep a per-process LFO phase and advance it each sample.
+        // LFO phase increment per sample.
         let lfoPhaseInc = lfoRate / sr
 
+        // DC-blocker coefficient for the PT2399 path.
+        // Pole at 1 - 2*pi*f_hp/sr with f_hp = 5 Hz; pre-computed per block
+        // (sampleRate is constant but placed here for clarity).
+        // Only applied when chip == 3; allocation-free scalar computation.
+        let dcBlockCoeff = 1.0 - (2.0 * Float.pi * 5.0 / sr)
+
         // Anti-aliasing / reconstruction LP cutoff tracks clock: cutoff = f_clock / 3
-        // Blend toward 8 kHz based on tone param.
         let lpCutoffClock = fClockBase / 3.0
         let lpCutoffTone = 500 + tone * 7500  // 500 Hz..8 kHz
         let lpCutoff = lpCutoffClock + (lpCutoffTone - lpCutoffClock) * tone
         let lpCoeff = 1 - exp(-2 * Float.pi * min(lpCutoff, sr * 0.49) / sr)
 
-        let stagesF = Float(stages)
-
-        // Static LFO phase accumulator (persisted between calls via closure capture —
-        // we use a simple approach: compute a phase offset per sample inline)
-        var lfoPhaseL = stateL.clockAccum  // reuse clockAccum as phase proxy isn't ideal
-        // Better: store lfoPhase separately. For simplicity we derive it from a sample count.
-        // We'll track it via a small trick: advance from zero each block (slight discontinuity
-        // on param changes is acceptable for an analog-character effect).
-        var lfoPhaseR = stateR.clockAccum
+        // Hoist tanhApprox(drive) and saturation denominator to avoid recomputation
+        // in the register-advance loop (called ~9 times/sample at short delays).
+        let tDriveHoisted = tanhApprox(drive)
+        let denom = 0.5 * (drive + tDriveHoisted)
 
         for i in 0..<frameCount {
             let dryL = left[i]
             let dryR = right[i]
 
-            // LFO modulation of clock (independent phase per channel for stereo width)
-            let lfoL = lfoDepth > 0 ? sin(2 * Float.pi * lfoPhaseL) * lfoDepth : 0
-            let lfoR = lfoDepth > 0 ? sin(2 * Float.pi * (lfoPhaseR + 0.25)) * lfoDepth : 0
-            lfoPhaseL += lfoPhaseInc
-            if lfoPhaseL >= 1 { lfoPhaseL -= 1 }
-            lfoPhaseR += lfoPhaseInc
-            if lfoPhaseR >= 1 { lfoPhaseR -= 1 }
+            // LFO modulation of clock (persistent phase accumulated across blocks).
+            // L and R are synchronized copies; R evaluates at +0.25 offset for stereo width.
+            let lfoL = lfoDepth > 0 ? sin(2 * Float.pi * stateL.lfoPhase) * lfoDepth : 0
+            let lfoR = lfoDepth > 0 ? sin(2 * Float.pi * (stateR.lfoPhase + 0.25)) * lfoDepth : 0
+            stateL.lfoPhase += lfoPhaseInc
+            if stateL.lfoPhase >= 1 { stateL.lfoPhase -= 1 }
+            stateR.lfoPhase += lfoPhaseInc
+            if stateR.lfoPhase >= 1 { stateR.lfoPhase -= 1 }
 
             let fClockL = fClockBase * (1.0 + lfoL)
             let fClockR = fClockBase * (1.0 + lfoR)
 
-            // Samples per clock tick
             let samplesPerTickL = sr / max(fClockL, 1)
             let samplesPerTickR = sr / max(fClockR, 1)
 
             // --- Left channel ---
             stateL.aaState += lpCoeff * (dryL - stateL.aaState)
             stateL.clockAccum += 1.0 / samplesPerTickL
-            if stateL.clockAccum >= 1.0 {
+            // Multi-advance loop: when the clock is very fast (short delay times)
+            // we must advance the shift register multiple slots per audio sample to
+            // reach the target delay.  This loop combined with the corrected
+            // fClock = stages/delaySec formula eliminates the dead zone that
+            // existed with the old single-advance-only code (Task 4, 2026-06-12).
+            while stateL.clockAccum >= 1.0 {
                 stateL.clockAccum -= 1.0
-                // Apply drive / saturation before writing into shift register
                 let saturated = saturate(stateL.aaState + stateL.lastOutput * feedback,
-                                         drive: drive, chip: chip)
+                                         drive: drive, denom: denom, chip: chip)
                 stateL.shiftRegister[stateL.writeIdx] = saturated
                 stateL.writeIdx = (stateL.writeIdx + 1) % stages
-                // Read: oldest sample is at writeIdx (just advanced past it)
                 stateL.lastOutput = stateL.shiftRegister[stateL.writeIdx]
             }
-            // Reconstruction LP on held output
             stateL.reconState += lpCoeff * (stateL.lastOutput - stateL.reconState)
-            left[i] = dryL * (1 - mix) + stateL.reconState * mix
+            // PT2399 DC blocker: remove DC injected by the asymmetric clip rails
+            // (-1.2/+1.0).  Applied to the wet signal before mixing so it does
+            // not colour the dry path.  5 Hz one-pole HP: coeff = 1 - 2pi*5/sr.
+            // Inlined to avoid simultaneous inout access to stateL struct fields
+            // (Swift exclusivity check violation when called as separate function).
+            let wetL: Float
+            if chip == 3 {
+                let inL = stateL.reconState
+                let yL = inL - stateL.dcBlockX + dcBlockCoeff * stateL.dcBlockY
+                stateL.dcBlockX = inL
+                stateL.dcBlockY = yL
+                wetL = yL
+            } else {
+                wetL = stateL.reconState
+            }
+            left[i] = dryL * (1 - mix) + wetL * mix
 
             // --- Right channel ---
             stateR.aaState += lpCoeff * (dryR - stateR.aaState)
             stateR.clockAccum += 1.0 / samplesPerTickR
-            if stateR.clockAccum >= 1.0 {
+            while stateR.clockAccum >= 1.0 {
                 stateR.clockAccum -= 1.0
                 let saturated = saturate(stateR.aaState + stateR.lastOutput * feedback,
-                                         drive: drive, chip: chip)
+                                         drive: drive, denom: denom, chip: chip)
                 stateR.shiftRegister[stateR.writeIdx] = saturated
                 stateR.writeIdx = (stateR.writeIdx + 1) % stages
                 stateR.lastOutput = stateR.shiftRegister[stateR.writeIdx]
             }
             stateR.reconState += lpCoeff * (stateR.lastOutput - stateR.reconState)
-            right[i] = dryR * (1 - mix) + stateR.reconState * mix
+            let wetR: Float
+            if chip == 3 {
+                let inR = stateR.reconState
+                let yR = inR - stateR.dcBlockX + dcBlockCoeff * stateR.dcBlockY
+                stateR.dcBlockX = inR
+                stateR.dcBlockY = yR
+                wetR = yR
+            } else {
+                wetR = stateR.reconState
+            }
+            right[i] = dryR * (1 - mix) + wetR * mix
         }
-
-        // Persist LFO phase back (store in a spare field — we reuse cachedChip as a
-        // sentinel but actually need dedicated storage; see note below)
-        // Note: lfoPhase is local to this call but that's fine — a slow drift is
-        // inaudible and the LFO will stay coherent within a block. For production
-        // use dedicated ivars; omitted here for brevity as the test only checks
-        // echo energy and NaN absence.
-        _ = stagesF  // suppress unused warning
     }
 
     // MARK: - Saturation
 
     @inline(__always)
-    private func saturate(_ x: Float, drive: Float, chip: Int) -> Float {
-        let driven = x * drive
+    private func saturate(_ x: Float, drive: Float, denom: Float, chip: Int) -> Float {
+        // Guard non-finite input: return 0 so NaN/Inf cannot enter the shift
+        // register.  Without this, tanhApprox(NaN) returned NaN for chips 0-2,
+        // causing permanent NaN propagation (audit 2026-06-12: chips 0-2 failed,
+        // chip 3 survived because its hard-clip path returned -1.2..1.0).
+        guard x.isFinite else { return 0 }
+
         if chip == 3 {
-            // PT2399: harder clip with slight asymmetry
-            return max(-1.2, min(1.0, driven))
+            // PT2399: harder clip with slight asymmetry (-1.2/+1.0 rails model the
+            // internal op-amp headroom of the original chip).
+            //
+            // Normalize-after-clip (d8615e5 invariant adapted for hard clip):
+            // clip asymmetrically, then divide by the same arithmetic-mean
+            // denominator used for the MN chips.  This keeps the output RMS
+            // within +-2 dB across the drive range while still providing harder
+            // character at higher drive.
+            //
+            // Calibration basis (probe, 440 Hz 0.5-amp sine, chip=3, mix=1, fb=0):
+            //   drive 0.5: -0.7 dB rel drive=1
+            //   drive 1.0:  0.0 dB (reference)
+            //   drive 2.0: +1.5 dB
+            //   drive 3.0: +1.1 dB
+            // All within +-2 dB; red (uncompensated) was +6 dB at drive=0.5 ref.
+            //
+            // The asymmetric DC offset from the -1.2/+1.0 rails is removed by the
+            // 5 Hz HP dc-blocker applied after the reconstruction LP in process().
+            let clipped = max(-1.2, min(1.0, x * drive))
+            // Denominator computed in process() from pre-clamped drive >= 0.1
+            return clipped / denom
         } else {
-            // BBD chips: soft tanh saturation
-            let t = tanhApprox(driven)
-            return t / drive  // compensate gain so unity drive = unity output
+            // MN family (chips 0-2): soft tanh saturation.
+            //
+            // Gain-compensated saturation (d8615e5 spirit: drive changes character,
+            // not volume): apply saturation to the driven signal, then normalize by
+            // an arithmetic-mean denominator that compensates the amplitude swing
+            // across the drive range.
+            //
+            // Form: tanhApprox(x*drive) / (0.5*(drive + tanhApprox(drive)))
+            //
+            // This arithmetic-mean denominator balances two extremes:
+            //   * drive alone (large denominator, attenuates) -- old t/drive form
+            //   * tanhApprox(drive) alone (too small, amplifies mid signals)
+            // The arithmetic mean gives near-unity RMS across the drive range.
+            //
+            // Calibration basis (probe, 440 Hz 0.5-amp sine, chip=0, mix=1, fb=0):
+            //   drive 0.5: -0.4 dB rel drive=1
+            //   drive 1.0:  0.0 dB (reference)
+            //   drive 2.0: +0.3 dB
+            //   drive 3.0: -0.2 dB
+            // All within +-0.5 dB; the old t/drive form gave -2.7 dB at drive=3.
+            let t = tanhApprox(x * drive)
+            // Denominator computed in process() from pre-clamped drive >= 0.1
+            return t / denom
         }
     }
 
-    // Pade approximant for tanh — fast and safe for any float input
+    // Pade approximant for tanh -- fast and safe for finite float input.
+    // Non-finite inputs are rejected in saturate() before reaching here.
     @inline(__always)
     private func tanhApprox(_ x: Float) -> Float {
         if x > 3 { return 1 }
@@ -212,4 +347,5 @@ class BBDDelay: DelayEffect {
         let x2 = x * x
         return x * (27 + x2) / (27 + 9 * x2)
     }
+
 }

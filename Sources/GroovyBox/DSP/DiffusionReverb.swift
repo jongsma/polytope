@@ -12,15 +12,30 @@ class DiffusionReverb: ReverbEffect {
     private var combLengths: [Int] = [0, 0, 0, 0]
     private var allpassLengths: [Int] = [0, 0]
 
-    // Filters
+    // Stereo decorrelation allpass (mono-compatible side signal). The wet base
+    // is mono; L = wet + d, R = wet - d where d is a decorrelated, allpass-
+    // diffused version of the comb-pair difference. (L+R)/2 == wet exactly, so
+    // the output is perfectly mono-compatible while L/R decorrelate.
+    private var decorrAllpass: CircularBuffer
+    private var decorrLength: Int = 0
+
+    // Filters (per channel so L and R get independent tone smoothing).
     private var hpStateL: Float = 0
     private var lpStateL: Float = 0
+    private var hpStateR: Float = 0
+    private var lpStateR: Float = 0
 
     // Modulation phase
     private var modPhase: Float = 0
 
     private let maxCombLen: Int
     private let maxAllpassLen: Int
+
+    // RT-safe: combGains stored as instance field, recomputed when size/decay/sr change.
+    // This eliminates the per-block [Float] allocation that existed before.
+    private var combGains: [Float] = [Float](repeating: 0, count: 4)
+    private var cachedDecayS: Double = -1
+    private var cachedSampleRate: Int = 0
 
     // Typed params
     private var size: Double = 1.0
@@ -40,16 +55,24 @@ class DiffusionReverb: ReverbEffect {
         let maxAp = maxAllpassLen
         combs = (0..<4).map { _ in CircularBuffer(capacity: maxComb) }
         allpasses = (0..<2).map { _ in CircularBuffer(capacity: maxAp) }
+        // Decorrelation allpass: a prime length distinct from the diffusion
+        // allpasses (241) so it adds independent phase to the side signal.
+        decorrAllpass = CircularBuffer(capacity: Int(Float(241) * 2.0 * sr / 44100) + 16)
     }
 
     func reset() {
         for i in 0..<4 { combs[i].clear() }
         for i in 0..<2 { allpasses[i].clear() }
-        combStates = [0, 0, 0, 0]
+        for i in 0..<4 { combStates[i] = 0 }
+        decorrAllpass.clear()
         hpStateL = 0
         lpStateL = 0
+        hpStateR = 0
+        lpStateR = 0
         modPhase = 0
         cachedSize = -1
+        cachedDecayS = -1
+        cachedSampleRate = 0
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -76,23 +99,25 @@ class DiffusionReverb: ReverbEffect {
 
         let sr = Float(sampleRate)
 
-        if size != cachedSize {
+        // Recompute lengths and gains when size, decay, or sampleRate changes.
+        // combGains is stored as an instance field to eliminate the per-block
+        // [Float] allocation that existed in the original per-block computation.
+        if size != cachedSize || decayS != cachedDecayS || sampleRate != cachedSampleRate {
             cachedSize = size
+            cachedDecayS = decayS
+            cachedSampleRate = sampleRate
             for i in 0..<4 {
                 combLengths[i] = min(maxCombLen - 1,
                     Int(Float(ReverbPrimes.diffusionCombLengths[i]) * Float(size) * sr / 44100))
+                let delayS = Float(combLengths[i]) / sr
+                combGains[i] = exp(-6.908 * delayS / Float(decayS))
             }
             for i in 0..<2 {
                 allpassLengths[i] = min(maxAllpassLen - 1,
                     Int(Float(ReverbPrimes.diffusionAllpassLengths[i]) * Float(size) * sr / 44100))
             }
-        }
-
-        // Comb feedback from RT60 formula
-        var combGains = [Float](repeating: 0, count: 4)
-        for i in 0..<4 {
-            let delayS = Float(combLengths[i]) / sr
-            combGains[i] = exp(-6.908 * delayS / Float(decayS))
+            decorrLength = min(decorrAllpass.capacity - 1,
+                Int(Float(241) * Float(size) * sr / 44100))
         }
 
         // Damping: lowpass coefficient applied inside feedback path
@@ -110,6 +135,17 @@ class DiffusionReverb: ReverbEffect {
         let modInc = modRate / sr
         let modDepth = mod * 4
 
+        // Per-block NaN guard: combStates[0] is the representative feedback state.
+        // If poisoned, flush all states and delay buffers so recovery can happen.
+        if !combStates[0].isFinite {
+            for i in 0..<4 { combStates[i] = 0 }
+            for c in 0..<4 { combs[c].clear() }
+            for a in 0..<2 { allpasses[a].clear() }
+            decorrAllpass.clear()
+            hpStateL = 0; lpStateL = 0
+            hpStateR = 0; lpStateR = 0
+        }
+
         for i in 0..<frameCount {
             let dryL = left[i]
             let dryR = right[i]
@@ -120,8 +156,10 @@ class DiffusionReverb: ReverbEffect {
             if modPhase >= 1 { modPhase -= 1 }
             let modOffset = Int(sin(2 * Float.pi * modPhase) * modDepth)
 
-            // Parallel combs
+            // Parallel combs. Accumulate the sum (mono wet base) and the
+            // cross-pair difference (combs 0+2 vs 1+3) as a decorrelation source.
             var combOut: Float = 0
+            var combDiff: Float = 0
             for c in 0..<4 {
                 let readPos = max(1, combLengths[c] + modOffset)
                 let delayed = combs[c].read(offset: readPos)
@@ -129,10 +167,12 @@ class DiffusionReverb: ReverbEffect {
                 let filtered = combStates[c]
                 combs[c].write(monoIn + filtered * combGains[c])
                 combOut += filtered
+                combDiff += (c == 0 || c == 2) ? filtered : -filtered
             }
             combOut *= 0.25
+            combDiff *= 0.25
 
-            // Series allpass stages
+            // Series allpass stages (mono diffusion)
             var apSig = combOut
             for a in 0..<2 {
                 let delayed = allpasses[a].read(offset: allpassLengths[a])
@@ -141,15 +181,34 @@ class DiffusionReverb: ReverbEffect {
                 apSig = delayed - apIn * apGain
             }
 
-            // High/low cut
-            hpStateL += hpCoeff * (apSig - hpStateL)
-            let hpOut = apSig - hpStateL
-            lpStateL += lpCoeff * (hpOut - lpStateL)
+            // Decorrelation allpass on the side signal -> independent phase.
+            let dDelayed = decorrAllpass.read(offset: max(1, decorrLength))
+            let dIn = combDiff + dDelayed * apGain
+            decorrAllpass.write(dIn)
+            let side = dDelayed - dIn * apGain
 
-            let wet = lpStateL
+            // Wet makeup. Audit measured Diffusion wet -10 dB vs FDN -4.8 dB
+            // (5 dB quieter) because the 0.25 comb-sum normalization plus the
+            // two allpass stages lose level. x1.8 brings the wet-only RMS within
+            // +-3 dB of FDN/Plate on a noise probe.
+            let makeup: Float = 1.8
 
-            left[i] = dryL * (1 - mix) + wet * mix
-            right[i] = dryR * (1 - mix) + wet * mix
+            // L = wet + side, R = wet - side. (L+R)/2 == wet so the mix stays
+            // mono-compatible while L/R decorrelate.
+            let wetMonoL = (apSig + side * 0.6) * makeup
+            let wetMonoR = (apSig - side * 0.6) * makeup
+
+            // Independent high/low cut per channel.
+            hpStateL += hpCoeff * (wetMonoL - hpStateL)
+            let hpOutL = wetMonoL - hpStateL
+            lpStateL += lpCoeff * (hpOutL - lpStateL)
+
+            hpStateR += hpCoeff * (wetMonoR - hpStateR)
+            let hpOutR = wetMonoR - hpStateR
+            lpStateR += lpCoeff * (hpOutR - lpStateR)
+
+            left[i] = dryL * (1 - mix) + lpStateL * mix
+            right[i] = dryR * (1 - mix) + lpStateR * mix
         }
     }
 }

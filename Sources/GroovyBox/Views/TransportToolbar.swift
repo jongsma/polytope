@@ -68,14 +68,19 @@ struct TransportToolbar: ToolbarContent {
             }
             .tooltip("Groove style")
 
+            // RESYNC-CRITICAL: both bindings must route through engine.setBPM,
+            // not patternView.bpm directly.  setBPM writes patternView.bpm AND
+            // calls resyncBPMLockedDelays so every track's BPM-locked delay echo
+            // timing follows the new tempo.  Bypassing setBPM silently breaks delay
+            // sync on all tracks that are not currently visible in the FX panel.
             TapTempoButton(bpm: Binding(
                 get: { patternView.bpm },
-                set: { patternView.bpm = $0 }
+                set: { engine.setBPM($0) }
             ))
 
             BPMControl(bpm: Binding(
                 get: { patternView.bpm },
-                set: { patternView.bpm = $0 }
+                set: { engine.setBPM($0) }
             ))
 
             HStack(spacing: 6) {

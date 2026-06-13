@@ -257,6 +257,40 @@ final class SequencerEngine: @unchecked Sendable {
 
     func setBPM(_ bpm: Double) {
         patternView.bpm = bpm
+        // Re-sync BPM-locked delays across ALL tracks whose TrackFXUIState has at
+        // least one dlSync* flag enabled.
+        //
+        // Owner choice: SequencerEngine.setBPM is the canonical write-path for BPM
+        // regardless of source (transport bar drag, tap-tempo, preset load). Placing
+        // the observer here rather than in FXPanel.onChange(of: patternView.bpm)
+        // ensures every track gets updated, not just the one currently visible in the
+        // FX panel.  The FXPanel.onChange observer (previously FXPanel.swift line 49)
+        // has been removed; this loop is now the single authoritative BPM observer for
+        // delay sync.
+        //
+        // Thread: always UI thread (setBPM is called from TransportToolbar bindings,
+        // tap-tempo, and preset load -- all UI-thread paths; see ContentView.openPreset
+        // and SessionPersistence.restoreOrSeed). setTrackDelay is UI-thread-only
+        // (see its implementation).
+        //
+        // Reverbs: reverbParams takes no bpm parameter (confirmed -- all reverb engines
+        // use time-based ms or decay constants independent of tempo). No reverb resync
+        // is needed here.
+        resyncBPMLockedDelays(bpm: bpm)
+    }
+
+    /// Iterate all tracks; for each track whose UI state has any dlSync* flag set,
+    /// recompute delayParams(bpm:) and push via setTrackDelay. Called only from setBPM.
+    /// The dlSync* guard fires for sync flags on any delay type; the push is idempotent
+    /// so inactive delay types ignore the new params.
+    private func resyncBPMLockedDelays(bpm: Double) {
+        for (trackIndex, trackName) in Const.tracks.enumerated() {
+            let uiState = patternView.trackFX(trackName)
+            // Skip tracks with no sync-locked delay type or sync disabled.
+            guard uiState.dlSyncEuclid || uiState.dlSyncBBD || uiState.dlSyncPitch else { continue }
+            let params = uiState.delayParams(bpm: bpm)
+            setTrackDelay(index: trackIndex, type: Int(uiState.delayType), params: params)
+        }
     }
 
     func setGroove(_ name: String) {
@@ -315,6 +349,11 @@ final class SequencerEngine: @unchecked Sendable {
         trackDelays[index].updateType(type, sampleRate: Const.sampleRate)
         trackDelays[index].updateParams(params)
     }
+
+    /// Internal test accessor: exposes the per-track delay processors so that
+    /// unit tests can drive them directly without going through the audio engine.
+    /// Not part of the public API; only accessible via `@testable import`.
+    var testDelayProcessors: [DelayProcessor] { trackDelays }
 
     func setTrackReverb(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackReverbs.count else { return }

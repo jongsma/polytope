@@ -2,7 +2,79 @@ import Foundation
 @testable import GroovyBox
 
 // MARK: - Shared DSP probe helpers (reused by BusLimiterSafetyTests,
-//         ValveHarmonicsTests, TransformerHarmonicsTests, etc.)
+//         ValveHarmonicsTests, TransformerHarmonicsTests, DelayStabilityTests, etc.)
+
+// ---------------------------------------------------------------------------
+// MARK: - Delay / Reverb engine drivers
+//
+// Five upcoming test suites reuse these helpers.  Keep the signatures generic:
+// the caller passes a configured engine and a pre-built signal array; the
+// helpers run it block-by-block and return the output channel(s).
+// ---------------------------------------------------------------------------
+
+/// Drive a `DelayEffect` with `signal` samples, `blockSize` at a time.
+/// Returns the complete output left channel.
+func driveDelayEngine(_ engine: DelayEffect,
+                      signal: [Float],
+                      blockSize: Int = 512,
+                      sampleRate: Int = 44100) -> [Float] {
+    var out = [Float](repeating: 0, count: signal.count)
+    var pos = 0
+    while pos < signal.count {
+        let end = min(pos + blockSize, signal.count)
+        let n = end - pos
+        var blockL = Array(signal[pos..<end])
+        var blockR = [Float](repeating: 0, count: n)
+        engine.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sampleRate)
+        out.replaceSubrange(pos..<end, with: blockL)
+        pos = end
+    }
+    return out
+}
+
+/// Drive a `DelayEffect` with separate L/R signals, return `(outL, outR)`.
+func driveDelayEngineStereo(_ engine: DelayEffect,
+                             signalL: [Float],
+                             signalR: [Float],
+                             blockSize: Int = 512,
+                             sampleRate: Int = 44100) -> ([Float], [Float]) {
+    precondition(signalL.count == signalR.count)
+    let n = signalL.count
+    var outL = [Float](repeating: 0, count: n)
+    var outR = [Float](repeating: 0, count: n)
+    var pos = 0
+    while pos < n {
+        let end = min(pos + blockSize, n)
+        let count = end - pos
+        var blockL = Array(signalL[pos..<end])
+        var blockR = Array(signalR[pos..<end])
+        engine.process(left: &blockL, right: &blockR, frameCount: count, sampleRate: sampleRate)
+        outL.replaceSubrange(pos..<end, with: blockL)
+        outR.replaceSubrange(pos..<end, with: blockR)
+        pos = end
+    }
+    return (outL, outR)
+}
+
+/// Drive a `ReverbEffect` with `signal` samples, `blockSize` at a time.
+/// Returns the complete output left channel.
+func driveReverbEngine(_ engine: ReverbEffect,
+                       signal: [Float],
+                       blockSize: Int = 512,
+                       sampleRate: Int = 44100) -> [Float] {
+    var out = [Float](repeating: 0, count: signal.count)
+    var pos = 0
+    while pos < signal.count {
+        let end = min(pos + blockSize, signal.count)
+        let n = end - pos
+        var blockL = Array(signal[pos..<end])
+        var blockR = [Float](repeating: 0, count: n)
+        engine.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sampleRate)
+        out.replaceSubrange(pos..<end, with: blockL)
+        pos = end
+    }
+    return out
+}
 
 /// Generate a mono sine burst at `freq` Hz with linear amplitude `amp`,
 /// `seconds` long at sample rate `sr`.

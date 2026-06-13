@@ -45,8 +45,11 @@ struct FXPanel: View {
                 if !old.delayGroupEquals(new) { pushDelayState() }
                 if !old.reverbGroupEquals(new) { pushReverbState() }
             }
-            // BPM changes re-derive ms values for sync-locked delays.
-            .onChange(of: patternView.bpm) { pushDelayState() }
+            // NOTE: the BPM-change observer that was here (FXPanel.swift ~line 49)
+            // has been removed.  It only re-synced the VISIBLE track, leaving all
+            // other sync-locked tracks with stale ms after a BPM change (2026-06-12
+            // audit).  The observer is now centralised in SequencerEngine.setBPM ->
+            // resyncBPMLockedDelays, which iterates every track unconditionally.
             .onChange(of: analog) { pushAnalogState() }
     }
 

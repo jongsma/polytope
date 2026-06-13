@@ -44,9 +44,14 @@ class PlateReverb: ReverbEffect {
         inputAllpass = (0..<4).map { i in
             CircularBuffer(capacity: Int(Float(ReverbPrimes.plateAllpassLengths[i]) * 2.0 * sr / 44100) + 8)
         }
-        // Tank delay lines (longer)
-        tankL = CircularBuffer(capacity: Int(Float(6000) * sr / 44100) + 8)
-        tankR = CircularBuffer(capacity: Int(Float(6000) * sr / 44100) + 8)
+        // Tank delay lines. Tank base length is 4000 samples scaled by SIZE (max
+        // 2.0), so the longest tap is 8000 at SIZE 2 -- the old 6000 cap clamped
+        // SIZE > 1.5 to a placebo and let a modulated read wrap to a tiny tap
+        // (tail RMS halved at SIZE 2 / MOD 1, audit). Capacity = 8000*size_max
+        // + maxModDepth (8) + 8 slack.
+        let tankCapacity = Int(Float(4000) * 2.0 * sr / 44100) + 8 + 8
+        tankL = CircularBuffer(capacity: tankCapacity)
+        tankR = CircularBuffer(capacity: tankCapacity)
         tankApL = CircularBuffer(capacity: Int(Float(ReverbPrimes.plateAllpassLengths[6]) * 2.0 * sr / 44100) + 8)
         tankApR = CircularBuffer(capacity: Int(Float(ReverbPrimes.plateAllpassLengths[7]) * 2.0 * sr / 44100) + 8)
     }
@@ -97,15 +102,39 @@ class PlateReverb: ReverbEffect {
                 Int(Float(ReverbPrimes.plateAllpassLengths[7]) * Float(size) * sr / 44100))
         }
 
-        // Tank feedback from RT60
-        let tankDelayS = Float(scaledTankLength) / sr
+        // Tank feedback from RT60.
+        // The real feedback loop is tank-delay + tank-allpass (the allpass sits
+        // inside the cross-coupled feedback path, see prevTank* below), so the
+        // loop period is their mean across L/R -- NOT just the tank delay.
+        // Audit measured the old (tank-delay-only) period giving T60 1.7x long
+        // (label 2 s -> 3.37 s) because it overcounted the round-trip gain.
+        let loopPeriod = (Float(scaledTankLength) + Float(scaledTankApL) +
+                          Float(scaledTankLength) + Float(scaledTankApR)) * 0.5
+        let tankDelayS = loopPeriod / sr
         let tankFb = exp(-6.908 * tankDelayS / Float(decayS))
 
         let apGain = diffusion * 0.625
+        // Damping as a one-pole lowpass smoothing coefficient (FDN/Diffusion form):
+        //   dampL = c*dampL + (1-c)*x  -- higher c = MORE smoothing = darker.
+        // Old code used `dampL += c*(x - dampL)` (a lowpass-PASS coefficient where
+        // higher c = brighter), which inverted the DAMP control: audit measured HF
+        // index 0.053 at damp 0 (dark) and 0.853 at damp 1 (bright), backwards vs
+        // the "0=bright, 100=dark" label. The smoothing form fixes the direction.
         let dampCoeff = 0.05 + damping * 0.7
         let hpCoeff = 1 - exp(-2 * Float.pi * Float(lowCut) / sr)
         let modInc: Float = 0.8 / sr
         let modDepth = mod * 8
+
+        // Per-block NaN guard: prevTankL is the representative feedback state.
+        // If poisoned, flush all tank and input states so recovery is possible.
+        if !prevTankL.isFinite {
+            prevTankL = 0; prevTankR = 0
+            dampL = 0; dampR = 0
+            hpStateL = 0; hpStateR = 0
+            for i in 0..<4 { inputAllpass[i].clear() }
+            tankL.clear(); tankR.clear()
+            tankApL.clear(); tankApR.clear()
+        }
 
         for i in 0..<frameCount {
             let dryL = left[i]
@@ -129,15 +158,18 @@ class PlateReverb: ReverbEffect {
             let tankInL = sig + prevTankR * tankFb
             let tankInR = sig + prevTankL * tankFb
 
-            // Read tank lines with modulation
-            let tankDelayedL = tankL.read(offset: max(1, scaledTankLength + modOffset))
-            let tankDelayedR = tankR.read(offset: max(1, scaledTankLength - modOffset))
+            // Read tank lines with modulation. Clamp to [1, capacity-1] so a
+            // modulated read never wraps past the buffer into a stale tiny tap.
+            let tankReadL = min(tankL.capacity - 1, max(1, scaledTankLength + modOffset))
+            let tankReadR = min(tankR.capacity - 1, max(1, scaledTankLength - modOffset))
+            let tankDelayedL = tankL.read(offset: tankReadL)
+            let tankDelayedR = tankR.read(offset: tankReadR)
             tankL.write(tankInL)
             tankR.write(tankInR)
 
-            // Damping LP on tank output
-            dampL += dampCoeff * (tankDelayedL - dampL)
-            dampR += dampCoeff * (tankDelayedR - dampR)
+            // Damping LP on tank output (smoothing form: higher coeff = darker).
+            dampL = dampCoeff * dampL + (1 - dampCoeff) * tankDelayedL
+            dampR = dampCoeff * dampR + (1 - dampCoeff) * tankDelayedR
 
             // Tank allpass for extra diffusion
             let tankApOutL = tankApL.read(offset: scaledTankApL)

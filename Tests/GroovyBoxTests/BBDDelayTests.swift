@@ -1,0 +1,413 @@
+import Foundation
+import Testing
+@testable import GroovyBox
+
+// MARK: - BBD Delay Calibration Tests
+//
+// Task 4 of the 2026-06-12 delay/reverb overhaul plan.
+//
+// Red baselines recorded against the Task-1 branch (Task 1 fixes in place,
+// deliberate 2x clock formula still retained per plan):
+//
+//   echoTimeMatchesKnob (MN3005, 100 ms)
+//     red: echo lands at ~200 ms (2x knob). Cause: fClockBase=stages/(2*delaySec)
+//     + one-advance-per-tick -> delay = stages/fClock = 2*delaySec.
+//     THE preset-impacting fix: fClockBase = stagesF/delaySec.
+//
+//   echoTimeMatchesKnob (PT2399, 100 ms)
+//     red: same 2x error (formula applies to all chips).
+//
+//   shortTimesReachable (MN3005, 30 ms)
+//     red: fClock=4096/(2*0.03)=68267 Hz; samplesPerTick=0.646; while-loop
+//     advances 1 slot/sample; 4096 samples=92.9 ms (dead zone floor).
+//     green: fClock=4096/0.03=136533 Hz; ~3 advances/sample; ~1323 samples=30 ms.
+//
+//   lfoRateIsReal  PIN (Task 1 fixed; documents green-on-arrival status)
+//     Task 1 persisted lfoPhase across blocks. At rate 2 Hz the LFO is real.
+//     Adjacent 512-sample blocks must NOT be identical (block-periodic correlation < 0.98).
+//
+//   driveLevelDiscipline (MN family)
+//     red: tanhApprox(x*drive)/drive over-compensates; wet RMS falls -3 dB
+//     across drive 0.5..3. Fix: normalize-before-saturate (d8615e5 invariant).
+//
+//   driveLevelDiscipline (PT2399)
+//     red: hard-clip max(-1.2,min(1.0,x*drive)) uncompensated; RMS rises +1.4 dB
+//     AND DC leaks (mean -0.057..-0.107 at full mix).
+//
+//   pt2399NoDC
+//     red: mean=-0.107 at drive=3, mix=1 from asymmetric -1.2/+1.0 clip rails.
+//     Fix: 5 Hz one-pole HP on the PT2399 wet path.
+//
+//   bandwidthCouplingPin  GREEN PIN
+//     The bandwidth-tracks-clock coupling is correct physical behaviour (praised
+//     in the 2026-06-12 audit). After the formula fix, longer delays must still
+//     produce darker output. Measured via HF-proxy (first-difference energy ratio).
+
+@Suite("BBD Delay Calibration Tests")
+struct BBDDelayTests {
+
+    // MARK: - Helpers
+
+    /// Run an impulse through a BBD engine and return the sample index of the
+    /// first-echo peak in the wet output. Searches [searchStart, searchEnd).
+    private func echoSampleIndex(
+        chip: Int,
+        delayMs: Double,
+        sampleRate: Int = 44100,
+        searchStart: Int = 200,
+        searchEnd: Int? = nil
+    ) -> Int {
+        let nSamples = sampleRate * 2
+        var left = [Float](repeating: 0, count: nSamples)
+        var right = [Float](repeating: 0, count: nSamples)
+        left[0] = 1.0; right[0] = 1.0
+
+        let engine = BBDDelay(sampleRate: sampleRate)
+        engine.updateParams([
+            "dl_chip": Double(chip),
+            "dl_time": delayMs,
+            "dl_feedback": 0.0,
+            "dl_drive": 1.0,
+            "dl_tone": 0.5,
+            "dl_lfo_rate": 0,
+            "dl_lfo_depth": 0,
+            "dl_mix": 1.0
+        ])
+        engine.process(left: &left, right: &right, frameCount: nSamples, sampleRate: sampleRate)
+
+        let end = searchEnd ?? nSamples
+        var peakIdx = searchStart
+        var peakAbs: Float = 0
+        for i in searchStart..<end {
+            let a = abs(left[i])
+            if a > peakAbs { peakAbs = a; peakIdx = i }
+        }
+        return peakIdx
+    }
+
+    /// RMS of signal[from..<(to ?? count)].
+    private func rms(_ signal: [Float], from: Int = 0, to: Int? = nil) -> Float {
+        let end = to ?? signal.count
+        guard end > from else { return 0 }
+        var sum: Float = 0
+        for i in from..<end { sum += signal[i] * signal[i] }
+        return (sum / Float(end - from)).squareRoot()
+    }
+
+    /// Mean (DC) of signal[from..<(to ?? count)].
+    private func mean(_ signal: [Float], from: Int = 0, to: Int? = nil) -> Float {
+        let end = to ?? signal.count
+        guard end > from else { return 0 }
+        var sum: Float = 0
+        for i in from..<end { sum += signal[i] }
+        return sum / Float(end - from)
+    }
+
+    // MARK: - echoTimeMatchesKnob
+
+    @Test("Echo time matches knob: MN3005 100 ms -> first echo within +-3 ms")
+    func echoTimeMatchesKnob_MN3005() {
+        // red: echo at ~200 ms (8820 samples) due to fClockBase=stages/(2*delaySec).
+        // green: echo at ~100 ms (4410 +- 132 samples) after fClock=stages/delaySec.
+        let sr = 44100
+        let delayMs: Double = 100
+        let expected = Int(delayMs / 1000 * Double(sr))   // 4410
+        let tol = Int(3.0 / 1000 * Double(sr))            // 132
+
+        let peak = echoSampleIndex(chip: 0, delayMs: delayMs, sampleRate: sr)
+        let err = abs(peak - expected)
+        #expect(err <= tol,
+                "MN3005 100 ms: expected echo at \(expected) samples, got \(peak) (err \(err); red=~8820)")
+    }
+
+    @Test("Echo time matches knob: PT2399 100 ms -> first echo within +-3 ms")
+    func echoTimeMatchesKnob_PT2399() {
+        // red: same 2x error -- chip 3 uses the same fClockBase formula.
+        let sr = 44100
+        let delayMs: Double = 100
+        let expected = Int(delayMs / 1000 * Double(sr))   // 4410
+        let tol = Int(3.0 / 1000 * Double(sr))            // 132
+
+        let peak = echoSampleIndex(chip: 3, delayMs: delayMs, sampleRate: sr)
+        let err = abs(peak - expected)
+        #expect(err <= tol,
+                "PT2399 100 ms: expected echo at \(expected) samples, got \(peak) (err \(err); red=~8820)")
+    }
+
+    // MARK: - shortTimesReachable
+
+    @Test("Short times reachable: MN3005 30 ms knob -> echo within +-3 ms of 30 ms")
+    func shortTimesReachable_MN3005() {
+        // red (old formula + partial multi-advance):
+        //   fClock=4096/(2*0.03)=68267 Hz; samplesPerTick=0.646;
+        //   while loop: 1 advance/sample -> 4096 samples = 92.9 ms.
+        // green (corrected formula + multi-advance):
+        //   fClock=4096/0.03=136533 Hz; samplesPerTick=0.323;
+        //   ~3 advances/sample -> 4096/3.09 ~= 1323 samples ~= 30 ms.
+        let sr = 44100
+        let delayMs: Double = 30
+        let expected = Int(delayMs / 1000 * Double(sr))   // 1323
+        let tol = Int(3.0 / 1000 * Double(sr))            // 132
+
+        // Search up to 300 ms to catch both the correct position and the red 92.9 ms floor.
+        let peak = echoSampleIndex(chip: 0, delayMs: delayMs, sampleRate: sr,
+                                   searchStart: 50, searchEnd: Int(0.3 * Double(sr)))
+        let err = abs(peak - expected)
+        #expect(err <= tol,
+                "MN3005 30 ms: expected echo at ~\(expected) samples, got \(peak) (err \(err); red=4096 = 92.9 ms dead zone)")
+    }
+
+    // MARK: - lfoRateIsReal (PIN -- green since Task 1)
+
+    @Test("LFO rate is real: 2 Hz modulation does not repeat every block (pin from Task 1)")
+    func lfoRateIsReal() {
+        // PIN: Task 1 persisted lfoPhase across blocks, ending the ~86 Hz per-block
+        // reset. This test documents the fix as a regression pin.
+        //
+        // Method: process a 440 Hz sine block-by-block at rate=2 Hz, depth=0.1.
+        // Compute cross-correlation of block N with block N+1. With a real 2 Hz LFO,
+        // adjacent blocks look different (the LFO is mid-cycle across the block).
+        // With the old reset bug, every block started at lfoPhase=0 -> output was
+        // blockSize-periodic -> adjacent blocks nearly identical (correlation ~1).
+        let sr = 44100
+        let blockSize = 512
+        let nBlocks = sr / blockSize
+        let nSamples = nBlocks * blockSize
+
+        let sineSignal = renderSine(freq: 440, amp: 0.5,
+                                    seconds: Float(nSamples) / Float(sr),
+                                    sr: Float(sr))
+
+        let engine = BBDDelay(sampleRate: sr)
+        engine.updateParams([
+            "dl_chip": 0,
+            "dl_time": 50,
+            "dl_feedback": 0.0,
+            "dl_drive": 1.0,
+            "dl_tone": 0.5,
+            "dl_lfo_rate": 2.0,
+            "dl_lfo_depth": 0.1,
+            "dl_mix": 1.0
+        ])
+
+        var output = [Float](repeating: 0, count: nSamples)
+        var pos = 0
+        while pos < nSamples {
+            let end = min(pos + blockSize, nSamples)
+            let n = end - pos
+            var blockL = Array(sineSignal[pos..<end])
+            var blockR = [Float](repeating: 0, count: n)
+            engine.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sr)
+            output.replaceSubrange(pos..<end, with: blockL)
+            pos = end
+        }
+
+        // Cross-correlation of adjacent blocks, normalised by self-correlation.
+        // Skip the first 50 ms (BBD settling time = delay time).
+        let guardSamples = 2205
+        let nCheckBlocks = 10
+        var crossCorr: Float = 0
+        var selfCorr: Float = 0
+        for b in 0..<nCheckBlocks {
+            let start = guardSamples + b * blockSize
+            let next  = start + blockSize
+            guard next + blockSize <= nSamples else { break }
+            for i in start..<(start + blockSize) {
+                crossCorr += output[i] * output[i + blockSize]
+                selfCorr  += output[i] * output[i]
+            }
+        }
+
+        // If lfoPhase was reset every block the output would be blockSize-periodic
+        // -> crossCorr/selfCorr ~= 1.0. With a real 2 Hz LFO at 512-sample blocks
+        // the LFO covers ~23 degrees per block -> adjacent blocks differ -> ratio < 0.98.
+        let correlation = selfCorr > 1e-10 ? crossCorr / selfCorr : 1.0
+        #expect(correlation < 0.98,
+                "LFO block-correlation \(correlation) must be < 0.98 (red was ~1.0 when phase reset every block)")
+    }
+
+    // MARK: - driveLevelDiscipline
+
+    @Test("Drive level discipline: MN3005 wet RMS within +-2 dB across drive 0.5..3")
+    func driveLevelDiscipline_MN3005() {
+        // red: saturate()=tanhApprox(x*drive)/drive; wet RMS falls ~-3 dB from
+        // drive=0.5 to drive=3 (hidden attenuator; measured 0.348->0.245 on 0.5-amp sine).
+        // green (normalize-before-saturate): RMS within +-2 dB rel drive=1.0.
+        let sr = 44100
+        let sine = renderSine(freq: 440, amp: 0.5,
+                              seconds: 0.5, sr: Float(sr))
+        let drives: [Double] = [0.5, 1.0, 2.0, 3.0]
+        var rmsValues: [Float] = []
+
+        for drive in drives {
+            var left = sine
+            var right = [Float](repeating: 0, count: sine.count)
+            let engine = BBDDelay(sampleRate: sr)
+            engine.updateParams([
+                "dl_chip": 0,
+                "dl_time": 100,
+                "dl_feedback": 0.0,
+                "dl_drive": drive,
+                "dl_tone": 0.5,
+                "dl_lfo_rate": 0,
+                "dl_lfo_depth": 0,
+                "dl_mix": 1.0
+            ])
+            engine.process(left: &left, right: &right,
+                           frameCount: left.count, sampleRate: sr)
+            // Measure echo region only (skip first 100 ms + 20 ms margin).
+            let echoStart = Int(0.12 * Float(sr))
+            rmsValues.append(rms(left, from: echoStart))
+        }
+
+        let refRMS = rmsValues[1]  // drive=1.0
+        guard refRMS > 1e-6 else {
+            Issue.record("MN3005 reference RMS too low -- engine not producing output")
+            return
+        }
+        for (i, driveRMS) in rmsValues.enumerated() {
+            let dBRel = 20 * log10(driveRMS / refRMS)
+            #expect(abs(dBRel) <= 2.0,
+                    "MN3005 drive=\(drives[i]): wet RMS \(String(format:"%.2f",dBRel)) dB rel drive=1 (must be +-2 dB; red was -3 dB drift)")
+        }
+    }
+
+    @Test("Drive level discipline: PT2399 wet RMS within +-2 dB across drive 0.5..3")
+    func driveLevelDiscipline_PT2399() {
+        // red: hard-clip max(-1.2,min(1.0,x*drive)) uncompensated; at drive=3 on
+        // 0.5-amp sine wet RMS rises +1.4 dB AND DC leaks (mean -0.107 at full mix).
+        // green: normalize-before-saturate + DC blocker -> +-2 dB, |mean|<1e-3.
+        let sr = 44100
+        let sine = renderSine(freq: 440, amp: 0.5,
+                              seconds: 0.5, sr: Float(sr))
+        let drives: [Double] = [0.5, 1.0, 2.0, 3.0]
+        var rmsValues: [Float] = []
+
+        for drive in drives {
+            var left = sine
+            var right = [Float](repeating: 0, count: sine.count)
+            let engine = BBDDelay(sampleRate: sr)
+            engine.updateParams([
+                "dl_chip": 3,
+                "dl_time": 100,
+                "dl_feedback": 0.0,
+                "dl_drive": drive,
+                "dl_tone": 0.5,
+                "dl_lfo_rate": 0,
+                "dl_lfo_depth": 0,
+                "dl_mix": 1.0
+            ])
+            engine.process(left: &left, right: &right,
+                           frameCount: left.count, sampleRate: sr)
+            let echoStart = Int(0.12 * Float(sr))
+            rmsValues.append(rms(left, from: echoStart))
+        }
+
+        let refRMS = rmsValues[1]
+        guard refRMS > 1e-6 else {
+            Issue.record("PT2399 reference RMS too low -- engine not producing output")
+            return
+        }
+        for (i, driveRMS) in rmsValues.enumerated() {
+            let dBRel = 20 * log10(driveRMS / refRMS)
+            #expect(abs(dBRel) <= 2.0,
+                    "PT2399 drive=\(drives[i]): wet RMS \(String(format:"%.2f",dBRel)) dB rel drive=1 (must be +-2 dB; red was +1.4 dB at drive=3)")
+        }
+    }
+
+    // MARK: - pt2399NoDC
+
+    @Test("PT2399 no DC: |mean| < 1e-3 at drive=3, mix=1")
+    func pt2399NoDC() {
+        // red: asymmetric clip rails (-1.2/+1.0) at drive=3 on 0.5-amp sine
+        // inject net-negative DC; measured mean=-0.107 in the wet tail.
+        // green: 5 Hz one-pole HP on the PT2399 wet path removes the DC offset.
+        let sr = 44100
+        let sine = renderSine(freq: 440, amp: 0.5, seconds: 1.0, sr: Float(sr))
+        var left = sine
+        var right = [Float](repeating: 0, count: sine.count)
+
+        let engine = BBDDelay(sampleRate: sr)
+        engine.updateParams([
+            "dl_chip": 3,
+            "dl_time": 100,
+            "dl_feedback": 0.0,
+            "dl_drive": 3.0,
+            "dl_tone": 0.5,
+            "dl_lfo_rate": 0,
+            "dl_lfo_depth": 0,
+            "dl_mix": 1.0
+        ])
+        engine.process(left: &left, right: &right, frameCount: left.count, sampleRate: sr)
+
+        // Measure DC after first echo + 20 ms guard.
+        let guardSamples = Int(0.12 * Float(sr))
+        let dcMean = mean(left, from: guardSamples)
+        #expect(abs(dcMean) < 1e-3,
+                "PT2399 drive=3 mix=1: |mean|=\(abs(dcMean)) must be < 1e-3 (red=-0.107 from asymmetric clip rails)")
+    }
+
+    // MARK: - bandwidthCouplingPin (GREEN PIN)
+
+    @Test("Bandwidth-clock coupling survives formula fix: 200 ms is darker than 50 ms (pin)")
+    func bandwidthCouplingPin() {
+        // GREEN PIN: bandwidth-tracks-clock coupling is the correct physical model
+        // (praised by the 2026-06-12 audit). This must survive the fClock formula fix.
+        //
+        // At slower clock (longer delay) the anti-aliasing LP cutoff = fClock/3 drops,
+        // rolling off more HF. We measure a HF-proxy (first-difference energy /
+        // total energy) on the wet output with tone=0 (fully dark, strongest AA).
+        // Longer delay must have strictly lower HF-proxy than shorter delay.
+        let sr = 44100
+        let nSamples = sr / 2
+
+        let lf = renderSine(freq: 440,  amp: 0.5, seconds: 0.5, sr: Float(sr))
+        let hf = renderSine(freq: 8000, amp: 0.5, seconds: 0.5, sr: Float(sr))
+        let mixed: [Float] = zip(lf, hf).map { $0 + $1 }
+
+        func runBBD(delayMs: Double) -> [Float] {
+            var left = mixed
+            var right = [Float](repeating: 0, count: nSamples)
+            let engine = BBDDelay(sampleRate: sr)
+            engine.updateParams([
+                "dl_chip": 0,
+                "dl_time": delayMs,
+                "dl_feedback": 0.0,
+                "dl_drive": 1.0,
+                "dl_tone": 0.0,   // fully dark: strongest anti-aliasing
+                "dl_lfo_rate": 0,
+                "dl_lfo_depth": 0,
+                "dl_mix": 1.0
+            ])
+            engine.process(left: &left, right: &right,
+                           frameCount: nSamples, sampleRate: sr)
+            return left
+        }
+
+        // HF proxy: first-difference energy / total energy (dimensionless).
+        // Higher ratio = more HF content relative to total energy.
+        func hfProxy(_ signal: [Float], from: Int) -> Float {
+            var fdEnergy: Float = 0
+            var totEnergy: Float = 0
+            for i in (from + 1)..<signal.count {
+                let d = signal[i] - signal[i - 1]
+                fdEnergy += d * d
+                totEnergy += signal[i] * signal[i]
+            }
+            return totEnergy > 1e-12 ? fdEnergy / totEnergy : 0
+        }
+
+        let out50  = runBBD(delayMs: 50)
+        let out200 = runBBD(delayMs: 200)
+
+        // Skip the echo-less guard region in each output.
+        let guard50  = Int(0.06 * Float(sr))   // 60 ms guard for 50 ms delay
+        let guard200 = Int(0.22 * Float(sr))   // 220 ms guard for 200 ms delay
+
+        let proxy50  = hfProxy(out50,  from: guard50)
+        let proxy200 = hfProxy(out200, from: guard200)
+
+        #expect(proxy200 < proxy50,
+                "Bandwidth pin: 200 ms delay HF-proxy \(proxy200) must be < 50 ms proxy \(proxy50) (slower clock = darker)")
+    }
+}

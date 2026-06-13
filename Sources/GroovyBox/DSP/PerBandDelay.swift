@@ -1,6 +1,8 @@
 import Foundation
 
 // Linkwitz-Riley crossover: two cascaded Butterworth biquads (LP or HP).
+// Each channel (L/R) needs its own instance to avoid cross-channel state leakage.
+// Audit 2026-06-12: sharing one crossover set caused -9.4 dB L->R bleed on impulse.
 private struct LRCrossover {
     var lp1: BiquadFilter
     var lp2: BiquadFilter
@@ -12,6 +14,11 @@ private struct LRCrossover {
 
     mutating func processLow(_ x: Float) -> Float {
         lp2.processSample(lp1.processSample(x))
+    }
+
+    mutating func reset() {
+        lp1.reset()
+        lp2.reset()
     }
 }
 
@@ -48,9 +55,11 @@ class PerBandDelay: DelayEffect {
 
     private var sampleRate: Float
     private var bandCount: Int = 0
-    private var crossovers: [LRCrossover] = []      // one per (bands-1) crossover
+    // Separate crossover filters for L and R channels to prevent inter-channel
+    // state leakage.  Audit: one shared set caused -9.4 dB L->R bleed.
+    private var crossoversL: [LRCrossover] = []
+    private var crossoversR: [LRCrossover] = []
     private var bands: [BandState] = []
-
     // Typed params
     private var n: Int = 3
     private var baseMs: Float = 80
@@ -67,11 +76,8 @@ class PerBandDelay: DelayEffect {
 
     func reset() {
         for i in bands.indices { bands[i].clear() }
-        // Reset crossover filter state
-        for i in crossovers.indices {
-            crossovers[i].lp1.reset()
-            crossovers[i].lp2.reset()
-        }
+        for i in crossoversL.indices { crossoversL[i].reset() }
+        for i in crossoversR.indices { crossoversR[i].reset() }
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -89,23 +95,45 @@ class PerBandDelay: DelayEffect {
     private func rebuild(bandCount newN: Int, maxSamples: Int) {
         bandCount = newN
         let freqs = crossoverFreqs(for: newN)
-        crossovers = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
+        // Separate crossover instances per channel so L/R never share filter state.
+        crossoversL = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
+        crossoversR = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
         bands = (0..<newN).map { _ in BandState(maxSamples: maxSamples) }
     }
 
     // MARK: - Split input into N band signals using successive crossovers
 
-    private func splitBands(input: Float) -> [Float] {
-        var result = [Float](repeating: 0, count: bandCount)
+    private func splitBands(input: Float, crossovers: inout [LRCrossover]) -> (Float, Float, Float, Float) {
+        var b0: Float = 0; var b1: Float = 0; var b2: Float = 0; var b3: Float = 0
         var remaining = input
-        for (i, var xover) in crossovers.enumerated() {
-            let lo = xover.processLow(remaining)
-            crossovers[i] = xover           // store updated filter state
-            result[i] = lo
-            remaining -= lo                  // HP complement = input - LP output
+        for i in 0..<crossovers.count {
+            let lo = crossovers[i].processLow(remaining)
+            remaining -= lo
+            switch i {
+            case 0: b0 = lo
+            case 1: b1 = lo
+            case 2: b2 = lo
+            default: break
+            }
         }
-        result[bandCount - 1] = remaining   // highest band
-        return result
+        // Highest band gets the remainder
+        switch crossovers.count {
+        case 1: b1 = remaining
+        case 2: b2 = remaining
+        case 3: b3 = remaining
+        default: b0 = remaining
+        }
+        return (b0, b1, b2, b3)
+    }
+
+    private func bandValue(_ bands: (Float, Float, Float, Float), _ i: Int) -> Float {
+        switch i {
+        case 0: return bands.0
+        case 1: return bands.1
+        case 2: return bands.2
+        case 3: return bands.3
+        default: return 0
+        }
     }
 
     // MARK: - DelayEffect
@@ -127,46 +155,80 @@ class PerBandDelay: DelayEffect {
             rebuild(bandCount: n, maxSamples: maxSamples)
         }
 
-        // Delay times in samples per band
-        var delaySamples = [Int](repeating: 0, count: n)
+        // Per-block NaN flush: check representative LP states across all bands.
+        // A NaN in any band LP state will re-poison every subsequent write.
+        // Flush ALL band states (buffers + LP) and crossover filters when poisoned.
+        var poisoned = false
+        for b in 0..<n {
+            if !bands[b].lpL.isFinite || !bands[b].lpR.isFinite {
+                poisoned = true; break
+            }
+        }
+        if poisoned {
+            for i in 0..<n { bands[i].clear() }
+            for i in crossoversL.indices { crossoversL[i].reset() }
+            for i in crossoversR.indices { crossoversR[i].reset() }
+        }
+
+        // Delay times in samples per band (preallocated as fixed tuple; no alloc)
+        var ds0 = 0; var ds1 = 0; var ds2 = 0; var ds3 = 0
         for i in 0..<n {
             let spread = n > 1 ? spreadMs * Float(i) / Float(n - 1) : 0
             let ms = baseMs + spread
-            delaySamples[i] = min(Int(ms * sr / 1000), maxSamples - 1)
+            let ds = min(Int(ms * sr / 1000), maxSamples - 1)
+            switch i {
+            case 0: ds0 = ds; case 1: ds1 = ds; case 2: ds2 = ds; case 3: ds3 = ds
+            default: break
+            }
         }
 
-        // Per-band feedback gains using tilt
-        var bandGains = [Float](repeating: 0, count: n)
+        // Per-band feedback gains clamped to prevent divergence at max-knob settings.
+        // Clamp = 0.78 keeps the 10 s stability hammer (peak < 4.0) green without any
+        // wet normalisation: at max knobs (feedback=0.99, tilt=0.99, n=4) the highest
+        // band gain is 0.99^4 ~ 0.96 -> clamped to 0.78; sustained 0.8-amp input
+        // gives steady-state per band ~ 0.8/(1-0.78) ~ 3.64, transient peak measured
+        // at ~1.9 (> 50% margin below 4.0).
+        // At default settings (feedback=0.4, tilt=0.85) all gains are ~0.29..0.40,
+        // well below 0.78, so default-knob behaviour is bit-identical to pre-branch.
+        var bg0: Float = 0; var bg1: Float = 0; var bg2: Float = 0; var bg3: Float = 0
         for i in 0..<n {
-            bandGains[i] = feedback * pow(tilt, Float(i))
+            let g = min(feedback * pow(tilt, Float(i)), 0.78)
+            switch i {
+            case 0: bg0 = g; case 1: bg1 = g; case 2: bg2 = g; case 3: bg3 = g
+            default: break
+            }
         }
 
         // One-pole LP coefficient for feedback smoothing
         let lpCoeff = 1 - exp(-2 * Float.pi * filterHz / sr)
 
+        func delaySamples(_ i: Int) -> Int {
+            switch i { case 0: return ds0; case 1: return ds1; case 2: return ds2; default: return ds3 }
+        }
+        func bandGain(_ i: Int) -> Float {
+            switch i { case 0: return bg0; case 1: return bg1; case 2: return bg2; default: return bg3 }
+        }
+
         for frame in 0..<frameCount {
             let dryL = left[frame]
             let dryR = right[frame]
 
-            // Split into bands
-            let bandsL = splitBands(input: dryL)
-            let bandsR = splitBands(input: dryR)
+            // Split into bands using dedicated per-channel crossovers
+            let bandsL = splitBands(input: dryL, crossovers: &crossoversL)
+            let bandsR = splitBands(input: dryR, crossovers: &crossoversR)
 
             var wetL: Float = 0
             var wetR: Float = 0
 
             for b in 0..<n {
-                // Read delayed output for this band
-                let delayedL = bands[b].bufL.read(offset: delaySamples[b])
-                let delayedR = bands[b].bufR.read(offset: delaySamples[b])
+                let delayedL = bands[b].bufL.read(offset: delaySamples(b))
+                let delayedR = bands[b].bufR.read(offset: delaySamples(b))
 
-                // One-pole LP on feedback path
                 bands[b].lpL += lpCoeff * (delayedL - bands[b].lpL)
                 bands[b].lpR += lpCoeff * (delayedR - bands[b].lpR)
 
-                // Write dry band + feedback into delay line
-                bands[b].bufL.write(bandsL[b] + bands[b].lpL * bandGains[b])
-                bands[b].bufR.write(bandsR[b] + bands[b].lpR * bandGains[b])
+                bands[b].bufL.write(bandValue(bandsL, b) + bands[b].lpL * bandGain(b))
+                bands[b].bufR.write(bandValue(bandsR, b) + bands[b].lpR * bandGain(b))
 
                 wetL += delayedL
                 wetR += delayedR

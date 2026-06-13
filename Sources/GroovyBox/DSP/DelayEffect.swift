@@ -18,14 +18,36 @@ class DelayProcessor {
     func updateType(_ newType: Int, sampleRate: Int) {
         guard newType != type else { return }
         type = newType
+        // Thread-safety posture (accepted codebase pattern): this method runs on the
+        // UI thread; process() runs on the audio thread.  Swift classes do not
+        // guarantee atomic reference writes, so there is a narrow window between the
+        // reference assignment and the audio thread's next process() call where the
+        // old engine could be mid-render or the new reference could be partially
+        // visible.
+        //
+        // Mitigation (no tail handoff required per the plan):
+        //   - Build and fully configure the new instance BEFORE the single assignment.
+        //   - A single Swift reference assignment is one store instruction on arm64/x86
+        //     and is as close to atomic as we can cheaply get without OSAllocatedUnfairLock.
+        //   - The worst case is one corrupted block at the switch boundary; the NaN
+        //     flush guards in each engine's process() recover within a block.
+        //
+        // If a stronger guarantee is ever needed, wrap `effect` in
+        // OSAllocatedUnfairLock<(any DelayEffect)?> and lock in both updateType and
+        // process.  That adds ~6 ns/call overhead -- acceptable but not worth it until
+        // audible glitches are measured.
+        let newEffect: (any DelayEffect)?
         switch newType {
-        case 1: effect = EuclideanDelay(sampleRate: sampleRate)
-        case 2: effect = BBDDelay(sampleRate: sampleRate)
-        case 3: effect = PerBandDelay(sampleRate: sampleRate)
-        case 4: effect = PitchShiftDelay(sampleRate: sampleRate)
-        case 5: effect = WaveguideDelay(sampleRate: sampleRate)
-        default: effect = nil
+        case 1: newEffect = EuclideanDelay(sampleRate: sampleRate)
+        case 2: newEffect = BBDDelay(sampleRate: sampleRate)
+        case 3: newEffect = PerBandDelay(sampleRate: sampleRate)
+        case 4: newEffect = PitchShiftDelay(sampleRate: sampleRate)
+        case 5: newEffect = WaveguideDelay(sampleRate: sampleRate)
+        default: newEffect = nil
         }
+        // Single assignment after full construction. Audio thread reads `effect`
+        // next block; new instance is completely initialised at this point.
+        effect = newEffect
     }
 
     /// UI thread: push a params dict into the active effect.

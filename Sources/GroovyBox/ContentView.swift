@@ -193,6 +193,11 @@ struct ContentView: View {
             let preset = try GroovyPreset.decode(from: data)
             engine.patternView.loadPreset(preset)
             SessionPersistence.applyLFOs(from: preset, to: engine)
+            // Re-sync BPM-locked delays after preset load.  loadPreset writes
+            // pending.bpm directly; calling setBPM propagates the new BPM to
+            // resyncBPMLockedDelays so every track whose delay has a dlSync* flag
+            // gets its echo timing updated immediately (idempotent write + resync).
+            engine.setBPM(engine.patternView.bpm)
             engine.reRenderAllSamples()
         } catch {
             print("Failed to open preset: \(error)")

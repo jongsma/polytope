@@ -103,9 +103,9 @@ struct ReverbSection: View {
             KnobView(label: "DECAY", value: patternView.fxBinding(track, \.rvDecay), range: 0.5...8, color: color, curve: 2.0,
                      help: "Main feedback decay time (s)")
             KnobView(label: "BOUNCE", value: patternView.fxBinding(track, \.rvBounce), range: 0...1, color: color,
-                     help: "Spring resonance feedback strength (0–1)")
+                     help: "Inter-spring coupling -- energy-preserving rotation (0=independent, 1=full cross-mix)")
             KnobView(label: "TONE", value: patternView.fxBinding(track, \.rvTone), range: 0...1, color: color,
-                     help: "Output tone character (0=dark, 1=bright)")
+                     help: "Output tone tilt (0=dark, 1=bright)")
             KnobView(label: "DAMP", value: patternView.fxBinding(track, \.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100,
                      help: "High-frequency loss per pass (0=bright, 100=dark)")
             KnobView(label: "DRIVE", value: patternView.fxBinding(track, \.rvDrive), range: 0.5...3, color: color,
@@ -137,11 +137,11 @@ struct ReverbSection: View {
             KnobView(label: "GRAIN", value: patternView.fxBinding(track, \.rvGrain), range: 20...500, color: color,
                      help: "Individual grain duration (ms)")
             KnobView(label: "DECAY", value: patternView.fxBinding(track, \.rvDecay), range: 0.5...10, color: color, curve: 2.0,
-                     help: "Grain cloud feedback into input buffer")
+                     help: "Grain-cloud feedback into the input buffer -- sets tail length (s)")
             KnobView(label: "PITCH", value: patternView.fxBinding(track, \.rvPitch), range: -12...12, color: color,
-                     help: "Pitch rate standard deviation per grain (shimmer)")
+                     help: "Grain transpose in semitones (+-12), with per-grain shimmer spread")
             KnobView(label: "SPRD", value: patternView.fxBinding(track, \.rvSpread), range: 0...1, color: color,
-                     help: "Stereo random pan spread (0=mono, 1=wide)")
+                     help: "Stereo decorrelation -- continuous L/R scatter + pan spread (0=mono, 1=wide)")
             KnobView(label: "MIX", value: patternView.fxBinding(track, \.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
                      help: "Dry/wet mix (%)")
         case 5: // Plate
@@ -163,14 +163,14 @@ struct ReverbSection: View {
             KnobView(label: "DECAY", value: patternView.fxBinding(track, \.rvDecay), range: 0.3...10, color: color, curve: 2.0,
                      help: "Global decay time multiplier (s)")
             KnobView(label: "DAMP", value: patternView.fxBinding(track, \.rvDamping), range: 0...1, color: color, unit: "%", valueScale: 100,
-                     help: "High-mode rolloff -- reduces high mode amplitudes (%)")
+                     help: "High-mode rolloff -- tilts amplitude away from upper modes (0=full bank, 100=dark)")
             KnobView(label: "TONE", value: patternView.fxBinding(track, \.rvTone), range: 20...4000, color: color, curve: 2.0,
                      help: "Fundamental frequency for tuned/harmonic mode presets (Hz)")
             modesMenu
             KnobView(label: "INHRM", value: patternView.fxBinding(track, \.rvInharm), range: 0...1, color: color,
-                     help: "Per-mode frequency jitter -- prevents harmonic periodicity")
+                     help: "Inharmonicity -- quadratic per-mode frequency stretch (breaks harmonic periodicity)")
             KnobView(label: "DRIVE", value: patternView.fxBinding(track, \.rvDrive), range: 0.5...3, color: color,
-                     help: "Output saturation drive (0.5–3)")
+                     help: "Output saturation drive -- character not level (0.5–3)")
             KnobView(label: "MIX", value: patternView.fxBinding(track, \.rvMix), range: 0...1, color: color, unit: "%", valueScale: 100,
                      help: "Dry/wet mix (%)")
         default:

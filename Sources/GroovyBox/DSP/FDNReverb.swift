@@ -20,6 +20,12 @@ class FDNReverb: ReverbEffect {
     private var cachedSize: Double = -1
     private let maxLineLen: Int
 
+    // RT-safe: lineGains stored as instance field, recomputed when size/decay/sr change.
+    // This eliminates the per-block [Float] allocation that existed before.
+    private var lineGains: [Float] = [Float](repeating: 0, count: 8)
+    private var cachedDecayS: Double = -1
+    private var cachedSampleRate: Int = 0
+
     // Typed params
     private var size: Double = 1.0
     private var predelayMs: Double = 12
@@ -46,13 +52,15 @@ class FDNReverb: ReverbEffect {
 
     func reset() {
         for i in 0..<numLines { lines[i].clear() }
-        lossStates = [Float](repeating: 0, count: numLines)
+        for i in 0..<numLines { lossStates[i] = 0 }
         preDelay.clear()
         diffuser1.clear()
         diffuser2.clear()
         outHPL = 0; outHPR = 0
         outLPL = 0; outLPR = 0
         cachedSize = -1
+        cachedDecayS = -1
+        cachedSampleRate = 0
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -79,24 +87,23 @@ class FDNReverb: ReverbEffect {
 
         let sr = Float(sampleRate)
 
-        // Recompute line lengths when size changes
-        if size != cachedSize {
+        // Recompute line lengths and gains when size, decay, or sampleRate changes.
+        // lineGains is stored as an instance field to eliminate the per-block
+        // [Float] allocation that existed in the original per-block computation.
+        if size != cachedSize || decayS != cachedDecayS || sampleRate != cachedSampleRate {
             cachedSize = size
+            cachedDecayS = decayS
+            cachedSampleRate = sampleRate
             for i in 0..<numLines {
                 let base = Float(ReverbPrimes.fdnBaseLengths[i])
                 let scaled = Int(base * Float(size) * sr / 44100.0)
                 lineLengths[i] = max(4, min(maxLineLen - 1, scaled))
+                let delayS = Float(lineLengths[i]) / sr
+                lineGains[i] = exp(-6.908 * delayS / Float(decayS))
             }
         }
 
         let preDelaySamples = max(1, Int(Float(predelayMs) * sr / 1000.0))
-
-        // Per-line loss (RT60 formula): g = exp(-6.908 * delay_s / decay)
-        var lineGains = [Float](repeating: 0, count: numLines)
-        for i in 0..<numLines {
-            let delayS = Float(lineLengths[i]) / sr
-            lineGains[i] = exp(-6.908 * delayS / Float(decayS))
-        }
 
         // Damping: one-pole LP per line
         let dampCoeff = 0.2 + damping * 0.7
@@ -107,6 +114,22 @@ class FDNReverb: ReverbEffect {
 
         // Diffusion coefficients
         let apGain = diffusion * 0.7
+
+        // Per-block NaN guard: check one representative feedback state.
+        // NaN in lossStates[0] implies the feedback path is poisoned; flush
+        // all states and buffers so the loop can recover on the next block.
+        if !lossStates[0].isFinite {
+            for i in 0..<numLines { lossStates[i] = 0 }
+            for j in 0..<numLines { lines[j].clear() }
+            preDelay.clear()
+            diffuser1.clear()
+            diffuser2.clear()
+            outHPL = 0; outHPR = 0
+            outLPL = 0; outLPR = 0
+        }
+
+        // Scale by 1/sqrt(N) for energy preservation (N=8 fixed)
+        let invSqrtN: Float = 1.0 / sqrt(8.0)
 
         for i in 0..<frameCount {
             let dryL = left[i]
@@ -128,44 +151,57 @@ class FDNReverb: ReverbEffect {
             diffuser2.write(d2In)
             let afterD2 = d2Out - d2In * apGain
 
-            // Read delay line tails and apply loss/damping
-            var x = [Float](repeating: 0, count: numLines)
-            for j in 0..<numLines {
-                let raw = lines[j].read(offset: lineLengths[j])
-                // One-pole lowpass damping
-                lossStates[j] = dampCoeff * lossStates[j] + (1 - dampCoeff) * raw
-                x[j] = lossStates[j] * lineGains[j]
-            }
+            // Read delay line tails and apply loss/damping.
+            // RT-safe: 8 scalars instead of per-sample [Float] arrays (no allocation).
+            lossStates[0] = dampCoeff * lossStates[0] + (1 - dampCoeff) * lines[0].read(offset: lineLengths[0])
+            lossStates[1] = dampCoeff * lossStates[1] + (1 - dampCoeff) * lines[1].read(offset: lineLengths[1])
+            lossStates[2] = dampCoeff * lossStates[2] + (1 - dampCoeff) * lines[2].read(offset: lineLengths[2])
+            lossStates[3] = dampCoeff * lossStates[3] + (1 - dampCoeff) * lines[3].read(offset: lineLengths[3])
+            lossStates[4] = dampCoeff * lossStates[4] + (1 - dampCoeff) * lines[4].read(offset: lineLengths[4])
+            lossStates[5] = dampCoeff * lossStates[5] + (1 - dampCoeff) * lines[5].read(offset: lineLengths[5])
+            lossStates[6] = dampCoeff * lossStates[6] + (1 - dampCoeff) * lines[6].read(offset: lineLengths[6])
+            lossStates[7] = dampCoeff * lossStates[7] + (1 - dampCoeff) * lines[7].read(offset: lineLengths[7])
 
-            // Hadamard butterfly (3 stages for N=8)
-            var y = [Float](repeating: 0, count: numLines)
+            var x0 = lossStates[0] * lineGains[0]
+            var x1 = lossStates[1] * lineGains[1]
+            var x2 = lossStates[2] * lineGains[2]
+            var x3 = lossStates[3] * lineGains[3]
+            var x4 = lossStates[4] * lineGains[4]
+            var x5 = lossStates[5] * lineGains[5]
+            var x6 = lossStates[6] * lineGains[6]
+            var x7 = lossStates[7] * lineGains[7]
+
+            // Hadamard butterfly (3 stages for N=8), RT-safe scalars -- no allocation.
             // Stage 1: pairs
-            for k in stride(from: 0, to: numLines, by: 2) {
-                y[k]   = x[k] + x[k + 1]
-                y[k + 1] = x[k] - x[k + 1]
-            }
+            let y0 = x0 + x1; let y1 = x0 - x1
+            let y2 = x2 + x3; let y3 = x2 - x3
+            let y4 = x4 + x5; let y5 = x4 - x5
+            let y6 = x6 + x7; let y7 = x6 - x7
+
             // Stage 2: stride 2
-            x = y
-            for k in stride(from: 0, to: numLines, by: 4) {
-                y[k]     = x[k] + x[k + 2]
-                y[k + 1] = x[k + 1] + x[k + 3]
-                y[k + 2] = x[k] - x[k + 2]
-                y[k + 3] = x[k + 1] - x[k + 3]
-            }
+            x0 = y0 + y2; x1 = y1 + y3; x2 = y0 - y2; x3 = y1 - y3
+            x4 = y4 + y6; x5 = y5 + y7; x6 = y4 - y6; x7 = y5 - y7
+
             // Stage 3: stride 4
-            x = y
-            for k in 0..<4 {
-                y[k]     = x[k] + x[k + 4]
-                y[k + 4] = x[k] - x[k + 4]
-            }
-            // Scale by 1/sqrt(N) for energy preservation
-            let invSqrtN: Float = 1.0 / sqrt(Float(numLines))
-            for j in 0..<numLines { y[j] *= invSqrtN }
+            let z0 = (x0 + x4) * invSqrtN
+            let z1 = (x1 + x5) * invSqrtN
+            let z2 = (x2 + x6) * invSqrtN
+            let z3 = (x3 + x7) * invSqrtN
+            let z4 = (x0 - x4) * invSqrtN
+            let z5 = (x1 - x5) * invSqrtN
+            let z6 = (x2 - x6) * invSqrtN
+            let z7 = (x3 - x7) * invSqrtN
 
             // Inject input into all lines and write back
-            for j in 0..<numLines {
-                lines[j].write(y[j] + afterD2 * 0.5)
-            }
+            let inj = afterD2 * 0.5
+            lines[0].write(z0 + inj)
+            lines[1].write(z1 + inj)
+            lines[2].write(z2 + inj)
+            lines[3].write(z3 + inj)
+            lines[4].write(z4 + inj)
+            lines[5].write(z5 + inj)
+            lines[6].write(z6 + inj)
+            lines[7].write(z7 + inj)
 
             // Output tap: two different lines for stereo
             let wetL = lines[0].read(offset: lineLengths[0] / 3) + lines[2].read(offset: lineLengths[2] / 3)

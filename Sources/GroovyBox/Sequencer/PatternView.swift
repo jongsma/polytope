@@ -54,6 +54,9 @@ final class PatternView: @unchecked Sendable {
     // MARK: - Read accessors for UI binding
 
     var stepCount: Int { pending.stepCount }
+    /// BPM value; changes trigger pattern swap but do NOT resync BPM-locked delays.
+    /// App code changing tempo should go through SequencerEngine.setBPM, which also
+    /// resyncs delay times. Direct writes to this property skip the resync.
     var bpm: Double {
         get { pending.bpm }
         set { pending.bpm = newValue; needsSwap = true }
@@ -337,6 +340,8 @@ final class PatternView: @unchecked Sendable {
 
     // MARK: - Preset loading
 
+    /// Load pattern, BPM, and per-track state from a preset. WARNING: callers must
+    /// follow up with engine.setBPM(patternView.bpm) to resync BPM-locked delays.
     func loadPreset(_ preset: GroovyPreset) {
         pending.bpm = preset.bpm
         pending.setGroove(preset.groove)
