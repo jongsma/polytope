@@ -28,6 +28,23 @@ class BusLimiter: MasterBusEffect {
     private var envelope: Float = 0
     var gainReductionDb: Float = 0
 
+    /// Clear the limiter's signal-path state.  The limiter has no
+    /// bypassParamKey (it is the never-bypassed safety ceiling), so this is
+    /// reached only by an explicit chain-wide reset, not the un-bypass edge --
+    /// but it conforms to the protocol so the chain can reset uniformly.
+    ///
+    /// Subtlety: "clean" for the ceiling/drive SMOOTHERS is NOT zero -- a zero
+    /// ceiling/drive would ramp the gain up from -inf dB on re-enable.  The
+    /// clean state is current == target (no ramp): snap the smoothers to their
+    /// targets so process() begins at the correct operating point immediately.
+    /// Only the envelope follower (true signal-path state) and the meter zero.
+    func reset() {
+        envelope = 0
+        gainReductionDb = 0
+        currentCeilingDb = targetCeilingDb   // snap-to-target, not zero
+        currentDriveDb   = targetDriveDb     // (a zeroed ceiling would ramp up)
+    }
+
     func updateParams(_ params: [String: Double]) {
         // Keep-current-on-missing: only update a target when its key is present.
         // Defaults live in the field initializers (targetCeilingDb = -0.3, etc.).

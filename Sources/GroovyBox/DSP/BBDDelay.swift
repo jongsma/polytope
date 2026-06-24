@@ -29,8 +29,20 @@ class BBDDelay: DelayEffect {
         // instead of restarting each block (which caused ~86 Hz jitter before).
         var lfoPhase: Float = 0
         var lastOutput: Float = 0
-        var aaState: Float = 0      // anti-aliasing LP before write
-        var reconState: Float = 0  // reconstruction LP after read
+        // Multi-pole anti-alias (before write) and reconstruction (after read)
+        // filters.  Each is a cascade of `aaPoles` one-pole lowpasses sharing the
+        // same cutoff fClock/3.  A single 6 dB/oct pole left clock-image content
+        // poorly rejected (audit 2026-06-12: the sample-and-hold images sit at
+        // fClock +- fin).  Cascading 3 poles triples the rolloff slope to 18 dB/oct,
+        // rejecting images that fold above the AA/recon cutoff much harder, while
+        // PRESERVING the bandwidth-tracks-clock coupling -- the cutoff still tracks
+        // fClock, so longer delay is still darker (and now MORE so).
+        // Measured (MN3205, 200 ms knob -> fClock 10240, 3.5 kHz in -> image 6740 Hz):
+        //   1 pole -9.71 dB / 2 poles -12.95 dB / 3 poles -16.19 dB rel the wet tone.
+        //   Stored as fixed-size arrays (preallocated at init, never resized) so the
+        //   cascade is allocation-free on the audio thread.
+        var aaState: [Float]
+        var reconState: [Float]
         // DC-blocker state for the PT2399 wet path.
         // A 5 Hz one-pole HP removes the net-negative DC that the asymmetric
         // hard-clip rails (-1.2/+1.0) inject at high drive settings
@@ -39,8 +51,10 @@ class BBDDelay: DelayEffect {
         var dcBlockX: Float = 0   // input delay
         var dcBlockY: Float = 0   // output delay
 
-        init(maxStages: Int) {
+        init(maxStages: Int, aaPoles: Int) {
             shiftRegister = [Float](repeating: 0, count: maxStages)
+            aaState = [Float](repeating: 0, count: aaPoles)
+            reconState = [Float](repeating: 0, count: aaPoles)
         }
 
         // Zero out the full allocated register (not just logical stages) and
@@ -53,8 +67,8 @@ class BBDDelay: DelayEffect {
             clockAccum = 0
             lfoPhase = 0
             lastOutput = 0
-            aaState = 0
-            reconState = 0
+            for j in aaState.indices { aaState[j] = 0 }
+            for j in reconState.indices { reconState[j] = 0 }
             dcBlockX = 0
             dcBlockY = 0
         }
@@ -66,6 +80,17 @@ class BBDDelay: DelayEffect {
     }
 
     private static let maxStages: Int = 4096
+
+    // Anti-alias / reconstruction cascade depth.  3 one-pole sections per stage
+    // (18 dB/oct total).  Measured clock-image rejection on a separable fixture
+    // (MN3205, 200 ms -> fClock 10240, 3.5 kHz in -> image folds to 6740 Hz, above
+    // the fClock/3 cutoff): 1 pole -9.71 dB / 2 poles -12.95 dB / 3 poles -16.19 dB
+    // rel the wet tone.  2 poles missed the -14 dB bar; 3 clears it with margin and
+    // does NOT invert the bandwidth coupling pin (200 ms stays darker than 50 ms --
+    // verified post-fix).  At short delays fClock is high so fClock/3 sits well
+    // above the audio band; the extra poles add negligible in-band rolloff there,
+    // so the default-tone character is not audibly duller.
+    private static let aaPoles: Int = 3
 
     private var stateL: ChannelState
     private var stateR: ChannelState
@@ -99,8 +124,8 @@ class BBDDelay: DelayEffect {
         stages = BBDDelay.chipTable[0]
         // Allocate shift registers to maxStages once; chip switches only zero
         // the used portion, never reallocate.
-        stateL = ChannelState(maxStages: BBDDelay.maxStages)
-        stateR = ChannelState(maxStages: BBDDelay.maxStages)
+        stateL = ChannelState(maxStages: BBDDelay.maxStages, aaPoles: BBDDelay.aaPoles)
+        stateR = ChannelState(maxStages: BBDDelay.maxStages, aaPoles: BBDDelay.aaPoles)
     }
 
     func reset() {
@@ -145,10 +170,14 @@ class BBDDelay: DelayEffect {
         // Root cause: tanhApprox(NaN) returned NaN for chips 0-2, poisoning the
         // shift register. With the fixed tanhApprox the NaN is deflected to 0, but
         // we still flush if a prior NaN has already spread through the register.
-        // We check aaState and reconState as sentinels; if either is non-finite
-        // the shift register may be contaminated, so we zero everything.
-        if !stateL.aaState.isFinite || !stateL.reconState.isFinite
-            || !stateR.aaState.isFinite || !stateR.reconState.isFinite {
+        // We check the last cascade pole of each AA/recon filter as sentinels; if
+        // any is non-finite the shift register may be contaminated, so we zero
+        // everything. (The final pole accumulates all upstream poles, so it is a
+        // sufficient witness for the whole cascade.)
+        if !stateL.aaState[BBDDelay.aaPoles - 1].isFinite
+            || !stateL.reconState[BBDDelay.aaPoles - 1].isFinite
+            || !stateR.aaState[BBDDelay.aaPoles - 1].isFinite
+            || !stateR.reconState[BBDDelay.aaPoles - 1].isFinite {
             stateL.reset(maxStages: BBDDelay.maxStages)
             stateR.reset(maxStages: BBDDelay.maxStages)
         }
@@ -220,7 +249,15 @@ class BBDDelay: DelayEffect {
             let samplesPerTickR = sr / max(fClockR, 1)
 
             // --- Left channel ---
-            stateL.aaState += lpCoeff * (dryL - stateL.aaState)
+            // Cascade the AA one-poles: pole 0 filters the dry input, each
+            // subsequent pole filters the previous pole's output.  All share
+            // lpCoeff (cutoff fClock/3 tracks the clock -> coupling preserved).
+            var aaInL = dryL
+            for p in 0..<BBDDelay.aaPoles {
+                stateL.aaState[p] += lpCoeff * (aaInL - stateL.aaState[p])
+                aaInL = stateL.aaState[p]
+            }
+            let aaOutL = aaInL
             stateL.clockAccum += 1.0 / samplesPerTickL
             // Multi-advance loop: when the clock is very fast (short delay times)
             // we must advance the shift register multiple slots per audio sample to
@@ -229,13 +266,18 @@ class BBDDelay: DelayEffect {
             // existed with the old single-advance-only code (Task 4, 2026-06-12).
             while stateL.clockAccum >= 1.0 {
                 stateL.clockAccum -= 1.0
-                let saturated = saturate(stateL.aaState + stateL.lastOutput * feedback,
+                let saturated = saturate(aaOutL + stateL.lastOutput * feedback,
                                          drive: drive, denom: denom, chip: chip)
                 stateL.shiftRegister[stateL.writeIdx] = saturated
                 stateL.writeIdx = (stateL.writeIdx + 1) % stages
                 stateL.lastOutput = stateL.shiftRegister[stateL.writeIdx]
             }
-            stateL.reconState += lpCoeff * (stateL.lastOutput - stateL.reconState)
+            // Reconstruction cascade: same pole count and cutoff as the AA stage.
+            var reconInL = stateL.lastOutput
+            for p in 0..<BBDDelay.aaPoles {
+                stateL.reconState[p] += lpCoeff * (reconInL - stateL.reconState[p])
+                reconInL = stateL.reconState[p]
+            }
             // PT2399 DC blocker: remove DC injected by the asymmetric clip rails
             // (-1.2/+1.0).  Applied to the wet signal before mixing so it does
             // not colour the dry path.  5 Hz one-pole HP: coeff = 1 - 2pi*5/sr.
@@ -243,37 +285,46 @@ class BBDDelay: DelayEffect {
             // (Swift exclusivity check violation when called as separate function).
             let wetL: Float
             if chip == 3 {
-                let inL = stateL.reconState
+                let inL = reconInL
                 let yL = inL - stateL.dcBlockX + dcBlockCoeff * stateL.dcBlockY
                 stateL.dcBlockX = inL
                 stateL.dcBlockY = yL
                 wetL = yL
             } else {
-                wetL = stateL.reconState
+                wetL = reconInL
             }
             left[i] = dryL * (1 - mix) + wetL * mix
 
             // --- Right channel ---
-            stateR.aaState += lpCoeff * (dryR - stateR.aaState)
+            var aaInR = dryR
+            for p in 0..<BBDDelay.aaPoles {
+                stateR.aaState[p] += lpCoeff * (aaInR - stateR.aaState[p])
+                aaInR = stateR.aaState[p]
+            }
+            let aaOutR = aaInR
             stateR.clockAccum += 1.0 / samplesPerTickR
             while stateR.clockAccum >= 1.0 {
                 stateR.clockAccum -= 1.0
-                let saturated = saturate(stateR.aaState + stateR.lastOutput * feedback,
+                let saturated = saturate(aaOutR + stateR.lastOutput * feedback,
                                          drive: drive, denom: denom, chip: chip)
                 stateR.shiftRegister[stateR.writeIdx] = saturated
                 stateR.writeIdx = (stateR.writeIdx + 1) % stages
                 stateR.lastOutput = stateR.shiftRegister[stateR.writeIdx]
             }
-            stateR.reconState += lpCoeff * (stateR.lastOutput - stateR.reconState)
+            var reconInR = stateR.lastOutput
+            for p in 0..<BBDDelay.aaPoles {
+                stateR.reconState[p] += lpCoeff * (reconInR - stateR.reconState[p])
+                reconInR = stateR.reconState[p]
+            }
             let wetR: Float
             if chip == 3 {
-                let inR = stateR.reconState
+                let inR = reconInR
                 let yR = inR - stateR.dcBlockX + dcBlockCoeff * stateR.dcBlockY
                 stateR.dcBlockX = inR
                 stateR.dcBlockY = yR
                 wetR = yR
             } else {
-                wetR = stateR.reconState
+                wetR = reconInR
             }
             right[i] = dryR * (1 - mix) + wetR * mix
         }

@@ -1,5 +1,64 @@
 import SwiftUI
 
+/// Pure value mirror of `DynamicsPanel`'s `@State` knobs.  Exists so the
+/// hydration mapping (engine param cache -> knob values) is unit-testable
+/// without driving SwiftUI: `toParams()` and `init(fromParams:)` are exact
+/// inverses.
+///
+/// Limiter-ceiling precedence (documented once, applied in `init(fromParams:)`):
+///   1. `lim_ceiling` from the engine cache, if the user has ever moved the
+///      ceiling knob (it then lives in `dynamicsParamsCache`);
+///   2. else `defaultCeiling` -- which the caller seeds from
+///      `Preferences.shared.safetyClipCeiling` (the saved safety ceiling, or
+///      the factory -0.3 when unset).
+/// The preference is therefore applied at most once, only when the cache has
+/// no `lim_ceiling`, so it is never double-applied over a real cached value.
+struct DynamicsUIState: Equatable {
+    var threshold: Double = -12
+    var ratio: Double = 4
+    var attack: Double = 3
+    var release: Double = 0
+    var makeup: Double = 0
+    var mix: Double = 1.0
+    var ceiling: Double = -0.3
+    var drive: Double = 0
+    var bypassed: Bool = false
+
+    init(defaultCeiling: Double = -0.3) {
+        ceiling = defaultCeiling
+    }
+
+    /// Inverse of `toParams()`.  Missing keys keep this struct's defaults; an
+    /// empty dict yields the cold-start defaults (with the caller-supplied
+    /// ceiling fallback).  See the type doc for the ceiling precedence.
+    init(fromParams params: [String: Double], defaultCeiling: Double = -0.3) {
+        self.init(defaultCeiling: defaultCeiling)
+        threshold = params["comp_threshold"] ?? threshold
+        ratio     = params["comp_ratio"] ?? ratio
+        attack    = params["comp_attack"] ?? attack
+        release   = params["comp_release"] ?? release
+        makeup    = params["comp_makeup"] ?? makeup
+        mix       = params["comp_mix"] ?? mix
+        ceiling   = params["lim_ceiling"] ?? ceiling
+        drive     = params["lim_drive"] ?? drive
+        if let bp = params["comp_bypass"] { bypassed = bp > 0.5 }
+    }
+
+    func toParams() -> [String: Double] {
+        [
+            "comp_threshold": threshold,
+            "comp_ratio": ratio,
+            "comp_attack": attack,
+            "comp_release": release,
+            "comp_makeup": makeup,
+            "comp_mix": mix,
+            "lim_ceiling": ceiling,
+            "lim_drive": drive,
+            "comp_bypass": bypassed ? 1 : 0
+        ]
+    }
+}
+
 struct DynamicsPanel: View {
     @State var threshold: Double = -12
     @State var ratio: Double = 4
@@ -14,13 +73,21 @@ struct DynamicsPanel: View {
     @State private var limiterGrDb: Float = 0
 
     let chain: MasterBusChain
+    let engine: SequencerEngine
     let onChanged: ([String: Double]) -> Void
 
+    // Limiter-ceiling fallback used when the engine cache has no `lim_ceiling`
+    // (cold start).  Caller seeds this from Preferences.safetyClipCeiling.
+    private let defaultLimiterCeiling: Double
+
     init(chain: MasterBusChain,
+         engine: SequencerEngine,
          defaultLimiterCeiling: Double = -0.3,
          onChanged: @escaping ([String: Double]) -> Void) {
         self.chain = chain
+        self.engine = engine
         self.onChanged = onChanged
+        self.defaultLimiterCeiling = defaultLimiterCeiling
         self._ceiling = State(initialValue: defaultLimiterCeiling)
     }
 
@@ -110,6 +177,30 @@ struct DynamicsPanel: View {
         .onChange(of: mix) { pushParams() }
         .onChange(of: ceiling) { pushParams() }
         .onChange(of: drive) { pushParams() }
+        .onAppear { hydrateFromEngine() }
+    }
+
+    /// Seed the knobs from the engine's last-pushed dynamics params so a panel
+    /// rebuild (tab switch / close-reopen) shows the real state, not defaults.
+    /// Reads FROM the engine; the `.onChange` handlers will fire as the @State
+    /// assignments land and re-push the same values via `pushParams()` -- this
+    /// is idempotent because the values came from the engine cache, so the
+    /// merge in `setDynamicsParams` is a no-op write of identical numbers.
+    /// On a cold start the cache is empty and `DynamicsUIState(fromParams:)`
+    /// returns the defaults (with the Preferences-seeded ceiling), so nothing
+    /// changes and no spurious push occurs.
+    private func hydrateFromEngine() {
+        let s = DynamicsUIState(fromParams: engine.dynamicsParamsCache,
+                                defaultCeiling: defaultLimiterCeiling)
+        threshold = s.threshold
+        ratio = s.ratio
+        attack = s.attack
+        release = s.release
+        makeup = s.makeup
+        mix = s.mix
+        ceiling = s.ceiling
+        drive = s.drive
+        bypassed = s.bypassed
     }
 
     // GR meter: LEDs light from top down like an SSL GR needle.

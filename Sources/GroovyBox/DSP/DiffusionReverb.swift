@@ -25,8 +25,22 @@ class DiffusionReverb: ReverbEffect {
     private var hpStateR: Float = 0
     private var lpStateR: Float = 0
 
-    // Modulation phase
-    private var modPhase: Float = 0
+    // Per-comb modulation phase accumulators.
+    //
+    // Using a SINGLE shared phase gave identical modOffset to all 4 combs --
+    // every comb pitched the same way at the same instant, producing periodic
+    // beating and limiting the decorrelation gain per unit MOD depth.
+    //
+    // Four independent accumulators staggered by 0.25 cycle (90 deg) ensure
+    // each comb moves through a different point in the LFO cycle at all times.
+    // At 0.3 Hz the quarter-cycle stagger equals ~0.83 s, so consecutive combs
+    // are never in phase. This maximises decorrelation per unit MOD depth and
+    // suppresses the shared-phase periodic beat.
+    //
+    // Start offsets: [0, 0.25, 0.5, 0.75] (uniformly spaced quadrants).
+    // These are incommensurate with each other mod 1, so no two combs re-align
+    // within a full LFO period.
+    private var modPhases: [Float] = [0.0, 0.25, 0.5, 0.75]
 
     private let maxCombLen: Int
     private let maxAllpassLen: Int
@@ -69,7 +83,9 @@ class DiffusionReverb: ReverbEffect {
         lpStateL = 0
         hpStateR = 0
         lpStateR = 0
-        modPhase = 0
+        // Reset per-comb phases to their initial staggered offsets so the
+        // decorrelation pattern restarts consistently after bypass/re-enable.
+        modPhases = [0.0, 0.25, 0.5, 0.75]
         cachedSize = -1
         cachedDecayS = -1
         cachedSampleRate = 0
@@ -130,10 +146,14 @@ class DiffusionReverb: ReverbEffect {
         // Allpass diffusion gain
         let apGain = diffusion * 0.6
 
-        // Modulation: slow LFO that adds delay offset
-        let modRate: Float = 0.3
-        let modInc = modRate / sr
-        let modDepth = mod * 4
+        // Modulation: slow LFO that adds a per-comb delay offset.
+        // Each comb has its own phase accumulator (staggered by 0.25 cycle)
+        // so the four read-length offsets are independent at all times.
+        // At MOD=0 all offsets are zero regardless of phase (modDepth=0),
+        // so the MOD=0 path is unchanged.
+        let modRate: Float = 0.3          // LFO rate: 0.3 Hz (slow chorusing)
+        let modInc = modRate / sr         // per-sample phase increment
+        let modDepth = mod * 4            // max modulation: +-4 samples at MOD=1
 
         // Per-block NaN guard: combStates[0] is the representative feedback state.
         // If poisoned, flush all states and delay buffers so recovery can happen.
@@ -151,16 +171,15 @@ class DiffusionReverb: ReverbEffect {
             let dryR = right[i]
             let monoIn = (dryL + dryR) * 0.5
 
-            // Update mod LFO
-            modPhase += modInc
-            if modPhase >= 1 { modPhase -= 1 }
-            let modOffset = Int(sin(2 * Float.pi * modPhase) * modDepth)
-
             // Parallel combs. Accumulate the sum (mono wet base) and the
             // cross-pair difference (combs 0+2 vs 1+3) as a decorrelation source.
+            // Each comb advances its own phase and computes its own modOffset.
             var combOut: Float = 0
             var combDiff: Float = 0
             for c in 0..<4 {
+                modPhases[c] += modInc
+                if modPhases[c] >= 1 { modPhases[c] -= 1 }
+                let modOffset = Int(sin(2 * Float.pi * modPhases[c]) * modDepth)
                 let readPos = max(1, combLengths[c] + modOffset)
                 let delayed = combs[c].read(offset: readPos)
                 combStates[c] = dampCoeff * combStates[c] + (1 - dampCoeff) * delayed
@@ -209,6 +228,22 @@ class DiffusionReverb: ReverbEffect {
 
             left[i] = dryL * (1 - mix) + lpStateL * mix
             right[i] = dryR * (1 - mix) + lpStateR * mix
+        }
+    }
+
+    // MARK: - Test hook
+
+    /// Returns the instantaneous per-comb modulation offsets (in samples)
+    /// computed from the current `modPhases` state and the cached params.
+    /// Intended ONLY for test assertions -- not called from the render path.
+    ///
+    /// The test `diffusionPerCombModDecorrelated` uses this to verify that
+    /// the 4 offsets are not all equal when MOD > 0 (the shared-phase version
+    /// returned identical values for every comb; per-comb phases differ).
+    func testHook_combModOffsets(sampleRate: Int) -> [Int] {
+        let modDepth = mod * 4
+        return (0..<4).map { c in
+            Int(sin(2 * Float.pi * modPhases[c]) * modDepth)
         }
     }
 }

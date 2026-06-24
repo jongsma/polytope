@@ -513,10 +513,150 @@ struct MasterBusTests {
         let bypassRms = rms(bypassL)
         let tapeRms = rms(tapeL)
         let db = 20 * log10(tapeRms / bypassRms)
-        // Target: within ±1.5 dB (spec says ±1 dB; allow a hair more
-        // for measurement variance across program material shapes).
-        #expect(abs(db) < 1.5,
-                "tape level should be near bypass level: got \(db) dB difference (tape=\(tapeRms), bypass=\(bypassRms))")
+        // This multi-tone sine reads mildly HOT (~+0.56 dB at makeup 1.85),
+        // and that is correct. Tape is a LEVEL-DEPENDENT saturator: the makeup
+        // gain (1.85) is calibrated for typical drum-PROGRAM level (see
+        // tapeLevelNeutralProgram and the makeup comment in TapeMachine.swift),
+        // where a solo kick loses ~5-6 dB and broadband program sits near or
+        // slightly above bypass. This quiet, low-crest multi-tone sine sits in
+        // the saturator's quieter/more-linear region, so the program-calibrated
+        // makeup over-compensates it slightly -- it reads mildly hot. That is
+        // the expected behaviour of a makeup tuned for program level on a
+        // level-dependent saturator, NOT a regression.
+        // History: at the prior linear-region-calibrated makeup (1.735) this
+        // fixture read -0.04 dB; the rejected 2.0 pushed it to +1.28 dB
+        // (overcook). At 1.85 it sits in the +0.3..+1.0 dB band -- mildly hot,
+        // not aggressively so. Measured 2026-06-17 with an ad-hoc probe.
+        #expect(db > 0.0 && db < 1.5,
+                "low-level multi-tone sine should read mildly hot (program-calibrated makeup 1.85): got \(db) dB (tape=\(tapeRms), bypass=\(bypassRms))")
+    }
+
+    @Test("Tape makeup is calibrated for drum-program level (kick + broadband)")
+    func tapeLevelNeutralProgram() {
+        // PRIMARY neutrality pin for the tape stage. Tape is a level-DEPENDENT
+        // saturator (J-A hysteresis + Langevin), so it cannot be neutral at all
+        // levels: the makeup (1.85) is calibrated for typical drum-PROGRAM level.
+        //
+        // Two fixture families exercise the two ends of program material:
+        //   - solo KICK (loud, low-frequency, tonal body): the level LOSER --
+        //     the J-A magnetization update scales with per-sample dH and crushes
+        //     sustained LF. Full compensation needs makeup ~3.6-3.9, far above
+        //     the clip ceiling, so the residual is CLIP-LIMITED to ~-5.8 to -6.4 dB
+        //     at makeup 1.85. Pinned to that documented band, not +-1.5.
+        //   - BROADBAND drum (noise+tone bursts): transient/wideband material
+        //     is NOT lost; it reads mildly hot (+0.6..+2.2 dB ONE-SIDED) --
+        //     louder/slower broadband is closer to neutral, quieter/faster-decay
+        //     broadband is hotter because it spends more energy in the
+        //     saturator's quieter region where the program-level makeup
+        //     over-compensates (same level-dependence that makes the sine hot).
+        //     Pinned to a one-sided (0.0, 3.0) band documenting mildly hot.
+        //
+        // Measured basis 2026-06-17 (ad-hoc probe, tape_noise=0, makeup 1.85):
+        //   kick p0.8 -5.79 dB, peak 0.557
+        //   kick p0.7 -6.39 dB, peak 0.478
+        //   broadband p0.75 +1.47 dB, peak 0.645
+        //   broadband p0.7  +0.64 dB, peak 0.518
+        //   broadband p0.6  +2.16 dB, peak 0.484
+        //   all program fixture wet-only peaks < 0.82 -- +-0.98 clamp dormant.
+        // The rejected makeup 2.0 had broadband fixture peaks near 0.98 and
+        // fired the safety clamp on dense program; 1.85 keeps all individual
+        // program fixtures clip-clean. See the makeup comment in TapeMachine.swift.
+        let sr = 44100
+        let n = sr  // 1 second
+
+        func rms(_ arr: [Float]) -> Float {
+            var s: Float = 0
+            for v in arr { s += v * v }
+            return (s / Float(arr.count)).squareRoot()
+        }
+        func peak(_ a: [Float]) -> Float { a.map { abs($0) }.max() ?? 0 }
+
+        // Solo kick: pitch-dropping low sine + click, 4-on-the-floor.
+        func kick(peak pk: Float, hits: Int) -> [Float] {
+            var src = [Float](repeating: 0, count: n)
+            let period = n / hits
+            for h in 0..<hits {
+                let start = h * period
+                let dur = sr / 4
+                for j in 0..<dur {
+                    let idx = start + j; if idx >= n { break }
+                    let tt = Float(j) / Float(sr)
+                    let f = 110 * expf(-tt * 35) + 45      // 110 -> 45 Hz drop
+                    let ampEnv = expf(-tt * 18)
+                    let click = expf(-tt * 900) * 0.5
+                    src[idx] = pk * (ampEnv * sinf(2 * .pi * f * tt) + click)
+                }
+            }
+            return src
+        }
+        // Broadband drum: short decaying noise+tone bursts.
+        func drums(peak pk: Float, decay: Float, hits: Int, tone: Float) -> [Float] {
+            var src = [Float](repeating: 0, count: n)
+            var rng: UInt32 = 0xC0FFEE11
+            let period = n / hits
+            let body = sr / 20            // ~50 ms decaying body
+            for h in 0..<hits {
+                let start = h * period
+                for j in 0..<body {
+                    let idx = start + j; if idx >= n { break }
+                    rng = rng &* 1664525 &+ 1013904223
+                    let white = Float(rng >> 8) / Float(1 << 24) * 2 - 1
+                    let env = expf(-Float(j) / Float(sr) * decay)
+                    let t = Float(idx) / Float(sr)
+                    src[idx] = pk * env * (0.6 * white + 0.4 * sinf(2 * .pi * tone * t))
+                }
+            }
+            return src
+        }
+
+        func render(_ src: [Float]) -> [Float] {
+            var l = src; var r = src
+            let tape = TapeMachine(sampleRate: sr)
+            var p = tape.defaultParams
+            p["tape_noise"] = 0  // exclude noise from the RMS measurement
+            tape.updateParams(p)
+            tape.process(left: &l, right: &r, frameCount: n, sampleRate: sr)
+            return l
+        }
+
+        // -- Kick: clip-limited residual at makeup 1.85. Pinned to the achievable
+        //    band (-7.0 .. -4.5 dB), NOT neutral, because full compensation needs
+        //    makeup ~3.6 which would clip program material. Measured: p0.8 -5.79 dB,
+        //    p0.7 -6.39 dB -- both inside (-7.0, -4.5).
+        let kicks: [(String, [Float])] = [
+            ("kick p0.8 4hit", kick(peak: 0.8, hits: 4)),
+            ("kick p0.7 4hit", kick(peak: 0.7, hits: 4)),
+        ]
+        for (label, src) in kicks {
+            let out = render(src)
+            let db = 20 * log10(rms(out) / rms(src))
+            #expect(db > -7.0 && db < -4.5,
+                    "kick [\(label)] clip-limited residual should sit in (-7.0, -4.5) dB at makeup 1.85: got \(db) dB")
+            #expect(peak(out) < 0.95,
+                    "kick [\(label)] output peak must stay clip-clean: got \(peak(out))")
+        }
+
+        // -- Broadband: mildly hot at makeup 1.85 -- ONE-SIDED band (0.0, 3.0).
+        //    Measured: p0.75 +1.47 dB, p0.7 +0.64 dB, p0.6 +2.16 dB.
+        //    All fixtures read hot (level-dependent saturator with a program-level
+        //    makeup over-compensates quieter/faster-decay material), but none
+        //    approach neutral from the cold side -- the band is NOT symmetric.
+        //    A symmetric +-3.0 band would hide this one-sided behaviour; the
+        //    one-sided (0.0, 3.0) documents "mildly hot" explicitly.
+        //    All output peaks < 0.70 -- +-0.98 clamp is dormant.
+        let broadband: [(String, [Float])] = [
+            ("bb p0.75 d50 8", drums(peak: 0.75, decay: 50, hits: 8,  tone: 90)),
+            ("bb p0.7 d40 4",  drums(peak: 0.7,  decay: 40, hits: 4,  tone: 60)),
+            ("bb p0.6 d80 16", drums(peak: 0.6,  decay: 80, hits: 16, tone: 120)),
+        ]
+        for (label, src) in broadband {
+            let out = render(src)
+            let db = 20 * log10(rms(out) / rms(src))
+            #expect(db > 0.0 && db < 3.0,
+                    "broadband program [\(label)] should read mildly hot (0.0, 3.0) dB at makeup 1.85: got \(db) dB")
+            #expect(peak(out) < 0.95,
+                    "broadband [\(label)] output peak must stay clip-clean: got \(peak(out))")
+        }
     }
 
     @Test("Tape drive knob produces audibly different output")
@@ -990,6 +1130,101 @@ struct MasterBusTests {
         #expect(maxDiff < 1e-5,
                 "Chunked processing must match single-call output: maxDiff=\(maxDiff)")
     }
+
+    // MARK: - reset() clears stateful fields (Task 7, TODO 65)
+
+    /// Factory for each colour/dynamics stage with a non-default LOUD-leaning
+    /// config so the stage builds up envelope / filter / flux / sag tail state.
+    /// Returns the effect plus the keys to drive it active (bypass off, full wet,
+    /// no noise where applicable for a deterministic floor).
+    private static func makeResetCases() -> [(name: String, effect: MasterBusEffect, params: [String: Double])] {
+        let comp = BusCompressor()
+        let tape = TapeMachine(sampleRate: 44100)
+        let xform = TransformerSaturation(sampleRate: 44100)
+        let valve = ValveAmplifier(sampleRate: 44100)
+        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        return [
+            ("Compressor", comp, ["comp_threshold": -30, "comp_ratio": 12,
+                                  "comp_attack": 1, "comp_release": 0, "comp_mix": 1.0]),
+            ("Tape", tape, ["tape_drive": 4.0, "tape_mix": 1.0, "tape_noise": 0.0,
+                            "tape_wow": 0.02, "tape_flutter": 0.01, "tape_head_bump": 8.0]),
+            ("Transformer", xform, ["xform_drive": 4.0, "xform_sat": 1.0, "xform_mix": 1.0,
+                                    "xform_resonance": 0.3, "xform_harmonic": 1.0]),
+            ("Valve", valve, ["valve_drive": 6.0, "valve_sag_amt": 1.0, "valve_mix": 1.0,
+                              "valve_even": 1.0]),
+            ("Console Bus", bus, ["bus_slew": 0.85, "bus_drive": 1.3, "bus_density": 0.02,
+                                  "bus_air_gain": 6.0, "bus_mix": 1.0]),
+        ]
+    }
+
+    /// reset() must zero ALL signal-path state so a re-enabled stage starts
+    /// clean.  The probe drives a LOUD burst to charge state, then compares the
+    /// stage's response to an identical QUIET probe with vs without reset():
+    ///
+    ///   - Saturators with feedback / filter / delay-line state (tape,
+    ///     transformer, console bus) leak a TAIL onto a silent probe -- frozen
+    ///     state rings out.  reset() collapses that to near-silence.
+    ///   - Detector-driven gain stages (compressor) leave the envelope CHARGED,
+    ///     so a quiet probe gets attenuated until the envelope releases.
+    ///     reset() lets the quiet probe pass at the correct level immediately.
+    ///
+    /// Two assertions per effect: (1) the reset response equals the
+    /// from-cold-start reference (proving the loud passage left no trace);
+    /// (2) it differs from the no-reset response (proving reset is load-bearing
+    /// -- the red baseline, where reset == no-reset).
+    @Test("Effect reset() clears stateful fields (no tail bleed on un-bypass)")
+    func effectResetClearsState() {
+        let n = 2048
+        let sr = 44100
+
+        let twoPiF = 2 * Float.pi * 110 / Float(sr)
+        func loudBurst() -> [Float] { (0..<n).map { 0.9 * sin(twoPiF * Float($0)) } }
+        // A QUIET non-zero probe: silent enough to expose a frozen filter/flux
+        // tail (which dwarfs it), loud enough that a charged compressor envelope
+        // measurably attenuates it.
+        func quietProbe() -> [Float] { (0..<n).map { 0.02 * sin(twoPiF * Float($0)) } }
+
+        for testCase in MasterBusTests.makeResetCases() {
+            let cases1 = MasterBusTests.makeResetCases()
+
+            // --- Reference: fresh instance, ONLY the quiet probe (cold). ---
+            let effRef = cases1.first { $0.name == testCase.name }!.effect
+            effRef.updateParams(testCase.params)
+            var rL = quietProbe(); var rR = quietProbe()
+            effRef.process(left: &rL, right: &rR, frameCount: n, sampleRate: sr)
+            let refLevel = rmsDb(rL)
+
+            // --- No reset: loud burst, then quiet probe. ---
+            let effA = testCase.effect
+            effA.updateParams(testCase.params)
+            var aL = loudBurst(); var aR = loudBurst()
+            effA.process(left: &aL, right: &aR, frameCount: n, sampleRate: sr)
+            var aqL = quietProbe(); var aqR = quietProbe()
+            effA.process(left: &aqL, right: &aqR, frameCount: n, sampleRate: sr)
+            let noResetLevel = rmsDb(aqL)
+
+            // --- Reset: loud burst, reset(), then quiet probe. ---
+            let cases2 = MasterBusTests.makeResetCases()
+            let effB = cases2.first { $0.name == testCase.name }!.effect
+            effB.updateParams(testCase.params)
+            var bL = loudBurst(); var bR = loudBurst()
+            effB.process(left: &bL, right: &bR, frameCount: n, sampleRate: sr)
+            effB.reset()
+            var bqL = quietProbe(); var bqR = quietProbe()
+            effB.process(left: &bqL, right: &bqR, frameCount: n, sampleRate: sr)
+            let resetLevel = rmsDb(bqL)
+
+            // (1) After reset(), the quiet-probe response matches the cold
+            // reference within 0.5 dB -- the loud passage left no trace.
+            #expect(abs(resetLevel - refLevel) < 0.5,
+                    "\(testCase.name): reset() must restore cold-start response (reset=\(resetLevel), cold=\(refLevel) dBFS)")
+            // (2) reset() must measurably change the response vs no-reset (red
+            // baseline: reset stub == no-reset, so this difference is what the
+            // implementation creates).  >= 1 dB is well above measurement noise.
+            #expect(abs(resetLevel - noResetLevel) >= 1.0,
+                    "\(testCase.name): reset() must differ from no-reset (reset=\(resetLevel), noReset=\(noResetLevel) dBFS)")
+        }
+    }
 }
 
 class TestGainEffect: MasterBusEffect {
@@ -1001,6 +1236,8 @@ class TestGainEffect: MasterBusEffect {
     let gain: Float
 
     init(gain: Float) { self.gain = gain }
+
+    func reset() {}   // memoryless -- no state to clear
 
     func updateParams(_ params: [String: Double]) {}
 

@@ -392,4 +392,141 @@ struct MasterBusParamTests {
         #expect(peak <= ceilingLinear + 0.01,
                 "Cold-start limiter must use Preference ceiling -6 dB: peak=\(peak), ceiling=\(ceilingLinear)")
     }
+
+    // MARK: - Task 4 (TODO 64): panel hydration from engine caches
+    //
+    // The SwiftUI `@State`/`.onAppear` wiring is not headless-testable; it is
+    // verified by `swift run` smoke.  The load-bearing, testable pieces are:
+    //   (a) the engine exposes its caches read-only, returning last-pushed values;
+    //   (b) the pure UI-state factories `MasterAnalogUIState(fromParams:)` and
+    //       `DynamicsUIState(fromParams:)` are exact inverses of `toParams()`.
+    // These pin correctness; `.onAppear` only calls (b) over (a).
+
+    @Test("Engine exposes last-pushed dynamics/analog params read-only")
+    func enginePublishesParamCaches() {
+        let engine = SequencerEngine()
+
+        // Cold: both caches empty.
+        #expect(engine.dynamicsParamsCache.isEmpty)
+        #expect(engine.analogParamsCache.isEmpty)
+
+        let dyn: [String: Double] = [
+            "comp_threshold": -24, "comp_ratio": 8, "lim_ceiling": -6.0,
+            "comp_bypass": 0
+        ]
+        engine.setDynamicsParams(dyn)
+
+        var analog = MasterAnalogUIState()
+        analog.tapeBypass = false
+        analog.tapeDrive = 3.0
+        engine.setAnalogParams(analog.toParams())
+
+        #expect(engine.dynamicsParamsCache["comp_threshold"] == -24)
+        #expect(engine.dynamicsParamsCache["comp_ratio"] == 8)
+        #expect(engine.dynamicsParamsCache["lim_ceiling"] == -6.0)
+        #expect(engine.analogParamsCache["tape_bypass"] == 0)   // false -> 0
+        #expect(engine.analogParamsCache["tape_drive"] == 3.0)
+    }
+
+    @Test("MasterAnalogUIState round-trips toParams -> fromParams")
+    func analogUIStateRoundTrips() {
+        var src = MasterAnalogUIState()
+        src.tapeBypass = false
+        src.tapeDrive = 2.7
+        src.tapeNoise = 0.02
+        src.xformBypass = false
+        src.xformCore = 2
+        src.valveBypass = false
+        src.valveDrive = 4.1
+        src.busBypass = false
+        src.busAirGain = 4.5
+
+        let round = MasterAnalogUIState(fromParams: src.toParams())
+        #expect(round == src,
+                "fromParams(toParams(x)) must equal x")
+    }
+
+    @Test("MasterAnalogUIState(fromParams:) on empty dict yields defaults")
+    func analogUIStateEmptyIsDefault() {
+        #expect(MasterAnalogUIState(fromParams: [:]) == MasterAnalogUIState())
+    }
+
+    @Test("DynamicsUIState round-trips toParams -> fromParams")
+    func dynamicsUIStateRoundTrips() {
+        var src = DynamicsUIState()
+        src.threshold = -18
+        src.ratio = 6
+        src.attack = 0.5
+        src.release = 200
+        src.makeup = 4
+        src.mix = 0.7
+        src.ceiling = -1.5
+        src.drive = 3
+        src.bypassed = true
+
+        let round = DynamicsUIState(fromParams: src.toParams())
+        #expect(round == src, "fromParams(toParams(x)) must equal x")
+    }
+
+    @Test("DynamicsUIState(fromParams:) empty dict honours default ceiling, else defaults")
+    func dynamicsUIStateEmptyHonoursCeilingDefault() {
+        // Empty cache + a preference-seeded ceiling fallback: ceiling comes from
+        // the fallback, all other fields are cold defaults.
+        let s = DynamicsUIState(fromParams: [:], defaultCeiling: -6.0)
+        #expect(s.ceiling == -6.0)
+        #expect(s == DynamicsUIState(defaultCeiling: -6.0))
+
+        // A cached lim_ceiling wins over the fallback (no double-apply).
+        let cached = DynamicsUIState(fromParams: ["lim_ceiling": -1.2], defaultCeiling: -6.0)
+        #expect(cached.ceiling == -1.2)
+    }
+
+    // MARK: - Task 7 (TODO 65): reset() fires on bypassed -> active transition
+
+    /// When a colour stage transitions from bypassed to active (un-bypass),
+    /// SequencerEngine must reset() it so it does not bleed a tail from a
+    /// previous loud passage.  Red baseline (no reset wiring): the tape stage
+    /// resumes from its frozen wow/flutter delay line + hysteresis + biquad
+    /// state, leaking that energy into the first samples of the re-enabled pass.
+    @Test("Stage reset()s on bypassed -> active transition (no tail bleed)")
+    func stageResetsOnUnbypass() {
+        let engine = SequencerEngine()
+        engine.rebuildMasterChain()
+
+        // Enable tape with a loud-leaning, full-wet, noise-free config.
+        var analog = MasterAnalogUIState()
+        analog.tapeBypass = false
+        analog.tapeDrive = 4.0
+        analog.tapeMix = 1.0
+        analog.tapeNoise = 0.0
+        analog.tapeWow = 0.02
+        analog.tapeFlutter = 0.01
+        // All other colour stages stay bypassed (their defaults) so the probe
+        // isolates the tape stage.
+        engine.setAnalogParams(analog.toParams())
+
+        let n = 2048
+        let sr = 44100
+        let twoPiF = 2 * Float.pi * 110 / Float(sr)
+        let loud = (0..<n).map { 0.9 * sin(twoPiF * Float($0)) }
+        let silence = [Float](repeating: 0, count: n)
+
+        // Drive a loud burst through the active chain to charge tape state.
+        var lL = loud; var lR = loud
+        engine.masterBusChain.process(left: &lL, right: &lR, frameCount: n, sampleRate: sr)
+
+        // Bypass the tape, then re-enable it.  The re-enable must call reset().
+        analog.tapeBypass = true
+        engine.setAnalogParams(analog.toParams())
+        analog.tapeBypass = false
+        engine.setAnalogParams(analog.toParams())
+
+        // Feed silence: a correctly-reset tape produces near-silence (only its
+        // deterministic noise floor, which is zero here at tape_noise=0).
+        var qL = silence; var qR = silence
+        engine.masterBusChain.process(left: &qL, right: &qR, frameCount: n, sampleRate: sr)
+        let tail = rmsDb(qL)
+        #expect(tail < -80,
+                "Un-bypassed tape on silence must not bleed the prior loud tail: \(tail) dBFS")
+    }
 }

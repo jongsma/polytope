@@ -60,6 +60,13 @@ final class SequencerEngine: @unchecked Sendable {
     private var lastDynamicsParams: [String: Double] = [:]
     private var lastAnalogParams:   [String: Double] = [:]
 
+    /// Read-only views of the master-bus param caches.  Master FX panels
+    /// (`DynamicsPanel`, `FXPanel`) read these on `.onAppear` to hydrate their
+    /// SwiftUI `@State` from the user's real last-pushed values after a panel
+    /// rebuild, instead of resetting to cold defaults.  UI thread only.
+    var dynamicsParamsCache: [String: Double] { lastDynamicsParams }
+    var analogParamsCache:   [String: Double] { lastAnalogParams }
+
     // Lock-free per-track peak levels published from the audio callback.
     let meterState = MeterState()
 
@@ -411,10 +418,21 @@ final class SequencerEngine: @unchecked Sendable {
     private func applyBypassKeys(_ params: [String: Double], coldStart: Bool) {
         for effect in masterBusChain.effects {
             guard let key = effect.bypassParamKey else { continue }
+            let wasBypassed = effect.bypass
             if let v = params[key] {
                 effect.bypass = v > 0.5
             } else if coldStart {
                 effect.bypass = effect.defaultBypassed
+            }
+            // Un-bypass false-edge (bypassed -> active): reset the stage so it
+            // resumes from silence rather than frozen envelope/filter/flux
+            // state -- no tail from a previous loud passage bleeding through on
+            // re-enable (TODO 65).  Reset ONLY on the transition, never on a
+            // plain param update or a stays-active push, so steady-state
+            // processing is untouched.  coldStart skips this: a freshly rebuilt
+            // chain already starts from zeroed state.
+            if !coldStart, wasBypassed, !effect.bypass {
+                effect.reset()
             }
         }
     }

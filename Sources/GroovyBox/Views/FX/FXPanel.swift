@@ -51,6 +51,22 @@ struct FXPanel: View {
             // audit).  The observer is now centralised in SequencerEngine.setBPM ->
             // resyncBPMLockedDelays, which iterates every track unconditionally.
             .onChange(of: analog) { pushAnalogState() }
+            // Hydrate analog @State from the engine cache so a panel rebuild
+            // (TRACK/MASTER toggle, tab switch, close/reopen) shows the user's
+            // real last-pushed stage state -- not the cold MasterAnalogUIState
+            // defaults (which would render every analog stage as BYPASS even
+            // when a stage is active in the engine).  Reads FROM the engine.
+            //
+            // No-re-push reasoning: assigning `analog` fires `onChange(of:
+            // analog)` -> pushAnalogState() -> onAnalogChanged(toParams()).
+            // The values come straight from the engine's cache, so the merge
+            // in setAnalogParams writes back identical numbers -- idempotent.
+            // On a cold start the cache is empty and MasterAnalogUIState(
+            // fromParams:) yields the defaults, so `analog` is unchanged and
+            // onChange does not even fire.
+            .onAppear {
+                analog = MasterAnalogUIState(fromParams: engine.analogParamsCache)
+            }
     }
 
     @ViewBuilder
@@ -179,6 +195,7 @@ struct FXPanel: View {
                 Divider()
                 DynamicsPanel(
                     chain: masterBusChain,
+                    engine: engine,
                     defaultLimiterCeiling: Double(Preferences.shared.safetyClipCeiling),
                     onChanged: onDynamicsChanged)
                 Divider()

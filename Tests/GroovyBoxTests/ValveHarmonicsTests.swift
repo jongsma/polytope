@@ -197,7 +197,41 @@ struct ValveHarmonicsTests {
         }
     }
 
-    // MARK: 7. Level-neutral at defaults, independent of input level
+    // MARK: 6b. Oversampling reduces HF alias folding at high drive
+
+    @Test("12 kHz at high drive (class A): worst non-harmonic fold < -50 dB")
+    func valveAliasingAtHighDrive() {
+        // High-freq tone into the triode curve at high drive: harmonics above
+        // Nyquist fold back as inharmonic images (see helper). f = 12 kHz:
+        // H2 (24 kHz) -> 20.1 kHz, H3 (36 kHz) -> 8.1 kHz, etc. The dominant
+        // fold lands at 8.1 kHz (H3).
+        //
+        // Drive 4 / BIAS 0.5 (class A) is the demanding-but-fair worst case:
+        // the push-pull curve is driven hard but stays in its SMOOTH region.
+        // The deeper-bias cutoff (BIAS 0.3) hits the hard `max(.,0)` corner,
+        // an effectively infinite-bandwidth discontinuity that plain
+        // oversampling cannot fix (it needs antiderivative AA) -- there even 4x
+        // is marginally worse, a known limitation documented in
+        // WaveshaperOversampler / MASTER_BUS_EFFECTS.md, not a regression in
+        // the realistic operating range.
+        //
+        // RED baseline (pre-oversampling, measured): worst non-harmonic fold
+        // = -39.2 dB rel fundamental. After 4x oversampling of the triode curve
+        // + makeup + headroom tanh: -55.2 dB. Threshold -50 dB sits ~5 dB
+        // inside the achieved value and ~11 dB below the red baseline. (4x, not
+        // 2x: at 12 kHz the curve's harmonics exceed the 2x clean band -- 2x
+        // alone gave only ~-23 dB; see WaveshaperOversampler4x.)
+        let out = renderValve(freq: 12000, amp: 0.8, seconds: 0.5, overrides: [
+            "valve_drive": 4.0, "valve_bias": 0.5, "valve_even": 0.0,
+            "valve_sag_amt": 0.0, "valve_out_gain": 1.0, "valve_mix": 1.0,
+            "valve_tube": 2  // EF86: highest mu, saturates first
+        ])
+        let relDb = worstNonHarmonicFoldDb(out, fundamental: 12000, sr: sr)
+        #expect(relDb < -50,
+                "Worst non-harmonic fold = \(relDb) dB rel fundamental; oversampling must reject below -50 dB (red baseline -39.2 dB)")
+    }
+
+    // MARK: 7. Level-neutral at defaults, independent of input level + frequency
 
     @Test("Enable vs bypass within +-1.5 dB at amp 0.1 and amp 0.4")
     func levelNeutralAtDefaults() {
@@ -213,5 +247,75 @@ struct ValveHarmonicsTests {
                 "Enable vs bypass at amp 0.1: \(quiet) dB (audit: -11.7 dB at 0.01)")
         #expect(abs(loud) <= 1.5,
                 "Enable vs bypass at amp 0.4: \(loud) dB (audit: +4.9 dB at 0.6)")
+
+        // HF probe at the DEFAULT mix (0.6): the original test only probed
+        // 200 Hz, where the oversampler-latency comb is just -0.15 dB -- the
+        // blind spot that let the dry/wet misalignment ship. At amp 0.05 the
+        // valve is essentially linear unity gain (curve normalized to unity
+        // small-signal, headroom tanh transparent below |x| ~ 0.37), so the
+        // mix-0.6 output must stay within +-1.5 dB of bypass at 5 kHz too.
+        // RED (undelayed dry): -16 dB notch near 5 kHz from the comb.
+        func deltaDbAt(freq: Float, amp: Float) -> Float {
+            let out = renderValve(freq: freq, amp: amp, overrides: [:])
+            let steady = Array(out.suffix(22050))
+            let bin = Int((freq * Float(steady.count) / Float(sr)).rounded())
+            let outAmp = harmonicAmplitude(signal: steady, bin: bin,
+                                           fundamental: freq, sr: Float(sr))
+            return 20 * log10(max(outAmp, 1e-12) / amp)
+        }
+        let hf = deltaDbAt(freq: 5000, amp: 0.05)
+        #expect(abs(hf) <= 1.5,
+                "Enable vs bypass at 5 kHz, mix 0.6: \(hf) dB (red: -16 dB comb notch from oversampler latency)")
+    }
+
+    // MARK: 8. Dry path is delay-compensated for the oversampler latency
+
+    /// Guard test: assert that the hard-coded dry-delay ring buffer length in
+    /// ValveAmplifier exactly matches WaveshaperOversampler4x.groupDelaySamples.
+    ///
+    /// ValveAmplifier stores `dryLineL/R` as `[Float]` arrays of length
+    /// `WaveshaperOversampler4x.groupDelaySamples` (referenced via the static
+    /// constant `dryDelay`).  If the FIR tap count in WaveshaperOversampler.swift
+    /// changes (e.g. a longer halfband), `groupDelaySamples` updates automatically.
+    /// This test ensures the dry-delay buffer stays in sync rather than drifting
+    /// to a stale hard-coded literal.
+    ///
+    /// Implementation: ValveAmplifier exposes `dryDelayLength` as an internal
+    /// `@testable` property so we can check the buffer size headlessly.
+    @Test("Valve dry-delay length matches oversampler group delay constant")
+    func valveGroupDelayMatchesHardcode() {
+        let valve = ValveAmplifier(sampleRate: 44100)
+        let actual = valve.dryDelayLength
+        let expected = WaveshaperOversampler4x.groupDelaySamples
+        #expect(actual == expected,
+                "dryDelayLength \(actual) must equal groupDelaySamples \(expected)")
+    }
+
+    @Test("Default-mix response is comb-free at 1 kHz AND 5 kHz")
+    func valveDelayCompensatedAtDefaultMix() {
+        // The 4x oversampler adds 31 base samples of group delay to the WET
+        // (nonlinear) path. At the DEFAULT mix (0.6) the blend dry*(1-mix) +
+        // wet*mix sums an undelayed dry against a delayed wet -- a comb filter
+        // with a deep HF notch (measured red: -4.95 dB @ 1 kHz, -16 dB @ 5 kHz).
+        // The dry delay line re-aligns the two paths so the mix is flat.
+        //
+        // Reference: at a small input (amp 0.05) the wet path is near-unity
+        // linear at all in-band frequencies, so a correctly time-aligned mix
+        // measures ~0 dB everywhere. We assert < 1 dB deviation at both probes.
+        func toneGainDb(freq: Float) -> Float {
+            let amp: Float = 0.05
+            let out = renderValve(freq: freq, amp: amp, seconds: 1.0, overrides: [:])
+            let steady = Array(out.suffix(22050))
+            let bin = Int((freq * Float(steady.count) / Float(sr)).rounded())
+            let a = harmonicAmplitude(signal: steady, bin: bin,
+                                      fundamental: freq, sr: Float(sr))
+            return 20 * log10(max(a, 1e-12) / amp)
+        }
+        let g1k = toneGainDb(freq: 1000)
+        let g5k = toneGainDb(freq: 5000)
+        #expect(abs(g1k) < 1.0,
+                "1 kHz at mix 0.6: \(g1k) dB (red comb: -4.95 dB)")
+        #expect(abs(g5k) < 1.0,
+                "5 kHz at mix 0.6: \(g5k) dB (red comb: -16 dB)")
     }
 }

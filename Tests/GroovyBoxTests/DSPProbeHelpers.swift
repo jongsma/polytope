@@ -97,6 +97,60 @@ func rmsDb(_ signal: [Float]) -> Float {
     return 20 * log10(max(rms, 1e-12))
 }
 
+/// Worst NON-harmonic folded-image level (in dB) relative to the fundamental.
+///
+/// Used to measure aliasing from a memoryless nonlinearity: a high-frequency
+/// sine driven into saturation generates harmonics at k*f; those above Nyquist
+/// fold back to |k*f - n*sr|, landing at inharmonic frequencies. This helper
+/// scans the spectrum on a coarse FFT, excludes bins that sit on (or within a
+/// guard of) a true harmonic k*f that is genuinely below Nyquist, and returns
+/// the loudest remaining (aliased) bin relative to the fundamental.
+///
+/// `harmonicGuardHz` is the half-width of the exclusion notch around each true
+/// in-band harmonic and around DC; `lowHz`/`highHz` bound the search band.
+func worstNonHarmonicFoldDb(_ signal: [Float], fundamental: Float, sr: Int,
+                            windowSamples: Int = 22050,
+                            lowHz: Float = 1000, highHz: Float = 21000,
+                            harmonicGuardHz: Float = 150) -> Float {
+    let window = Array(signal.suffix(windowSamples))
+    let n = window.count
+    let srF = Float(sr)
+    let nyquist = srF / 2
+
+    // True harmonic frequencies that remain below Nyquist (these are legit
+    // in-band content, not aliasing -- exclude them and a guard around them).
+    var harmonicFreqs: [Float] = []
+    var k = 1
+    while Float(k) * fundamental < nyquist {
+        harmonicFreqs.append(Float(k) * fundamental)
+        k += 1
+    }
+
+    let fundBin = Int((fundamental * Float(n) / srF).rounded())
+    let fundAmp = harmonicAmplitude(signal: window, bin: fundBin,
+                                    fundamental: fundamental, sr: srF)
+
+    let binHz = srF / Float(n)
+    let loBin = max(1, Int((lowHz / binHz).rounded()))
+    let hiBin = min(n / 2 - 1, Int((highHz / binHz).rounded()))
+
+    var worst: Float = 0
+    for b in loBin...hiBin {
+        let f = Float(b) * binHz
+        // Skip bins within the guard of any true in-band harmonic.
+        var isHarmonic = false
+        for hf in harmonicFreqs where abs(f - hf) <= harmonicGuardHz {
+            isHarmonic = true
+            break
+        }
+        if isHarmonic { continue }
+        let a = harmonicAmplitude(signal: window, bin: b,
+                                  fundamental: fundamental, sr: srF)
+        worst = max(worst, a)
+    }
+    return 20 * log10(max(worst, 1e-12) / max(fundAmp, 1e-12))
+}
+
 /// Goertzel amplitude of a single frequency bin in a signal.
 ///
 /// Returns the normalised peak amplitude (0...1 for a full-scale sine).

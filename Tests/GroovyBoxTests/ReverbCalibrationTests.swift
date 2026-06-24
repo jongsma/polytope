@@ -430,6 +430,58 @@ struct ReverbCalibrationTests {
         #expect(abs(db5 - db0) <= 6.0,
                 "BOUNCE 0.5 tail (\(db5) dB) must be within 6 dB of BOUNCE 0 (\(db0) dB)")
     }
+
+    // ====================================================================
+    // MARK: - Diffusion per-comb modulation phases (Task 1, fx-followups)
+    //
+    // Red baseline (shared-phase version, pre-fix):
+    //   A single `modPhase` accumulator feeds all 4 combs, so
+    //   `modOffset` is identical for every comb at every instant.
+    //   Sampling per-comb offsets via `testHook_combModOffsets` returns
+    //   [k, k, k, k] -- all equal. The test below is trivially red
+    //   against the shared-phase implementation.
+    //
+    //   After fix (4 independent phase accumulators staggered by 0.25
+    //   cycle each), the offsets differ at almost every instant when
+    //   MOD > 0.
+    // ====================================================================
+
+    @Test("Diffusion per-comb modulation phases are independent (not all equal)")
+    func diffusionPerCombModDecorrelated() {
+        // Red: shared modOffset -> all 4 offsets identical; hook returns [k,k,k,k].
+        let engine = DiffusionReverb(sampleRate: 44100)
+        var p = diffusionDefaults
+        p["rv_mod"] = 1.0  // max MOD so modDepth=4 gives large, clearly non-zero offsets
+        p["rv_mix"] = 0.5
+        engine.updateParams(p)
+
+        // Warm for ~0.5 s so phases advance well past their initial values.
+        let warmSamples = Int(0.5 * 44100.0)
+        var warmL = [Float](repeating: 0.1, count: warmSamples)
+        var warmR = [Float](repeating: 0.1, count: warmSamples)
+        engine.process(left: &warmL, right: &warmR,
+                       frameCount: warmSamples, sampleRate: 44100)
+
+        // Sample per-comb offsets at 3 instants (~200 ms apart).
+        // Require that at least one instant shows non-equal offsets.
+        // At 0.3 Hz with 0.25-cycle stagger each comb lags the previous
+        // by ~0.83 s, giving distinct sin() values.
+        var foundDifferent = false
+        for _ in 0..<3 {
+            var probeL = [Float](repeating: 0.05, count: 8820)  // ~200 ms
+            var probeR = [Float](repeating: 0.05, count: 8820)
+            engine.process(left: &probeL, right: &probeR,
+                           frameCount: 8820, sampleRate: 44100)
+            let offsets = engine.testHook_combModOffsets(sampleRate: 44100)
+            if offsets[0] != offsets[1] || offsets[1] != offsets[2] ||
+               offsets[2] != offsets[3] {
+                foundDifferent = true
+                break
+            }
+        }
+        #expect(foundDifferent,
+                "With MOD > 0, the 4 comb modulation offsets must not all be equal; shared-phase version returns [k,k,k,k] -- FAIL means per-comb phases are not implemented.")
+    }
 }
 
 /// Stereo reverb driver (mirrors the delay stereo helper). Local to this

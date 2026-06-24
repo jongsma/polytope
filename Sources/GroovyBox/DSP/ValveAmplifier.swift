@@ -36,6 +36,50 @@ class ValveAmplifier: MasterBusEffect {
     private var outHPL: BiquadFilter
     private var outHPR: BiquadFilter
 
+    // 4x oversamplers for the MEMORYLESS span: triode curve + wet makeup +
+    // headroom tanh. The valve curve is purely feedforward (no feedback loop,
+    // unlike the transformer flux model), so the oversampler's group delay sits
+    // harmlessly between the input HP and the sag/even/output-HP stages, which
+    // stay at base rate. Only HF alias folding drops; the in-band profile is
+    // unchanged (the curve value at every operating point is identical, the
+    // up/down round trip is linear-phase unity-gain). 4x (not 2x): the triode
+    // curve at high drive makes harmonics that lie above the 2x clean band for
+    // a near-Nyquist input, so 2x barely helps -- see WaveshaperOversampler4x.
+    private var osL = WaveshaperOversampler4x()
+    private var osR = WaveshaperOversampler4x()
+
+    // Dry-path delay compensation. The 4x oversampler adds a fixed
+    // `WaveshaperOversampler4x.groupDelaySamples` (= 31) base samples of group
+    // delay to the WET (nonlinear) path. The final blend `dry*(1-mix) +
+    // wet*mix` would otherwise sum an UNDELAYED dry against the DELAYED wet --
+    // a comb filter that, at the default valve_mix of 0.6, notches ~16 dB near
+    // 5 kHz (a new HF coloration on bright material). We delay the dry signal
+    // by EXACTLY the wet group delay so dry and wet are time-aligned before the
+    // mix, making the blend comb-free at every mix setting.
+    //
+    // Alignment map (every tap that crosses the delay boundary):
+    //   - dry (this delay line)  -- NOW delayed by groupDelaySamples.
+    //   - input HP -> oversampler -- feeds INTO the delay, part of the wet path.
+    //   - sag detector            -- reads the post-oversampler (delayed) wet
+    //                                 output, so it is self-aligned (unchanged).
+    //   - EVEN stage              -- operates on the delayed wet, self-aligned.
+    //   - output HP               -- operates on the delayed wet, self-aligned.
+    // Only the raw dry tap was misaligned; nothing else reads the pre-delay
+    // input relative to the wet.
+    //
+    // Integer ring buffer per channel, length = group delay, preallocated; the
+    // process path allocates nothing (scalar read/write index).
+    private static let dryDelay = WaveshaperOversampler4x.groupDelaySamples
+    private var dryLineL = [Float](repeating: 0, count: ValveAmplifier.dryDelay)
+    private var dryLineR = [Float](repeating: 0, count: ValveAmplifier.dryDelay)
+    private var dryPos = 0
+
+    /// Testable: exposes the dry-delay ring buffer length so tests can assert
+    /// it matches `WaveshaperOversampler4x.groupDelaySamples`.
+    /// This guards against the two values silently diverging if the FIR tap
+    /// count changes. (Access is internal so `@testable import` reaches it.)
+    var dryDelayLength: Int { dryLineL.count }
+
     // Tube presets: (mu, asym). `mu` scales the effective drive into the
     // curve (higher gain tube = hits its knee earlier at the same knob
     // setting); `asym` is the push-pull half mismatch that sets how much
@@ -54,6 +98,25 @@ class ValveAmplifier: MasterBusEffect {
         inHPR = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
         outHPL = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
         outHPR = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
+    }
+
+    /// Clear all internal state so re-enabling the stage starts from silence
+    /// (no stale ringing or pre-charged sag/dry-delay from a previous burst).
+    /// The dry-delay ring buffers MUST be zeroed here too -- a stale dry tail
+    /// would leak through the mix for `dryDelay` samples after un-bypass.
+    ///
+    /// Satisfies MasterBusEffect.reset() (Task 7).  Exhaustive: input/output
+    /// HP biquads, both 4x oversamplers, sag envelope + sag state per channel,
+    /// and the dry-delay ring buffers + position.  Param fields untouched.
+    func reset() {
+        inHPL.reset(); inHPR.reset()
+        outHPL.reset(); outHPR.reset()
+        osL.reset(); osR.reset()
+        envL = 0; envR = 0
+        sagL = 0; sagR = 0
+        for i in 0..<dryLineL.count { dryLineL[i] = 0 }
+        for i in 0..<dryLineR.count { dryLineR[i] = 0 }
+        dryPos = 0
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -169,16 +232,19 @@ class ValveAmplifier: MasterBusEffect {
             let hpL = inHPL.processSample(dryL)
             let hpR = inHPR.processSample(dryR)
 
-            // Push-pull class A triode curve, normalized to unity
-            // small-signal gain, then wet makeup.
-            var outL = triodeShape(hpL * driveEff, qp: qp, qn: qn,
-                                   g0: g0, norm: norm) * makeup
-            var outR = triodeShape(hpR * driveEff, qp: qp, qn: qn,
-                                   g0: g0, norm: norm) * makeup
-
-            // Headroom compression
-            outL = headroomK * tanhf(outL / headroomK)
-            outR = headroomK * tanhf(outR / headroomK)
+            // Push-pull class A triode curve (unity small-signal gain) + wet
+            // makeup + headroom tanh, run as ONE memoryless composite at 4x to
+            // suppress HF alias folding. driveEff scales the input INTO the
+            // curve, so it is applied inside the oversampled function (the
+            // oversampler interpolates hpL, scales, shapes, and decimates).
+            var outL = osL.process(hpL) { x in
+                let s = triodeShape(x * driveEff, qp: qp, qn: qn, g0: g0, norm: norm) * makeup
+                return headroomK * tanhf(s / headroomK)
+            }
+            var outR = osR.process(hpR) { x in
+                let s = triodeShape(x * driveEff, qp: qp, qn: qn, g0: g0, norm: norm) * makeup
+                return headroomK * tanhf(s / headroomK)
+            }
 
             // Plate sag envelope. The detector reads the DC-free curve
             // output (curve(0) == 0 by construction), so it sits at zero
@@ -214,8 +280,19 @@ class ValveAmplifier: MasterBusEffect {
             let cL = max(-0.98, min(0.98, outL))
             let cR = max(-0.98, min(0.98, outR))
 
-            left[i] = dryL * (1 - mix) + cL * mix
-            right[i] = dryR * (1 - mix) + cR * mix
+            // Delay-compensate the dry path: read the dry sample from
+            // `dryDelay` samples ago (the slot we are about to overwrite holds
+            // exactly that), then store the current dry. This aligns dry with
+            // the oversampler-delayed wet so the blend is comb-free.
+            let delayedDryL = dryLineL[dryPos]
+            let delayedDryR = dryLineR[dryPos]
+            dryLineL[dryPos] = dryL
+            dryLineR[dryPos] = dryR
+            dryPos += 1
+            if dryPos >= Self.dryDelay { dryPos = 0 }
+
+            left[i] = delayedDryL * (1 - mix) + cL * mix
+            right[i] = delayedDryR * (1 - mix) + cR * mix
         }
     }
 

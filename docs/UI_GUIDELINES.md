@@ -517,6 +517,51 @@ Architecture rules:
 
 Note: `DynamicsPanel` (`Sources/GroovyBox/Views/DynamicsPanel.swift`) is the one master-bus section still outside `Views/FX/` -- a candidate move in a future cleanup.
 
+### Master FX panel hydration from engine caches
+
+`DynamicsPanel` and `FXPanel` (master analog sections) use `@State` for their
+knob values. `@State` resets to its initial value whenever SwiftUI recreates the
+panel -- for example when switching between TRACK and MASTER tabs, or after a
+window resize. Meanwhile `SequencerEngine` holds the authoritative parameter caches
+(`lastDynamicsParams`, `lastAnalogParams`) that the audio thread reads.
+
+Without hydration, the UI can show BYPASS while an effect is active, because the
+`@State` bypass field defaults to its initial value (`true` for most stages) while
+the engine cache has the user's real setting.
+
+**Convention (shipped 2026-06-17):** panels seed their `@State` from the engine
+caches in `.onAppear`:
+
+```swift
+.onAppear {
+    // Hydrate from engine cache so @State reflects the last-pushed value,
+    // not the default.  Fallback to defaults when the cache is absent
+    // (first appearance before any user interaction).
+    if let cached = engine.lastAnalogParams {
+        analog = MasterAnalogUIState(from: cached)
+    }
+}
+```
+
+Rules when applying this pattern to a new master panel:
+
+1. The engine exposes the cache read-only (the UI never writes to the cache
+   directly -- it always goes through `pushAnalogState` / `pushDynamicsState`
+   which update the cache and the audio chain simultaneously).
+2. `fromParams` (the inverse of `toParams`) reconstructs the UI state struct from
+   the flattened `[String: Double]` dict. Keep `toParams` / `fromParams` as a
+   matched pair on the UI state struct.
+3. The limiter ceiling seed is a special case: it is seeded from
+   `Preferences.safetyClipCeiling` on first appearance when the cache is absent,
+   not from `lastDynamicsParams["lim_ceiling"]`, to avoid double-applying the
+   preference on subsequent appearances. The `onAppear` logic checks whether the
+   cache is present before seeding from either source.
+4. This pattern is headless-testable at the engine level: `MasterBusParamTests`
+   asserts that `lastDynamicsParams` / `lastAnalogParams` expose the user's
+   last-pushed values via the read API. The `onAppear` wiring itself is verified
+   by `swift run` smoke (open the FX panel, set a stage active, close the panel
+   and reopen -- the stage must still show active).
+
 ### Per-track custom colours
 
 Each track has an optional user-set chrome colour (`TrackState.customColor`,

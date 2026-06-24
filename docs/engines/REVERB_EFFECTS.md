@@ -95,7 +95,7 @@ injection). These remain spec-only.
 
 ### 2. Diffusion Reverb -- Schroeder Comb/Allpass Network
 
-> As-built sync: 2026-06-13 (Tasks 1 + 6: stereo, level match, RT-safety).
+> As-built sync: 2026-06-17 (Tasks 1 + 6 of the 2026-06-12 campaign: stereo, level match, RT-safety; Task 1 of the 2026-06-14 FX follow-ups campaign: per-comb modulation phases).
 
 **Technique:** Schroeder / Moorer topology: parallel comb filters (which create
 pitched resonances) summed and fed through a series allpass cascade (which
@@ -142,15 +142,33 @@ decorrelation buffer, and HP/LP states if non-finite.
 | `rv_decay`     | 0.3--8.0   | 1.5     | RT60 in seconds (honest: combGains from formula) |
 | `rv_diffusion` | 0--1       | 0.7     | Allpass coefficient (all stages)                 |
 | `rv_damping`   | 0--1       | 0.4     | Loss-filter depth per comb pass                  |
-| `rv_mod`       | 0--1       | 0.2     | LFO depth for comb modulation (offset scatter)   |
+| `rv_mod`       | 0--1       | 0.2     | LFO depth for comb modulation (per-comb staggered phases) |
 | `rv_low_cut`   | 20--500    | 80.0    | Highpass on output (Hz)                          |
 | `rv_high_cut`  | 1000--20000 | 10000 | Lowpass on output (Hz)                           |
 | `rv_mix`       | 0--1       | 0.3     | Dry/wet mix                                      |
 
-**Unimplemented spec proposals:** per-comb modulation phases (currently a single
-shared LFO offset, which reduces decorrelation per unit depth -- noted in
-`TODO.md`), `predelay_ms`, `n_combs` selection, early reflections (`n_early`,
-`early_decay`, `early_spread`).
+**Per-comb modulation phases (shipped 2026-06-17):** each of the 4 parallel combs
+has its own phase accumulator, staggered by fixed 0.25-cycle (90 degree) offsets:
+
+```
+modPhases = [0.0, 0.25, 0.5, 0.75]   // initial values, reset()-restored
+// Per sample, per comb c:
+modPhases[c] += modRate / sr
+if modPhases[c] >= 1 { modPhases[c] -= 1 }
+modOffset = Int(sin(2 * pi * modPhases[c]) * modDepth)
+```
+
+All four combs use the same `modRate` (0.3 Hz), so this is a fixed 90-degree
+stagger -- NOT incommensurate rates. Fixed stagger is the stronger guarantee:
+the combs are always exactly 1/4 cycle apart and never realign. With the old
+single shared offset all four combs moved identically, concentrating spectral
+modulation energy at one phase; the staggered scheme spreads it evenly, improving
+tail decorrelation per unit MOD depth and reducing periodic beating at high MOD.
+The 4 phase accumulators are stored as `modPhases: [Float]` and restored to
+their initial offsets in `reset()`.
+
+**Unimplemented spec proposals:** `predelay_ms`, `n_combs` selection, early
+reflections (`n_early`, `early_decay`, `early_spread`).
 
 ---
 

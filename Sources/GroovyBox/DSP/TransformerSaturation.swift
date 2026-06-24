@@ -141,6 +141,32 @@ class TransformerSaturation: MasterBusEffect {
         fluxMsqCoeff = envCoeff(timeMs: 50, sampleRate: sr)
     }
 
+    /// Clear ALL transformer signal-path state so re-enabling does not bleed
+    /// the prior loud passage through the iterated flux model and its filters.
+    ///
+    /// Covers, exhaustively, every stateful field:
+    ///   - Flux integrator: fluxL/R.
+    ///   - Flux differentiator history: fluxPrevL/R.
+    ///   - Asymmetric-term AC-coupling running mean: fluxMsqL/R.
+    ///   - RESO input envelope followers: resoEnvL/R.
+    ///   - Input highpass biquads: hpL/R.
+    ///   - Self-resonance bandpass biquads: resonantL/R.
+    ///   - Cached coefficient sentinels (cachedHP/cachedCore): forced stale so
+    ///     the next process() rebuilds the HP/bandpass against current params.
+    /// Param fields (drive/sat/hp/...) are settings, untouched.  This stage has
+    /// no oversampler (the valve has the oversampler; the transformer is the
+    /// iterated feedback flux model).
+    func reset() {
+        fluxL = 0; fluxR = 0
+        fluxPrevL = 0; fluxPrevR = 0
+        fluxMsqL = 0; fluxMsqR = 0
+        resoEnvL.reset(); resoEnvR.reset()
+        hpL.reset(); hpR.reset()
+        resonantL.reset(); resonantR.reset()
+        cachedHP = -1
+        cachedCore = -1
+    }
+
     func updateParams(_ params: [String: Double]) {
         // Keep-current-on-missing: only update a field when its key is present.
         // Defaults live in the field initializers.  A partial dict (e.g. only

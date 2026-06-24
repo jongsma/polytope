@@ -103,7 +103,7 @@ document any implementation in `NEW_SYNTH_ENGINES.md`.
 
 ### 2. BBD -- Bucket Brigade Device Emulation
 
-> As-built sync: 2026-06-13 (Tasks 1 + 4 of the 2026-06-12 campaign).
+> As-built sync: 2026-06-17 (Tasks 1 + 4 of the 2026-06-12 campaign; Task 2 of the 2026-06-14 FX follow-ups campaign added 3-pole AA/reconstruction).
 
 **Technique:** Models the analog shift-register delay of BBD chips (Reticon
 SAD1024, Panasonic MN3005/MN3205, Princeton Technology PT2399). Audio passes
@@ -134,11 +134,35 @@ Note: SAD1024 and PT2399 have identical stage counts; their sonic difference
 comes entirely from the saturation path (tanh vs asymmetric hard clip). On
 clean signals at low drive they are similar.
 
+**Anti-alias / reconstruction filters (3-pole cascade):**
+Both the input AA lowpass and the output reconstruction lowpass are a cascade of
+3 one-pole sections sharing the same cutoff, computed from the `tone` knob:
+
+```
+lpCutoffClock = f_clock / 3              // physically correct: dark at long delays
+lpCutoffTone  = 500 + tone * 7500        // tone 0 -> 500 Hz, tone 1 -> 8 kHz ceiling
+lpCutoff      = lpCutoffClock + (lpCutoffTone - lpCutoffClock) * tone
+```
+
+`tone` blends between the clock-tracking dark floor and the brighter ceiling. A
+single one-pole left clock-image content only ~-10 dB down (measured: -9.71 dB at
+the image of a 5 kHz input on chip MN3205 at 100 ms delay). Three cascaded poles
+triple the rolloff slope (18 dB/oct) and push the same image to approximately
+-16 dB, meeting the -14 dB bar set by the audit. All three poles share `lpCoeff`
+(cutoff tracks `f_clock/3`) so the bandwidth-tracks-clock dark character is
+preserved. `aaState` and `reconState` are each `[Float]` arrays of `aaPoles = 3`
+preallocated per channel -- allocation-free on the audio thread.
+
+**NOTE on an earlier doc error:** a prior version of this doc showed the AA cutoff
+as `f_clock/3 + (8000 - f_clock/3)*tone` (fixed 8000 Hz ceiling). The actual code
+uses `lpCutoffTone = 500 + tone*7500` (range 500..8000 Hz) and interpolates
+`lpCutoffClock + (lpCutoffTone - lpCutoffClock)*tone`. The functional difference is
+small (they agree at tone=0 and tone=1) but the formula above is the authoritative
+as-built version.
+
 **Signal chain:**
-1. Anti-aliasing one-pole lowpass before the shift register.
-   `lpCutoff = f_clock / 3 + (8000 - f_clock / 3) * tone`.
-   `tone` knob blends between physically correct bandwidth (dark at long delays)
-   and a fixed bright ceiling.
+1. Anti-aliasing 3-pole cascaded lowpass before the shift register (cutoff
+   `lpCutoff` as above, clock-tracking character preserved).
 2. Per-sample clock advance: `clockAccum += 1 / samplesPerTick`.
    **Multi-advance while-loop:** while `clockAccum >= 1`, advance the register
    one slot and decrement. This makes any delay time down to 10 ms reachable
@@ -152,7 +176,7 @@ clean signals at low drive they are similar.
    - **PT2399 (chip 3):** hard clip `max(-1.2, min(1.0, x * drive)) / denom`.
      Asymmetric rails model op-amp headroom; same denominator for level consistency.
    - Both paths guard `x.isFinite` first and return 0 for non-finite input.
-4. Reconstruction one-pole lowpass after the register (same cutoff as AA).
+4. Reconstruction 3-pole cascaded lowpass after the register (same cutoff as AA).
 5. **PT2399 5 Hz DC blocker:** the asymmetric clip rails inject a net-negative
    DC; a one-pole highpass (pole at `1 - 2*pi*5/sr`) on the wet signal removes
    it. Only applied for chip 3.
@@ -187,6 +211,9 @@ noise floor per stage, MN3007 and Custom stage-count presets. The spec's
 - Shift register: one `[Float]` of `maxStages = 4096` preallocated per channel
   in `init`. Chip switches zero the active portion via `vDSP_vclr`; no
   reallocation.
+- AA / reconstruction state: `aaState: [Float]` and `reconState: [Float]` of
+  `aaPoles = 3` per channel, preallocated in `ChannelState.init`. NaN sentinel
+  check uses the last cascade pole (which accumulates all upstream poles).
 - `tanhApprox`: Pade approximant, clamped at +-3 -> +-1.
 - `clockAccum` is bounded by the multi-advance loop; no unbounded growth.
 

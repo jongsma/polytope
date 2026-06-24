@@ -287,6 +287,41 @@ struct TransformerHarmonicsTests {
                 "Tail RMS = \(tailRms) dB -- output must settle, not grow")
     }
 
+    // MARK: 10b. HF alias folding stays low (flux model band-limits the input)
+
+    @Test("12 kHz at high drive: worst non-harmonic fold stays <= -50 dB")
+    func transformerAliasingAtHighDrive() {
+        // A high-freq tone at high drive makes the flux waveshaper generate
+        // harmonics above Nyquist that fold back as NON-harmonic images.
+        // f = 12 kHz, sr = 44100: H2 (24 kHz) folds to 20.1 kHz, H3 (36 kHz)
+        // folds to 8.1 kHz, etc. We scan 1-21 kHz, exclude bins on true
+        // in-band harmonics, and take the worst remaining (aliased) bin.
+        //
+        // Unlike the Valve, the Transformer is NOT oversampled. Its nonlinear
+        // waveshaper sits INSIDE the flux integrate -> saturate -> differentiate
+        // feedback loop; inserting the oversampler's group delay into that loop
+        // shifts the in-band harmonic profile catastrophically (measured: level
+        // +9.6 dB, H2/H1 collapses, THD pins fail), so an in-loop oversampler is
+        // not viable without recalibrating the whole stateful flux model
+        // (out of scope; see WaveshaperOversampler / MASTER_BUS_EFFECTS.md). It
+        // does not need it: the flux INTEGRATOR is a 1/f lowpass on the driven
+        // input, so at 12 kHz the flux barely reaches the polynomial's bite
+        // zone and the saturation generates little aliasing to begin with.
+        //
+        // Measured worst non-harmonic fold = -53.7 dB rel fundamental (already
+        // ~14 dB below the Valve's pre-oversampling -39 dB). This test pins
+        // that as a regression guard: it must stay at or below -50 dB (3.7 dB
+        // margin), i.e. the flux model's inherent HF rejection must not regress.
+        let out = renderXform(freq: 12000, amp: 0.8, seconds: 0.5, overrides: [
+            "xform_drive": 4.0, "xform_sat": 1.0, "xform_harmonic": 1.0,
+            "xform_resonance": 0.0, "xform_hp": 10, "xform_mix": 1.0,
+            "xform_core": 2  // Vintage: most saturation, worst aliasing
+        ])
+        let relDb = worstNonHarmonicFoldDb(out, fundamental: 12000, sr: sr)
+        #expect(relDb <= -50,
+                "Worst non-harmonic fold = \(relDb) dB rel fundamental; flux model HF rejection must stay <= -50 dB (measured -53.7 dB)")
+    }
+
     // MARK: 10. Soft flux ceiling: sat 0 / high drive / bass is smooth
 
     @Test("sat 0 drive 4 40 Hz amp 0.95: no discontinuities, off-harmonic < -80 dB")

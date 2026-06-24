@@ -327,4 +327,79 @@ struct TapeWowFlutterTests {
                     "Speed \(speed): flutter depth 0.001 should produce <0.4% deviation; got \(peakDev)")
         }
     }
+
+    // MARK: - Pink-noise determinism (Task 3 -- lock-free LCG)
+
+    @Test("Tape pink-noise is deterministic: two fresh instances produce bit-identical output")
+    func tapeNoiseIsDeterministic() {
+        // Pre-fix: Float.random(in:) routes through arc4random_buf, which may
+        // lock (violates the render-callback lock-free invariant) and is
+        // nondeterministic. Two fresh instances therefore produce DIFFERENT
+        // output. RED baseline: outputs differ.
+        //
+        // Post-fix: the white-noise source is replaced by the inline LCG
+        // (pinkRngState &* 1664525 &+ 1013904223) -- a separate LCG state
+        // from the scrape-flutter jitter (rngState) to prevent correlation.
+        // Both instances start at the same seed -> bit-identical output.
+
+        let sr = 44100
+        let n = 4096
+        let params: [String: Double] = [
+            "tape_drive": 0.5,
+            "tape_sat_a": 2.0,
+            "tape_head_bump": 0.0,
+            "tape_wow": 0.0,
+            "tape_flutter": 0.0,
+            "tape_noise": 0.02,  // clearly audible noise level
+            "tape_mix": 1.0,
+            "tape_speed": 1
+        ]
+
+        // Instance A
+        let tapeA = TapeMachine(sampleRate: sr)
+        tapeA.updateParams(params)
+        var leftA = [Float](repeating: 0, count: n)
+        var rightA = [Float](repeating: 0, count: n)
+        tapeA.process(left: &leftA, right: &rightA, frameCount: n, sampleRate: sr)
+
+        // Instance B -- same fresh state, same params, same zero input
+        let tapeB = TapeMachine(sampleRate: sr)
+        tapeB.updateParams(params)
+        var leftB = [Float](repeating: 0, count: n)
+        var rightB = [Float](repeating: 0, count: n)
+        tapeB.process(left: &leftB, right: &rightB, frameCount: n, sampleRate: sr)
+
+        // 1. Bit-identical: every sample must match exactly after the LCG fix.
+        var mismatch = false
+        for i in 0..<n {
+            if leftA[i] != leftB[i] { mismatch = true; break }
+        }
+        #expect(!mismatch,
+                "Two fresh TapeMachine instances with tape_noise>0 must produce bit-identical output (LCG is deterministic)")
+
+        // 2. Noise is actually present: output must not be zero (pink noise injected).
+        var sumSq: Float = 0
+        for v in leftA { sumSq += v * v }
+        let rms = (sumSq / Float(n)).squareRoot()
+        #expect(rms > 1e-5,
+                "tape_noise>0 must produce non-zero output; got RMS=\(rms)")
+
+        // 3. Silence at tape_noise=0: noise floor is zero when disabled.
+        var paramsNoNoise = params
+        paramsNoNoise["tape_noise"] = 0.0
+
+        let tapeC = TapeMachine(sampleRate: sr)
+        tapeC.updateParams(paramsNoNoise)
+        var leftC = [Float](repeating: 0, count: n)
+        var rightC = [Float](repeating: 0, count: n)
+        tapeC.process(left: &leftC, right: &rightC, frameCount: n, sampleRate: sr)
+
+        var sumSqC: Float = 0
+        for v in leftC { sumSqC += v * v }
+        let rmsC = (sumSqC / Float(n)).squareRoot()
+        // At tape_noise=0.0, mix=1.0, wow=0, flutter=0, drive=0.5 (minimal
+        // saturation) on zero input: output should be essentially silent.
+        #expect(rmsC < 1e-4,
+                "tape_noise=0 should produce near-zero output on silent input; got RMS=\(rmsC)")
+    }
 }

@@ -37,6 +37,19 @@ class BusCompressor: MasterBusEffect {
         dryR = [Float](repeating: 0, count: BusCompressor.scratchCapacity)
     }
 
+    /// Clear detector state so a re-enabled compressor does not attenuate the
+    /// first samples from a charged envelope (a charged envelope dips a quiet
+    /// re-enable until it releases).  Covers: fast envelope, slow (auto-release)
+    /// envelope.  gainReductionDb is a cosmetic meter -- zeroed for a clean
+    /// readout but not signal-path-critical.  dryL/dryR scratch is overwritten
+    /// before use each block, so it needs no clearing.  Param fields
+    /// (threshold/ratio/...) are settings, untouched.
+    func reset() {
+        envelope = 0
+        slowEnvelope = 0
+        gainReductionDb = 0
+    }
+
     func updateParams(_ params: [String: Double]) {
         // Keep-current-on-missing: only update a field when its key is present
         // in the dict.  Defaults live exclusively in the field initializers above.

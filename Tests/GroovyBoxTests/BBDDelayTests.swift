@@ -347,6 +347,67 @@ struct BBDDelayTests {
                 "PT2399 drive=3 mix=1: |mean|=\(abs(dcMean)) must be < 1e-3 (red=-0.107 from asymmetric clip rails)")
     }
 
+    // MARK: - bbdAliasRejection (Task 2: multi-pole AA/reconstruction)
+
+    @Test("BBD alias rejection: clock image folds well below the wet tone")
+    func bbdAliasRejection() {
+        // Audit premise (2026-06-12): the BBD sample-and-hold at f_clock creates
+        // spectral images of the input at f_clock +- f_in. The reconstruction
+        // lowpass is supposed to remove the lowest image (f_clock - f_in); the audit
+        // measured a 5 kHz input at the 200 ms knob (image at 10240 - 5000 = 5240 Hz)
+        // and found the image at only ~-1 dB rel the wet tone. But the 5240 Hz image
+        // sits only 5% away from the 5000 Hz tone -- NO lowpass can separate two
+        // tones that close, so that probe is a measurement artifact, not a fixable
+        // failure (1-pole -1.5 dB -> 3-pole -2.0 dB: the cascade cannot help there).
+        //
+        // The real, fixable failure is an image that folds clearly ABOVE the tone so
+        // the rolloff slope can act on it. MN3205 (2048 stages) at the 200 ms knob
+        // gives f_clock = 10240 Hz; a 3.5 kHz input folds its image to
+        // 10240 - 3500 = 6740 Hz, while the 3.5 kHz tone sits at the AA/recon cutoff
+        // (f_clock/3 = 3413 Hz) and largely passes.
+        //
+        // RED  (single one-pole AA + reconstruction at f_clock/3): image at 6740 Hz
+        //   measured -9.71 dB rel the wet tone (audible image just below the tone).
+        // GREEN (3 cascaded one-poles per stage, 18 dB/oct): image at 6740 Hz
+        //   measured -16.19 dB rel the wet tone. Threshold -14 dB with margin.
+        let sr = 44100
+        let seconds: Float = 0.5
+        let fin: Float = 3500
+        let fClock: Float = 10240
+        let imageFreq = fClock - fin   // 6740 Hz
+        let sine = renderSine(freq: fin, amp: 0.5, seconds: seconds, sr: Float(sr))
+
+        var left = sine
+        var right = [Float](repeating: 0, count: sine.count)
+        let engine = BBDDelay(sampleRate: sr)
+        engine.updateParams([
+            "dl_chip": 1,        // MN3205, 2048 stages
+            "dl_time": 200,      // f_clock = 2048 / 0.2 = 10240 Hz
+            "dl_feedback": 0.0,
+            "dl_drive": 1.0,
+            "dl_tone": 0.5,      // mid tone (AA/recon cutoff blends toward f_clock/3)
+            "dl_lfo_rate": 0,
+            "dl_lfo_depth": 0,
+            "dl_mix": 1.0        // fully wet: only the BBD path is measured
+        ])
+        engine.process(left: &left, right: &right, frameCount: left.count, sampleRate: sr)
+
+        // Steady-state window: skip the 200 ms echo onset + 20 ms guard.
+        let guardSamples = Int(0.22 * Float(sr))
+        let window = Array(left[guardSamples...])
+
+        let n = window.count
+        let toneBin  = Int((fin       * Float(n) / Float(sr)).rounded())
+        let aliasBin = Int((imageFreq * Float(n) / Float(sr)).rounded())
+
+        let toneAmp  = harmonicAmplitude(signal: window, bin: toneBin,  fundamental: fin,       sr: Float(sr))
+        let aliasAmp = harmonicAmplitude(signal: window, bin: aliasBin, fundamental: imageFreq, sr: Float(sr))
+
+        let aliasDbRel = 20 * log10(max(aliasAmp, 1e-9) / max(toneAmp, 1e-9))
+        #expect(aliasDbRel < -14.0,
+                "Clock image at \(imageFreq) Hz = \(String(format:"%.2f",aliasDbRel)) dB rel wet tone; must be < -14 dB (red single-pole was ~-9.7 dB; 3-pole cascade -16.2 dB)")
+    }
+
     // MARK: - bandwidthCouplingPin (GREEN PIN)
 
     @Test("Bandwidth-clock coupling survives formula fix: 200 ms is darker than 50 ms (pin)")

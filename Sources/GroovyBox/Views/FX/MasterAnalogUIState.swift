@@ -53,6 +53,74 @@ struct MasterAnalogUIState: Equatable {
     var busAirGain: Double = 1.5
     var busMix: Double = 1.0
 
+    /// Default cold state -- all stored-property defaults above.  Declared
+    /// explicitly because adding `init(fromParams:)` suppresses the synthesized
+    /// no-arg initializer.
+    init() {}
+
+    /// Inverse of `toParams()`: rebuild UI state from the engine's flat param
+    /// cache.  Used by FXPanel's `.onAppear` to hydrate `@State` from
+    /// `SequencerEngine.analogParamsCache` so a panel rebuild (tab switch,
+    /// close/reopen) shows the user's real last-pushed values, not the cold
+    /// defaults.  Any key absent from `params` keeps this struct's default for
+    /// that field -- so an empty dict (cold start, nothing ever pushed) yields
+    /// the full default state, exactly as `MasterAnalogUIState()` would.
+    /// Round-trips with `toParams()`.
+    init(fromParams params: [String: Double]) {
+        self.init()
+        func d(_ key: String, _ fallback: Double) -> Double { params[key] ?? fallback }
+        func b(_ key: String, _ fallback: Bool) -> Bool {
+            guard let v = params[key] else { return fallback }
+            return v > 0.5
+        }
+
+        // Tape
+        tapeBypass   = b("tape_bypass", tapeBypass)
+        tapeDrive    = d("tape_drive", tapeDrive)
+        tapeSatA     = d("tape_sat_a", tapeSatA)
+        tapeSatK     = d("tape_sat_k", tapeSatK)
+        tapeHeadBump = d("tape_head_bump", tapeHeadBump)
+        tapeWow      = d("tape_wow", tapeWow)
+        tapeFlutter  = d("tape_flutter", tapeFlutter)
+        tapeNoise    = d("tape_noise", tapeNoise)
+        tapeMix      = d("tape_mix", tapeMix)
+        tapeSpeed    = d("tape_speed", tapeSpeed)
+
+        // Transformer
+        xformBypass    = b("xform_bypass", xformBypass)
+        xformDrive     = d("xform_drive", xformDrive)
+        xformSat       = d("xform_sat", xformSat)
+        xformHP        = d("xform_hp", xformHP)
+        xformResonance = d("xform_resonance", xformResonance)
+        xformHarmonic  = d("xform_harmonic", xformHarmonic)
+        xformFluxLeak  = d("xform_flux_leak", xformFluxLeak)
+        xformMix       = d("xform_mix", xformMix)
+        xformCore      = d("xform_core", xformCore)
+
+        // Valve
+        valveBypass  = b("valve_bypass", valveBypass)
+        valveDrive   = d("valve_drive", valveDrive)
+        valveBias    = d("valve_bias", valveBias)
+        valveSagAmt  = d("valve_sag_amt", valveSagAmt)
+        valveSagAtk  = d("valve_sag_atk", valveSagAtk)
+        valveSagRel  = d("valve_sag_rel", valveSagRel)
+        valveEven    = d("valve_even", valveEven)
+        valveOutGain = d("valve_out_gain", valveOutGain)
+        valveMix     = d("valve_mix", valveMix)
+        valveTube    = d("valve_tube", valveTube)
+
+        // Console Bus
+        busBypass   = b("bus_bypass", busBypass)
+        busSlew     = d("bus_slew", busSlew)
+        busChannels = d("bus_channels", busChannels)
+        busDrive    = d("bus_drive", busDrive)
+        busAsym     = d("bus_asym", busAsym)
+        busDensity  = d("bus_density", busDensity)
+        busAirFreq  = d("bus_air_freq", busAirFreq)
+        busAirGain  = d("bus_air_gain", busAirGain)
+        busMix      = d("bus_mix", busMix)
+    }
+
     /// Flat params dict consumed by `MasterBusChain` via `onAnalogChanged`.
     /// Key names are the engine-facing contract -- do not rename.
     func toParams() -> [String: Double] {

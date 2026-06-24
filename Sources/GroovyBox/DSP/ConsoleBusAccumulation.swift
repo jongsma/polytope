@@ -135,6 +135,27 @@ class ConsoleBusAccumulation: MasterBusEffect {
         dcBlockR = 1 - 2 * Float.pi * 5 / sr
     }
 
+    /// Clear ALL console-bus signal-path state so re-enabling starts clean.
+    ///
+    /// Covers, exhaustively, every stateful field:
+    ///   - Slew-limiter previous output: slewPrevL/R.
+    ///   - Density feedback lowpass: densLpL/R (the loop's only memory --
+    ///     a charged value would keep injecting low end on the first samples).
+    ///   - DC-blocker state: dcX1L/dcY1L, dcX1R/dcY1R.
+    ///   - Air high-shelf biquads: airL/R.
+    ///   - Cached AIR coefficient sentinels: forced stale so the next process()
+    ///     rebuilds the shelf against current params.
+    /// Param fields (slew/drive/asym/...) are settings, untouched.
+    func reset() {
+        slewPrevL = 0; slewPrevR = 0
+        densLpL = 0; densLpR = 0
+        dcX1L = 0; dcY1L = 0
+        dcX1R = 0; dcY1R = 0
+        airL.reset(); airR.reset()
+        cachedAirFreq = -1
+        cachedAirGain = -1
+    }
+
     func updateParams(_ params: [String: Double]) {
         // Keep-current-on-missing: only update a field when its key is present.
         // Defaults live in the field initializers.  A partial dict (e.g. only
