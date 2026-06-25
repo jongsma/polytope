@@ -18,6 +18,18 @@ swift test --filter FM2OpTests.testRender   # run one test
 
 There is no lint step configured. Tests live under `Tests/GroovyBoxTests/`; audio output is verified manually by running the app.
 
+### Building the .app (TestFlight packaging)
+
+`swift build` / `swift test` remain the dev and CI path -- the SwiftPM package (`Package.swift`) is the source of truth for development. SwiftPM cannot, however, archive a signable, sandboxed `.app` bundle for App Store Connect / TestFlight, which needs an Xcode *application* target. So an Xcode project now also exists, generated from `project.yml` via [xcodegen](https://github.com/yonaskolb/XcodeGen):
+
+```bash
+brew install xcodegen          # one-time
+xcodegen generate              # regenerate GroovyBox.xcodeproj after editing project.yml
+open GroovyBox.xcodeproj       # Product > Archive, then Organizer > Distribute
+```
+
+The app target in `project.yml` compiles the *same* `Sources/GroovyBox` files directly (it does not depend on the SwiftPM executable). Both `project.yml` and the generated `GroovyBox.xcodeproj` are committed, so opening the project does not require xcodegen installed -- but if you change `project.yml` you must re-run `xcodegen generate` and commit the result. Signing is Automatic (the real `DEVELOPMENT_TEAM` is filled in once Apple Developer enrollment clears); the sandbox entitlements live in `GroovyBox.entitlements`. The full upload runbook is `docs/TESTFLIGHT.md`. Rationale: TestFlight archiving needs an app target, and a committed xcodegen-generated project was chosen over the pure-SwiftPM ideal for ease-of-use (no Xcode project to hand-maintain).
+
 ## Architecture
 
 ### Audio pipeline (lock-free, allocation-free)

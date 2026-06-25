@@ -1,0 +1,108 @@
+# TestFlight runbook
+
+How to ship a GroovyBox beta to TestFlight once your **Apple Developer Program
+enrollment is active**. The packaging scaffolding is already done -- this file is
+the human checklist for the account/upload/tester steps that need a real Apple
+team and cannot be automated here.
+
+## Facts you'll reuse
+
+| Field | Value |
+|-------|-------|
+| Bundle identifier | `com.tonefreak.groovybox` |
+| Marketing version | `0.8.0` (`MARKETING_VERSION` in `project.yml`) |
+| Build number | `1` (`CURRENT_PROJECT_VERSION` in `project.yml`) |
+| App category | Music (`public.app-category.music`) |
+| Platform | macOS, deployment target 14.0 |
+| Entitlements | App Sandbox + user-selected file read-write (`GroovyBox.entitlements`) |
+| Project | `GroovyBox.xcodeproj` (generated from `project.yml` via xcodegen) |
+
+The app is **output-only audio** (no microphone) and reads/writes files only
+through the user-driven save/open panels, so the sandbox needs nothing beyond
+those two entitlements. Do not add network/mic/JIT entitlements unless a future
+feature actually requires them -- each one you add is one more thing the
+sandbox can deny at runtime for testers.
+
+## (a) Set your real Development Team
+
+Signing is already configured as **Automatic**; only the team is blank.
+
+Option A -- in Xcode (simplest):
+1. `open GroovyBox.xcodeproj`
+2. Select the **GroovyBox** target -> **Signing & Capabilities** tab.
+3. Tick **Automatically manage signing**, pick your **Team** from the dropdown.
+   Xcode creates the managed distribution cert + provisioning profile for you.
+
+Option B -- in `project.yml` (keeps it reproducible):
+1. Set `DEVELOPMENT_TEAM: "ABCDE12345"` (your 10-char Team ID, found in
+   App Store Connect -> Membership, or Xcode -> Settings -> Accounts) in BOTH
+   the top-level `settings.base` and the target's `settings.base`.
+2. `xcodegen generate`
+3. Commit `project.yml` + `GroovyBox.xcodeproj`.
+
+Hardened Runtime is already `YES` (required for notarization/distribution).
+
+## (b) Create the App Store Connect app record
+
+1. Sign in to <https://appstoreconnect.apple.com> -> **Apps** -> **+** -> **New App**.
+2. **Platform:** macOS.
+3. **Name:** must be globally unique across the App Store. Try **GroovyBox**;
+   if taken, fall back to **GroovyBox Drum Machine**, **GroovyBox Synth**, or
+   **GroovyBox Studio**. (The display name shown under the icon stays
+   "GroovyBox" regardless -- this name is only the store listing.)
+4. **Bundle ID:** select `com.tonefreak.groovybox`. If it's not in the list,
+   register it first at **Certificates, Identifiers & Profiles -> Identifiers ->
+   +** (App ID, macOS, explicit bundle ID `com.tonefreak.groovybox`), then come
+   back.
+5. **SKU:** any internal string, e.g. `groovybox-macos-001` (never shown to users).
+6. **User Access:** Full Access is fine.
+
+## (c) Archive in Xcode
+
+1. `open GroovyBox.xcodeproj`
+2. Set the active scheme to **GroovyBox** and the run destination to
+   **My Mac** (Release/"Any Mac" -- Archive always builds Release).
+3. **Product -> Archive.** Wait for the build; the Organizer opens on success.
+   - If Archive is greyed out, make sure the destination is a real Mac (not a
+     simulator/"Any Mac (Designed for iPad)").
+
+## (d) Upload to App Store Connect
+
+1. In **Organizer** (Window -> Organizer if it didn't open), select the new
+   archive -> **Distribute App**.
+2. Choose **App Store Connect** -> **Upload** -> **Next** through the defaults
+   (let Xcode manage signing; keep symbols on for crash reports) -> **Upload**.
+3. After upload, the build appears in App Store Connect under
+   **TestFlight -> Builds** within a few minutes; it shows "Processing" first.
+   You may get an email asking to confirm export-compliance / encryption -- this
+   app uses no custom encryption, so answer **No** to the encryption question
+   (or set `ITSAppUsesNonExemptEncryption = false` in the Info.plist to skip the
+   prompt on future uploads).
+
+## (e) Internal testing (no Beta App Review)
+
+1. App Store Connect -> your app -> **TestFlight** tab.
+2. Under **Internal Testing**, **+** to create a group (e.g. "Core testers").
+3. Add testers by their **Apple ID email**. They must each be added as users in
+   **Users and Access** first (role: at least Developer/Marketing or Customer
+   Support with the app assigned) -- internal testers are limited to people on
+   your team (up to 100).
+4. Assign the processed build to the group. Internal testing needs **no Beta App
+   Review**, so testers get the invite as soon as processing finishes.
+5. Testers install the **TestFlight** app from the Mac App Store, accept the
+   email invite, and install GroovyBox from there.
+
+(External testing -- up to 10,000 testers via public link -- requires a one-time
+**Beta App Review** per version. Not needed for the first internal round.)
+
+## Each subsequent upload: bump the build number
+
+App Store Connect rejects a re-upload with a build number it has already seen.
+Before every new Archive:
+
+- Bump **`CURRENT_PROJECT_VERSION`** in `project.yml` (`1` -> `2` -> ...),
+  run `xcodegen generate`, commit. (Bump `MARKETING_VERSION` too when the
+  user-visible version changes, e.g. `0.8.0` -> `0.8.1`.)
+
+The build number must strictly increase within a given marketing version; the
+marketing version is what testers see, the build number disambiguates uploads.

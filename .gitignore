@@ -1,5 +1,7 @@
 ### Swift / Xcode
 .build/
+.build-xcode/
+.build-xcode-signed/
 .swiftpm/
 Package.resolved
 *.xcodeproj/xcuserdata/

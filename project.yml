@@ -1,0 +1,47 @@
+name: GroovyBox
+
+# This Xcode project exists ONLY for app packaging / TestFlight archiving.
+# Day-to-day development and CI use `swift build` / `swift test` against the
+# SwiftPM package. The app target below compiles the same sources directly so
+# Xcode can produce a signable, sandboxed .app bundle. See docs/TESTFLIGHT.md.
+
+options:
+  bundleIdPrefix: com.tonefreak
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "0.8.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Automatic signing for the real Apple Developer team (filled in later).
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: YES
+
+targets:
+  GroovyBox:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/GroovyBox
+      - path: Assets.xcassets
+    settings:
+      base:
+        PRODUCT_NAME: GroovyBox
+        PRODUCT_BUNDLE_IDENTIFIER: com.tonefreak.groovybox
+        CODE_SIGN_ENTITLEMENTS: GroovyBox.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+        INFOPLIST_KEY_CFBundleDisplayName: GroovyBox
+        INFOPLIST_KEY_NSHumanReadableCopyright: "Copyright (c) 2026 ToneFreak. All rights reserved."
+        INFOPLIST_KEY_NSHighResolutionCapable: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Automatic

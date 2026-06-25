@@ -1,0 +1,945 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		008480B6A45FB8DB262E06D2 /* SplitMix64.swift in Sources */ = {isa = PBXBuildFile; fileRef = F677BA610C942FC388DFAB51 /* SplitMix64.swift */; };
+		0340B7A5667F066268928066 /* PolyrhythmControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84578CE2820505C708286E6 /* PolyrhythmControls.swift */; };
+		04E315D94CA30DACF12C181D /* AnalogSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 588A2B36E9FF050997938D01 /* AnalogSections.swift */; };
+		06D99CFB55F17A7E25ED68FC /* PitchShiftDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D2D9A2A71ADCB59CCA0D4B /* PitchShiftDelay.swift */; };
+		07BCCDC02BFC3B11E9170292 /* DSPEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52C9524065F62904B6059B22 /* DSPEnvelope.swift */; };
+		08C9FA0148F7B9F2E6006A36 /* CellularGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6537CE9462EC4CDC59EB7E43 /* CellularGenerator.swift */; };
+		097150321EAE75C8A46EB25F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5D0DCF8E84664BCA2B3BE570 /* Assets.xcassets */; };
+		0A8B705704E3D33C826D271C /* SampleCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C6C4C0763CC8B5FA45AD241 /* SampleCache.swift */; };
+		0B0D051A5DE8C470E442F3B1 /* FM2OpEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710680AA44D8A7A3CA7A46E5 /* FM2OpEngine.swift */; };
+		0B170831DDEE1DB66F43C0BE /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 858DAE91EC8BEBB11219D030 /* ContentView.swift */; };
+		0B639BDF25DE4411097E6AFE /* PolyrhythmGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08DB09F3DC9CFF01153AFD0C /* PolyrhythmGenerator.swift */; };
+		0BC73A8852B4F7A3B75539C4 /* DualOscNoise.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DD5CCF269938D0FF982D977 /* DualOscNoise.swift */; };
+		0D0E0E36B8DD85295E322625 /* PreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC81D3FCD2FB4751EA827267 /* PreferencesView.swift */; };
+		102B3917EE8368AEA5E4176C /* PlateReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 773B482F8023E0A5254BAF90 /* PlateReverb.swift */; };
+		102D73C31D0DA76DB4067D58 /* ChannelStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE45308007ED4FFA7B8F2A28 /* ChannelStrip.swift */; };
+		10622C6416E5EEBA71502A7D /* TransformerSaturation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6DECF052642F4E9F7DCA775 /* TransformerSaturation.swift */; };
+		1066DA56561C0DD3B9BC75A2 /* MeterState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CA72FE379AD20AADB1B82A0 /* MeterState.swift */; };
+		106B392CD1C9194AEBC4DBC0 /* ReverbSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A41CC40E71CBCC1AF5BC45D2 /* ReverbSection.swift */; };
+		10E792455E321B23505BBB30 /* AudioExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94279ED1981BB105869DE296 /* AudioExporter.swift */; };
+		124169A9024B539FD25E39FD /* MasterAnalogUIState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81EF258C4E54051AB50CB3E /* MasterAnalogUIState.swift */; };
+		12CAEB1613D62B5AD9EDB515 /* TransportToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67F355DA80AE5752E105F15D /* TransportToolbar.swift */; };
+		14DC1354F64FF5882159C255 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDDD286C59966D3D9ECCB03 /* Constants.swift */; };
+		16069AF447C6F217EDA8E95D /* TrackFXSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81AED2CC0A4394603001E0FB /* TrackFXSections.swift */; };
+		164B2111728478BA193A19C6 /* PhaseDistEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A667C0E57E7502D513C0D5 /* PhaseDistEngine.swift */; };
+		19DCE11F54AFE331F0C6C99E /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6375E997552DD1E485D2D13A /* Typography.swift */; };
+		1D50A47117FC67DE715D2A98 /* PulsarEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A8710C6DC8650952BCCE /* PulsarEngine.swift */; };
+		246F5DE741B3461EF5160DD1 /* GolombGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4366747D5005CBC94650E8CC /* GolombGenerator.swift */; };
+		264BE95691DBD486C70DDBE2 /* ExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70CC605BD7376E77610324B0 /* ExportView.swift */; };
+		2751906E502FDBE6C8E4455A /* FXControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 280EB50167C398CDDD43BB91 /* FXControls.swift */; };
+		2A3893F3C57990F892231BDE /* GroovyBoxApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C13918F256995AFD8718B2 /* GroovyBoxApp.swift */; };
+		30136B5FCA7F75F8ED5767A6 /* EuclideanDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81EBFFF0D7F0095837CFEFF1 /* EuclideanDelay.swift */; };
+		30D879484816C9B315F0C345 /* Tooltip.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F3BDAC93DF9711AC932628 /* Tooltip.swift */; };
+		30EA2E482C0D164B695DD025 /* MetallicPartials.swift in Sources */ = {isa = PBXBuildFile; fileRef = C861BACF39A509A466316673 /* MetallicPartials.swift */; };
+		34DB320FFCAB7F64CEC5F225 /* DiffusionReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC5C49873D1B46AA88E0EAF2 /* DiffusionReverb.swift */; };
+		3607305D6B22A3532AF03DCA /* TrackPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C210EB244DE87AE9553EDA1 /* TrackPalette.swift */; };
+		3AF5E4DF13856D782B53BD82 /* ReverbEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5958D82BE1E8F7C19F74E117 /* ReverbEffect.swift */; };
+		3B12F2DBB4A754ADE471D363 /* SequencerPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CA8D2AD9BB732B717AF694 /* SequencerPattern.swift */; };
+		3CF6ACC241F432A651B76EAA /* MeterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B2CE866C952E9AB0A466200 /* MeterView.swift */; };
+		3D750C24409806DC4099338F /* PhaseGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61FB6FC81274876A1A61DD7D /* PhaseGenerator.swift */; };
+		3F13921E4F4B3A9DA8CE2C64 /* ModalReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27E11DE9F209FDB3EEAF016C /* ModalReverb.swift */; };
+		473B8F5DB8F533FB3C5879C0 /* PanSpreadIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CD51EF7DFA7F59C21A0D8A /* PanSpreadIndicator.swift */; };
+		4F79F7083C25C3C8D209B115 /* FibonacciControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DA55DCC8B2CAA109A35303 /* FibonacciControls.swift */; };
+		52A017D65B49D1744F74EE5F /* MeterUiState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A75C08898C13E9440E22E9 /* MeterUiState.swift */; };
+		5327E3E52DFEB3E52EFF1948 /* StochasticEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60ABC43815C33064FCC30497 /* StochasticEngine.swift */; };
+		54E4757D99A2096456863AE6 /* FM4OpEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8286BB4593834E42A9519A10 /* FM4OpEngine.swift */; };
+		55131A287CAE10A6F908009B /* StartupMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C036250EB119D59D17ACAFA /* StartupMode.swift */; };
+		588DB798345BCDB144676677 /* LFOSidebarRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C630E3DF9F6D852B1C3B1D /* LFOSidebarRow.swift */; };
+		5A453FCF0235FE8489E285D4 /* DSPUtils.swift in Sources */ = {isa = PBXBuildFile; fileRef = D45A7541E628B076EBA4FE0B /* DSPUtils.swift */; };
+		5B9C19DF6836AA5421533591 /* LFODetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97AE7921D47F5DAE3975E9B7 /* LFODetailView.swift */; };
+		5CC6BD4CC6AD5B06507439C5 /* FXState.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC10241E44F6170FD834357 /* FXState.swift */; };
+		5F3E8226A8736A5B4E6D058C /* WaveguideDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91A94ED36EF7E76A53521B9A /* WaveguideDelay.swift */; };
+		61AE6C5931D48AD123E16DC3 /* TrackFXUIState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5D95F280FA7E4DB9DD6150 /* TrackFXUIState.swift */; };
+		61BFD7B0682AB4772919CE74 /* ModalEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7C84A089A531CEA29610A09 /* ModalEngine.swift */; };
+		63D02E76865F3944CCAF6ACC /* RhythmGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4145E45AFF8F0A3CBC1D5571 /* RhythmGenerator.swift */; };
+		64E9B877E509FEC859692C18 /* PitchSweepDrum.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FF47A6B8FAA7C0F688C1BC5 /* PitchSweepDrum.swift */; };
+		665A1A071BD25E64C3518C11 /* FDNReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = C84C172F576E92F1FEEF85A8 /* FDNReverb.swift */; };
+		700CBE6F9CD6C70004D917EF /* DSPSaturation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FFE2E17A6B89A36EC5224AC /* DSPSaturation.swift */; };
+		7289DADCF00D1B0205A160B1 /* Materials.swift in Sources */ = {isa = PBXBuildFile; fileRef = B86D00858402A23F61B851B9 /* Materials.swift */; };
+		73E42E83FC2785889D47536C /* SpringReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7703AA0324D0109F7EE5A0AA /* SpringReverb.swift */; };
+		745F72A0752FE9F7EF244C00 /* VerticalFader.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0D873FA83BD7E9CD1E2C14 /* VerticalFader.swift */; };
+		74766F88BE733B63910D39D9 /* EuclideanControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA80C60B053DAACA2DA5C7C /* EuclideanControls.swift */; };
+		76A83CB6B5F3DE40B1FC0011 /* TrackColorPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 851D85E0C0F2111F805443EA /* TrackColorPalette.swift */; };
+		780484F4BDAB5B2DBECDF3A8 /* DSPKarplus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B8C02F5D0F5A7FAC3151EB /* DSPKarplus.swift */; };
+		7844FE49E475ABA4CA72C34F /* SessionPersistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DBF75A0F2682ADDD2A4C6E5 /* SessionPersistence.swift */; };
+		78ADF6799CBE9093C2C9C670 /* DSPNoise.swift in Sources */ = {isa = PBXBuildFile; fileRef = E29C5C17A2B5F43A4DE919D7 /* DSPNoise.swift */; };
+		7B050513FFE0547D868C01F8 /* ManualControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0655ABC51615EC1EFF17589 /* ManualControls.swift */; };
+		7D6FE6EC67175A60109EDE49 /* SynthEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31CF3BA9690C97177341850E /* SynthEngine.swift */; };
+		8076831E4D4FC17A55691093 /* CellularControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2431DAFE43DC6A6B6DFA45D1 /* CellularControls.swift */; };
+		8318EE5B27A60D4E9ED6FE84 /* FXPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51ED4A652D4BF984355DDF2F /* FXPanel.swift */; };
+		8370F052B0A0BE8DAA7C37DA /* BPMControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC4B2F71A4A5053CDF89B2A /* BPMControl.swift */; };
+		864210E72B2EBA5DE941A421 /* SequencerGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4965D878986644755E2196D8 /* SequencerGrid.swift */; };
+		88674ECF6EEBC26837A90A9F /* PerBandDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60E88D21FC5C1EC6C299B5A /* PerBandDelay.swift */; };
+		8E05BAFEA038395281395DCA /* SoundEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55E04ABA4E97A38A8C95DEDE /* SoundEditor.swift */; };
+		904BE24AF2B0097CFAB85B9B /* LayeredTransient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD7E5497C5D66994C789DE0 /* LayeredTransient.swift */; };
+		906E393DAAC1A29128E048BA /* MixerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57ED9F3A000B86FE63A932B9 /* MixerWindow.swift */; };
+		91A0D2DA4FAFEBAC6765E993 /* PitchEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E5DCCF6E9F5CD7E6FEE49BE /* PitchEditor.swift */; };
+		927CC523AF38AB6AB86B5A3B /* MasterBusEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16DE40A89343C14EF0D6F3F0 /* MasterBusEffect.swift */; };
+		9333778742686C27241018CB /* DSPCircularBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD416053758424810A82CCA6 /* DSPCircularBuffer.swift */; };
+		933DEBF6D4340E7FA191AD04 /* TrackIdentityPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA8CE683FC94E6C088B34BC /* TrackIdentityPopover.swift */; };
+		939FB43563B08A417037F0C3 /* MasterBusChain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 949F3882968BA09F460D4D59 /* MasterBusChain.swift */; };
+		968964E3E1D7789EDB837DC1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E72E1580014ADF97F7DC1C6A /* Theme.swift */; };
+		982BD7EEF65A784E43AE51FC /* BusLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A871B796071AA70BCED7DBE /* BusLimiter.swift */; };
+		98C3BA5B53BC0D456506F7FE /* WaveguideEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AA4E37A374D284BBF25D76 /* WaveguideEngine.swift */; };
+		9CFAFBB9D5F8C367CD946CDC /* ValveAmplifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6160DE6F25CDF061DE99EBB0 /* ValveAmplifier.swift */; };
+		A2A707C01619C21C7E4AA10D /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA2A642BBA4D1D971C99DBD /* Preferences.swift */; };
+		A2C2B4A4C9ECB416998B54DB /* KarplusStrongEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07D540D3551C9F9532239AA /* KarplusStrongEngine.swift */; };
+		A3E69855DD26BB11710899F1 /* QuindarTone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4752FA55BB3CFA9043D8E5A8 /* QuindarTone.swift */; };
+		AC138ECAF02A4F70ADF9F8B9 /* MasterStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB549B6E71A2AF8D4AA42F97 /* MasterStrip.swift */; };
+		AE42851C4A2392DF2CFC5F86 /* DelaySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A829CDFFD4DA9E3F7FA2CF3 /* DelaySection.swift */; };
+		B1233E1623D741FC899FB0FF /* AssignableTargetModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A7F4EA713BC0259B537445 /* AssignableTargetModifier.swift */; };
+		B78A51ACAC13E4063F27FAD2 /* ReverbPrimes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D0196830DA48CA5360B23AE /* ReverbPrimes.swift */; };
+		BAAB35D51EDC5227A38D7ABC /* AksakControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92216754D12CB097962496B9 /* AksakControls.swift */; };
+		BB35138A7BCEE0C3ADA6B51B /* BusCompressor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 914E67BA773CE97C9911BCFB /* BusCompressor.swift */; };
+		BD6A5BA9178D4A9933DA8F74 /* DrunkGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7583CFCCDB6F7203F9D114AE /* DrunkGenerator.swift */; };
+		C28E5FC65AABFB61AC13107E /* MIDIExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0C71694F936133C0320AAE1 /* MIDIExporter.swift */; };
+		C3AFCABCAC52CCF5DD30B975 /* TapTempo.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4A2FBB09A4A7AAF54E713C7 /* TapTempo.swift */; };
+		C3C0CFA04EBE8EBAD49FE6A2 /* BBDDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB295ED4148E2D0F8C7149E2 /* BBDDelay.swift */; };
+		C5E49C3A7FCC186D4AC34697 /* RoutingWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 217EDCCEBD78D74588395CAA /* RoutingWindowView.swift */; };
+		C9AD7B67EB557EE845785BBD /* PreferenceSeeding.swift in Sources */ = {isa = PBXBuildFile; fileRef = C643013ECA30E1C23E947A6A /* PreferenceSeeding.swift */; };
+		CA2C98E0B25873BA55B456A4 /* AksakGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D064564FF5543BDB26CB92A4 /* AksakGenerator.swift */; };
+		CCE4B45BFF18FD2DA57CF4B6 /* DynamicsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D6A9275566AF8ECB0C19463 /* DynamicsPanel.swift */; };
+		CE493831F2887203B4B5354F /* VosimEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB2169D4201B344B0DD47DF3 /* VosimEngine.swift */; };
+		D1D97196BC8A84E5D20E3076 /* ConsoleBusAccumulation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9C05D0561C68BEF5368B7B7 /* ConsoleBusAccumulation.swift */; };
+		D2E5D299C043765E222D01DD /* GranularReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7B47E778919C6304C164E8C /* GranularReverb.swift */; };
+		D5B01B07B96723DDC6649D7F /* TrackRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B91AA3AC75A271B50CF02D21 /* TrackRow.swift */; };
+		D664F00C268236AD650A555C /* ModulationAssignState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812957F444DF0BF37F05D6FC /* ModulationAssignState.swift */; };
+		D8C6F9650F29105AF7C5F9C8 /* EuclideanGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 893709A5C5507498C3EF517A /* EuclideanGenerator.swift */; };
+		DDAE432ED09826A7E106EBBF /* ModulationMonitorState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826F069012DF9ABB2FBC88E3 /* ModulationMonitorState.swift */; };
+		DED80F9DF3FBBE97CC241541 /* GolombControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3DF2F5111297DC86714BED1 /* GolombControls.swift */; };
+		E0EDF946FE27AFC53E891576 /* PanIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFCE9A87190763457ACCC76E /* PanIndicator.swift */; };
+		E1D9954FE92B8C8F6F74F1FE /* PatternView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6543896BC0915138CB843D5 /* PatternView.swift */; };
+		E283CBB6B7A748E60E468BF9 /* KeyboardNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9993D677BEB663043EC2A7DD /* KeyboardNavigation.swift */; };
+		E3DBE72C0ADE6F943F6D9ABD /* KnobDragSensitivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC164BEA04B096ED47278ABC /* KnobDragSensitivity.swift */; };
+		E50E7C0E59EE31A81A4F7457 /* PhaseControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1AE4E088FD1428D9BF37F42 /* PhaseControls.swift */; };
+		E5FC3C9B0861C3F9183914F7 /* SequencerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D58DBBAC11EE1DF4A759810 /* SequencerEngine.swift */; };
+		E836E26C01CC2905BBC2F057 /* AssignmentBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F977340E20A5B17F907FB6CB /* AssignmentBanner.swift */; };
+		EA0EBCD8D87EF6CB7C85C3B6 /* EditorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EC64711B159AE9CDD042482 /* EditorPanel.swift */; };
+		EBA43DAB002AA5D7BDB271E2 /* LFO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3905981E1B766EA5DB96C315 /* LFO.swift */; };
+		EC1B040BE1F0CF9746D8B349 /* DelayEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BF8B3DC3B19AC9F6C601D7F /* DelayEffect.swift */; };
+		EE6842B2C66413C9F37023EC /* TapTempoButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 956EE2506FD0DF6C6F96A0C1 /* TapTempoButton.swift */; };
+		EF24D999BC8088216923ECE2 /* FibonacciGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F69D37F71AB6C4F934D29F10 /* FibonacciGenerator.swift */; };
+		EF41D4F24CD5AF687D039674 /* KnobView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ED0DC8C58661D5644E4FADB /* KnobView.swift */; };
+		F203256E9672D00E7EFB7E84 /* GroovyPreset.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873FB26C10BB005DF7294039 /* GroovyPreset.swift */; };
+		F2F6BE2C7D6C003B2A89B9CC /* SequencerCallback.swift in Sources */ = {isa = PBXBuildFile; fileRef = D32B747FE46C5451BF7585C6 /* SequencerCallback.swift */; };
+		F39D39371B7AA040FA3019DD /* DelayDivisions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CD244A5F8D9960C98E44092 /* DelayDivisions.swift */; };
+		F3F5E378E1C454B5703642F1 /* WaveshaperOversampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6543B37920B37880C6F9F57 /* WaveshaperOversampler.swift */; };
+		F40965BDFB46C6E6ED6E70EF /* ScannedEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2152BCC694D9B88FE69DB741 /* ScannedEngine.swift */; };
+		F6881879D8869223CA3F4985 /* DSPFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253E99E9A69DA46D59A57EC1 /* DSPFilters.swift */; };
+		FBE8CBD0C2C27A8F8D4D84FB /* DrunkControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7EFAD81547C28BA87DD4FB /* DrunkControls.swift */; };
+		FFFFCFBBA11B277F2343AF67 /* TapeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE7FD9B5E46A2C1F3440F40 /* TapeMachine.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		04A7F4EA713BC0259B537445 /* AssignableTargetModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignableTargetModifier.swift; sourceTree = "<group>"; };
+		08DB09F3DC9CFF01153AFD0C /* PolyrhythmGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyrhythmGenerator.swift; sourceTree = "<group>"; };
+		0B17A8710C6DC8650952BCCE /* PulsarEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulsarEngine.swift; sourceTree = "<group>"; };
+		16DE40A89343C14EF0D6F3F0 /* MasterBusEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterBusEffect.swift; sourceTree = "<group>"; };
+		1D5D95F280FA7E4DB9DD6150 /* TrackFXUIState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackFXUIState.swift; sourceTree = "<group>"; };
+		1ED0DC8C58661D5644E4FADB /* KnobView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnobView.swift; sourceTree = "<group>"; };
+		2152BCC694D9B88FE69DB741 /* ScannedEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannedEngine.swift; sourceTree = "<group>"; };
+		217EDCCEBD78D74588395CAA /* RoutingWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutingWindowView.swift; sourceTree = "<group>"; };
+		22A667C0E57E7502D513C0D5 /* PhaseDistEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseDistEngine.swift; sourceTree = "<group>"; };
+		2431DAFE43DC6A6B6DFA45D1 /* CellularControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CellularControls.swift; sourceTree = "<group>"; };
+		253E99E9A69DA46D59A57EC1 /* DSPFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPFilters.swift; sourceTree = "<group>"; };
+		27E11DE9F209FDB3EEAF016C /* ModalReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModalReverb.swift; sourceTree = "<group>"; };
+		280EB50167C398CDDD43BB91 /* FXControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXControls.swift; sourceTree = "<group>"; };
+		2A829CDFFD4DA9E3F7FA2CF3 /* DelaySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelaySection.swift; sourceTree = "<group>"; };
+		2A871B796071AA70BCED7DBE /* BusLimiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusLimiter.swift; sourceTree = "<group>"; };
+		2BF8B3DC3B19AC9F6C601D7F /* DelayEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayEffect.swift; sourceTree = "<group>"; };
+		2D58DBBAC11EE1DF4A759810 /* SequencerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerEngine.swift; sourceTree = "<group>"; };
+		2D6A9275566AF8ECB0C19463 /* DynamicsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DynamicsPanel.swift; sourceTree = "<group>"; };
+		31CF3BA9690C97177341850E /* SynthEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynthEngine.swift; sourceTree = "<group>"; };
+		3905981E1B766EA5DB96C315 /* LFO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFO.swift; sourceTree = "<group>"; };
+		3BE7FD9B5E46A2C1F3440F40 /* TapeMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapeMachine.swift; sourceTree = "<group>"; };
+		4145E45AFF8F0A3CBC1D5571 /* RhythmGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhythmGenerator.swift; sourceTree = "<group>"; };
+		4366747D5005CBC94650E8CC /* GolombGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GolombGenerator.swift; sourceTree = "<group>"; };
+		4752FA55BB3CFA9043D8E5A8 /* QuindarTone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuindarTone.swift; sourceTree = "<group>"; };
+		4965D878986644755E2196D8 /* SequencerGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerGrid.swift; sourceTree = "<group>"; };
+		4CA72FE379AD20AADB1B82A0 /* MeterState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterState.swift; sourceTree = "<group>"; };
+		4CD244A5F8D9960C98E44092 /* DelayDivisions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayDivisions.swift; sourceTree = "<group>"; };
+		4FDDD286C59966D3D9ECCB03 /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
+		51ED4A652D4BF984355DDF2F /* FXPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXPanel.swift; sourceTree = "<group>"; };
+		52C9524065F62904B6059B22 /* DSPEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPEnvelope.swift; sourceTree = "<group>"; };
+		55E04ABA4E97A38A8C95DEDE /* SoundEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundEditor.swift; sourceTree = "<group>"; };
+		57ED9F3A000B86FE63A932B9 /* MixerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixerWindow.swift; sourceTree = "<group>"; };
+		588A2B36E9FF050997938D01 /* AnalogSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalogSections.swift; sourceTree = "<group>"; };
+		5958D82BE1E8F7C19F74E117 /* ReverbEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReverbEffect.swift; sourceTree = "<group>"; };
+		5B2CE866C952E9AB0A466200 /* MeterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterView.swift; sourceTree = "<group>"; };
+		5D0DCF8E84664BCA2B3BE570 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5DD5CCF269938D0FF982D977 /* DualOscNoise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualOscNoise.swift; sourceTree = "<group>"; };
+		60ABC43815C33064FCC30497 /* StochasticEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StochasticEngine.swift; sourceTree = "<group>"; };
+		6160DE6F25CDF061DE99EBB0 /* ValveAmplifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValveAmplifier.swift; sourceTree = "<group>"; };
+		61FB6FC81274876A1A61DD7D /* PhaseGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseGenerator.swift; sourceTree = "<group>"; };
+		6375E997552DD1E485D2D13A /* Typography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Typography.swift; sourceTree = "<group>"; };
+		6537CE9462EC4CDC59EB7E43 /* CellularGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CellularGenerator.swift; sourceTree = "<group>"; };
+		67F355DA80AE5752E105F15D /* TransportToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransportToolbar.swift; sourceTree = "<group>"; };
+		6C210EB244DE87AE9553EDA1 /* TrackPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackPalette.swift; sourceTree = "<group>"; };
+		6C6C4C0763CC8B5FA45AD241 /* SampleCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleCache.swift; sourceTree = "<group>"; };
+		6E5DCCF6E9F5CD7E6FEE49BE /* PitchEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchEditor.swift; sourceTree = "<group>"; };
+		70CC605BD7376E77610324B0 /* ExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportView.swift; sourceTree = "<group>"; };
+		710680AA44D8A7A3CA7A46E5 /* FM2OpEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FM2OpEngine.swift; sourceTree = "<group>"; };
+		7583CFCCDB6F7203F9D114AE /* DrunkGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrunkGenerator.swift; sourceTree = "<group>"; };
+		7703AA0324D0109F7EE5A0AA /* SpringReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpringReverb.swift; sourceTree = "<group>"; };
+		773B482F8023E0A5254BAF90 /* PlateReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateReverb.swift; sourceTree = "<group>"; };
+		7EC64711B159AE9CDD042482 /* EditorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanel.swift; sourceTree = "<group>"; };
+		7FF47A6B8FAA7C0F688C1BC5 /* PitchSweepDrum.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchSweepDrum.swift; sourceTree = "<group>"; };
+		812957F444DF0BF37F05D6FC /* ModulationAssignState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModulationAssignState.swift; sourceTree = "<group>"; };
+		81AED2CC0A4394603001E0FB /* TrackFXSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackFXSections.swift; sourceTree = "<group>"; };
+		81EBFFF0D7F0095837CFEFF1 /* EuclideanDelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuclideanDelay.swift; sourceTree = "<group>"; };
+		826F069012DF9ABB2FBC88E3 /* ModulationMonitorState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModulationMonitorState.swift; sourceTree = "<group>"; };
+		8286BB4593834E42A9519A10 /* FM4OpEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FM4OpEngine.swift; sourceTree = "<group>"; };
+		851D85E0C0F2111F805443EA /* TrackColorPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackColorPalette.swift; sourceTree = "<group>"; };
+		858DAE91EC8BEBB11219D030 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		85D2D9A2A71ADCB59CCA0D4B /* PitchShiftDelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchShiftDelay.swift; sourceTree = "<group>"; };
+		873FB26C10BB005DF7294039 /* GroovyPreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroovyPreset.swift; sourceTree = "<group>"; };
+		893709A5C5507498C3EF517A /* EuclideanGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuclideanGenerator.swift; sourceTree = "<group>"; };
+		8BD7E5497C5D66994C789DE0 /* LayeredTransient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LayeredTransient.swift; sourceTree = "<group>"; };
+		8D0196830DA48CA5360B23AE /* ReverbPrimes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReverbPrimes.swift; sourceTree = "<group>"; };
+		8DBF75A0F2682ADDD2A4C6E5 /* SessionPersistence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPersistence.swift; sourceTree = "<group>"; };
+		914E67BA773CE97C9911BCFB /* BusCompressor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusCompressor.swift; sourceTree = "<group>"; };
+		91A94ED36EF7E76A53521B9A /* WaveguideDelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveguideDelay.swift; sourceTree = "<group>"; };
+		91B8C02F5D0F5A7FAC3151EB /* DSPKarplus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPKarplus.swift; sourceTree = "<group>"; };
+		92216754D12CB097962496B9 /* AksakControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AksakControls.swift; sourceTree = "<group>"; };
+		94279ED1981BB105869DE296 /* AudioExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioExporter.swift; sourceTree = "<group>"; };
+		949F3882968BA09F460D4D59 /* MasterBusChain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterBusChain.swift; sourceTree = "<group>"; };
+		956EE2506FD0DF6C6F96A0C1 /* TapTempoButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapTempoButton.swift; sourceTree = "<group>"; };
+		97AE7921D47F5DAE3975E9B7 /* LFODetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFODetailView.swift; sourceTree = "<group>"; };
+		98AA4E37A374D284BBF25D76 /* WaveguideEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveguideEngine.swift; sourceTree = "<group>"; };
+		9993D677BEB663043EC2A7DD /* KeyboardNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardNavigation.swift; sourceTree = "<group>"; };
+		9C036250EB119D59D17ACAFA /* StartupMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupMode.swift; sourceTree = "<group>"; };
+		9FFE2E17A6B89A36EC5224AC /* DSPSaturation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPSaturation.swift; sourceTree = "<group>"; };
+		A07D540D3551C9F9532239AA /* KarplusStrongEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KarplusStrongEngine.swift; sourceTree = "<group>"; };
+		A2F3BDAC93DF9711AC932628 /* Tooltip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tooltip.swift; sourceTree = "<group>"; };
+		A3CD51EF7DFA7F59C21A0D8A /* PanSpreadIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanSpreadIndicator.swift; sourceTree = "<group>"; };
+		A41CC40E71CBCC1AF5BC45D2 /* ReverbSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReverbSection.swift; sourceTree = "<group>"; };
+		A6543896BC0915138CB843D5 /* PatternView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatternView.swift; sourceTree = "<group>"; };
+		A6543B37920B37880C6F9F57 /* WaveshaperOversampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveshaperOversampler.swift; sourceTree = "<group>"; };
+		AC81D3FCD2FB4751EA827267 /* PreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesView.swift; sourceTree = "<group>"; };
+		B0655ABC51615EC1EFF17589 /* ManualControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualControls.swift; sourceTree = "<group>"; };
+		B0C71694F936133C0320AAE1 /* MIDIExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIExporter.swift; sourceTree = "<group>"; };
+		B1DA55DCC8B2CAA109A35303 /* FibonacciControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FibonacciControls.swift; sourceTree = "<group>"; };
+		B6CA8D2AD9BB732B717AF694 /* SequencerPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerPattern.swift; sourceTree = "<group>"; };
+		B7C13918F256995AFD8718B2 /* GroovyBoxApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroovyBoxApp.swift; sourceTree = "<group>"; };
+		B81EF258C4E54051AB50CB3E /* MasterAnalogUIState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterAnalogUIState.swift; sourceTree = "<group>"; };
+		B86D00858402A23F61B851B9 /* Materials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Materials.swift; sourceTree = "<group>"; };
+		B91AA3AC75A271B50CF02D21 /* TrackRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackRow.swift; sourceTree = "<group>"; };
+		BBA80C60B053DAACA2DA5C7C /* EuclideanControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuclideanControls.swift; sourceTree = "<group>"; };
+		BBA8CE683FC94E6C088B34BC /* TrackIdentityPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackIdentityPopover.swift; sourceTree = "<group>"; };
+		BE45308007ED4FFA7B8F2A28 /* ChannelStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelStrip.swift; sourceTree = "<group>"; };
+		BFCE9A87190763457ACCC76E /* PanIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanIndicator.swift; sourceTree = "<group>"; };
+		C60E88D21FC5C1EC6C299B5A /* PerBandDelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerBandDelay.swift; sourceTree = "<group>"; };
+		C643013ECA30E1C23E947A6A /* PreferenceSeeding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferenceSeeding.swift; sourceTree = "<group>"; };
+		C84C172F576E92F1FEEF85A8 /* FDNReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FDNReverb.swift; sourceTree = "<group>"; };
+		C861BACF39A509A466316673 /* MetallicPartials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetallicPartials.swift; sourceTree = "<group>"; };
+		C9C05D0561C68BEF5368B7B7 /* ConsoleBusAccumulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleBusAccumulation.swift; sourceTree = "<group>"; };
+		CB549B6E71A2AF8D4AA42F97 /* MasterStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterStrip.swift; sourceTree = "<group>"; };
+		CE0D873FA83BD7E9CD1E2C14 /* VerticalFader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerticalFader.swift; sourceTree = "<group>"; };
+		D064564FF5543BDB26CB92A4 /* AksakGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AksakGenerator.swift; sourceTree = "<group>"; };
+		D1C5F21E005DE7956D17F59B /* GroovyBox.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GroovyBox.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D32B747FE46C5451BF7585C6 /* SequencerCallback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerCallback.swift; sourceTree = "<group>"; };
+		D45A7541E628B076EBA4FE0B /* DSPUtils.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPUtils.swift; sourceTree = "<group>"; };
+		D5C630E3DF9F6D852B1C3B1D /* LFOSidebarRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFOSidebarRow.swift; sourceTree = "<group>"; };
+		D84578CE2820505C708286E6 /* PolyrhythmControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyrhythmControls.swift; sourceTree = "<group>"; };
+		DC164BEA04B096ED47278ABC /* KnobDragSensitivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnobDragSensitivity.swift; sourceTree = "<group>"; };
+		DCA2A642BBA4D1D971C99DBD /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
+		DD416053758424810A82CCA6 /* DSPCircularBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPCircularBuffer.swift; sourceTree = "<group>"; };
+		E29C5C17A2B5F43A4DE919D7 /* DSPNoise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPNoise.swift; sourceTree = "<group>"; };
+		E3DF2F5111297DC86714BED1 /* GolombControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GolombControls.swift; sourceTree = "<group>"; };
+		E72E1580014ADF97F7DC1C6A /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		E7C84A089A531CEA29610A09 /* ModalEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModalEngine.swift; sourceTree = "<group>"; };
+		EA7EFAD81547C28BA87DD4FB /* DrunkControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrunkControls.swift; sourceTree = "<group>"; };
+		EB2169D4201B344B0DD47DF3 /* VosimEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VosimEngine.swift; sourceTree = "<group>"; };
+		EB295ED4148E2D0F8C7149E2 /* BBDDelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BBDDelay.swift; sourceTree = "<group>"; };
+		EBC10241E44F6170FD834357 /* FXState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXState.swift; sourceTree = "<group>"; };
+		EBC4B2F71A4A5053CDF89B2A /* BPMControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BPMControl.swift; sourceTree = "<group>"; };
+		F0A75C08898C13E9440E22E9 /* MeterUiState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterUiState.swift; sourceTree = "<group>"; };
+		F1AE4E088FD1428D9BF37F42 /* PhaseControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhaseControls.swift; sourceTree = "<group>"; };
+		F4A2FBB09A4A7AAF54E713C7 /* TapTempo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapTempo.swift; sourceTree = "<group>"; };
+		F677BA610C942FC388DFAB51 /* SplitMix64.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitMix64.swift; sourceTree = "<group>"; };
+		F69D37F71AB6C4F934D29F10 /* FibonacciGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FibonacciGenerator.swift; sourceTree = "<group>"; };
+		F6DECF052642F4E9F7DCA775 /* TransformerSaturation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransformerSaturation.swift; sourceTree = "<group>"; };
+		F7B47E778919C6304C164E8C /* GranularReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GranularReverb.swift; sourceTree = "<group>"; };
+		F977340E20A5B17F907FB6CB /* AssignmentBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignmentBanner.swift; sourceTree = "<group>"; };
+		FC5C49873D1B46AA88E0EAF2 /* DiffusionReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiffusionReverb.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		23338FDD6AC56FE28E2B9F68 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				4FDDD286C59966D3D9ECCB03 /* Constants.swift */,
+				873FB26C10BB005DF7294039 /* GroovyPreset.swift */,
+				DC164BEA04B096ED47278ABC /* KnobDragSensitivity.swift */,
+				812957F444DF0BF37F05D6FC /* ModulationAssignState.swift */,
+				826F069012DF9ABB2FBC88E3 /* ModulationMonitorState.swift */,
+				DCA2A642BBA4D1D971C99DBD /* Preferences.swift */,
+				C643013ECA30E1C23E947A6A /* PreferenceSeeding.swift */,
+				8DBF75A0F2682ADDD2A4C6E5 /* SessionPersistence.swift */,
+				9C036250EB119D59D17ACAFA /* StartupMode.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		31702F7621E20CD3AB32B446 /* Sequencer */ = {
+			isa = PBXGroup;
+			children = (
+				EBC10241E44F6170FD834357 /* FXState.swift */,
+				4CA72FE379AD20AADB1B82A0 /* MeterState.swift */,
+				F0A75C08898C13E9440E22E9 /* MeterUiState.swift */,
+				A6543896BC0915138CB843D5 /* PatternView.swift */,
+				6C6C4C0763CC8B5FA45AD241 /* SampleCache.swift */,
+				D32B747FE46C5451BF7585C6 /* SequencerCallback.swift */,
+				2D58DBBAC11EE1DF4A759810 /* SequencerEngine.swift */,
+				B6CA8D2AD9BB732B717AF694 /* SequencerPattern.swift */,
+				F4A2FBB09A4A7AAF54E713C7 /* TapTempo.swift */,
+				1D5D95F280FA7E4DB9DD6150 /* TrackFXUIState.swift */,
+			);
+			path = Sequencer;
+			sourceTree = "<group>";
+		};
+		33E9275DCF3D9219FA8F152B /* SynthEngines */ = {
+			isa = PBXGroup;
+			children = (
+				5DD5CCF269938D0FF982D977 /* DualOscNoise.swift */,
+				710680AA44D8A7A3CA7A46E5 /* FM2OpEngine.swift */,
+				8286BB4593834E42A9519A10 /* FM4OpEngine.swift */,
+				A07D540D3551C9F9532239AA /* KarplusStrongEngine.swift */,
+				8BD7E5497C5D66994C789DE0 /* LayeredTransient.swift */,
+				C861BACF39A509A466316673 /* MetallicPartials.swift */,
+				E7C84A089A531CEA29610A09 /* ModalEngine.swift */,
+				22A667C0E57E7502D513C0D5 /* PhaseDistEngine.swift */,
+				7FF47A6B8FAA7C0F688C1BC5 /* PitchSweepDrum.swift */,
+				0B17A8710C6DC8650952BCCE /* PulsarEngine.swift */,
+				4752FA55BB3CFA9043D8E5A8 /* QuindarTone.swift */,
+				2152BCC694D9B88FE69DB741 /* ScannedEngine.swift */,
+				60ABC43815C33064FCC30497 /* StochasticEngine.swift */,
+				31CF3BA9690C97177341850E /* SynthEngine.swift */,
+				EB2169D4201B344B0DD47DF3 /* VosimEngine.swift */,
+				98AA4E37A374D284BBF25D76 /* WaveguideEngine.swift */,
+			);
+			path = SynthEngines;
+			sourceTree = "<group>";
+		};
+		427B51AC9E150F765B05830A /* Routing */ = {
+			isa = PBXGroup;
+			children = (
+				04A7F4EA713BC0259B537445 /* AssignableTargetModifier.swift */,
+				F977340E20A5B17F907FB6CB /* AssignmentBanner.swift */,
+				97AE7921D47F5DAE3975E9B7 /* LFODetailView.swift */,
+				D5C630E3DF9F6D852B1C3B1D /* LFOSidebarRow.swift */,
+				217EDCCEBD78D74588395CAA /* RoutingWindowView.swift */,
+			);
+			path = Routing;
+			sourceTree = "<group>";
+		};
+		6D3A82B4768D16AF1BD9564C /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D1C5F21E005DE7956D17F59B /* GroovyBox.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		7302809EB86A47360FAD701A /* Mixer */ = {
+			isa = PBXGroup;
+			children = (
+				BE45308007ED4FFA7B8F2A28 /* ChannelStrip.swift */,
+				CB549B6E71A2AF8D4AA42F97 /* MasterStrip.swift */,
+				5B2CE866C952E9AB0A466200 /* MeterView.swift */,
+				57ED9F3A000B86FE63A932B9 /* MixerWindow.swift */,
+				BFCE9A87190763457ACCC76E /* PanIndicator.swift */,
+				A3CD51EF7DFA7F59C21A0D8A /* PanSpreadIndicator.swift */,
+				CE0D873FA83BD7E9CD1E2C14 /* VerticalFader.swift */,
+			);
+			path = Mixer;
+			sourceTree = "<group>";
+		};
+		867FD1F5FB4D028A55BBBE7C /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				EBC4B2F71A4A5053CDF89B2A /* BPMControl.swift */,
+				2D6A9275566AF8ECB0C19463 /* DynamicsPanel.swift */,
+				7EC64711B159AE9CDD042482 /* EditorPanel.swift */,
+				1ED0DC8C58661D5644E4FADB /* KnobView.swift */,
+				6E5DCCF6E9F5CD7E6FEE49BE /* PitchEditor.swift */,
+				AC81D3FCD2FB4751EA827267 /* PreferencesView.swift */,
+				4965D878986644755E2196D8 /* SequencerGrid.swift */,
+				55E04ABA4E97A38A8C95DEDE /* SoundEditor.swift */,
+				956EE2506FD0DF6C6F96A0C1 /* TapTempoButton.swift */,
+				851D85E0C0F2111F805443EA /* TrackColorPalette.swift */,
+				BBA8CE683FC94E6C088B34BC /* TrackIdentityPopover.swift */,
+				B91AA3AC75A271B50CF02D21 /* TrackRow.swift */,
+				67F355DA80AE5752E105F15D /* TransportToolbar.swift */,
+				E4E51F16791D8771EB9A9B76 /* AlgorithmControls */,
+				EF7C46245C8ED3A8E5A5B40B /* FX */,
+				7302809EB86A47360FAD701A /* Mixer */,
+				427B51AC9E150F765B05830A /* Routing */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		92BEDD9E693A6B13BBCFF060 /* DSP */ = {
+			isa = PBXGroup;
+			children = (
+				EB295ED4148E2D0F8C7149E2 /* BBDDelay.swift */,
+				914E67BA773CE97C9911BCFB /* BusCompressor.swift */,
+				2A871B796071AA70BCED7DBE /* BusLimiter.swift */,
+				C9C05D0561C68BEF5368B7B7 /* ConsoleBusAccumulation.swift */,
+				4CD244A5F8D9960C98E44092 /* DelayDivisions.swift */,
+				2BF8B3DC3B19AC9F6C601D7F /* DelayEffect.swift */,
+				FC5C49873D1B46AA88E0EAF2 /* DiffusionReverb.swift */,
+				DD416053758424810A82CCA6 /* DSPCircularBuffer.swift */,
+				52C9524065F62904B6059B22 /* DSPEnvelope.swift */,
+				253E99E9A69DA46D59A57EC1 /* DSPFilters.swift */,
+				91B8C02F5D0F5A7FAC3151EB /* DSPKarplus.swift */,
+				E29C5C17A2B5F43A4DE919D7 /* DSPNoise.swift */,
+				9FFE2E17A6B89A36EC5224AC /* DSPSaturation.swift */,
+				D45A7541E628B076EBA4FE0B /* DSPUtils.swift */,
+				81EBFFF0D7F0095837CFEFF1 /* EuclideanDelay.swift */,
+				C84C172F576E92F1FEEF85A8 /* FDNReverb.swift */,
+				F7B47E778919C6304C164E8C /* GranularReverb.swift */,
+				3905981E1B766EA5DB96C315 /* LFO.swift */,
+				949F3882968BA09F460D4D59 /* MasterBusChain.swift */,
+				16DE40A89343C14EF0D6F3F0 /* MasterBusEffect.swift */,
+				27E11DE9F209FDB3EEAF016C /* ModalReverb.swift */,
+				C60E88D21FC5C1EC6C299B5A /* PerBandDelay.swift */,
+				85D2D9A2A71ADCB59CCA0D4B /* PitchShiftDelay.swift */,
+				773B482F8023E0A5254BAF90 /* PlateReverb.swift */,
+				5958D82BE1E8F7C19F74E117 /* ReverbEffect.swift */,
+				8D0196830DA48CA5360B23AE /* ReverbPrimes.swift */,
+				F677BA610C942FC388DFAB51 /* SplitMix64.swift */,
+				7703AA0324D0109F7EE5A0AA /* SpringReverb.swift */,
+				3BE7FD9B5E46A2C1F3440F40 /* TapeMachine.swift */,
+				F6DECF052642F4E9F7DCA775 /* TransformerSaturation.swift */,
+				6160DE6F25CDF061DE99EBB0 /* ValveAmplifier.swift */,
+				91A94ED36EF7E76A53521B9A /* WaveguideDelay.swift */,
+				A6543B37920B37880C6F9F57 /* WaveshaperOversampler.swift */,
+			);
+			path = DSP;
+			sourceTree = "<group>";
+		};
+		93AA4391A2AE85986B7B14C8 /* GroovyBox */ = {
+			isa = PBXGroup;
+			children = (
+				858DAE91EC8BEBB11219D030 /* ContentView.swift */,
+				B7C13918F256995AFD8718B2 /* GroovyBoxApp.swift */,
+				9993D677BEB663043EC2A7DD /* KeyboardNavigation.swift */,
+				92BEDD9E693A6B13BBCFF060 /* DSP */,
+				DFB8C6398FD89637B5CC09A1 /* Export */,
+				23338FDD6AC56FE28E2B9F68 /* Models */,
+				D83B9EEB7CA1CC9E188B0A71 /* RhythmGenerators */,
+				31702F7621E20CD3AB32B446 /* Sequencer */,
+				33E9275DCF3D9219FA8F152B /* SynthEngines */,
+				BE6BC0FA962FF9581B02AD81 /* Theme */,
+				867FD1F5FB4D028A55BBBE7C /* Views */,
+			);
+			path = GroovyBox;
+			sourceTree = "<group>";
+		};
+		BE6BC0FA962FF9581B02AD81 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				B86D00858402A23F61B851B9 /* Materials.swift */,
+				E72E1580014ADF97F7DC1C6A /* Theme.swift */,
+				A2F3BDAC93DF9711AC932628 /* Tooltip.swift */,
+				6C210EB244DE87AE9553EDA1 /* TrackPalette.swift */,
+				6375E997552DD1E485D2D13A /* Typography.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		C096F9961E68A00B44E3D50C = {
+			isa = PBXGroup;
+			children = (
+				5D0DCF8E84664BCA2B3BE570 /* Assets.xcassets */,
+				D36D891055FE4570E60B8FCC /* Sources */,
+				6D3A82B4768D16AF1BD9564C /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D36D891055FE4570E60B8FCC /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				93AA4391A2AE85986B7B14C8 /* GroovyBox */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		D83B9EEB7CA1CC9E188B0A71 /* RhythmGenerators */ = {
+			isa = PBXGroup;
+			children = (
+				D064564FF5543BDB26CB92A4 /* AksakGenerator.swift */,
+				6537CE9462EC4CDC59EB7E43 /* CellularGenerator.swift */,
+				7583CFCCDB6F7203F9D114AE /* DrunkGenerator.swift */,
+				893709A5C5507498C3EF517A /* EuclideanGenerator.swift */,
+				F69D37F71AB6C4F934D29F10 /* FibonacciGenerator.swift */,
+				4366747D5005CBC94650E8CC /* GolombGenerator.swift */,
+				61FB6FC81274876A1A61DD7D /* PhaseGenerator.swift */,
+				08DB09F3DC9CFF01153AFD0C /* PolyrhythmGenerator.swift */,
+				4145E45AFF8F0A3CBC1D5571 /* RhythmGenerator.swift */,
+			);
+			path = RhythmGenerators;
+			sourceTree = "<group>";
+		};
+		DFB8C6398FD89637B5CC09A1 /* Export */ = {
+			isa = PBXGroup;
+			children = (
+				94279ED1981BB105869DE296 /* AudioExporter.swift */,
+				70CC605BD7376E77610324B0 /* ExportView.swift */,
+				B0C71694F936133C0320AAE1 /* MIDIExporter.swift */,
+			);
+			path = Export;
+			sourceTree = "<group>";
+		};
+		E4E51F16791D8771EB9A9B76 /* AlgorithmControls */ = {
+			isa = PBXGroup;
+			children = (
+				92216754D12CB097962496B9 /* AksakControls.swift */,
+				2431DAFE43DC6A6B6DFA45D1 /* CellularControls.swift */,
+				EA7EFAD81547C28BA87DD4FB /* DrunkControls.swift */,
+				BBA80C60B053DAACA2DA5C7C /* EuclideanControls.swift */,
+				B1DA55DCC8B2CAA109A35303 /* FibonacciControls.swift */,
+				E3DF2F5111297DC86714BED1 /* GolombControls.swift */,
+				B0655ABC51615EC1EFF17589 /* ManualControls.swift */,
+				F1AE4E088FD1428D9BF37F42 /* PhaseControls.swift */,
+				D84578CE2820505C708286E6 /* PolyrhythmControls.swift */,
+			);
+			path = AlgorithmControls;
+			sourceTree = "<group>";
+		};
+		EF7C46245C8ED3A8E5A5B40B /* FX */ = {
+			isa = PBXGroup;
+			children = (
+				588A2B36E9FF050997938D01 /* AnalogSections.swift */,
+				2A829CDFFD4DA9E3F7FA2CF3 /* DelaySection.swift */,
+				280EB50167C398CDDD43BB91 /* FXControls.swift */,
+				51ED4A652D4BF984355DDF2F /* FXPanel.swift */,
+				B81EF258C4E54051AB50CB3E /* MasterAnalogUIState.swift */,
+				A41CC40E71CBCC1AF5BC45D2 /* ReverbSection.swift */,
+				81AED2CC0A4394603001E0FB /* TrackFXSections.swift */,
+			);
+			path = FX;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		EBEE999DE88C00CFCE5E7626 /* GroovyBox */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C484D3A62C6908202212C09 /* Build configuration list for PBXNativeTarget "GroovyBox" */;
+			buildPhases = (
+				CDFE68904562F36323813C57 /* Sources */,
+				B1B818662648C3C4A181CCCD /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GroovyBox;
+			packageProductDependencies = (
+			);
+			productName = GroovyBox;
+			productReference = D1C5F21E005DE7956D17F59B /* GroovyBox.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		585E978048FC18E049008205 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					EBEE999DE88C00CFCE5E7626 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 337C92BFA91E6F97B66A615A /* Build configuration list for PBXProject "GroovyBox" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = C096F9961E68A00B44E3D50C;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 6D3A82B4768D16AF1BD9564C /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EBEE999DE88C00CFCE5E7626 /* GroovyBox */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		B1B818662648C3C4A181CCCD /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				097150321EAE75C8A46EB25F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CDFE68904562F36323813C57 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BAAB35D51EDC5227A38D7ABC /* AksakControls.swift in Sources */,
+				CA2C98E0B25873BA55B456A4 /* AksakGenerator.swift in Sources */,
+				04E315D94CA30DACF12C181D /* AnalogSections.swift in Sources */,
+				B1233E1623D741FC899FB0FF /* AssignableTargetModifier.swift in Sources */,
+				E836E26C01CC2905BBC2F057 /* AssignmentBanner.swift in Sources */,
+				10E792455E321B23505BBB30 /* AudioExporter.swift in Sources */,
+				C3C0CFA04EBE8EBAD49FE6A2 /* BBDDelay.swift in Sources */,
+				8370F052B0A0BE8DAA7C37DA /* BPMControl.swift in Sources */,
+				BB35138A7BCEE0C3ADA6B51B /* BusCompressor.swift in Sources */,
+				982BD7EEF65A784E43AE51FC /* BusLimiter.swift in Sources */,
+				8076831E4D4FC17A55691093 /* CellularControls.swift in Sources */,
+				08C9FA0148F7B9F2E6006A36 /* CellularGenerator.swift in Sources */,
+				102D73C31D0DA76DB4067D58 /* ChannelStrip.swift in Sources */,
+				D1D97196BC8A84E5D20E3076 /* ConsoleBusAccumulation.swift in Sources */,
+				14DC1354F64FF5882159C255 /* Constants.swift in Sources */,
+				0B170831DDEE1DB66F43C0BE /* ContentView.swift in Sources */,
+				9333778742686C27241018CB /* DSPCircularBuffer.swift in Sources */,
+				07BCCDC02BFC3B11E9170292 /* DSPEnvelope.swift in Sources */,
+				F6881879D8869223CA3F4985 /* DSPFilters.swift in Sources */,
+				780484F4BDAB5B2DBECDF3A8 /* DSPKarplus.swift in Sources */,
+				78ADF6799CBE9093C2C9C670 /* DSPNoise.swift in Sources */,
+				700CBE6F9CD6C70004D917EF /* DSPSaturation.swift in Sources */,
+				5A453FCF0235FE8489E285D4 /* DSPUtils.swift in Sources */,
+				F39D39371B7AA040FA3019DD /* DelayDivisions.swift in Sources */,
+				EC1B040BE1F0CF9746D8B349 /* DelayEffect.swift in Sources */,
+				AE42851C4A2392DF2CFC5F86 /* DelaySection.swift in Sources */,
+				34DB320FFCAB7F64CEC5F225 /* DiffusionReverb.swift in Sources */,
+				FBE8CBD0C2C27A8F8D4D84FB /* DrunkControls.swift in Sources */,
+				BD6A5BA9178D4A9933DA8F74 /* DrunkGenerator.swift in Sources */,
+				0BC73A8852B4F7A3B75539C4 /* DualOscNoise.swift in Sources */,
+				CCE4B45BFF18FD2DA57CF4B6 /* DynamicsPanel.swift in Sources */,
+				EA0EBCD8D87EF6CB7C85C3B6 /* EditorPanel.swift in Sources */,
+				74766F88BE733B63910D39D9 /* EuclideanControls.swift in Sources */,
+				30136B5FCA7F75F8ED5767A6 /* EuclideanDelay.swift in Sources */,
+				D8C6F9650F29105AF7C5F9C8 /* EuclideanGenerator.swift in Sources */,
+				264BE95691DBD486C70DDBE2 /* ExportView.swift in Sources */,
+				665A1A071BD25E64C3518C11 /* FDNReverb.swift in Sources */,
+				0B0D051A5DE8C470E442F3B1 /* FM2OpEngine.swift in Sources */,
+				54E4757D99A2096456863AE6 /* FM4OpEngine.swift in Sources */,
+				2751906E502FDBE6C8E4455A /* FXControls.swift in Sources */,
+				8318EE5B27A60D4E9ED6FE84 /* FXPanel.swift in Sources */,
+				5CC6BD4CC6AD5B06507439C5 /* FXState.swift in Sources */,
+				4F79F7083C25C3C8D209B115 /* FibonacciControls.swift in Sources */,
+				EF24D999BC8088216923ECE2 /* FibonacciGenerator.swift in Sources */,
+				DED80F9DF3FBBE97CC241541 /* GolombControls.swift in Sources */,
+				246F5DE741B3461EF5160DD1 /* GolombGenerator.swift in Sources */,
+				D2E5D299C043765E222D01DD /* GranularReverb.swift in Sources */,
+				2A3893F3C57990F892231BDE /* GroovyBoxApp.swift in Sources */,
+				F203256E9672D00E7EFB7E84 /* GroovyPreset.swift in Sources */,
+				A2C2B4A4C9ECB416998B54DB /* KarplusStrongEngine.swift in Sources */,
+				E283CBB6B7A748E60E468BF9 /* KeyboardNavigation.swift in Sources */,
+				E3DBE72C0ADE6F943F6D9ABD /* KnobDragSensitivity.swift in Sources */,
+				EF41D4F24CD5AF687D039674 /* KnobView.swift in Sources */,
+				EBA43DAB002AA5D7BDB271E2 /* LFO.swift in Sources */,
+				5B9C19DF6836AA5421533591 /* LFODetailView.swift in Sources */,
+				588DB798345BCDB144676677 /* LFOSidebarRow.swift in Sources */,
+				904BE24AF2B0097CFAB85B9B /* LayeredTransient.swift in Sources */,
+				C28E5FC65AABFB61AC13107E /* MIDIExporter.swift in Sources */,
+				7B050513FFE0547D868C01F8 /* ManualControls.swift in Sources */,
+				124169A9024B539FD25E39FD /* MasterAnalogUIState.swift in Sources */,
+				939FB43563B08A417037F0C3 /* MasterBusChain.swift in Sources */,
+				927CC523AF38AB6AB86B5A3B /* MasterBusEffect.swift in Sources */,
+				AC138ECAF02A4F70ADF9F8B9 /* MasterStrip.swift in Sources */,
+				7289DADCF00D1B0205A160B1 /* Materials.swift in Sources */,
+				30EA2E482C0D164B695DD025 /* MetallicPartials.swift in Sources */,
+				1066DA56561C0DD3B9BC75A2 /* MeterState.swift in Sources */,
+				52A017D65B49D1744F74EE5F /* MeterUiState.swift in Sources */,
+				3CF6ACC241F432A651B76EAA /* MeterView.swift in Sources */,
+				906E393DAAC1A29128E048BA /* MixerWindow.swift in Sources */,
+				61BFD7B0682AB4772919CE74 /* ModalEngine.swift in Sources */,
+				3F13921E4F4B3A9DA8CE2C64 /* ModalReverb.swift in Sources */,
+				D664F00C268236AD650A555C /* ModulationAssignState.swift in Sources */,
+				DDAE432ED09826A7E106EBBF /* ModulationMonitorState.swift in Sources */,
+				E0EDF946FE27AFC53E891576 /* PanIndicator.swift in Sources */,
+				473B8F5DB8F533FB3C5879C0 /* PanSpreadIndicator.swift in Sources */,
+				E1D9954FE92B8C8F6F74F1FE /* PatternView.swift in Sources */,
+				88674ECF6EEBC26837A90A9F /* PerBandDelay.swift in Sources */,
+				E50E7C0E59EE31A81A4F7457 /* PhaseControls.swift in Sources */,
+				164B2111728478BA193A19C6 /* PhaseDistEngine.swift in Sources */,
+				3D750C24409806DC4099338F /* PhaseGenerator.swift in Sources */,
+				91A0D2DA4FAFEBAC6765E993 /* PitchEditor.swift in Sources */,
+				06D99CFB55F17A7E25ED68FC /* PitchShiftDelay.swift in Sources */,
+				64E9B877E509FEC859692C18 /* PitchSweepDrum.swift in Sources */,
+				102B3917EE8368AEA5E4176C /* PlateReverb.swift in Sources */,
+				0340B7A5667F066268928066 /* PolyrhythmControls.swift in Sources */,
+				0B639BDF25DE4411097E6AFE /* PolyrhythmGenerator.swift in Sources */,
+				C9AD7B67EB557EE845785BBD /* PreferenceSeeding.swift in Sources */,
+				A2A707C01619C21C7E4AA10D /* Preferences.swift in Sources */,
+				0D0E0E36B8DD85295E322625 /* PreferencesView.swift in Sources */,
+				1D50A47117FC67DE715D2A98 /* PulsarEngine.swift in Sources */,
+				A3E69855DD26BB11710899F1 /* QuindarTone.swift in Sources */,
+				3AF5E4DF13856D782B53BD82 /* ReverbEffect.swift in Sources */,
+				B78A51ACAC13E4063F27FAD2 /* ReverbPrimes.swift in Sources */,
+				106B392CD1C9194AEBC4DBC0 /* ReverbSection.swift in Sources */,
+				63D02E76865F3944CCAF6ACC /* RhythmGenerator.swift in Sources */,
+				C5E49C3A7FCC186D4AC34697 /* RoutingWindowView.swift in Sources */,
+				0A8B705704E3D33C826D271C /* SampleCache.swift in Sources */,
+				F40965BDFB46C6E6ED6E70EF /* ScannedEngine.swift in Sources */,
+				F2F6BE2C7D6C003B2A89B9CC /* SequencerCallback.swift in Sources */,
+				E5FC3C9B0861C3F9183914F7 /* SequencerEngine.swift in Sources */,
+				864210E72B2EBA5DE941A421 /* SequencerGrid.swift in Sources */,
+				3B12F2DBB4A754ADE471D363 /* SequencerPattern.swift in Sources */,
+				7844FE49E475ABA4CA72C34F /* SessionPersistence.swift in Sources */,
+				8E05BAFEA038395281395DCA /* SoundEditor.swift in Sources */,
+				008480B6A45FB8DB262E06D2 /* SplitMix64.swift in Sources */,
+				73E42E83FC2785889D47536C /* SpringReverb.swift in Sources */,
+				55131A287CAE10A6F908009B /* StartupMode.swift in Sources */,
+				5327E3E52DFEB3E52EFF1948 /* StochasticEngine.swift in Sources */,
+				7D6FE6EC67175A60109EDE49 /* SynthEngine.swift in Sources */,
+				C3AFCABCAC52CCF5DD30B975 /* TapTempo.swift in Sources */,
+				EE6842B2C66413C9F37023EC /* TapTempoButton.swift in Sources */,
+				FFFFCFBBA11B277F2343AF67 /* TapeMachine.swift in Sources */,
+				968964E3E1D7789EDB837DC1 /* Theme.swift in Sources */,
+				30D879484816C9B315F0C345 /* Tooltip.swift in Sources */,
+				76A83CB6B5F3DE40B1FC0011 /* TrackColorPalette.swift in Sources */,
+				16069AF447C6F217EDA8E95D /* TrackFXSections.swift in Sources */,
+				61AE6C5931D48AD123E16DC3 /* TrackFXUIState.swift in Sources */,
+				933DEBF6D4340E7FA191AD04 /* TrackIdentityPopover.swift in Sources */,
+				3607305D6B22A3532AF03DCA /* TrackPalette.swift in Sources */,
+				D5B01B07B96723DDC6649D7F /* TrackRow.swift in Sources */,
+				10622C6416E5EEBA71502A7D /* TransformerSaturation.swift in Sources */,
+				12CAEB1613D62B5AD9EDB515 /* TransportToolbar.swift in Sources */,
+				19DCE11F54AFE331F0C6C99E /* Typography.swift in Sources */,
+				9CFAFBB9D5F8C367CD946CDC /* ValveAmplifier.swift in Sources */,
+				745F72A0752FE9F7EF244C00 /* VerticalFader.swift in Sources */,
+				CE493831F2887203B4B5354F /* VosimEngine.swift in Sources */,
+				5F3E8226A8736A5B4E6D058C /* WaveguideDelay.swift in Sources */,
+				98C3BA5B53BC0D456506F7FE /* WaveguideEngine.swift in Sources */,
+				F3F5E378E1C454B5703642F1 /* WaveshaperOversampler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0CF0210650BA33B490150B22 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.8.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		0E436C8666E5CDF2C01E8D8B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GroovyBox.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = GroovyBox;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_NSHighResolutionCapable = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 ToneFreak. All rights reserved.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tonefreak.groovybox;
+				PRODUCT_NAME = GroovyBox;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		1A16547E28ED5481FAB4D333 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GroovyBox.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = GroovyBox;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_NSHighResolutionCapable = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 ToneFreak. All rights reserved.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tonefreak.groovybox;
+				PRODUCT_NAME = GroovyBox;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		5D34227F4F5DD2D31FCE2F24 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.8.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		337C92BFA91E6F97B66A615A /* Build configuration list for PBXProject "GroovyBox" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0CF0210650BA33B490150B22 /* Debug */,
+				5D34227F4F5DD2D31FCE2F24 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4C484D3A62C6908202212C09 /* Build configuration list for PBXNativeTarget "GroovyBox" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0E436C8666E5CDF2C01E8D8B /* Debug */,
+				1A16547E28ED5481FAB4D333 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 585E978048FC18E049008205 /* Project object */;
+}

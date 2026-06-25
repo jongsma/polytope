@@ -66,13 +66,16 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 ## v0.9 -- Beta (TestFlight)
 
 - [ ] TestFlight beta distribution -- archive, sign, upload to App Store Connect
-  - [ ] Apple Developer Program enrollment (if not already active)
-  - [ ] Bundle identifier + App Store Connect app record (com.tonefreak.groovybox or similar)
-  - [ ] Code signing with distribution certificate + provisioning profile
-  - [ ] App sandbox entitlements (audio input/output, file read/write for presets/export)
-  - [ ] App icon (1024x1024 for App Store, plus macOS icon set)
-  - [ ] Xcode archive -> upload to App Store Connect via Xcode Organizer or `xcodebuild`
-  - [ ] Internal testing group (up to 100 testers, no App Store Review needed)
+  - Packaging scaffolding is COMPLETE (xcodegen project, icon, entitlements, sandboxed build verified locally). Account/upload/tester steps below await Apple Developer Program enrollment. Runbook: `docs/TESTFLIGHT.md`.
+  - [ ] Apple Developer Program enrollment (in progress -- needed before the steps below)
+  - [x] Bundle identifier `com.tonefreak.groovybox` (set in `project.yml` / `GroovyBox.xcodeproj`)
+  - [x] App sandbox entitlements (`GroovyBox.entitlements`: app-sandbox + user-selected file read-write; audio is output-only so no mic entitlement)
+  - [x] App icon (1024x1024 base + full macOS `AppIcon.appiconset`, 10 size entries)
+  - [x] Xcode app target for archiving (`GroovyBox.xcodeproj` generated from `project.yml` via xcodegen; sandboxed ad-hoc build verified to launch crash-free)
+  - [ ] Set real `DEVELOPMENT_TEAM` once enrollment clears (Automatic signing already configured)
+  - [ ] App Store Connect app record (macOS, bundle id com.tonefreak.groovybox, SKU)
+  - [ ] Xcode archive -> upload to App Store Connect via Xcode Organizer
+  - [ ] Internal testing group (up to 100 testers, no Beta App Review needed)
   - [ ] External testing group (up to 10,000 testers, requires Beta App Review)
 - [ ] Crash reporting -- integrate with Xcode Organizer crash logs from TestFlight builds
 - [ ] Feedback collection -- TestFlight built-in screenshot + feedback workflow
