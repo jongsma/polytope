@@ -11,6 +11,7 @@ team and cannot be automated here.
 |-------|-------|
 | Bundle identifier | `com.tonefreak.groovybox` |
 | Team ID | `AM3K2TRA8U` (Apple Developer Program, individual) |
+| App Store listing name | `Polytope: Drum Machine` ("GroovyBox" was taken) |
 | Marketing version | `0.8.0` (`MARKETING_VERSION` in `project.yml`) |
 | Build number | `1` (`CURRENT_PROJECT_VERSION` in `project.yml`) |
 | App category | Music (`public.app-category.music`) |
@@ -45,16 +46,45 @@ Apple Accounts.
 
 1. Sign in to <https://appstoreconnect.apple.com> -> **Apps** -> **+** -> **New App**.
 2. **Platform:** macOS.
-3. **Name:** must be globally unique across the App Store. Try **GroovyBox**;
-   if taken, fall back to **GroovyBox Drum Machine**, **GroovyBox Synth**, or
-   **GroovyBox Studio**. (The display name shown under the icon stays
-   "GroovyBox" regardless -- this name is only the store listing.)
+3. **Name:** **`Polytope: Drum Machine`** (22 of the 30 characters allowed).
+   **GroovyBox is taken** on the App Store, which is why this differs from the
+   product name. This is the store listing name ONLY -- the bundle identifier,
+   the repo, and the display name under the icon all stay `GroovyBox`.
+   If `Polytope` is somehow taken too, fall back to **`Ergodic: Drum Machine`**.
 4. **Bundle ID:** select `com.tonefreak.groovybox`. If it's not in the list,
    register it first at **Certificates, Identifiers & Profiles -> Identifiers ->
    +** (App ID, macOS, explicit bundle ID `com.tonefreak.groovybox`), then come
    back.
 5. **SKU:** any internal string, e.g. `groovybox-macos-001` (never shown to users).
 6. **User Access:** Full Access is fine.
+
+### Why "Polytope"
+
+Xenakis's term (*poly* + *topos*, "many places") for works that fused
+algorithmically generated sound with structure in space. It is an umbrella by
+construction, which is the point: 15 synthesis engines and 8 rhythm generators,
+each a different place in one machine. The lineage is earned rather than
+decorative -- `StochasticEngine` is Xenakis's, and the sieve theory in
+`docs/TUNING_SYSTEMS.md` is his too. Nothing in audio software uses the name.
+
+Names considered and rejected, with reasons, so nobody re-treads this:
+
+| Name | Why not |
+|------|---------|
+| Vosim | Best heritage story (Kaegi + Tempelaars, Institute of Sonology Utrecht, 1973-78) but occupied: VOSIMSynth on KVR, and Puremagnetik's Speektra sells on the method |
+| Stochos / Stochas | Doubly taken -- Bokesoy & Pape's stochastic synthesis software, and Surge Synth Team's step sequencer plugin |
+| Manifold | Taken twice -- Strange Audio DSP's maniFold and Orchestral Tools' Manifold |
+| Obscura | Taken -- Occult Audio, 2025 |
+| Wunderkammer | Taken -- Wunderkammer WoO.1 sampler |
+| Microsound | Clean, but Roads' term covers only the granular/pulsar half; says nothing about waveguide, modal or Karplus-Strong |
+| Aksak | Clean and apt for the rhythm generators, but names one generator rather than the whole machine |
+
+**Parked: `Quindar`** -- the 2,525 / 2,475 Hz sine beeps that keyed NASA's
+remote transmitters through Mercury and Apollo (already an engine here as
+`QuindarTone.swift`). Zero collisions anywhere in audio. Held back for a future
+product or the v1.x Audio Unit. Note the dormant 1962 Quindar Electronics
+trademark covers telemetry instrumentation, a different class -- check before
+committing to it commercially.
 
 ## (c) Archive in Xcode
 
