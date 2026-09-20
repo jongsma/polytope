@@ -86,6 +86,22 @@ product or the v1.x Audio Unit. Note the dormant 1962 Quindar Electronics
 trademark covers telemetry instrumentation, a different class -- check before
 committing to it commercially.
 
+### What you do NOT need to fill in yet
+
+Creating the record drops you on the **Distribution** tab, showing "macOS App
+Version 1.0" with screenshots, description, keywords and promotional text. That
+is the public App Store listing. **Internal TestFlight needs none of it.** Leave
+it blank and do not press **Add for Review** -- that submits for App Store
+review, which is not a beta.
+
+Leave the version record at **1.0** even though the build is `0.8.0`. TestFlight
+lists builds by their own version string, so the mismatch is harmless, and 1.0
+is the right placeholder anyway: TODO.md puts TestFlight at v0.9 and App Store
+distribution at v1.0.
+
+App Privacy and the listing metadata become mandatory only at App Store
+submission (v1.0), not for internal testing.
+
 ## (c) Archive in Xcode
 
 1. `open GroovyBox.xcodeproj`
