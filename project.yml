@@ -17,9 +17,9 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     MARKETING_VERSION: "0.8.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Automatic signing for the real Apple Developer team (filled in later).
+    # Automatic signing against the Apple Developer Program team (individual).
     CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: "AM3K2TRA8U"
     ENABLE_HARDENED_RUNTIME: YES
 
 targets:
@@ -45,3 +45,4 @@ targets:
         SWIFT_VERSION: "6.0"
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "AM3K2TRA8U"

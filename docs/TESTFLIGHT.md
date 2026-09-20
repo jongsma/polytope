@@ -10,6 +10,7 @@ team and cannot be automated here.
 | Field | Value |
 |-------|-------|
 | Bundle identifier | `com.tonefreak.groovybox` |
+| Team ID | `AM3K2TRA8U` (Apple Developer Program, individual) |
 | Marketing version | `0.8.0` (`MARKETING_VERSION` in `project.yml`) |
 | Build number | `1` (`CURRENT_PROJECT_VERSION` in `project.yml`) |
 | App category | Music (`public.app-category.music`) |
@@ -23,24 +24,22 @@ those two entitlements. Do not add network/mic/JIT entitlements unless a future
 feature actually requires them -- each one you add is one more thing the
 sandbox can deny at runtime for testers.
 
-## (a) Set your real Development Team
+## (a) Development Team -- DONE
 
-Signing is already configured as **Automatic**; only the team is blank.
+Signing is **Automatic** and `DEVELOPMENT_TEAM` is set to `AM3K2TRA8U` in both
+the top-level `settings.base` and the target's `settings.base` of `project.yml`,
+with `GroovyBox.xcodeproj` regenerated from it. Hardened Runtime is `YES`
+(required for notarization/distribution). Nothing to do here.
 
-Option A -- in Xcode (simplest):
-1. `open GroovyBox.xcodeproj`
-2. Select the **GroovyBox** target -> **Signing & Capabilities** tab.
-3. Tick **Automatically manage signing**, pick your **Team** from the dropdown.
-   Xcode creates the managed distribution cert + provisioning profile for you.
+If the team ever changes, edit both `DEVELOPMENT_TEAM` entries in `project.yml`,
+run `xcodegen generate`, and commit both the yml and the project. Do not set it
+only in the Xcode UI -- that edit lands in the generated project and is lost on
+the next `xcodegen generate`.
 
-Option B -- in `project.yml` (keeps it reproducible):
-1. Set `DEVELOPMENT_TEAM: "ABCDE12345"` (your 10-char Team ID, found in
-   App Store Connect -> Membership, or Xcode -> Settings -> Accounts) in BOTH
-   the top-level `settings.base` and the target's `settings.base`.
-2. `xcodegen generate`
-3. Commit `project.yml` + `GroovyBox.xcodeproj`.
-
-Hardened Runtime is already `YES` (required for notarization/distribution).
+You do **not** need to create a signing certificate by hand. With Automatic
+signing, Xcode creates the managed distribution cert and provisioning profile on
+the first Archive, provided the Apple ID is signed in under Xcode -> Settings ->
+Apple Accounts.
 
 ## (b) Create the App Store Connect app record
 

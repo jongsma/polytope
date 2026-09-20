@@ -66,13 +66,13 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 ## v0.9 -- Beta (TestFlight)
 
 - [ ] TestFlight beta distribution -- archive, sign, upload to App Store Connect
-  - Packaging scaffolding is COMPLETE (xcodegen project, icon, entitlements, sandboxed build verified locally). Account/upload/tester steps below await Apple Developer Program enrollment. Runbook: `docs/TESTFLIGHT.md`.
-  - [ ] Apple Developer Program enrollment (in progress -- needed before the steps below)
+  - Packaging scaffolding and signing are COMPLETE (xcodegen project, icon, entitlements, sandboxed build verified locally, real team ID set). Remaining steps are App Store Connect record, archive, upload, tester groups. Runbook: `docs/TESTFLIGHT.md`.
+  - [x] Apple Developer Program enrollment -- active (individual, team `AM3K2TRA8U`, renews 2027-07-01). (2026-09-20)
   - [x] Bundle identifier `com.tonefreak.groovybox` (set in `project.yml` / `GroovyBox.xcodeproj`)
   - [x] App sandbox entitlements (`GroovyBox.entitlements`: app-sandbox + user-selected file read-write; audio is output-only so no mic entitlement)
   - [x] App icon (1024x1024 base + full macOS `AppIcon.appiconset`, 10 size entries)
   - [x] Xcode app target for archiving (`GroovyBox.xcodeproj` generated from `project.yml` via xcodegen; sandboxed ad-hoc build verified to launch crash-free)
-  - [ ] Set real `DEVELOPMENT_TEAM` once enrollment clears (Automatic signing already configured)
+  - [x] Set real `DEVELOPMENT_TEAM` -- `AM3K2TRA8U` in both `settings.base` blocks of `project.yml`, `GroovyBox.xcodeproj` regenerated. Automatic signing; Xcode creates the distribution cert on first Archive. (2026-09-20)
   - [ ] App Store Connect app record (macOS, bundle id com.tonefreak.groovybox, SKU)
   - [ ] Xcode archive -> upload to App Store Connect via Xcode Organizer
   - [ ] Internal testing group (up to 100 testers, no Beta App Review needed)
