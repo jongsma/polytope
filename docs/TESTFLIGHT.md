@@ -104,12 +104,41 @@ submission (v1.0), not for internal testing.
 
 ## (c) Archive in Xcode
 
-1. `open GroovyBox.xcodeproj`
+1. `open GroovyBox.xcodeproj` -- **not** `Package.swift`. See the trap below.
 2. Set the active scheme to **GroovyBox** and the run destination to
    **My Mac** (Release/"Any Mac" -- Archive always builds Release).
 3. **Product -> Archive.** Wait for the build; the Organizer opens on success.
    - If Archive is greyed out, make sure the destination is a real Mac (not a
      simulator/"Any Mac (Designed for iPad)").
+4. **Check the archive's type in the Organizer before distributing.** It must say
+   **macOS App Archive**. If it says **Generic Xcode Archive**, you archived the
+   SwiftPM executable -- see below.
+
+### Trap: two things in this repo are called "GroovyBox"
+
+The SwiftPM package and the Xcode app target compile the same sources and both
+produce a product named GroovyBox, so **both expose a scheme called "GroovyBox"**
+and the Organizer shows the same name for either. The only thing that
+distinguishes them is which file you opened in Xcode.
+
+Archiving the SwiftPM executable succeeds, silently, and gives you a useless
+archive: **Distribute App then offers only "Custom"**, with no App Store Connect
+option. Diagnose it from the archive itself:
+
+```bash
+ARCH=$(ls -td ~/Library/Developer/Xcode/Archives/*/*.xcarchive | head -1)
+plutil -p "$ARCH/Info.plist" | head -20
+find "$ARCH/Products" -maxdepth 2
+```
+
+| | Good (app target) | Bad (SwiftPM executable) |
+|---|---|---|
+| Info.plist | has an `ApplicationProperties` dict | has no `ApplicationProperties` |
+| Products | `Products/Applications/GroovyBox.app` | `Products/usr/local/bin/GroovyBox` |
+| Organizer | macOS App Archive | Generic Xcode Archive |
+
+Fix: quit Xcode, `open GroovyBox.xcodeproj`, archive again, and delete the bad
+archive from the Organizer so it can't be uploaded by mistake.
 
 ## (d) Upload to App Store Connect
 
