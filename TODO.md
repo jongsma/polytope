@@ -74,7 +74,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [x] Xcode app target for archiving (`GroovyBox.xcodeproj` generated from `project.yml` via xcodegen; sandboxed ad-hoc build verified to launch crash-free)
   - [x] Set real `DEVELOPMENT_TEAM` -- `AM3K2TRA8U` in both `settings.base` blocks of `project.yml`, `GroovyBox.xcodeproj` regenerated. Automatic signing; Xcode creates the distribution cert on first Archive. (2026-09-20)
   - [ ] App Store Connect app record (macOS, bundle id com.tonefreak.groovybox, SKU). Store listing name is **Polytope: Drum Machine** -- "GroovyBox" is taken on the App Store. Bundle id, repo, and the display name under the icon stay `GroovyBox`; only the listing differs. Rationale + rejected names in `docs/TESTFLIGHT.md`.
-  - [ ] Xcode archive -> upload to App Store Connect via Xcode Organizer
+  - [x] Xcode archive -> upload to App Store Connect via Xcode Organizer -- 0.8.0 (1) uploaded 2026-09-20, universal (Intel + Apple silicon), signed against team `AM3K2TRA8U`. Trap hit and documented: archiving `Package.swift` instead of `GroovyBox.xcodeproj` yields a Generic Xcode Archive whose only Distribute option is Custom. (2026-09-20)
   - [ ] Internal testing group (up to 100 testers, no Beta App Review needed)
   - [ ] External testing group (up to 10,000 testers, requires Beta App Review)
 - [ ] Crash reporting -- integrate with Xcode Organizer crash logs from TestFlight builds
