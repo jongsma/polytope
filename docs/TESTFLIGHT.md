@@ -13,7 +13,7 @@ team and cannot be automated here.
 | Team ID | `AM3K2TRA8U` (Apple Developer Program, individual) |
 | App Store listing name | `Polytope: Drum Machine` ("GroovyBox" was taken) |
 | Marketing version | `0.8.0` (`MARKETING_VERSION` in `project.yml`) |
-| Build number | `1` (`CURRENT_PROJECT_VERSION` in `project.yml`) |
+| Build number | `2` (`CURRENT_PROJECT_VERSION` in `project.yml`) -- build 1 is spent, uploaded 2026-09-20 |
 | App category | Music (`public.app-category.music`) |
 | Platform | macOS, deployment target 14.0 |
 | Entitlements | App Sandbox + user-selected file read-write (`GroovyBox.entitlements`) |
