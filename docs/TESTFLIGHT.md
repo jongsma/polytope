@@ -245,6 +245,26 @@ It is shown to every external tester, so consider whether you want your personal
 Apple ID address on it.
 
 
+### While the first build is in review
+
+Adding testers is not gated by review; installing is.
+
+- You CAN add external testers to the group while the build is under review.
+- They CANNOT install until it is approved -- invitations go out on approval.
+- Internal testers are unaffected and keep testing throughout.
+
+### Review is per version, not per build
+
+Beta App Review is required for the **first build of each marketing version**.
+Later builds of the same version usually skip full review and reach testers in
+minutes. Changing `MARKETING_VERSION` restarts the clock: the first build of the
+new version is reviewed again, at 2-7 days.
+
+**So during a beta cycle, bump only `CURRENT_PROJECT_VERSION` and leave
+`MARKETING_VERSION` alone.** 0.8.0 (2), 0.8.0 (3) and so on all reach testers
+fast. Move to 0.9.0 when there is a real reason to, not per upload, and expect
+to re-enter the review queue when you do.
+
 ## Each subsequent upload: bump the build number
 
 App Store Connect rejects a re-upload with a build number it has already seen.
