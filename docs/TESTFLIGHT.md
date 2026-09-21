@@ -185,6 +185,17 @@ internal testing in parallel rather than waiting.
 
 1. TestFlight tab -> **External Testing** -> **+** -> name the group.
 2. Add testers by email, or enable the **public link**.
+   - The invite address can be **any email** -- it does not have to be an Apple
+     Account. Testers redeem on a Mac signed into whatever Apple Account they
+     normally use, which may be a different address entirely. (Internal testers
+     are the opposite: those must be Apple Accounts, since each is an App Store
+     Connect user.)
+   - No email on the test machine? Opening the invite link in a browser shows a
+     **redemption code** to type into TestFlight instead.
+   - Tell testers to pick one Apple Account and stay on it -- a tester links to
+     a single account, and redeeming across two accounts causes trouble.
+   - This is a macOS app, so testers need **TestFlight for Mac** (Mac App Store,
+     macOS 12+). Many people only know TestFlight from iPhone.
 3. Assign the build; App Store Connect then asks for **Test Information**.
 4. Fill in the copy below, add the contact details it asks for (name, email,
    phone), and submit for review.
