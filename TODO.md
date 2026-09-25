@@ -76,7 +76,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - [ ] App Store Connect app record (macOS, bundle id com.tonefreak.groovybox, SKU). Store listing name is **Polytope: Drum Machine** -- "GroovyBox" is taken on the App Store. Bundle id, repo, and the display name under the icon stay `GroovyBox`; only the listing differs. Rationale + rejected names in `docs/TESTFLIGHT.md`.
   - [x] Xcode archive -> upload to App Store Connect via Xcode Organizer -- 0.8.0 (1) uploaded 2026-09-20, universal (Intel + Apple silicon), signed against team `AM3K2TRA8U`. Trap hit and documented: archiving `Package.swift` instead of `GroovyBox.xcodeproj` yields a Generic Xcode Archive whose only Distribute option is Custom. (2026-09-20)
   - [x] Internal testing group -- created and build 0.8.0 (1) assigned. No Beta App Review needed, so it went live within minutes of processing finishing. (2026-09-21)
-  - [ ] External testing group (up to 10,000 testers, requires Beta App Review)
+  - [x] External testing group -- Beta App Review passed for 0.8.0, build assigned, first external testers invited 2026-09-25. Review took 4 days (2026-09-21 submit -> 2026-09-25 approve), in line with the 2-7 day range. Later builds of 0.8.0 skip review. (2026-09-25)
 - [ ] Crash reporting -- integrate with Xcode Organizer crash logs from TestFlight builds
 - [ ] Feedback collection -- TestFlight built-in screenshot + feedback workflow
 - [ ] Community + integrations -- give beta testers somewhere to chat and report alongside TestFlight's built-in feedback.

@@ -264,6 +264,25 @@ Adding testers is not gated by review; installing is.
 - They CANNOT install until it is approved -- invitations go out on approval.
 - Internal testers are unaffected and keep testing throughout.
 
+### Gotcha: testers added during review never get invited
+
+You can add external testers while a build is in Beta App Review, but **no
+invitation is sent** -- at that moment there is no available build to invite them
+to. Approval does **not** retroactively send those pending invites. The symptom:
+
+- Group header says "2 Testers - 1 Build"
+- Builds tab shows the build as **Testing** (so the build is fine)
+- Testers tab shows every tester as **No Builds Available**, not "Invited"
+
+Fix: select the testers and **Resend Invitation**, or remove and re-add them.
+Either way the status flips to **Invited** and the mail goes out. Hit and fixed
+2026-09-25 on the first external round.
+
+Avoid it next time by adding testers *after* approval, or just use the
+**Public Link**, which bypasses the invitation mechanism entirely -- worth
+preferring when testers are on Gmail / Hotmail, where TestFlight invites are
+routinely filed as spam.
+
 ### Review is per version, not per build
 
 Beta App Review is required for the **first build of each marketing version**.
