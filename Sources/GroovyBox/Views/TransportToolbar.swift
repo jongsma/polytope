@@ -23,6 +23,9 @@ struct TransportToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
+            PolytopeLogo()
+                .padding(.trailing, 6)
+
             Button { onOpen?() } label: {
                 Label("Open", systemImage: "folder")
             }

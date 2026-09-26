@@ -88,6 +88,7 @@
 		933DEBF6D4340E7FA191AD04 /* TrackIdentityPopover.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA8CE683FC94E6C088B34BC /* TrackIdentityPopover.swift */; };
 		939FB43563B08A417037F0C3 /* MasterBusChain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 949F3882968BA09F460D4D59 /* MasterBusChain.swift */; };
 		968964E3E1D7789EDB837DC1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E72E1580014ADF97F7DC1C6A /* Theme.swift */; };
+		973CE7F13A290A057E8AFB98 /* PolytopeLogo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97EEE8FC61A4A1BE90C6A6BA /* PolytopeLogo.swift */; };
 		982BD7EEF65A784E43AE51FC /* BusLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A871B796071AA70BCED7DBE /* BusLimiter.swift */; };
 		98C3BA5B53BC0D456506F7FE /* WaveguideEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AA4E37A374D284BBF25D76 /* WaveguideEngine.swift */; };
 		9CFAFBB9D5F8C367CD946CDC /* ValveAmplifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6160DE6F25CDF061DE99EBB0 /* ValveAmplifier.swift */; };
@@ -214,6 +215,7 @@
 		949F3882968BA09F460D4D59 /* MasterBusChain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterBusChain.swift; sourceTree = "<group>"; };
 		956EE2506FD0DF6C6F96A0C1 /* TapTempoButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapTempoButton.swift; sourceTree = "<group>"; };
 		97AE7921D47F5DAE3975E9B7 /* LFODetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFODetailView.swift; sourceTree = "<group>"; };
+		97EEE8FC61A4A1BE90C6A6BA /* PolytopeLogo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolytopeLogo.swift; sourceTree = "<group>"; };
 		98AA4E37A374D284BBF25D76 /* WaveguideEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveguideEngine.swift; sourceTree = "<group>"; };
 		9993D677BEB663043EC2A7DD /* KeyboardNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardNavigation.swift; sourceTree = "<group>"; };
 		9C036250EB119D59D17ACAFA /* StartupMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupMode.swift; sourceTree = "<group>"; };
@@ -372,6 +374,7 @@
 				7EC64711B159AE9CDD042482 /* EditorPanel.swift */,
 				1ED0DC8C58661D5644E4FADB /* KnobView.swift */,
 				6E5DCCF6E9F5CD7E6FEE49BE /* PitchEditor.swift */,
+				97EEE8FC61A4A1BE90C6A6BA /* PolytopeLogo.swift */,
 				AC81D3FCD2FB4751EA827267 /* PreferencesView.swift */,
 				4965D878986644755E2196D8 /* SequencerGrid.swift */,
 				55E04ABA4E97A38A8C95DEDE /* SoundEditor.swift */,
@@ -688,6 +691,7 @@
 				102B3917EE8368AEA5E4176C /* PlateReverb.swift in Sources */,
 				0340B7A5667F066268928066 /* PolyrhythmControls.swift in Sources */,
 				0B639BDF25DE4411097E6AFE /* PolyrhythmGenerator.swift in Sources */,
+				973CE7F13A290A057E8AFB98 /* PolytopeLogo.swift in Sources */,
 				C9AD7B67EB557EE845785BBD /* PreferenceSeeding.swift in Sources */,
 				A2A707C01619C21C7E4AA10D /* Preferences.swift in Sources */,
 				0D0E0E36B8DD85295E322625 /* PreferencesView.swift in Sources */,
@@ -815,7 +819,7 @@
 				DEVELOPMENT_TEAM = AM3K2TRA8U;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = GroovyBox;
+				INFOPLIST_KEY_CFBundleDisplayName = Polytope;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
@@ -826,7 +830,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.tonefreak.groovybox;
-				PRODUCT_NAME = GroovyBox;
+				PRODUCT_NAME = Polytope;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
 			};
@@ -842,7 +846,7 @@
 				DEVELOPMENT_TEAM = AM3K2TRA8U;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = GroovyBox;
+				INFOPLIST_KEY_CFBundleDisplayName = Polytope;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
@@ -853,7 +857,7 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.tonefreak.groovybox;
-				PRODUCT_NAME = GroovyBox;
+				PRODUCT_NAME = Polytope;
 				SDKROOT = macosx;
 				SWIFT_VERSION = 6.0;
 			};

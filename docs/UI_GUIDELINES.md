@@ -637,6 +637,26 @@ inside `TransportToolbar` rather than a new in-body row.
 
 ---
 
+## Logo
+
+`PolytopeLogo` (mark + wordmark) sits as the first item of the toolbar's
+`.navigation` group; `PolytopeMark` is the mark on its own for tighter slots.
+
+- **The mark is three polygons sharing one vertex.** Triangle, square and
+  pentagon inscribed in a common circle, meeting at the downbeat. Three cycles
+  of different length starting together is a polyrhythm, so the mark states what
+  the app does rather than decorating it.
+- **Colour follows the track palette, not the accent.** `theme.kick` for the
+  triangle, `theme.hihat` for the square, `theme.clap` for the pentagon, with
+  `.primary` for the downbeat dot. It therefore re-tints with every theme
+  variant for free. Do not hard-code the hexes, and do not switch it to
+  `theme.accent` -- the whole point is that the shapes map to real tracks.
+- **It degrades at small sizes.** Below 24 pt the pentagon is dropped and the
+  stroke thickens, so the mark stays legible rather than turning to mush. Honour
+  that when reusing it; do not render it under ~16 pt.
+- **It is decorative to VoiceOver.** `PolytopeMark` is `accessibilityHidden`;
+  `PolytopeLogo` collapses to a single element labelled "Polytope".
+
 ## Tooltips
 
 Use `.tooltip(_:)` (defined in `Theme/Tooltip.swift`) on every

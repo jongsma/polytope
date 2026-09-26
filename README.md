@@ -1,7 +1,13 @@
-# groovy.swift - Drum Machine & Synthesizer
+# Polytope - Drum Machine & Synthesizer
 
-**groovy.swift** is a native macOS drum machine and synthesizer built with SwiftUI.
+**Polytope** is a native macOS drum machine and synthesizer built with SwiftUI.
 Every sound is synthesized from scratch -- no samples, no loops, no external dependencies.
+
+The repository is still named `groovy.swift` and the bundle identifier is still
+`com.tonefreak.groovybox`; only the shipped app was renamed. "GroovyBox" was
+taken on the App Store, and *Polytope* -- Xenakis's term for "many places" --
+suits a machine holding 14 synthesis engines and 8 rhythm generators better
+anyway. See `docs/TESTFLIGHT.md` for the naming rationale.
 
 A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneFreak Digital.
 

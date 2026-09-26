@@ -12,6 +12,7 @@ team and cannot be automated here.
 | Bundle identifier | `com.tonefreak.groovybox` |
 | Team ID | `AM3K2TRA8U` (Apple Developer Program, individual) |
 | App Store listing name | `Polytope: Drum Machine` ("GroovyBox" was taken) |
+| App display name | `Polytope` (`PRODUCT_NAME`); bundle on disk is `Polytope.app` |
 | Marketing version | `0.8.0` (`MARKETING_VERSION` in `project.yml`) |
 | Build number | `2` (`CURRENT_PROJECT_VERSION` in `project.yml`) -- build 1 is spent, uploaded 2026-09-20 |
 | App category | Music (`public.app-category.music`) |
@@ -47,9 +48,12 @@ Apple Accounts.
 1. Sign in to <https://appstoreconnect.apple.com> -> **Apps** -> **+** -> **New App**.
 2. **Platform:** macOS.
 3. **Name:** **`Polytope: Drum Machine`** (22 of the 30 characters allowed).
-   **GroovyBox is taken** on the App Store, which is why this differs from the
-   product name. This is the store listing name ONLY -- the bundle identifier,
-   the repo, and the display name under the icon all stay `GroovyBox`.
+   **GroovyBox is taken** on the App Store, which is why the listing needed its
+   own name. As of build 2 the app itself is also named Polytope (`PRODUCT_NAME`
+   in `project.yml`, so `CFBundleName`, the menu bar, Finder and the Dock all
+   agree). The **bundle identifier stays `com.tonefreak.groovybox`** and so does
+   the repo -- changing the identifier would mean a new App Store record and
+   would throw away the approved build.
    If `Polytope` is somehow taken too, fall back to **`Ergodic: Drum Machine`**.
 4. **Bundle ID:** select `com.tonefreak.groovybox`. If it's not in the list,
    register it first at **Certificates, Identifiers & Profiles -> Identifiers ->
@@ -240,9 +244,6 @@ sandbox touches still works:
 
 Beyond that, play with the rhythm generators and the synthesis engines and tell
 me what sounds wrong, what sounds good, and how it behaves on your machine.
-
-Note: the app installs as "GroovyBox" -- same app, the store listing name just
-differs.
 
 Known gaps in 0.8: the modulation system is partial (LFOs route to filter and
 crusher parameters; envelope followers are not built yet), and the TIMBRE DRIFT
