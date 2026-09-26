@@ -639,8 +639,16 @@ inside `TransportToolbar` rather than a new in-body row.
 
 ## Logo
 
-`PolytopeLogo` (mark + wordmark) sits as the first item of the toolbar's
-`.navigation` group; `PolytopeMark` is the mark on its own for tighter slots.
+`PolytopeMark` sits as the first item of the toolbar's `.navigation` group, at
+26 pt. `PolytopeLogo` pairs the mark with the wordmark and is for surfaces with
+no other name on them -- an about box, a splash, marketing.
+
+- **Do not put the wordmark in the main window.** The window title already reads
+  "Polytope", taken from `CFBundleName`, so a wordmark in the toolbar says the
+  name twice. Tried in the first pass and reverted.
+- **26 pt, not 22.** The mark drops the pentagon at 24 pt and below. At 26 all
+  three polygons render, so the toolbar matches the app icon; at 22 it silently
+  becomes a two-shape mark.
 
 - **The mark is three polygons sharing one vertex.** Triangle, square and
   pentagon inscribed in a common circle, meeting at the downbeat. Three cycles

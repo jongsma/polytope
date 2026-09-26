@@ -23,7 +23,9 @@ struct TransportToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            PolytopeLogo()
+            // Mark only: the window title already carries "Polytope" from
+            // CFBundleName, so the wordmark would say it twice.
+            PolytopeMark(size: 26)
                 .padding(.trailing, 6)
 
             Button { onOpen?() } label: {
