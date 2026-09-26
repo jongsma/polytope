@@ -30,7 +30,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
   - **Modulated-knob visualisation:** halo / marker showing current modulated value vs base. TBD at design time.
   - **Open design questions:** what does the envelope follower follow (track audio out, voice gate envelope, external input)? Unipolar vs bipolar depth semantics? Resolve as each slice lands.
   - **Implementation roadmap (slice plan):**
-    - **Slice A (in progress).** LFO core + audio-path block-rate evaluation + hardcoded routing (LFO 1 -> every track's filter cutoff). Per-LFO toggle + rate (Hz) + shape (sine / tri / saw / sq / S&H). Hardcoded depth (50% normalized swing). No persistence. Proves the audio loop end-to-end.
+    - [x] **Slice A (shipped).** LFO core + audio-path block-rate evaluation + hardcoded routing (LFO 1 -> every track's filter cutoff). Per-LFO toggle + rate (Hz) + shape (sine / tri / saw / sq / S&H). Hardcoded depth (50% normalized swing). No persistence. Proves the audio loop end-to-end.
     - [x] **Slice B (shipped).** Configurable per-LFO routing: up to 4 bindings per LFO, target = (track + FX param), unipolar 0..1 depth. 24-target universe (filter freq / filter res / crusher rate / crusher bits x 6 tracks). Inline binding editor in the temporary popover. Preset + last-session persistence with `decodeIfPresent` back-compat. See `docs/plans/2026-05-09-modulation-lfo-slice-b-design.md`.
     - [x] **Slice C (shipped).** BPM-sync rate mode (8 straight divisions, 4 bars to 1/32) + phase offset (0..1 cycle fraction). Phase resets on transport start to align synced LFOs with the bar grid. Inline sync toggle + division picker + phase-offset slider in the temporary popover. Persistence with `decodeIfPresent` back-compat. See `docs/plans/2026-05-09-modulation-lfo-slice-c-design.md`.
     - [x] **Slice D (shipped).** Routing window (`Cmd+Shift+L`) with `NavigationSplitView` -- sidebar of 4 LFOs (status chips: enabled dot + name + rate + binding count) + detail panel hosting the slice-A/B/C controls. Assign-mode: click "+ Add binding" -> banner at top of main window + green ring on the 24 slice-B target knobs (filter freq / Q / crush rate / bits per track) -> click any target to bind. Esc / X cancels. ModPopover deleted; MOD toolbar button now opens the routing window. See `docs/plans/2026-05-09-modulation-lfo-slice-d-design.md`.
@@ -65,15 +65,15 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 
 ## v0.9 -- Beta (TestFlight)
 
-- [ ] TestFlight beta distribution -- archive, sign, upload to App Store Connect
-  - Packaging scaffolding and signing are COMPLETE (xcodegen project, icon, entitlements, sandboxed build verified locally, real team ID set). Remaining steps are App Store Connect record, archive, upload, tester groups. Runbook: `docs/TESTFLIGHT.md`.
+- [x] TestFlight beta distribution -- archive, sign, upload to App Store Connect
+  - Packaging scaffolding and signing are COMPLETE (xcodegen project, icon, entitlements, sandboxed build verified locally, real team ID set). Build 0.8.0 is live for internal and external testers (2026-09-25). Runbook: `docs/TESTFLIGHT.md`.
   - [x] Apple Developer Program enrollment -- active (individual, team `AM3K2TRA8U`, renews 2027-07-01). (2026-09-20)
   - [x] Bundle identifier `com.tonefreak.groovybox` (set in `project.yml` / `GroovyBox.xcodeproj`)
   - [x] App sandbox entitlements (`GroovyBox.entitlements`: app-sandbox + user-selected file read-write; audio is output-only so no mic entitlement)
   - [x] App icon (1024x1024 base + full macOS `AppIcon.appiconset`, 10 size entries)
   - [x] Xcode app target for archiving (`GroovyBox.xcodeproj` generated from `project.yml` via xcodegen; sandboxed ad-hoc build verified to launch crash-free)
   - [x] Set real `DEVELOPMENT_TEAM` -- `AM3K2TRA8U` in both `settings.base` blocks of `project.yml`, `GroovyBox.xcodeproj` regenerated. Automatic signing; Xcode creates the distribution cert on first Archive. (2026-09-20)
-  - [ ] App Store Connect app record (macOS, bundle id com.tonefreak.groovybox, SKU). Store listing name is **Polytope: Drum Machine** -- "GroovyBox" is taken on the App Store. Bundle id, repo, and the display name under the icon stay `GroovyBox`; only the listing differs. Rationale + rejected names in `docs/TESTFLIGHT.md`.
+  - [x] App Store Connect app record (macOS, bundle id com.tonefreak.groovybox, SKU). Store listing name is **Polytope: Drum Machine** -- "GroovyBox" is taken on the App Store. Bundle id, repo, and the display name under the icon stay `GroovyBox`; only the listing differs. Rationale + rejected names in `docs/TESTFLIGHT.md`.
   - [x] Xcode archive -> upload to App Store Connect via Xcode Organizer -- 0.8.0 (1) uploaded 2026-09-20, universal (Intel + Apple silicon), signed against team `AM3K2TRA8U`. Trap hit and documented: archiving `Package.swift` instead of `GroovyBox.xcodeproj` yields a Generic Xcode Archive whose only Distribute option is Custom. (2026-09-20)
   - [x] Internal testing group -- created and build 0.8.0 (1) assigned. No Beta App Review needed, so it went live within minutes of processing finishing. (2026-09-21)
   - [x] External testing group -- Beta App Review passed for 0.8.0, build assigned, first external testers invited 2026-09-25. Review took 4 days (2026-09-21 submit -> 2026-09-25 approve), in line with the 2-7 day range. Later builds of 0.8.0 skip review. (2026-09-25)
