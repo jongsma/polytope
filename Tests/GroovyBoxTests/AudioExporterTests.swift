@@ -194,6 +194,98 @@ struct AudioExporterTests {
         #expect(peakR <= 1.0, "right peak \(peakR) exceeds soft-clip ceiling")
     }
 
+    // MARK: - Timbre drift
+
+    /// Kick running the deterministic `DriftTestHit` stub as a multi-stem
+    /// track, groove zeroed so hits land exactly on the step grid.
+    private func driftPattern(stemA: [Int], stemB: [Int], drift: Float) -> SequencerPattern {
+        var pattern = SequencerPattern()
+        pattern.grooveOffsets = [Double](repeating: 0, count: pattern.stepCount)
+        var t = pattern.tracks[0]
+        t.engine = DriftTestHit()
+        t.timbreDrift = drift
+        t.panSpread = 0.6
+        var a = [Bool](repeating: false, count: 16)
+        var b = [Bool](repeating: false, count: 16)
+        for i in stemA { a[i] = true }
+        for i in stemB { b[i] = true }
+        t.stemA = a
+        t.stemB = b
+        t.steps = zip(a, b).map { $0 || $1 }
+        pattern.tracks[0] = t
+        return pattern
+    }
+
+    private func renderDrift(_ pattern: SequencerPattern) -> StereoBuffer {
+        let cache = SampleCache()
+        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.waitUntilIdle()
+        return AudioExporter.render(pattern: pattern, sampleCache: cache,
+                                    trackIndices: [0], steps: 16, repetitions: 1)
+    }
+
+    private func maxDiff(_ a: ArraySlice<Float>, _ b: ArraySlice<Float>) -> Float {
+        zip(a, b).map { abs($0 - $1) }.max() ?? 0
+    }
+
+    @Test("Separate stem hits mirror each other at drift 0 and diverge with drift")
+    func driftSeparateHits() {
+        let sps = Int(round(Double(Const.sampleRate) * 60.0 / 120.0 / 4.0))
+        let window = 8 * sps
+        for (drift, shouldMatch) in [(Float(0), true), (Float(0.8), false)] {
+            let out = renderDrift(driftPattern(stemA: [0], stemB: [8], drift: drift))
+            // Stem A hard-ish left at step 0, stem B hard-ish right at step 8:
+            // left channel of A vs right channel of B.
+            let d = maxDiff(out.left[0..<window], out.right[window..<(2 * window)])
+            if shouldMatch {
+                #expect(d < 1e-6, "drift 0 stems should be mirror images, diff \(d)")
+            } else {
+                #expect(d > 1e-3, "drifted stem B should differ from stem A, diff \(d)")
+            }
+        }
+    }
+
+    @Test("Coincident stem hits match live playback: two voices, opposite pans")
+    func driftCoincidentHits() throws {
+        let pattern = driftPattern(stemA: [0], stemB: [0], drift: 0)
+        let cache = SampleCache()
+        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.waitUntilIdle()
+        let out = AudioExporter.render(pattern: pattern, sampleCache: cache,
+                                       trackIndices: [0], steps: 16, repetitions: 1)
+        #expect(maxDiff(out.left[...], out.right[...]) < 1e-6)
+
+        // Live pan law per voice: L = min(1, 1 - pan), R = min(1, 1 + pan).
+        // Stem A at -spread plus stem B at +spread gives 1 + (1 - spread)
+        // on each channel.
+        let plain = try #require(cache.hitSample(for: "kick"))
+        let spread = pattern.tracks[0].panSpread
+        let channelGain = min(1, 1 + spread) + min(1, 1 - spread)
+        var worst: Float = 0
+        for i in 0..<plain.count {
+            let expected = tanh(plain.data[i] * channelGain) * Const.softClipCeiling
+            worst = max(worst, abs(out.left[i] - expected))
+        }
+        #expect(worst < 1e-6, "coincident hit should sum both voices, diff \(worst)")
+
+        let drifted = renderDrift(driftPattern(stemA: [0], stemB: [0], drift: 0.8))
+        #expect(maxDiff(drifted.left[...], drifted.right[...]) > 1e-3)
+    }
+
+    @Test("A multi-stem step with neither stem active is silent, as in live playback")
+    func noStemNoSound() {
+        var pattern = driftPattern(stemA: [0], stemB: [8], drift: 0)
+        pattern.tracks[0].steps[4] = true
+        let out = renderDrift(pattern)
+        let sps = Int(round(Double(Const.sampleRate) * 60.0 / 120.0 / 4.0))
+        // Step 0's hit has decayed to silence well before step 4 ends
+        // (trimmed tail), so the step 4..8 window only holds step 4 output.
+        let peak = out.left[(4 * sps)..<(8 * sps)].map { abs($0) }.max() ?? 0
+        let peakFirst = out.left[0..<(4 * sps)].map { abs($0) }.max() ?? 0
+        #expect(peakFirst > 0.01)
+        #expect(peak < 0.01 * peakFirst)
+    }
+
     private func makeSampleCache(pattern: SequencerPattern) -> SampleCache {
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks, userParams: [:])

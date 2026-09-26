@@ -68,43 +68,10 @@ enum AudioExporter {
                     let stepIdx = step % track.steps.count
                     if !track.steps[stepIdx] { continue }
 
-                    // Get sample
-                    let sampleRef: SampleRef?
-                    if track.engine.isTonal {
-                        let noteIdx = step % track.notes.count
-                        let note = track.notes[noteIdx]
-                        sampleRef = sampleCache.tonalHitSample(for: track.name, note: note)
-                    } else {
-                        sampleRef = sampleCache.hitSample(for: track.name)
-                    }
-                    guard let hitSample = sampleRef else { continue }
-
-                    let velocity = track.velocities[stepIdx]
-                    let gain = track.gain
-
-                    // Determine pan
-                    let pan: Float
-                    if let stemA = track.stemA, let stemB = track.stemB {
-                        let aOn = stepIdx < stemA.count && stemA[stepIdx]
-                        let bOn = stepIdx < stemB.count && stemB[stepIdx]
-                        if aOn && bOn { pan = 0 }
-                        else if aOn { pan = -track.panSpread }
-                        else if bOn { pan = track.panSpread }
-                        else { pan = 0 }
-                    } else {
-                        pan = 0
-                    }
-
-                    let leftGain = min(1.0, 1.0 - pan) * velocity * gain
-                    let rightGain = min(1.0, 1.0 + pan) * velocity * gain
-
-                    let writeStart = max(0, stepOffset + grooveOffset)
-                    for s in 0..<hitSample.count {
-                        let idx = writeStart + s
-                        if idx >= totalSamples { break }
-                        left[idx] += hitSample.data[s] * leftGain
-                        right[idx] += hitSample.data[s] * rightGain
-                    }
+                    mixStep(track: track, step: step, stepIdx: stepIdx,
+                            sampleCache: sampleCache,
+                            writeStart: max(0, stepOffset + grooveOffset),
+                            left: &left, right: &right)
                 }
             }
         }
@@ -168,39 +135,11 @@ enum AudioExporter {
                     let stepIdx = step % track.steps.count
                     if !track.steps[stepIdx] { continue }
 
-                    let sampleRef: SampleRef?
-                    if track.engine.isTonal {
-                        let noteIdx = step % track.notes.count
-                        let note = track.notes[noteIdx]
-                        sampleRef = sampleCache.tonalHitSample(for: track.name, note: note)
-                    } else {
-                        sampleRef = sampleCache.hitSample(for: track.name)
-                    }
-                    guard let hitSample = sampleRef else { continue }
-
-                    let velocity = track.velocities[stepIdx]
-                    let gain = track.gain
-                    let pan: Float
-                    if let stemA = track.stemA, let stemB = track.stemB {
-                        let aOn = stepIdx < stemA.count && stemA[stepIdx]
-                        let bOn = stepIdx < stemB.count && stemB[stepIdx]
-                        if aOn && bOn { pan = 0 }
-                        else if aOn { pan = -track.panSpread }
-                        else if bOn { pan = track.panSpread }
-                        else { pan = 0 }
-                    } else {
-                        pan = 0
-                    }
-                    let leftGain = min(1.0, 1.0 - pan) * velocity * gain
-                    let rightGain = min(1.0, 1.0 + pan) * velocity * gain
-
-                    let writeStart = max(0, stepOffset + grooveOffset)
-                    for s in 0..<hitSample.count {
-                        let idx = writeStart + s
-                        if idx >= totalSamples { break }
-                        perTrackL[trackIdx]![idx] += hitSample.data[s] * leftGain
-                        perTrackR[trackIdx]![idx] += hitSample.data[s] * rightGain
-                    }
+                    mixStep(track: track, step: step, stepIdx: stepIdx,
+                            sampleCache: sampleCache,
+                            writeStart: max(0, stepOffset + grooveOffset),
+                            left: &perTrackL[trackIdx, default: []],
+                            right: &perTrackR[trackIdx, default: []])
                 }
             }
         }
@@ -251,6 +190,53 @@ enum AudioExporter {
         }
 
         return StereoBuffer(left: masterL, right: masterR, name: "mix")
+    }
+
+    /// Mix one active step of `track` into `left` / `right`, writing from
+    /// `writeStart` up to the buffer end. Multi-stem tracks play stem A
+    /// with the plain sample at -panSpread and stem B with the
+    /// timbre-drifted sample at +panSpread, exactly as the live callback
+    /// does (coincident hits sum two voices; no stem active, no sound).
+    private static func mixStep(
+        track: TrackState,
+        step: Int,
+        stepIdx: Int,
+        sampleCache: SampleCache,
+        writeStart: Int,
+        left: inout [Float],
+        right: inout [Float]
+    ) {
+        func lookup(drifted: Bool) -> SampleRef? {
+            if track.engine.isTonal {
+                let note = track.notes[step % track.notes.count]
+                return sampleCache.tonalHitSample(for: track.name, note: note, drifted: drifted)
+            }
+            return sampleCache.hitSample(for: track.name, drifted: drifted)
+        }
+        guard let plain = lookup(drifted: false) else { return }
+        let velocity = track.velocities[stepIdx]
+
+        func write(_ sample: SampleRef, pan: Float) {
+            let leftGain = min(1.0, 1.0 - pan) * velocity * track.gain
+            let rightGain = min(1.0, 1.0 + pan) * velocity * track.gain
+            for s in 0..<sample.count {
+                let idx = writeStart + s
+                if idx >= left.count { break }
+                left[idx] += sample.data[s] * leftGain
+                right[idx] += sample.data[s] * rightGain
+            }
+        }
+
+        guard let stemA = track.stemA, let stemB = track.stemB else {
+            write(plain, pan: 0)
+            return
+        }
+        if stepIdx < stemA.count && stemA[stepIdx] {
+            write(plain, pan: -track.panSpread)
+        }
+        if stepIdx < stemB.count && stemB[stepIdx] {
+            write(lookup(drifted: true) ?? plain, pan: track.panSpread)
+        }
     }
 
     /// Render each selected track as a separate stereo buffer.

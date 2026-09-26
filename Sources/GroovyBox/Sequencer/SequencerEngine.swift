@@ -105,6 +105,9 @@ final class SequencerEngine: @unchecked Sendable {
     init() {
         self.patternView = PatternView()
         self.meterUiState = MeterUiState(meterState: meterState)
+        patternView.onDriftInputsChanged = { [weak self] track in
+            self?.invalidateDrift(track: track)
+        }
     }
 
     /// Initialize synth engines, load defaults, pre-render all samples.
@@ -319,6 +322,13 @@ final class SequencerEngine: @unchecked Sendable {
         sampleCache?.invalidate(track: patternView.pending.tracks[idx], userParams: params)
     }
 
+    /// Re-render only the timbre-drifted stem-B samples for `track`.
+    private func invalidateDrift(track: String) {
+        guard let idx = patternView.pending.trackIndex(for: track) else { return }
+        sampleCache?.invalidateDrift(track: patternView.pending.tracks[idx],
+                                     userParams: patternView.params[track] ?? [:])
+    }
+
     /// Re-render all samples after loading a preset.
     func reRenderAllSamples() {
         sampleCache?.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
@@ -495,7 +505,8 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.setEngine(track: track, engine: engine)
         guard let idx = patternView.pending.trackIndex(for: track) else { return }
         sampleCache?.invalidate(track: patternView.pending.tracks[idx],
-                                userParams: patternView.params[track] ?? [:])
+                                userParams: patternView.params[track] ?? [:],
+                                resetDrift: true)
     }
 
     // MARK: - Offline render (export with FX)

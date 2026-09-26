@@ -23,6 +23,12 @@ final class PatternView: @unchecked Sendable {
     /// via `trackFX(_:)`.
     var trackFXUIState: [String: TrackFXUIState] = [:]
 
+    /// Called with the track name when an input to its timbre-drifted
+    /// stem-B samples changes: the drift amount on a multi-stem track, or
+    /// the track entering / leaving a multi-stem mode. SequencerEngine
+    /// wires this to `SampleCache.invalidateDrift`.
+    @ObservationIgnored var onDriftInputsChanged: ((String) -> Void)?
+
     init(_ pattern: SequencerPattern = SequencerPattern()) {
         self.pending = pattern
         _snapshot.withLock { $0 = pattern }
@@ -213,10 +219,12 @@ final class PatternView: @unchecked Sendable {
 
         // Restore manual steps when switching to manual
         if case .manual = mode {
+            let wasMultiStem = isMultiStem(trackIndex: idx)
             pending.tracks[idx].steps = pending.tracks[idx].manualSteps
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
             needsSwap = true
+            if wasMultiStem { onDriftInputsChanged?(track) }
             return
         }
 
@@ -229,6 +237,7 @@ final class PatternView: @unchecked Sendable {
     }
 
     private func regenerateSteps(trackIndex idx: Int) {
+        let wasMultiStem = isMultiStem(trackIndex: idx)
         let mode = pending.tracks[idx].rhythmMode
         let offset = pending.tracks[idx].patternOffset
 
@@ -250,6 +259,13 @@ final class PatternView: @unchecked Sendable {
         }
 
         needsSwap = true
+        if isMultiStem(trackIndex: idx) != wasMultiStem {
+            onDriftInputsChanged?(pending.tracks[idx].name)
+        }
+    }
+
+    private func isMultiStem(trackIndex idx: Int) -> Bool {
+        pending.tracks[idx].stemA != nil && pending.tracks[idx].stemB != nil
     }
 
     func setPanSpread(track: String, spread: Float) {
@@ -271,8 +287,13 @@ final class PatternView: @unchecked Sendable {
 
     func setTimbreDrift(track: String, drift: Float) {
         guard let idx = pending.trackIndex(for: track) else { return }
-        pending.tracks[idx].timbreDrift = max(0, min(1, drift))
+        let clamped = max(0, min(1, drift))
+        let changed = clamped != pending.tracks[idx].timbreDrift
+        pending.tracks[idx].timbreDrift = clamped
         needsSwap = true
+        // Single-stem tracks have no drifted samples; the transition into a
+        // multi-stem mode renders them with whatever drift is set by then.
+        if changed && isMultiStem(trackIndex: idx) { onDriftInputsChanged?(track) }
     }
 
     func panSpread(for track: String) -> Float {

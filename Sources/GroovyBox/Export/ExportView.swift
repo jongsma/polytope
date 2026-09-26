@@ -196,6 +196,9 @@ struct ExportView: View {
             panel.title = "Choose Export Folder"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let folder = panel.url else { return }
+            // Let queued re-renders (knob drags, timbre-drift variants) land
+            // so the export matches what the user last heard.
+            cache.waitUntilIdle()
 
             let stems = AudioExporter.renderStems(
                 pattern: patternView.pending,
@@ -215,6 +218,9 @@ struct ExportView: View {
             panel.title = "Export Audio"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let url = panel.url else { return }
+            // Let queued re-renders (knob drags, timbre-drift variants) land
+            // so the export matches what the user last heard.
+            cache.waitUntilIdle()
 
             let buffer: StereoBuffer
             if bypassFX {

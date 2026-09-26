@@ -220,7 +220,14 @@ func sequencerRender(
                                                triggerFrame: effectiveTrigger)
                     }
                     if bActive {
-                        _ = voicePool.activate(trackIndex: trackIdx, sample: sample,
+                        // Stem B plays the timbre-drifted variant; the cache
+                        // falls back to the plain sample when there is none.
+                        let driftedSample = track.engine.isTonal
+                            ? sampleCache.tonalHitSample(for: track.name,
+                                                         note: track.notes[position.step],
+                                                         drifted: true)
+                            : sampleCache.hitSample(for: track.name, drifted: true)
+                        _ = voicePool.activate(trackIndex: trackIdx, sample: driftedSample ?? sample,
                                                velocity: track.velocities[position.step],
                                                gain: track.gain, pan: track.panSpread,
                                                triggerFrame: effectiveTrigger)

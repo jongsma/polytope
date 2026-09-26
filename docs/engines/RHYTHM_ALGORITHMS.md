@@ -32,7 +32,8 @@ configurable pan spread. The combined output is the OR of both stems.
 
 - **Parameters:** k1/n1 (Stem A), k2/n2 (Stem B), pan spread, timbre drift
 - **UI:** Dual knob pairs + pan/drift knobs
-- **Multi-stem:** Yes -- two voices per step with per-stem panning
+- **Multi-stem:** Yes -- two voices per step with per-stem panning; stem B
+  gets a drifted timbre (see [Timbre Drift](#timbre-drift))
 - **File:** `PolyrhythmGenerator.swift`, `AlgorithmControls/PolyrhythmControls.swift`
 
 ### Phase (Reich)
@@ -42,7 +43,8 @@ Steve Reich's phase music. The source is preserved across offset changes.
 
 - **Parameters:** source pattern (from manual steps), offset (0 to stepCount-1)
 - **UI:** Offset knob + pan/drift knobs. Editor shows SOURCE, SHIFT, RESULT rows
-- **Multi-stem:** Yes -- source panned left, shifted panned right
+- **Multi-stem:** Yes -- source panned left, shifted panned right; the shifted
+  stem gets a drifted timbre (see [Timbre Drift](#timbre-drift))
 - **File:** `PhaseGenerator.swift`, `AlgorithmControls/PhaseControls.swift`
 
 ### Golomb
@@ -99,6 +101,30 @@ activates separate voices for each stem with opposite panning:
 
 The editor panel shows sub-rows (SOURCE/SHIFT/RESULT or STEM A/STEM B/RESULT)
 and the main grid uses visual differentiation (opacity, borders) for the merged view.
+
+### Timbre Drift
+
+The TIMBRE DRIFT knob (0-1, default 0.15) on Phase and Polyrhythm tracks gives
+the two stems slightly different sounds. Stem A plays the track's normal sample;
+stem B plays a second sample rendered with every continuous synth param offset
+by up to +/-(drift x 25%) of that param's range, clamped to the range.
+
+- Offsets are seeded per track and per param: each param's offset comes from
+  a SplitMix64 seeded with FNV-1a(track name) XOR FNV-1a(param name). They are
+  deterministic across launches, presets and exports, and adding a param to an
+  engine never changes the others. Raising the knob pushes the same offsets
+  further rather than re-rolling them.
+- Discrete (menu) params and pitch (`note_hz`) are never drifted.
+- Integer-valued knobs not declared as menus (e.g. Modal `body_modes`) drift
+  continuously and are truncated by the engine, so they step at high drift.
+- Drift 0 makes both stems identical.
+- The drifted sample lives in `SampleCache` beside the plain one and renders
+  on its own utility-priority serial queue, so plain re-renders never wait
+  behind it; until it lands, stem B falls back to the plain sample. Moving the
+  drift knob re-renders only the drifted sample; switching engine drops the
+  old drifted sample immediately.
+- Helper: `DSP/TimbreDrift.swift`. Offline export (`AudioExporter`) mixes
+  stems exactly like the live callback, including the stem-B swap.
 
 ## Design Spec
 

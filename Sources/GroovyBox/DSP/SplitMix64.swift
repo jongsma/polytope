@@ -1,12 +1,13 @@
-/// Seedable PRNG for test fixtures. Conforms to Swift's
+/// Seedable PRNG. Conforms to Swift's
 /// `RandomNumberGenerator` protocol so it drops directly into
 /// `Float.random(in:using:)`. Single 64-bit state, deterministic from
 /// a `UInt64` seed.
 ///
 /// SplitMix64 is the standard textbook seedable PRNG: fast, simple,
 /// high-quality enough for noise-driven unit tests. Not cryptographic.
-/// Used only by `renderForTesting(seed:)` test entries -- production
-/// audio code continues to use `SystemRandomNumberGenerator`.
+/// Used by `renderForTesting(seed:)` test entries and by `TimbreDrift`
+/// for deterministic per-track param offsets. Engine noise sources in
+/// production audio code continue to use `SystemRandomNumberGenerator`.
 struct SplitMix64: RandomNumberGenerator {
     private var state: UInt64
 

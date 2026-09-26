@@ -246,8 +246,7 @@ Beyond that, play with the rhythm generators and the synthesis engines and tell
 me what sounds wrong, what sounds good, and how it behaves on your machine.
 
 Known gaps in 0.8: the modulation system is partial (LFOs route to filter and
-crusher parameters; envelope followers are not built yet), and the TIMBRE DRIFT
-knob on Phase and Polyrhythm tracks is stored but not yet wired to audio.
+crusher parameters; envelope followers are not built yet).
 ```
 
 ### Feedback email

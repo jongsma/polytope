@@ -101,6 +101,76 @@ struct PipelineTests {
         }
     }
 
+    @Test("Stem B of a drifted multi-stem track triggers the drifted sample")
+    func stemBPlaysDriftedSample() throws {
+        var pattern = SequencerPattern()
+        pattern.tracks[0].engine = DriftTestHit()
+        pattern.tracks[0].timbreDrift = 0.8
+        pattern.tracks[0].panSpread = 0.6
+        pattern.tracks[0].steps[0] = true
+        pattern.tracks[0].stemA = [true] + [Bool](repeating: false, count: 15)
+        pattern.tracks[0].stemB = [true] + [Bool](repeating: false, count: 15)
+
+        var position = SequencerPosition()
+        position.reset(bpm: 120)
+        position.step = -1
+        position.sampleInStep = position.stepSamples
+        var voicePool = VoicePool()
+        var needsSwap = false
+        var currentStep = -1
+        var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
+        var masterFX = FXState()
+        let tc = Const.tracks.count
+        let frameCount = 1024
+        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var tempBuf = [Float](repeating: 0, count: frameCount)
+        var panBufL = [Float](repeating: 0, count: frameCount)
+        var panBufR = [Float](repeating: 0, count: frameCount)
+        var masterBufL = [Float](repeating: 0, count: frameCount)
+        var masterBufR = [Float](repeating: 0, count: frameCount)
+        let fs = VoicePool.fadeSamples
+        let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
+        var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+        var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
+
+        let cache = SampleCache()
+        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.waitUntilIdle()
+        let plain = try #require(cache.hitSample(for: "kick"))
+        let drifted = try #require(cache.hitSample(for: "kick", drifted: true))
+        #expect(plain !== drifted)
+
+        var lfoModulation = (0..<Const.tracks.count).map { _ in FXModulation() }
+        Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
+            sequencerRender(
+                buffer: ablPtr, frameCount: frameCount,
+                position: &position, pattern: &pattern,
+                pendingPattern: pattern, needsSwap: &needsSwap,
+                voicePool: &voicePool, sampleCache: cache,
+                currentStep: &currentStep, trackFX: &trackFX,
+                lfos: (0..<4).map { _ in LFO() },
+                lfoModulation: &lfoModulation,
+                modMonitor: ModulationMonitorState(),
+                trackDelays: &trackDelays,
+                trackReverbs: &trackReverbs,
+                masterFX: &masterFX, masterBusChain: MasterBusChain(),
+                trackBufL: &trackBufL,
+                trackBufR: &trackBufR, tempBuf: &tempBuf,
+                panBufL: &panBufL, panBufR: &panBufR,
+                masterL: &masterBufL, masterR: &masterBufR,
+                fadeRamp: fadeRamp,
+                meterState: MeterState()
+            )
+        }
+
+        let kickVoices = voicePool.voices.filter { $0.isActive && $0.trackIndex == 0 }
+        let stemA = try #require(kickVoices.first { $0.pan < 0 })
+        let stemB = try #require(kickVoices.first { $0.pan > 0 })
+        #expect(stemA.sample === plain)
+        #expect(stemB.sample === drifted)
+    }
+
     @Test("Voices with groove offset beyond block boundary are not stuck")
     func grooveOffsetCarryForward() {
         // Regression: voices triggered with triggerFrame >= frameCount were
