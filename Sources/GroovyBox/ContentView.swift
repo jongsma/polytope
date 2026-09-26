@@ -20,8 +20,8 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     SequencerGrid(
                         patternView: engine.patternView,
+                        engine: engine,
                         selectedTrack: selectedTrack,
-                        currentStep: engine.currentStep,
                         onSelectTrack: { track in
                             selectedTrack = track
                             showEditor = true

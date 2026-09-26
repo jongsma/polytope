@@ -2,8 +2,12 @@ import SwiftUI
 
 struct SequencerGrid: View {
     let patternView: PatternView
+    /// Read here rather than passed in as an `Int`: `currentStep` changes on
+    /// every step while playing, and reading it in the parent's body would
+    /// re-render the whole ContentView (including EditorPanel, whose engine
+    /// submenu AppKit dismisses when rebuilt).
+    let engine: SequencerEngine
     let selectedTrack: String
-    let currentStep: Int
     let onSelectTrack: (String) -> Void
     let cursorStep: Int
     let cursorVisible: Bool
@@ -11,6 +15,7 @@ struct SequencerGrid: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        let currentStep = engine.currentStep
         VStack(spacing: 0) {
             // Beat markers
             HStack(spacing: 4) {
