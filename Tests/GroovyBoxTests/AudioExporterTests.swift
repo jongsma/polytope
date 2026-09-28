@@ -286,6 +286,60 @@ struct AudioExporterTests {
         #expect(peak < 0.01 * peakFirst)
     }
 
+    // MARK: - Single-stem pan
+
+    /// Kick as a single-stem track (no stems) with one hit at step 0.
+    private func pannedPattern(pan: Float) -> SequencerPattern {
+        var pattern = SequencerPattern()
+        pattern.grooveOffsets = [Double](repeating: 0, count: pattern.stepCount)
+        var t = pattern.tracks[0]
+        t.engine = DriftTestHit()
+        t.pan = pan
+        t.steps = [Bool](repeating: false, count: 16)
+        t.steps[0] = true
+        t.stemA = nil
+        t.stemB = nil
+        pattern.tracks[0] = t
+        return pattern
+    }
+
+    @Test("Single-stem track exports at its pan, matching the live pan law")
+    func singleStemPan() throws {
+        let pattern = pannedPattern(pan: -0.5)
+        let cache = SampleCache()
+        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.waitUntilIdle()
+        let out = AudioExporter.render(pattern: pattern, sampleCache: cache,
+                                       trackIndices: [0], steps: 16, repetitions: 1)
+
+        // Live pan law per voice: L = min(1, 1 - pan), R = min(1, 1 + pan).
+        let plain = try #require(cache.hitSample(for: "kick"))
+        let pan = pattern.tracks[0].pan
+        let gainL = min(1, 1 - pan), gainR = min(1, 1 + pan)
+        var worstL: Float = 0, worstR: Float = 0
+        for i in 0..<plain.count {
+            let expectedL = tanh(plain.data[i] * gainL) * Const.softClipCeiling
+            let expectedR = tanh(plain.data[i] * gainR) * Const.softClipCeiling
+            worstL = max(worstL, abs(out.left[i] - expectedL))
+            worstR = max(worstR, abs(out.right[i] - expectedR))
+        }
+        #expect(worstL < 1e-6, "left channel off the live pan law, diff \(worstL)")
+        #expect(worstR < 1e-6, "right channel off the live pan law, diff \(worstR)")
+
+        let peakL = out.left.map { abs($0) }.max() ?? 0
+        let peakR = out.right.map { abs($0) }.max() ?? 0
+        #expect(peakL > 1.5 * peakR, "pan -0.5 should lean left: L \(peakL), R \(peakR)")
+    }
+
+    @Test("Hard-right single-stem track exports with a silent left channel")
+    func singleStemHardRight() {
+        let out = renderDrift(pannedPattern(pan: 1))
+        let peakL = out.left.map { abs($0) }.max() ?? 0
+        let peakR = out.right.map { abs($0) }.max() ?? 0
+        #expect(peakR > 0.01)
+        #expect(peakL < 1e-6)
+    }
+
     private func makeSampleCache(pattern: SequencerPattern) -> SampleCache {
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks, userParams: [:])

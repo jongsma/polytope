@@ -193,7 +193,8 @@ enum AudioExporter {
     }
 
     /// Mix one active step of `track` into `left` / `right`, writing from
-    /// `writeStart` up to the buffer end. Multi-stem tracks play stem A
+    /// `writeStart` up to the buffer end. Single-stem tracks play at
+    /// `track.pan`. Multi-stem tracks play stem A
     /// with the plain sample at -panSpread and stem B with the
     /// timbre-drifted sample at +panSpread, exactly as the live callback
     /// does (coincident hits sum two voices; no stem active, no sound).
@@ -228,7 +229,7 @@ enum AudioExporter {
         }
 
         guard let stemA = track.stemA, let stemB = track.stemB else {
-            write(plain, pan: 0)
+            write(plain, pan: track.pan)
             return
         }
         if stepIdx < stemA.count && stemA[stepIdx] {
