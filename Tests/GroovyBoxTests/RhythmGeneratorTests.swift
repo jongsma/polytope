@@ -176,11 +176,15 @@ struct RhythmGeneratorTests {
 
     // MARK: - Fibonacci
 
-    @Test("Fibonacci places beats at fib positions within 16 steps")
+    @Test("Fibonacci default range places beats at fib positions within 16 steps")
     func fibonacciPositions() {
         let gen = FibonacciGenerator(totalSteps: 16)
+        #expect(gen.begin == 0)
+        #expect(gen.end == 55)
+        #expect(gen.wrap == false)
         let result = gen.generate()
         let expected = [0, 1, 2, 3, 5, 8, 13]
+        #expect(result.count == 16)
         for i in 0..<16 {
             #expect(result[i] == expected.contains(i),
                     "Step \(i): expected \(expected.contains(i)), got \(result[i])")
@@ -192,6 +196,132 @@ struct RhythmGeneratorTests {
         let gen = FibonacciGenerator(totalSteps: 16)
         #expect(gen.name == "Fibonacci")
         #expect(gen.stepCount == 16)
+    }
+
+    @Test("Fibonacci values in range are distinct and inclusive")
+    func fibonacciValuesInRange() {
+        #expect(FibonacciGenerator(begin: 0, end: 34, totalSteps: 16).values
+                == [0, 1, 2, 3, 5, 8, 13, 21, 34])
+        #expect(FibonacciGenerator(begin: 4, end: 20, totalSteps: 16).values == [5, 8, 13])
+        #expect(FibonacciGenerator(begin: 6, end: 7, totalSteps: 16).values.isEmpty)
+    }
+
+    @Test("Fibonacci without wrap drops values past the step length")
+    func fibonacciDropsOverflow() {
+        let gen = FibonacciGenerator(begin: 0, end: 55, totalSteps: 16)
+        #expect(gen.positions == [0, 1, 2, 3, 5, 8, 13])
+        #expect(gen.overflow == [21, 34, 55])
+        #expect(FibonacciGenerator(begin: 89, end: 233, totalSteps: 16).generate()
+                == [Bool](repeating: false, count: 16))
+    }
+
+    @Test("Fibonacci with wrap folds values past the step length via modulo")
+    func fibonacciWraps() {
+        // 89 % 16 = 9, 144 % 16 = 0, 233 % 16 = 9
+        let gen = FibonacciGenerator(begin: 89, end: 233, wrap: true, totalSteps: 16)
+        #expect(gen.positions == [0, 9])
+        let result = gen.generate()
+        #expect(result[0] && result[9])
+        #expect(result.filter { $0 }.count == 2)
+    }
+
+    @Test("Fibonacci wrap on 12 steps adds folded hits")
+    func fibonacciWrap12() {
+        // 13 -> 1, 21 -> 9, 34 -> 10
+        #expect(FibonacciGenerator(end: 34, totalSteps: 12).positions == [0, 1, 2, 3, 5, 8])
+        #expect(FibonacciGenerator(end: 34, wrap: true, totalSteps: 12).positions
+                == [0, 1, 2, 3, 5, 8, 9, 10])
+    }
+
+    @Test("Fibonacci swapped begin/end is treated as the same range")
+    func fibonacciSwappedRange() {
+        let a = FibonacciGenerator(begin: 34, end: 0, totalSteps: 16)
+        let b = FibonacciGenerator(begin: 0, end: 34, totalSteps: 16)
+        #expect(a.generate() == b.generate())
+    }
+
+    @Test("Fibonacci handles huge and negative bounds without overflow")
+    func fibonacciExtremeBounds() {
+        let gen = FibonacciGenerator(begin: -5, end: Int.max, totalSteps: 16)
+        #expect(gen.values.first == 0)
+        #expect(gen.values.count == FibonacciGenerator.sequence.count)
+        #expect(gen.generate().count == 16)
+    }
+
+    @Test("Fibonacci sequence is distinct, ascending, and overflow-free")
+    func fibonacciSequence() {
+        let seq = FibonacciGenerator.sequence
+        #expect(Array(seq.prefix(8)) == [0, 1, 2, 3, 5, 8, 13, 21])
+        #expect(zip(seq, seq.dropFirst()).allSatisfy { $0 < $1 })
+        #expect(seq.last == FibonacciGenerator.maxValue)
+        #expect(FibonacciGenerator.maxValue == 4_807_526_976)  // F48
+    }
+
+    @Test("Fibonacci stepper neighbours jump to adjacent sequence values")
+    func fibonacciNeighbours() {
+        #expect(FibonacciGenerator.next(after: 0) == 1)
+        #expect(FibonacciGenerator.next(after: 13) == 21)
+        #expect(FibonacciGenerator.next(after: 14) == 21)
+        #expect(FibonacciGenerator.previous(before: 21) == 13)
+        #expect(FibonacciGenerator.previous(before: 20) == 13)
+        #expect(FibonacciGenerator.previous(before: 0) == 0)
+        let last = FibonacciGenerator.sequence.last!
+        #expect(FibonacciGenerator.next(after: last) == last)
+    }
+
+    @Test("Fibonacci nearest snaps to the closest sequence value")
+    func fibonacciNearest() {
+        #expect(FibonacciGenerator.nearest(to: -3) == 0)
+        #expect(FibonacciGenerator.nearest(to: 4) == 3)      // tie rounds down
+        #expect(FibonacciGenerator.nearest(to: 7) == 8)
+        #expect(FibonacciGenerator.nearest(to: 1200) == 987)
+        #expect(FibonacciGenerator.nearest(to: 1400) == 1597)
+        #expect(FibonacciGenerator.nearest(to: Int.max) == FibonacciGenerator.maxValue)
+    }
+
+    @Test("Fibonacci default range: wrap audibly adds step 7 on 16 steps")
+    func fibonacciDefaultWrapAudible() {
+        let off = FibonacciGenerator(totalSteps: 16)
+        let on = FibonacciGenerator(wrap: true, totalSteps: 16)
+        #expect(off.generate() != on.generate())
+        #expect(on.positions == [0, 1, 2, 3, 5, 7, 8, 13])
+    }
+
+    @Test("Fibonacci default without wrap matches the legacy fixed pattern at every length")
+    func fibonacciDefaultMatchesLegacy() {
+        for steps in 1...Const.maxSteps {
+            let legacy = FibonacciGenerator.sequence.filter { $0 < steps }
+            #expect(FibonacciGenerator(totalSteps: steps).positions == legacy, "steps \(steps)")
+        }
+    }
+
+    @Test("Snapped Fibonacci bounds always yield a hit when wrapping")
+    func fibonacciSnappedRangeNeverEmpty() {
+        for (b, e) in [(1000, 1500), (100_000, 120_000), (4_000_000_000, 4_100_000_000)] {
+            let gen = FibonacciGenerator(begin: FibonacciGenerator.nearest(to: b),
+                                         end: FibonacciGenerator.nearest(to: e),
+                                         wrap: true, totalSteps: 16)
+            #expect(!gen.values.isEmpty)
+            #expect(gen.generate() != FibonacciGenerator(begin: gen.begin, end: gen.end,
+                                                         totalSteps: 16).generate())
+        }
+    }
+
+    @Test("Fibonacci on a zero-length grid is empty")
+    func fibonacciZeroSteps() {
+        #expect(FibonacciGenerator(totalSteps: 0).generate().isEmpty)
+    }
+
+    @Test("PatternView wraps the Fibonacci range against the live step count")
+    func fibonacciUsesLiveStepCount() {
+        let pv = PatternView()
+        pv.setStepCount(32)
+        // Generator built for 16 steps; 89 % 32 = 25 (would be 9 on 16).
+        pv.setRhythmMode(track: "kick",
+                         mode: .fibonacci(FibonacciGenerator(begin: 89, end: 89, wrap: true, totalSteps: 16)))
+        let steps = pv.steps(for: "kick")
+        #expect(steps.count == 32)
+        #expect(steps.indices.filter { steps[$0] } == [25])
     }
 
     // MARK: - Cellular Automaton
@@ -318,7 +448,7 @@ struct RhythmGeneratorTests {
         #expect(RhythmMode.manual.name == "Manual")
         #expect(RhythmMode.euclidean(.clave).name == "Euclidean (Bjorklund)")
         #expect(RhythmMode.aksak(.five).name == "Aksak")
-        #expect(RhythmMode.fibonacci.name == "Fibonacci")
+        #expect(RhythmMode.fibonacci(FibonacciGenerator(totalSteps: 16)).name == "Fibonacci")
     }
 
     @Test("RhythmMode.isMultiStem for polyrhythm and phase")
@@ -392,7 +522,7 @@ struct RhythmGeneratorTests {
             .aksak(AksakGenerator(groups: [3, 2, 2], totalSteps: 16)),
             .golomb(GolombGenerator(order: 5, totalSteps: 16)),
             .drunk(DrunkGenerator(density: 0.5, totalSteps: 16)),
-            .fibonacci,
+            .fibonacci(FibonacciGenerator(totalSteps: 16)),
             .cellular(CellularGenerator(rule: 90, totalSteps: 16)),
             .polyrhythm(PolyrhythmGenerator(k1: 3, n1: 16, k2: 4, n2: 16)),
             .phase(PhaseGenerator(source: [Bool](repeating: false, count: 16), offset: 0)),

@@ -248,8 +248,9 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].stemB = rotated(padded(multiResult.stemB, to: len), by: offset)
         } else {
             var result = mode.generate()
-            if case .fibonacci = mode {
-                result = FibonacciGenerator(totalSteps: pending.stepCount).generate()
+            if case .fibonacci(var gen) = mode {
+                gen.totalSteps = pending.stepCount
+                result = gen.generate()
             }
             if !result.isEmpty {
                 pending.tracks[idx].steps = rotated(padded(result, to: pending.stepCount), by: offset)

@@ -350,7 +350,7 @@ struct EditorPanel: View {
         case "phase":      return "Phase -- pattern that drifts in time, two stems out of sync"
         case "golomb":     return "Golomb -- ruler-based pattern with no two equal pairwise distances"
         case "drunk":      return "Drunk -- random walk; each pass slightly displaces hits from the previous"
-        case "fib":        return "Fibonacci -- 1,1,2,3,5,8,... beat positions"
+        case "fib":        return "Fibonacci -- hits at 0,1,2,3,5,8,... over a chosen range, wrapped to the step grid"
         case "cell":       return "Cellular -- 1D cellular automaton (Wolfram rules) over the step grid"
         default:           return id
         }
@@ -525,7 +525,7 @@ struct EditorPanel: View {
             RhythmOption(id: "golomb", label: "Golomb",
                          mode: .golomb(GolombGenerator(order: 5, totalSteps: steps))),
             RhythmOption(id: "fib", label: "Fib",
-                         mode: .fibonacci),
+                         mode: .fibonacci(FibonacciGenerator(totalSteps: steps))),
             RhythmOption(id: "cell", label: "Cell",
                          mode: .cellular(CellularGenerator(rule: 90, totalSteps: steps))),
         ]

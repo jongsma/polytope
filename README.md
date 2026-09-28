@@ -156,7 +156,7 @@ Available algorithms:
 | PhaseGenerator | Phase (Reich) | source pattern + offset |
 | GolombGenerator | Golomb | order 4-8 |
 | DrunkGenerator | Drunk Drummer | density 0-1 (stochastic) |
-| FibonacciGenerator | Fibonacci | fixed positions: 0,1,2,3,5,8,13 |
+| FibonacciGenerator | Fibonacci | begin, end (Fibonacci values, wrapped mod step count) |
 | CellularGenerator | Cellular Automaton | Wolfram rule 0-255 + presets |
 
 All algorithms support a rotation offset to shift the generated pattern to start

@@ -67,10 +67,35 @@ Different result each time -- use the REROLL button to regenerate.
 
 ### Fibonacci
 
-Places beats at Fibonacci sequence positions: 0, 1, 2, 3, 5, 8, 13.
-No parameters -- the mathematical structure is fixed.
+Places beats at the Fibonacci numbers whose *value* lies in `begin...end`
+(inclusive). The sequence is taken as distinct values (0, 1, 2, 3, 5, 8, ...;
+the duplicate 1 is dropped). Values at or past the step length are dropped by
+default; with `wrap` on they fold back via modulo, so any range lands on the
+grid: 89 on a 16-step grid hits step 9. Folded values that collide with an
+existing hit merge into one.
 
-- **UI:** Description text + rotate knob
+- **Parameters:** `begin` (default 0), `end` (default 55), `wrap` (default
+  off). Values are capped at `FibonacciGenerator.maxValue` = F48
+  (4,807,526,976): on 8/12/16/24/32-step grids the wrapped pattern cycles with
+  a Pisano period of at most 48, so higher values would only repeat reachable
+  patterns. The UI snaps typed values to the nearest Fibonacci number (so the
+  range is never empty -- an empty range made WRAP a silent no-op) and keeps
+  `begin <= end`; the generator treats a reversed range as its mirror.
+- **Defaults:** 0...55 on 16 steps gives steps 0, 1, 2, 3, 5, 8, 13 with 21,
+  34 and 55 dropped (shown in the readout). Turning WRAP on folds them to 5, 2
+  and 7 -- 7 is new, so the toggle is audible out of the box. Note that WRAP
+  can legitimately change nothing when every folded value lands on an existing
+  hit; the readout shows where each one went.
+- **Step count:** the generator is re-targeted to the live step count on every
+  regenerate (`PatternView.regenerateSteps`), so changing length re-evaluates
+  what is dropped or folded.
+- **UI:** BEGIN / END integer fields that snap to Fibonacci numbers and whose
+  steppers jump to the adjacent one (BEGIN capped at END, END floored at BEGIN), WRAP switch,
+  ROTATE knob, and a readout of the resolved steps plus the dropped values or
+  the folded ones (`value:step`).
+- **Presets:** saved as `begin` / `end` / `wrap` / `n`. Presets from before the
+  range controls load as 0...55 with wrap off, which matches the old fixed
+  pattern at every step length up to the 64-step maximum.
 - **File:** `FibonacciGenerator.swift`, `AlgorithmControls/FibonacciControls.swift`
 
 ### Cellular Automaton

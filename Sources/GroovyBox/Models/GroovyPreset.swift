@@ -115,6 +115,9 @@ struct RhythmModeCodable: Codable, Equatable {
     var order: Int?
     var density: Float?
     var rule: Int?
+    var begin: Int?
+    var end: Int?
+    var wrap: Bool?
 
     init(from mode: RhythmMode) {
         switch mode {
@@ -132,8 +135,8 @@ struct RhythmModeCodable: Codable, Equatable {
             type = "golomb"; order = g.order; n = g.totalSteps
         case .drunk(let g):
             type = "drunk"; density = g.density; n = g.totalSteps
-        case .fibonacci:
-            type = "fibonacci"
+        case .fibonacci(let g):
+            type = "fibonacci"; begin = g.begin; end = g.end; wrap = g.wrap; n = g.totalSteps
         case .cellular(let g):
             type = "cellular"; rule = g.rule; n = g.totalSteps
         }
@@ -154,7 +157,8 @@ struct RhythmModeCodable: Codable, Equatable {
         case "drunk":
             return .drunk(DrunkGenerator(density: density ?? 0.4, totalSteps: n ?? 16))
         case "fibonacci":
-            return .fibonacci
+            return .fibonacci(FibonacciGenerator(begin: begin ?? 0, end: end ?? 55, wrap: wrap ?? false,
+                                                  totalSteps: n ?? 16))
         case "cellular":
             return .cellular(CellularGenerator(rule: rule ?? 90, totalSteps: n ?? 16))
         default:

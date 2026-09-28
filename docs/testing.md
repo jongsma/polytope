@@ -26,7 +26,7 @@ non-silent output and correct sample counts rather than bit-exact waveforms.
 | `DSPTests` | `DSP/` primitives | Biquad low/high/band-pass response, envelopes, noise, saturation, wave-fold, ramp |
 | `SynthEngineTests` | `SynthEngines/` registry | All engines registered, `defaultParams` keys match `paramRanges`, non-silent output, correct sample count |
 | `ClapEngineTests`, `FM2OpTests`, `WaveguideTests`, `VosimTests`, `PulsarTests`, `StochasticTests`, `PhaseDistTests`, `ScannedTests` | Per-engine detail | Signal-chain specifics: discrete param labels, parameter sensitivity, algorithm/waveform variations |
-| `RhythmGeneratorTests` | `RhythmGenerators/` | Known patterns (Euclidean clave/cinco/bossa, Aksak presets, Golomb rulers, cellular Wolfram rules, Fibonacci positions) |
+| `RhythmGeneratorTests` | `RhythmGenerators/` | Known patterns (Euclidean clave/cinco/bossa, Aksak presets, Golomb rulers, cellular Wolfram rules, Fibonacci ranges and modulo wrap) |
 | `RotationTests` | Pattern rotation | Offset 0 is identity; positive/negative offsets rotate correctly on single-stem and multi-stem generators |
 | `SequencerPatternTests` | `Sequencer/` data model | Default 16 steps x 6 tracks, track manipulation, groove sample conversion |
 | `SequencerEngineTests` | Engine lifecycle | Starts not-playing, `initBridge` readiness, start/stop, pattern swap flag |

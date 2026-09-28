@@ -16,6 +16,8 @@ swift test --filter SequencerPatternTests   # run one suite
 swift test --filter FM2OpTests.testRender   # run one test
 ```
 
+The SwiftPM executable product is named `Polytope` (matching the Xcode target's `PRODUCT_NAME`) so `swift run` shows the right name in the menu bar; the target and module stay `GroovyBox`, so `@testable import GroovyBox` is unchanged. An unbundled `swift run` has no app icon -- only the Xcode build does.
+
 There is no lint step configured. Tests live under `Tests/GroovyBoxTests/`; audio output is verified manually by running the app.
 
 ### Building the .app (TestFlight packaging)

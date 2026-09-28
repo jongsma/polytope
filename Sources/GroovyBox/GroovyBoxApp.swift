@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct GroovyBoxApp: App {
     @State private var preferences = Preferences.shared
-    @State private var engine = SequencerEngine()
+    @State private var engine: SequencerEngine
 
     init() {
         // Ensure the app is a regular foreground app that receives keyboard input.
@@ -28,7 +28,14 @@ struct GroovyBoxApp: App {
         // Preferences.shared and @State preferences refer to the same singleton.
         // @State's stored value isn't accessible from init(), so we read the
         // singleton directly here.
+        //
+        // Same for the engine: reading `engine` here, before SwiftUI installs
+        // the State, builds a fresh SequencerEngine on every access -- the
+        // restore and the terminate-save would hit throwaway instances. So
+        // build one local engine, set it up, and hand that instance to State.
         let prefs = Preferences.shared
+        let engine = SequencerEngine()
+        _engine = State(initialValue: engine)
         MainActor.assumeIsolated {
             engine.applyPreferences(prefs)
             engine.patternView.applyDefaults(prefs)

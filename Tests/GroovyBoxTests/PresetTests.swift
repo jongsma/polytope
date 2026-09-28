@@ -64,10 +64,23 @@ struct PresetTests {
 
     @Test("RhythmModeCodable round-trips fibonacci")
     func codableFibonacci() throws {
-        let original = RhythmModeCodable(from: .fibonacci)
+        let mode = RhythmMode.fibonacci(FibonacciGenerator(begin: 89, end: 610, wrap: true, totalSteps: 32))
+        let original = RhythmModeCodable(from: mode)
         let data = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: data)
-        #expect(decoded.toRhythmMode() == .fibonacci)
+        #expect(decoded.toRhythmMode() == mode)
+    }
+
+    @Test("Legacy fibonacci preset without range loads the default range")
+    func legacyFibonacciLoads() throws {
+        let json = #"{"type":"fibonacci"}"#
+        let decoded = try JSONDecoder().decode(RhythmModeCodable.self, from: Data(json.utf8))
+        guard case .fibonacci(let gen) = decoded.toRhythmMode() else {
+            Issue.record("Expected fibonacci mode"); return
+        }
+        #expect(gen.begin == 0)
+        #expect(gen.end == 55)
+        #expect(gen.wrap == false)
     }
 
     @Test("GroovyPreset round-trips full session")
@@ -119,7 +132,7 @@ struct PresetTests {
             ("phase", .phase(PhaseGenerator(source: [true, false, true, false], offset: 1))),
             ("golomb", .golomb(GolombGenerator(order: 6, totalSteps: 16))),
             ("drunk", .drunk(DrunkGenerator(density: 0.7, totalSteps: 16))),
-            ("fibonacci", .fibonacci),
+            ("fibonacci", .fibonacci(FibonacciGenerator(begin: 5, end: 144, totalSteps: 16))),
             ("cellular", .cellular(CellularGenerator(rule: 110, totalSteps: 16))),
         ]
 

@@ -27,7 +27,7 @@ enum RhythmMode: Equatable {
     case phase(PhaseGenerator)
     case golomb(GolombGenerator)
     case drunk(DrunkGenerator)
-    case fibonacci
+    case fibonacci(FibonacciGenerator)
     case cellular(CellularGenerator)
 
     var name: String {
@@ -39,7 +39,7 @@ enum RhythmMode: Equatable {
         case .phase(let g): return g.name
         case .golomb(let g): return g.name
         case .drunk(let g): return g.name
-        case .fibonacci: return "Fibonacci"
+        case .fibonacci(let g): return g.name
         case .cellular(let g): return g.name
         }
     }
@@ -60,7 +60,7 @@ enum RhythmMode: Equatable {
         case .phase(let g): return g.generate()
         case .golomb(let g): return g.generate()
         case .drunk(let g): return g.generate()
-        case .fibonacci: return FibonacciGenerator(totalSteps: 16).generate()
+        case .fibonacci(let g): return g.generate()
         case .cellular(let g): return g.generate()
         }
     }
@@ -82,7 +82,7 @@ enum RhythmMode: Equatable {
         case (.phase(let a), .phase(let b)): return a == b
         case (.golomb(let a), .golomb(let b)): return a == b
         case (.drunk(let a), .drunk(let b)): return a == b
-        case (.fibonacci, .fibonacci): return true
+        case (.fibonacci(let a), .fibonacci(let b)): return a == b
         case (.cellular(let a), .cellular(let b)): return a == b
         default: return false
         }
