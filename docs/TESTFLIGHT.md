@@ -14,7 +14,7 @@ team and cannot be automated here.
 | App Store listing name | `Polytope: Drum Machine` ("GroovyBox" was taken) |
 | App display name | `Polytope` (`PRODUCT_NAME`); bundle on disk is `Polytope.app` |
 | Marketing version | `0.8.0` (`MARKETING_VERSION` in `project.yml`) |
-| Build number | `2` (`CURRENT_PROJECT_VERSION` in `project.yml`) -- build 1 is spent, uploaded 2026-09-20 |
+| Build number | `3` (`CURRENT_PROJECT_VERSION` in `project.yml`) -- next upload. Spent: 1 (2026-09-20), 2 (2026-09-28) |
 | App category | Music (`public.app-category.music`) |
 | Platform | macOS, deployment target 14.0 |
 | Entitlements | App Sandbox + user-selected file read-write (`GroovyBox.entitlements`) |
@@ -247,6 +247,39 @@ me what sounds wrong, what sounds good, and how it behaves on your machine.
 
 Known gaps in 0.8: the modulation system is partial (LFOs route to filter and
 crusher parameters; envelope followers are not built yet).
+```
+
+### What to Test -- build 0.8.0 (2)
+
+Uploaded 2026-09-28, distributed to both groups the same day (no fresh review
+needed: 0.8.0 was already approved).
+
+```
+New in 0.8.0 (2):
+
+- New name and icon. The app is now called Polytope: the menu bar, Dock
+  and window title should all say Polytope, with the new icon.
+- Fibonacci rhythm: pick any range of the Fibonacci sequence with BEGIN
+  and END. Typed values snap to the nearest Fibonacci number; the arrows
+  jump between them. The new WRAP switch folds numbers past the pattern
+  length back onto the grid (17 on a 16-step pattern lands on step 1).
+  The readout shows the resulting steps and which numbers were dropped
+  or wrapped.
+- Timbre drift (Phase and Polyrhythm): the new TIMBRE DRIFT knob makes the
+  second stem sound slightly different from the first instead of an
+  exact copy.
+- Export: panned tracks now keep their pan in WAV/AIFF exports. They were
+  exported centred before.
+- Your preference defaults and "restore last session" now actually apply
+  at launch. In build 1 they were silently ignored.
+- The engine menu stays open while the sequencer is playing.
+
+Please check:
+- Quit with Cmd+Q and reopen: does your last pattern come back (with
+  "restore last session" set in Preferences)?
+- Export a pattern with a track panned left or right: does the file
+  match what you hear?
+- Fibonacci with large ranges, WRAP on and off.
 ```
 
 ### Feedback email
