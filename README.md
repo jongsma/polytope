@@ -3,11 +3,9 @@
 **Polytope** is a native macOS drum machine and synthesizer built with SwiftUI.
 Every sound is synthesized from scratch -- no samples, no loops, no external dependencies.
 
-The repository is still named `groovy.swift` and the bundle identifier is still
-`com.tonefreak.groovybox`; only the shipped app was renamed. "GroovyBox" was
-taken on the App Store, and *Polytope* -- Xenakis's term for "many places" --
-suits a machine holding 14 synthesis engines and 8 rhythm generators better
-anyway. See `docs/TESTFLIGHT.md` for the naming rationale.
+Internally the project is still called **GroovyBox**; on the Apple side (App
+Store, TestFlight, the app you launch) it is **Polytope**. See
+[Naming](#naming) below.
 
 A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneFreak Digital.
 
@@ -39,6 +37,33 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **No external dependencies** -- pure Swift, no Python, no PythonKit
 
 ---
+
+## Naming
+
+**Polytope is the product. GroovyBox is the codebase.** "GroovyBox" was taken
+on the App Store, so the shipped app was renamed; *Polytope* -- Xenakis's term
+for "many places" -- suits a machine holding 14 synthesis engines and 8 rhythm
+generators better anyway. The code was deliberately not renamed. See
+`docs/TESTFLIGHT.md` for the naming rationale.
+
+| Where | Name |
+|---|---|
+| App name users see -- menu bar, Dock, Finder, window title | **Polytope** (`PRODUCT_NAME` in `project.yml`) |
+| App Store / TestFlight listing | **Polytope: Drum Machine** |
+| App bundle on disk | `Polytope.app` |
+| SwiftPM executable (`swift run`) | `Polytope` (product in `Package.swift`) |
+| Bundle identifier | `com.tonefreak.groovybox` -- **never change it**: a new id means a new App Store record and loses the TestFlight history |
+| Repository | `groovy.swift` |
+| Swift module, SwiftPM target, source folder | `GroovyBox` (`Sources/GroovyBox`, `@testable import GroovyBox`) |
+| Test target | `GroovyBoxTests` |
+| Xcode project and target | `GroovyBox.xcodeproj`, target `GroovyBox` (from `project.yml`) |
+| Session folder | `~/Library/Application Support/GroovyBox/` (inside the sandbox container for the Xcode build) |
+| Preset file extension | `.groovy` |
+
+Rule of thumb: anything a user reads says **Polytope**; anything in code,
+build config, or on-disk storage says **GroovyBox**. Do not rename the
+session folder or the `.groovy` extension -- existing users' sessions and
+presets would stop loading.
 
 ## Getting Started
 

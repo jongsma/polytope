@@ -2,6 +2,8 @@
 
 Thanks for your interest in contributing. This document covers setup, workflow, and conventions.
 
+**A note on names:** the app ships as **Polytope**, but the codebase is still **GroovyBox** (module, target, source folder, Xcode project, bundle id). Use "Polytope" in anything a user reads and "GroovyBox" in code. See the [Naming](README.md#naming) table in the README.
+
 ---
 
 ## Prerequisites
