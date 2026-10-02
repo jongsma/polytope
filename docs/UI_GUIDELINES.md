@@ -259,6 +259,25 @@ The prefix is a small leading label that names the control (RHYTHM, ENGINE, GRV,
 
 Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor header twin pulldowns.
 
+### Step grid: brush input
+
+Step cells are not `Button`s. `SequencerGrid` owns one
+`DragGesture(minimumDistance: 0)` and hit-tests it with `GridHitTester`
+against each row's measured cell-area frame (`CellAreaFramesKey`
+preference) -- never against hard-coded layout constants, so Dynamic
+Type can widen the track pill safely.
+
+- The first cell decides paint (it was off) or erase (it was on); every
+  cell the stroke reaches, in any row, is set once (`BrushStroke`).
+- A click is a one-cell stroke. Return and VoiceOver call
+  `PatternView.toggleCell`, the same path.
+- Write to the pattern only when the stroke reaches a new cell whose
+  state differs, never per pointer event.
+- Each cell keeps an accessibility label ("KICK step 5, on"), the
+  button trait, and an accessibility action.
+- Controls that must stay clickable inside a row (track pill, M/S) remain
+  `Button`s; SwiftUI gives them priority over the grid gesture.
+
 ### FXPillButton
 
 The standard section-header enable/bypass pill used inside every FX section (FILTER, CRUSH, STUTTER, DELAY, REVERB, TAPE, VALVE, BUS, etc.). It is a thin wrapper around the Section title pill recipe above, extracted into a reusable struct so the recipe stays consistent across all FX sections.

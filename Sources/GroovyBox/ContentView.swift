@@ -58,12 +58,7 @@ struct ContentView: View {
                         return .handled
                     }
                     .onKeyPress(.return) {
-                        let mode = engine.patternView.rhythmMode(for: selectedTrack)
-                        if case .manual = mode {
-                            engine.patternView.toggleStep(track: selectedTrack, step: cursorStep)
-                        } else if case .phase = mode {
-                            engine.patternView.togglePhaseSource(track: selectedTrack, step: cursorStep)
-                        }
+                        engine.patternView.toggleCell(track: selectedTrack, step: cursorStep)
                         return .handled
                     }
 

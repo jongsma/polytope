@@ -307,12 +307,7 @@ struct EditorPanel: View {
                 let isOn = steps[step]
                 Button {
                     if editable {
-                        let mode = patternView.rhythmMode(for: selectedTrack)
-                        if case .phase = mode {
-                            patternView.togglePhaseSource(track: selectedTrack, step: step)
-                        } else {
-                            patternView.toggleStep(track: selectedTrack, step: step)
-                        }
+                        patternView.toggleCell(track: selectedTrack, step: step)
                     }
                 } label: {
                     RoundedRectangle(cornerRadius: 4)

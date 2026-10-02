@@ -118,14 +118,88 @@ final class PatternView: @unchecked Sendable {
         needsSwap = true
     }
 
-    func toggleStep(track: String, step: Int) {
-        guard let idx = pending.trackIndex(for: track) else { return }
-        pending.tracks[idx].steps[step].toggle()
-        // Keep manualSteps in sync so switching away and back preserves the pattern
-        if case .manual = pending.tracks[idx].rhythmMode {
-            pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+    // MARK: - Brush, fill, shift
+
+    /// The state a brush stroke decides paint vs erase from: Phase's
+    /// source step for Phase rows, the step itself for every other row.
+    func brushState(track: String, step: Int) -> Bool {
+        guard let idx = pending.trackIndex(for: track) else { return false }
+        if case .phase(let gen) = pending.tracks[idx].rhythmMode {
+            return step < gen.source.count && gen.source[step]
         }
+        guard step < pending.tracks[idx].steps.count else { return false }
+        return pending.tracks[idx].steps[step]
+    }
+
+    /// Set one cell to `active` the way the brush does. No-op when the
+    /// cell is already in that state (no write, no conversion). Phase
+    /// rows edit their source; Manual rows set the step; any other
+    /// generated row is converted to Manual first.
+    func applyBrush(track: String, step: Int, active: Bool) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        guard brushState(track: track, step: step) != active else { return }
+
+        if case .phase(var gen) = pending.tracks[idx].rhythmMode {
+            guard step < gen.source.count else { return }
+            gen.source[step] = active
+            pending.tracks[idx].rhythmMode = .phase(gen)
+            regenerateSteps(trackIndex: idx)
+            return
+        }
+        guard step < pending.tracks[idx].steps.count else { return }
+        if !isManual(trackIndex: idx) {
+            convertToManual(track: track)
+        }
+        pending.tracks[idx].steps[step] = active
+        pending.tracks[idx].manualSteps = pending.tracks[idx].steps
         needsSwap = true
+    }
+
+    /// Flip one cell -- a one-cell brush stroke. Used by clicks, the
+    /// Return key, and VoiceOver.
+    func toggleCell(track: String, step: Int) {
+        applyBrush(track: track, step: step, active: !brushState(track: track, step: step))
+    }
+
+    /// Turn a generated track into a Manual one that plays exactly what
+    /// it showed: rotation baked into `steps`, offset 0, stems dropped.
+    func convertToManual(track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        let wasMultiStem = isMultiStem(trackIndex: idx)
+        pending.tracks[idx].rhythmMode = .manual
+        pending.tracks[idx].stemA = nil
+        pending.tracks[idx].stemB = nil
+        pending.tracks[idx].patternOffset = 0
+        pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+        needsSwap = true
+        if wasMultiStem { onDriftInputsChanged?(track) }
+    }
+
+    /// Replace the row's on/off steps with `fill` over the full pattern
+    /// length. Velocities and notes stay where they are.
+    func applyFill(track: String, _ fill: StepFill) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        if !isManual(trackIndex: idx) { convertToManual(track: track) }
+        pending.tracks[idx].steps = fill.pattern(count: pending.stepCount)
+        pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+        needsSwap = true
+    }
+
+    /// Rotate the row by `amount` steps (positive = later). Velocities
+    /// and notes move with their hits.
+    func shiftManual(track: String, by amount: Int) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        if !isManual(trackIndex: idx) { convertToManual(track: track) }
+        pending.tracks[idx].steps = rotated(pending.tracks[idx].steps, by: amount)
+        pending.tracks[idx].velocities = rotated(pending.tracks[idx].velocities, by: amount)
+        pending.tracks[idx].notes = rotated(pending.tracks[idx].notes, by: amount)
+        pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+        needsSwap = true
+    }
+
+    private func isManual(trackIndex idx: Int) -> Bool {
+        if case .manual = pending.tracks[idx].rhythmMode { return true }
+        return false
     }
 
     func setVelocity(track: String, step: Int, velocity: Float) {
@@ -221,6 +295,7 @@ final class PatternView: @unchecked Sendable {
         if case .manual = mode {
             let wasMultiStem = isMultiStem(trackIndex: idx)
             pending.tracks[idx].steps = pending.tracks[idx].manualSteps
+            pending.tracks[idx].patternOffset = 0
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
             needsSwap = true
@@ -332,7 +407,7 @@ final class PatternView: @unchecked Sendable {
         return arr + [Bool](repeating: false, count: count - arr.count)
     }
 
-    private func rotated(_ arr: [Bool], by amount: Int) -> [Bool] {
+    private func rotated<T>(_ arr: [T], by amount: Int) -> [T] {
         guard !arr.isEmpty, amount != 0 else { return arr }
         let n = arr.count
         let s = ((amount % n) + n) % n
@@ -340,18 +415,10 @@ final class PatternView: @unchecked Sendable {
         return Array(arr.suffix(s) + arr.prefix(n - s))
     }
 
-    func rotateManualSteps(track: String, offset: Int) {
-        guard let idx = pending.trackIndex(for: track) else { return }
-        let baseSteps = pending.tracks[idx].manualSteps
-        pending.tracks[idx].steps = rotated(baseSteps, by: offset)
-        pending.tracks[idx].patternOffset = offset
-        needsSwap = true
-    }
-
     func setPatternOffset(track: String, offset: Int) {
         guard let idx = pending.trackIndex(for: track) else { return }
-        pending.tracks[idx].patternOffset = max(0, min(pending.stepCount - 1, offset))
         if case .manual = pending.tracks[idx].rhythmMode { return }
+        pending.tracks[idx].patternOffset = max(0, min(pending.stepCount - 1, offset))
         regenerateSteps(trackIndex: idx)
     }
 
@@ -392,6 +459,12 @@ final class PatternView: @unchecked Sendable {
 
             let mode = trackPreset.rhythmMode.toRhythmMode()
             pending.tracks[idx].rhythmMode = mode
+            // Presets save `steps` as displayed (rotation applied). Manual
+            // has no offset of its own any more, so drop a legacy one --
+            // playback is identical and later edits no longer compound it.
+            if case .manual = mode {
+                pending.tracks[idx].patternOffset = 0
+            }
 
             // Restore stems for multi-stem modes
             if let multiResult = mode.multiStemResult() {

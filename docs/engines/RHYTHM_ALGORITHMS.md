@@ -1,9 +1,29 @@
 # Rhythm Algorithms
 
-All 8 rhythm algorithms are implemented in `Sources/GroovyBox/RhythmGenerators/`.
+All 8 generated rhythm algorithms are implemented in `Sources/GroovyBox/RhythmGenerators/`.
 Each is a struct conforming to `RhythmGenerator` and wrapped by the `RhythmMode` enum.
 
 ## Algorithms
+
+### Manual
+
+Steps are entered directly: click, drag to paint or erase (across rows),
+Return on the keyboard cursor, or VoiceOver activate.
+
+- **Fills** (Manual panel): 4/4, 8ths, 16ths, Offbeat, Backbeat, Clear.
+  A fill replaces the row's on/off steps over the full pattern length;
+  velocities and notes stay put. Rule: step `i` is on when
+  `i >= start && (i - start) % interval == 0` (`StepFill`).
+- **Shift** (`<` / `>`): rotates the row one step; velocities and notes
+  move with their hits. Manual has no ROTATE knob and its
+  `patternOffset` is always 0 -- `steps` is the single source of truth.
+- **Touching a generated track converts it to Manual**, keeping exactly
+  what it showed (rotation baked in). Phase is the exception: clicking
+  or brushing a Phase row edits its source pattern and it stays Phase.
+- **Files:** `AlgorithmControls/ManualControls.swift`,
+  `Sequencer/StepFill.swift`, `Sequencer/BrushStroke.swift`,
+  `Sequencer/GridHitTester.swift`, `PatternView` (`applyBrush`,
+  `applyFill`, `shiftManual`, `convertToManual`, `toggleCell`).
 
 ### Euclidean (Bjorklund)
 
@@ -112,8 +132,9 @@ Different rules produce wildly different patterns.
 
 All algorithms support a rotation offset (`patternOffset` on TrackState) that
 shifts the generated pattern right by N steps. Applied after generation in
-`PatternView.regenerateSteps`. Each algorithm control view has a ROTATE knob.
-Manual mode is unaffected.
+`PatternView.regenerateSteps`. Each generated algorithm's control view has a
+ROTATE knob. Manual uses SHIFT buttons instead and keeps no offset
+(`patternOffset` is always 0).
 
 ## Multi-Stem Architecture
 

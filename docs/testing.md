@@ -28,6 +28,10 @@ non-silent output and correct sample counts rather than bit-exact waveforms.
 | `ClapEngineTests`, `FM2OpTests`, `WaveguideTests`, `VosimTests`, `PulsarTests`, `StochasticTests`, `PhaseDistTests`, `ScannedTests` | Per-engine detail | Signal-chain specifics: discrete param labels, parameter sensitivity, algorithm/waveform variations |
 | `RhythmGeneratorTests` | `RhythmGenerators/` | Known patterns (Euclidean clave/cinco/bossa, Aksak presets, Golomb rulers, cellular Wolfram rules, Fibonacci ranges and modulo wrap) |
 | `RotationTests` | Pattern rotation | Offset 0 is identity; positive/negative offsets rotate correctly on single-stem and multi-stem generators |
+| `StepFillTests` | `Sequencer/StepFill` | Each fill at 16/12/32/1 steps; Clear is empty; labels and help text |
+| `BrushStrokeTests` | `Sequencer/BrushStroke` | Paint vs erase from the first cell; each cell once; gap filling horizontally, diagonally, in reverse, and after leaving the grid |
+| `GridHitTesterTests` | `Sequencer/GridHitTester` | Point to cell; horizontal gap maps left; vertical gap / outside map to nil; wider leading pill still maps |
+| `PatternViewBrushTests` | `PatternView` brush / fill / shift | Manual brush syncs `manualSteps`; generated rows convert to Manual with displayed steps; no-op brush keeps generated mode; Polyrhythm drops stems + fires drift hook; Phase edits source (short source is a no-op); fills keep velocities/notes and cover 32 steps; shift moves steps/velocities/notes and wraps; Manual offset is always 0, including legacy presets |
 | `SequencerPatternTests` | `Sequencer/` data model | Default 16 steps x 6 tracks, track manipulation, groove sample conversion |
 | `SequencerEngineTests` | Engine lifecycle | Starts not-playing, `initBridge` readiness, start/stop, pattern swap flag |
 | `EngineSelectorTests` | Track engine swapping | `TrackState` display name, changing engine clears stale params, defaults repopulate |

@@ -361,7 +361,10 @@ groovy.swift/
 
 | Action | Result |
 |--------|--------|
-| Click step | Toggle gate (manual mode only) |
+| Click step | Toggle the step. On a generated track (not Phase) this switches it to Manual, keeping its pattern; on Phase it edits the source pattern |
+| Drag across steps | Paint (start on an empty step) or erase (start on an active step); works across tracks |
+| FILL buttons (Manual panel) | Replace the row with 4/4, 8ths, 16ths, Offbeat, Backbeat, or Clear |
+| SHIFT `<` `>` (Manual panel) | Move the row one step earlier / later; velocities and notes move with their hits |
 | Click track name | Select for editing, opens editor panel |
 | Algorithm picker | Switch rhythm algorithm for selected track |
 | PLAY/STOP | Toggle playback |

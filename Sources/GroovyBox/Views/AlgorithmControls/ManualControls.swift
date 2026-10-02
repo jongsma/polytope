@@ -5,23 +5,54 @@ struct ManualControls: View {
     let patternView: PatternView
     let color: Color
 
-    @State private var rotate: Double = 0
-
     var body: some View {
-        HStack(spacing: 12) {
-            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(max(patternView.stepCount - 1, 1)), color: color)
+        HStack(alignment: .top, spacing: 24) {
+            group("FILL") {
+                ForEach(StepFill.allCases, id: \.self) { fill in
+                    Button(fill.label) {
+                        patternView.applyFill(track: track, fill)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tooltip(fill.help)
+                }
+            }
 
-            Text("Tap steps to toggle")
-                .font(.mono(.subheadline))
-                .foregroundStyle(Color.secondary.opacity(0.6))
+            group("SHIFT") {
+                Button {
+                    patternView.shiftManual(track: track, by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel("Shift pattern one step earlier")
+                .tooltip("Shift the row one step earlier. The first step wraps to the end; velocities and notes move with their hits.")
+
+                Button {
+                    patternView.shiftManual(track: track, by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel("Shift pattern one step later")
+                .tooltip("Shift the row one step later. The last step wraps to the start; velocities and notes move with their hits.")
+            }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
-        .onChange(of: rotate) { applyRotation(Int(rotate)) }
-        .onAppear { rotate = Double(patternView.patternOffset(for: track)) }
     }
 
-    private func applyRotation(_ offset: Int) {
-        patternView.rotateManualSteps(track: track, offset: offset)
+    private func group<Content: View>(_ title: String,
+                                      @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.mono(.caption))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                content()
+            }
+        }
     }
 }

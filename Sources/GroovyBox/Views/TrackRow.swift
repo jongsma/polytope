@@ -116,18 +116,24 @@ struct TrackRow: View {
                         stemBOn: stemBOn,
                         isCursor: isSelected && step == cursorStep,
                         cursorVisible: cursorVisible,
-                        cursorColor: theme.accent
-                    ) {
-                        let mode = patternView.rhythmMode(for: track)
-                        if case .manual = mode {
-                            patternView.toggleStep(track: track, step: step)
-                        } else if case .phase = mode {
-                            patternView.togglePhaseSource(track: track, step: step)
+                        cursorColor: theme.accent,
+                        accessibilityText: "\(label) step \(step + 1), \(isActive ? "on" : "off")",
+                        onActivate: {
+                            patternView.toggleCell(track: track, step: step)
+                            onCellClick(step)
                         }
-                        onCellClick(step)
-                    }
+                    )
                 }
             }
+            .contentShape(Rectangle())
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: CellAreaFramesKey.self,
+                        value: [track: geo.frame(in: .named(SequencerGrid.coordinateSpaceName))]
+                    )
+                }
+            )
             .opacity(isSilenced ? 0.4 : 1)
         }
         .padding(.horizontal, 24)
@@ -169,25 +175,31 @@ struct MultiStepCell: View {
     let isCursor: Bool
     let cursorVisible: Bool
     let cursorColor: Color
-    let onToggle: () -> Void
+    /// VoiceOver label, e.g. "KICK step 5, on".
+    let accessibilityText: String
+    /// VoiceOver activate. Pointer input is handled by the grid's brush
+    /// gesture (`SequencerGrid`), not by the cell.
+    let onActivate: () -> Void
 
     var body: some View {
-        Button(action: onToggle) {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(fillColor)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(borderColor, lineWidth: borderWidth)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(
-                            isCursor && cursorVisible ? cursorColor : Color.clear,
-                            lineWidth: 1.5
-                        )
-                )
-        }
-        .buttonStyle(.plain)
+        RoundedRectangle(cornerRadius: 8)
+            .fill(fillColor)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(borderColor, lineWidth: borderWidth)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(
+                        isCursor && cursorVisible ? cursorColor : Color.clear,
+                        lineWidth: 1.5
+                    )
+            )
+            .contentShape(Rectangle())
+            .accessibilityElement()
+            .accessibilityLabel(accessibilityText)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onActivate() }
     }
 
     private var fillColor: Color {
@@ -223,5 +235,14 @@ struct MultiStepCell: View {
         if isCurrent { return 2.5 }
         if isMultiStem && isActive { return 1.5 }
         return 0
+    }
+}
+
+/// Each row's cell-area frame in the grid's coordinate space, keyed by
+/// track name. `SequencerGrid` builds its `GridHitTester` from these.
+struct CellAreaFramesKey: PreferenceKey {
+    static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
     }
 }

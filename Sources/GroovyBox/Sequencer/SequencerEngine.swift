@@ -262,7 +262,7 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     func toggleStep(track: String, step: Int) {
-        patternView.toggleStep(track: track, step: step)
+        patternView.toggleCell(track: track, step: step)
     }
 
     func setBPM(_ bpm: Double) {
