@@ -63,6 +63,14 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
 - [ ] Live recording -- capture master bus output to WAV/AIFF while playing for live jam recording
 - [x] Export ignores single-stem track pan. Fixed 2026-09-28: `mixStep` now writes single-stem hits at `track.pan`; `AudioExporterTests` checks both channels against the live pan law and that hard-right silences the left. Original report: `AudioExporter.mixStep` writes single-stem tracks at pan 0 (`write(plain, pan: 0)`), while the live callback uses `track.pan`, so a panned track plays off-centre but exports centred. Fix: pass `track.pan` and add an exporter test asserting L/R balance for a panned single-stem track. Predates timbre drift; found during its review. (2026-09-26)
 - [x] Step brush, fills, and shift (beta feedback, 2026-10-01). Drag paints/erases across rows; Manual panel FILL (4/4, 8ths, 16ths, Offbeat, Backbeat, Clear) and SHIFT `<` `>` replace ROTATE; touching a generated track converts it to Manual (Phase edits its source). Fixes Manual rotate compounding. Spec: `docs/plans/2026-10-01-step-brush-and-fills-design.md`.
+- [ ] Beta feedback batch (2026-10-09, tester A):
+  - [ ] Show the loaded preset name at the top of the main window (window / document title). Nothing shows it today.
+  - [ ] Save / recall per-track sound presets (engine + params, possibly + track FX). Separate from the whole-pattern `.groovy` preset browser item above.
+  - [ ] LFO "+ Add binding" looks like it does nothing. It enters assign mode in the *main* window, but the LFO window usually covers it, and only FILTER FREQ/RES and CRUSH RATE/BITS on the selected track are targets -- if those sections are off, nothing visible happens. Fix: hint inside the LFO window, bring the main window forward, reveal / enable the target sections. Cheap, and makes a working feature look broken. The tester also asked about modulation amount -- per-binding depth exists, so this is the same discoverability gap.
+  - [ ] Randomise function for sound and pattern (one-click random engine params and/or steps). Distinct from Drunk and the "Hiccup mode" item.
+  - [ ] EQ / high-low pass on sounds for mixing. The per-track FILTER already does LP / HP / BP but is hidden until its pill is on. Asked the tester whether that covers it or whether they want a separate mix EQ that leaves the filter free for creative use.
+  - [ ] Bug (needs repro): "solo naar alles aan" -- solo logic looks correct (`SequencerPattern.isAudible`). Candidates: solo applies at the next step boundary; already-sounding voices and delay / reverb tails keep ringing. Asked the tester for steps.
+  - [ ] Bug (needs repro): "kleur filter" -- unclear whether filter tone or a UI colour. Asked the tester for a screenshot / steps.
 
 ## v0.10 -- Post-beta features
 
@@ -78,9 +86,16 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
   - `hiccupMode` -- `.reset` snaps each hit back to the original sound and applies a fresh deviation (bounded random walk per step); `.accumulate` lets each hit's deviation stack on the previous one so the sound drifts far from the original over time (unbounded random walk -- "out of control").
 
     Per-hit deviation nudges pitch / decay / drive / brightness etc. (engine-dependent). Avoid full re-rendering -- modulate at voice-trigger time so it stays cheap. Same drifting principle could later generalise to other rhythm modes via a shared "Humanise sound" toggle.
+- [ ] Per-track lanes with their own settings (beta feedback, 2026-10-09, tester B). Tester wants each sequencer lane to carry its own settings: length, velocity, p-locks, automation. Status of the parts:
+  - [ ] Per-lane length (polymeter, e.g. 12-step hat against a 16-step kick). New -- `stepCount` is pattern-wide today.
+  - Velocity: per-step `velocities` already exist in the model; UI is the "Velocity painting with the brush" item above.
+  - P-locks: the "Parameter locks" item below.
+  - Automation: LFO modulation exists (filter / crush targets only); per-lane automation does not.
+  - Design question: group these as per-lane settings next to the track row rather than as separate global editors.
+- [ ] Single-window app (beta feedback, 2026-10-09, tester B). Tester prefers one-window apps; today the Mixer (Cmd+Shift+M) and LFO routing (Cmd+Shift+L) are separate windows, and the planned P-lock editor would add another. Two testers have now hit window friction (the "Add binding" issue is a symptom). Revisit the v0.7 "keep the standalone Mixer window" decision -- e.g. collapsible panels in the main window. Asked the tester which windows bother them most.
 - [ ] Parameter locks (S-MTX + F-MTX) -- per-step parameter overrides, Elektron-style, with up to 4 locked parameters per step.
   - **Two matrices:** S-MTX (synth-param locks) and F-MTX (FX-param locks). F-MTX can ship first; S-MTX depends on the Modulation system landing (synth params shape the cached sample, so per-step overrides need the same runtime param-modulation infra).
-  - **MTX button(s) in TransportToolbar** open a `NavigationSplitView` editor (same shape as the modulation routing window).
+  - **MTX button(s) in TransportToolbar** open a `NavigationSplitView` editor (same shape as the modulation routing window). Review against the single-window request (2026-10-09) before building -- a third standalone window may be the wrong shape.
   - **Step-overlay edit mode.** When MTX is active, an overlay sits on top of the lanes; regular trigger steps are dimmed. Click a step -> NavigationSplitView shows the track name + step number + an Assign button.
   - **Routing UX -- Assign + turn a knob.** Click Assign on a step; the editor enters learn mode; turning a knob in the editor binds that param's current value as a P-lock for that step. Repeat up to 4 times per step.
   - **Indicator on the regular trigger editor.** A small dot in the top-right corner of the step cell signals "this step has a P-lock". Open: visual treatment if both S-MTX and F-MTX locks exist on the same step (two dots? colour-coded one?).
