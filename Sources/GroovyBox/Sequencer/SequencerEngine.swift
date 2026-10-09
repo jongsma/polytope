@@ -74,6 +74,9 @@ final class SequencerEngine: @unchecked Sendable {
     /// with `engine` access can read or mutate it on the main thread.
     let modAssign = ModulationAssignState()
 
+    /// Step-back history for randomise / mutate rolls (UI state).
+    let rollHistory = RollHistory()
+
     /// Slice-E lock-free modulation snapshot. Audio writes per block;
     /// FX-panel knobs read at display refresh via `TimelineView`.
     let modMonitor = ModulationMonitorState()
@@ -535,6 +538,7 @@ final class SequencerEngine: @unchecked Sendable {
 
     /// Switch synth engine for a track and re-render its sample.
     func setEngine(track: String, engine: any SynthEngine) {
+        rollHistory.clearSound(track: track)
         patternView.setEngine(track: track, engine: engine)
         guard let idx = patternView.pending.trackIndex(for: track) else { return }
         sampleCache?.invalidate(track: patternView.pending.tracks[idx],
@@ -563,7 +567,51 @@ final class SequencerEngine: @unchecked Sendable {
         sampleCache?.invalidate(track: patternView.pending.tracks[idx],
                                 userParams: patternView.params[track] ?? [:],
                                 resetDrift: true)
+        rollHistory.clearSound(track: track)
         return true
+    }
+
+    // MARK: - Randomise / mutate
+
+    /// Roll the synth params of `track`. Engine, FX, level and pan are
+    /// untouched; the previous params go onto the sound history.
+    func rollSound(track: String, kind: RollKind) {
+        var rng = SystemRandomNumberGenerator()
+        rollSound(track: track, kind: kind, using: &rng)
+    }
+
+    func rollSound<R: RandomNumberGenerator>(track: String, kind: RollKind, using rng: inout R) {
+        guard let params = patternView.params[track], !params.isEmpty else { return }
+        let rolled = SoundRandomiser.roll(kind, params: params,
+                                          ranges: patternView.paramRanges[track] ?? [:],
+                                          discrete: patternView.discreteParams(for: track),
+                                          using: &rng)
+        rollHistory.pushSound(params, track: track)
+        updateSynthParams(track: track, params: rolled)
+    }
+
+    func stepBackSound(track: String) {
+        guard let params = rollHistory.popSound(track: track) else { return }
+        updateSynthParams(track: track, params: params)
+    }
+
+    /// Roll the pattern of `track` within its current rhythm mode; the
+    /// pattern length never changes.
+    func rollPattern(track: String, kind: RollKind) {
+        var rng = SystemRandomNumberGenerator()
+        rollPattern(track: track, kind: kind, using: &rng)
+    }
+
+    func rollPattern<R: RandomNumberGenerator>(track: String, kind: RollKind, using rng: inout R) {
+        guard let snapshot = patternView.patternSnapshot(track: track) else { return }
+        let rolled = PatternRandomiser.roll(kind, snapshot, stepCount: patternView.stepCount, using: &rng)
+        rollHistory.pushPattern(snapshot, track: track)
+        patternView.restorePattern(track: track, rolled)
+    }
+
+    func stepBackPattern(track: String) {
+        guard let snapshot = rollHistory.popPattern(track: track) else { return }
+        patternView.restorePattern(track: track, snapshot)
     }
 
     // MARK: - Offline render (export with FX)

@@ -218,6 +218,7 @@ struct ContentView: View {
             // pushes for the visible track).
             engine.setBPM(engine.patternView.bpm)
             engine.applyAllTrackFX()
+            engine.rollHistory.clearAll()
             engine.reRenderAllSamples()
         } catch {
             print("Failed to open preset: \(error)")
