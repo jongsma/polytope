@@ -8,6 +8,9 @@ struct ContentView: View {
     @State private var showEditor = false
     @State private var showExport = false
     @State private var cursorStep: Int = 0
+    /// Hosting window, captured via `WindowAccessor` so LFO assign-mode
+    /// can raise it. Held weakly (see `WeakWindowRef`).
+    @State private var mainWindow = WeakWindowRef()
     @FocusState private var gridFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.theme) private var theme
@@ -139,6 +142,25 @@ struct ContentView: View {
                            value: engine.modAssign.assigningLFO)
         }
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
+        .background(WindowAccessor { window in
+            mainWindow.window = window
+            if let window { WeakWindowRef.main.window = window }
+        })
+        // "+ Add binding" in the LFO Routing window enters assign-mode,
+        // but the targets (FILTER / CRUSH knobs) live here. Open the
+        // editor (EditorPanel / FXPanel switch to the FX track view
+        // themselves) and bring this window in front of the LFO window.
+        // `initial: true` so a main window opened by "+ Add binding"
+        // (after the user closed it) reacts to the already-set state.
+        .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in
+            guard new != nil else { return }
+            showEditor = true
+            NSApp.activate()
+            if let w = mainWindow.window {
+                if w.isMiniaturized { w.deminiaturize(nil) }
+                w.makeKeyAndOrderFront(nil)
+            }
+        }
         .onAppear {
             engine.initBridge()
         }

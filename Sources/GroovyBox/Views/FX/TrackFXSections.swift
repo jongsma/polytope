@@ -8,6 +8,9 @@ struct FilterSection: View {
     @Bindable var patternView: PatternView
     @Bindable var engine: SequencerEngine
     let color: Color
+    /// True when FXPanel shows the MASTER view: these knobs then edit
+    /// the master bus, so they are not LFO-assign targets.
+    var isMasterView: Bool = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -18,22 +21,31 @@ struct FilterSection: View {
             }
             .tooltip("Filter -- click to enable/bypass")
 
-            if patternView.trackFX(track).filterOn {
-            HStack(spacing: 12) {
-                KnobView(label: "FREQ", value: patternView.fxBinding(track, \.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz",
-                         help: "Filter cutoff frequency (Hz)",
-                         modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: .filterFreq))
-                    .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterFreq), engine: engine)
-                KnobView(label: "RES", value: patternView.fxBinding(track, \.filterRes), range: 0.5...20, color: color,
-                         help: "Filter resonance (0.5–20)",
-                         modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: .filterRes))
-                    .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterRes), engine: engine)
+            // During LFO assign-mode the knobs render even when the
+            // section is bypassed (dimmed) so the green-ring targets are
+            // always reachable; committing a binding switches it on.
+            let isOn = patternView.trackFX(track).filterOn
+            let assigning = engine.modAssign.isAssigning && !isMasterView
+            if isOn || assigning {
+                HStack(spacing: 12) {
+                    KnobView(label: "FREQ", value: patternView.fxBinding(track, \.filterFreq), range: 20...20000, color: color, curve: 2.0, unit: "Hz",
+                             help: "Filter cutoff frequency (Hz)",
+                             modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: .filterFreq))
+                        .opacity(isOn ? 1 : 0.5)
+                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterFreq), engine: engine, enabled: assigning)
+                    KnobView(label: "RES", value: patternView.fxBinding(track, \.filterRes), range: 0.5...20, color: color,
+                             help: "Filter resonance (0.5–20)",
+                             modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: .filterRes))
+                        .opacity(isOn ? 1 : 0.5)
+                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .filterRes), engine: engine, enabled: assigning)
 
-                LabeledMenu(label: "TYPE", selection: patternView.fxBinding(track, \.filterType), options: [
-                    ("LP", Double(0)), ("HP", Double(1)), ("BP", Double(2)),
-                ])
-                .frame(width: KnobView.slotWidth)
-            }
+                    if isOn {
+                        LabeledMenu(label: "TYPE", selection: patternView.fxBinding(track, \.filterType), options: [
+                            ("LP", Double(0)), ("HP", Double(1)), ("BP", Double(2)),
+                        ])
+                        .frame(width: KnobView.slotWidth)
+                    }
+                }
             }
         }
     }
@@ -47,6 +59,9 @@ struct CrushSection: View {
     @Bindable var patternView: PatternView
     @Bindable var engine: SequencerEngine
     let color: Color
+    /// True when FXPanel shows the MASTER view: these knobs then edit
+    /// the master bus, so they are not LFO-assign targets.
+    var isMasterView: Bool = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -57,16 +72,22 @@ struct CrushSection: View {
             }
             .tooltip("Bit crusher -- click to enable/bypass")
 
-            if patternView.trackFX(track).crushOn {
+            // See FilterSection: knobs stay visible (dimmed) during
+            // assign-mode so the click-to-bind targets are reachable.
+            let isOn = patternView.trackFX(track).crushOn
+            let assigning = engine.modAssign.isAssigning && !isMasterView
+            if isOn || assigning {
                 HStack(spacing: 12) {
                     KnobView(label: "RATE", value: patternView.fxBinding(track, \.crushRate), range: 1...44, color: color,
                              help: "Sample-rate reduction (1–44 kHz)",
                              modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: .crushRate))
-                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushRate), engine: engine)
+                        .opacity(isOn ? 1 : 0.5)
+                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushRate), engine: engine, enabled: assigning)
                     KnobView(label: "BITS", value: patternView.fxBinding(track, \.crushBits), range: 1...16, color: color, unit: "bit",
                              help: "Bit-depth reduction (1–16 bit)",
                              modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: .crushBits))
-                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushBits), engine: engine)
+                        .opacity(isOn ? 1 : 0.5)
+                        .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .crushBits), engine: engine, enabled: assigning)
                 }
             }
         }

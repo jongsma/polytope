@@ -67,6 +67,13 @@ struct FXPanel: View {
             .onAppear {
                 analog = MasterAnalogUIState(fromParams: engine.analogParamsCache)
             }
+            // LFO targets are per-track; in MASTER view the FILTER /
+            // CRUSH edits push to the master bus instead, so assign-mode
+            // forces the TRACK view.
+            .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in
+                guard new != nil else { return }
+                showMaster = false
+            }
     }
 
     @ViewBuilder
@@ -175,10 +182,12 @@ struct FXPanel: View {
         // the middle of the row.
         HStack(alignment: .top, spacing: 24) {
             FilterSection(track: track, trackIndex: trackIndex,
-                          patternView: patternView, engine: engine, color: color)
+                          patternView: patternView, engine: engine, color: color,
+                          isMasterView: showMaster)
             Divider()
             CrushSection(track: track, trackIndex: trackIndex,
-                         patternView: patternView, engine: engine, color: color)
+                         patternView: patternView, engine: engine, color: color,
+                         isMasterView: showMaster)
             Divider()
             StutterSection(track: track, patternView: patternView, color: color)
             if !showMaster {

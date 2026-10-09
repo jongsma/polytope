@@ -8,9 +8,12 @@ import SwiftUI
 struct AssignableTargetModifier: ViewModifier {
     @Bindable var engine: SequencerEngine
     let target: LFOTarget
+    /// False suppresses the ring and capture layer even in assign-mode
+    /// (e.g. FXPanel's MASTER view, where these knobs edit the master bus).
+    var enabled: Bool = true
 
     func body(content: Content) -> some View {
-        let active = engine.modAssign.assigningLFO != nil
+        let active = enabled && engine.modAssign.isAssigning
         content
             .overlay(alignment: .top) {
                 if active {
@@ -50,7 +53,8 @@ extension View {
     /// Wrap an FX knob so it acts as a click-to-bind target during
     /// LFO assign-mode. Outside assign-mode, this modifier is inert.
     func assignableTarget(_ target: LFOTarget,
-                          engine: SequencerEngine) -> some View {
-        modifier(AssignableTargetModifier(engine: engine, target: target))
+                          engine: SequencerEngine,
+                          enabled: Bool = true) -> some View {
+        modifier(AssignableTargetModifier(engine: engine, target: target, enabled: enabled))
     }
 }

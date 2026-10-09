@@ -110,7 +110,9 @@ struct KnobView: View {
     /// to 0...1). Opacity is 0.40 when offset is exactly zero (static
     /// "this is modulated" affordance) and 0.85 when active. Hit
     /// testing is disabled so taps pass through to the disc and to
-    /// any outer modifiers (e.g. slice-D `assignableTarget`).
+    /// any outer modifiers (e.g. slice-D `assignableTarget`). A faint
+    /// band underneath spans `base +/- lookup.range` (the reachable
+    /// swing of all enabled bound LFOs); no band when range is 0.
     @ViewBuilder
     private func haloArc(lookup: ModulationLookup) -> some View {
         let modNorm = max(0, min(1, normalizedValue + lookup.offset))
@@ -118,12 +120,24 @@ struct KnobView: View {
         // Epsilon instead of `== 0` so a bipolar LFO crossing zero
         // doesn't strobe the static-affordance opacity each frame.
         let opacity = abs(lookup.offset) < 1e-9 ? 0.40 : 0.85
-        // 36pt radius -- 8pt gap from the 28pt-radius knob disc so the
-        // halo doesn't read as part of the value arc. Two-layer build:
-        // a wide blurred stroke for the glow, a thin sharp stroke for
-        // the precise position. `.shadow(...)` produces blob artifacts
-        // at the trim endpoints, so we layer + blur instead.
+        // Range band: the full swing the bound LFOs can reach
+        // (base +/- sum of enabled depths), drawn faint and thin under
+        // the live arc so the user sees how far the knob is modulated.
+        let bandStart = 0.15 + max(0, min(1, normalizedValue - lookup.range)) * 0.7
+        let bandEnd = 0.15 + max(0, min(1, normalizedValue + lookup.range)) * 0.7
         ZStack {
+            if lookup.range > 0 {
+                Circle()
+                    .trim(from: bandStart, to: bandEnd)
+                    .stroke(theme.accent.opacity(0.18), lineWidth: 3)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: 72, height: 72)
+            }
+            // 36pt radius -- 8pt gap from the 28pt-radius knob disc so the
+            // halo doesn't read as part of the value arc. Two-layer build:
+            // a wide blurred stroke for the glow, a thin sharp stroke for
+            // the precise position. `.shadow(...)` produces blob artifacts
+            // at the trim endpoints, so we layer + blur instead.
             Circle()
                 .trim(from: 0.15, to: trimEnd)
                 .stroke(theme.accent.opacity(opacity * 0.5), lineWidth: 5)

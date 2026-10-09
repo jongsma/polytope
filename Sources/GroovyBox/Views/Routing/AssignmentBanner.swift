@@ -11,7 +11,7 @@ struct AssignmentBanner: View {
     var body: some View {
         if let i = engine.modAssign.assigningLFO {
             HStack(spacing: 12) {
-                Text("Assigning LFO \(i + 1) -- click any FX knob to bind")
+                Text("Assigning LFO \(i + 1) -- click a FILTER or CRUSH knob to bind")
                     .font(.mono(.callout, weight: .semibold))
                     .foregroundStyle(.white)
 

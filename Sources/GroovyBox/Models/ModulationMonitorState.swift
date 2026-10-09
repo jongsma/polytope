@@ -11,6 +11,13 @@ struct ModulationLookup {
     /// regardless of LFO enabled state or binding depth. Drives the
     /// "bound but inactive" static affordance.
     let bound: Bool
+
+    /// Maximum swing in normalized space: sum of `abs(depth)` over the
+    /// bindings targeting this (track, kind) on ENABLED LFOs. LFO
+    /// output is bipolar (-1...1) times depth, so the modulated value
+    /// can sit anywhere in `base +/- range`. Drives the faint range
+    /// band behind the live halo arc; 0 = no band.
+    var range: Double = 0
 }
 
 /// Lock-free per-(track, kind) modulation snapshot for the UI.

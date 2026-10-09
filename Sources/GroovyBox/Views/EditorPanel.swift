@@ -233,6 +233,15 @@ struct EditorPanel: View {
         }
         .background(theme.mantle)
         .clipShape(RoundedRectangle(cornerRadius: 16))
+        // LFO assign-mode targets are FX knobs: show the FX tab.
+        // `initial: true` covers the panel being created by the same
+        // assign-mode transition (ContentView opens the editor).
+        .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in
+            guard new != nil else { return }
+            activeTab = .fx
+            showPitch = false
+            showAlgorithm = false
+        }
     }
 
     @ViewBuilder

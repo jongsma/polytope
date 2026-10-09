@@ -51,4 +51,51 @@ struct ModulationMonitorStateTests {
         let engine = SequencerEngine()
         #expect(engine.modMonitor.read(trackIndex: 0, kind: .filterFreq) == 0)
     }
+
+    // MARK: - modulationLookup range
+
+    @Test("modulationLookup range sums abs depths over enabled LFOs only")
+    @MainActor
+    func lookupRangeSumsEnabledDepths() {
+        let engine = SequencerEngine()
+        let target = LFOTarget(trackIndex: 1, kind: .filterFreq)
+        engine.lfos[0].enabled = true
+        engine.lfos[0].bindings = [LFOBinding(target: target, depth: 0.25)]
+        engine.lfos[1].enabled = true
+        engine.lfos[1].bindings = [
+            LFOBinding(target: target, depth: -0.5),
+            LFOBinding(target: LFOTarget(trackIndex: 1, kind: .filterRes), depth: 0.9),
+            LFOBinding(target: LFOTarget(trackIndex: 2, kind: .filterFreq), depth: 0.9),
+        ]
+        engine.lfos[2].enabled = false
+        engine.lfos[2].bindings = [LFOBinding(target: target, depth: 0.3)]
+
+        let m = engine.modulationLookup(trackIndex: 1, kind: .filterFreq)()
+        #expect(m?.bound == true)
+        #expect(m?.range == 0.75)
+    }
+
+    @Test("modulationLookup range is zero when only disabled LFOs bind")
+    @MainActor
+    func lookupRangeZeroWhenDisabled() {
+        let engine = SequencerEngine()
+        let target = LFOTarget(trackIndex: 0, kind: .crushBits)
+        engine.lfos[3].enabled = false
+        engine.lfos[3].bindings = [LFOBinding(target: target, depth: 0.6)]
+        let m = engine.modulationLookup(trackIndex: 0, kind: .crushBits)()
+        #expect(m?.bound == true)
+        #expect(m?.range == 0)
+    }
+
+    @Test("modulationLookup range is zero for an enabled LFO at depth 0")
+    @MainActor
+    func lookupRangeZeroAtZeroDepth() {
+        let engine = SequencerEngine()
+        let target = LFOTarget(trackIndex: 4, kind: .crushRate)
+        engine.lfos[0].enabled = true
+        engine.lfos[0].bindings = [LFOBinding(target: target, depth: 0)]
+        let m = engine.modulationLookup(trackIndex: 4, kind: .crushRate)()
+        #expect(m?.bound == true)
+        #expect(m?.range == 0)
+    }
 }

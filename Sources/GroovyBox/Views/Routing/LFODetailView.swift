@@ -8,6 +8,7 @@ struct LFODetailView: View {
     let lfoIndex: Int
     @Bindable var lfo: LFO
     @Bindable var engine: SequencerEngine
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ScrollView {
@@ -84,9 +85,32 @@ struct LFODetailView: View {
                     ForEach(Array(lfo.bindings.enumerated()), id: \.element.id) { offset, _ in
                         bindingRow(index: offset)
                     }
-                    if lfo.bindings.count < 4 {
+                    if engine.modAssign.assigningLFO == lfoIndex {
+                        // Assign-mode for this LFO: the targets live in
+                        // the main window (which ContentView raises),
+                        // so say where to click instead of a button
+                        // that appears to do nothing.
+                        HStack(spacing: 8) {
+                            Text("Click a FILTER or CRUSH knob (green ring) in the main window")
+                                .font(.mono(.footnote))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button("Cancel") {
+                                engine.modAssign.cancel()
+                            }
+                            .font(.mono(.footnote))
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    } else if lfo.bindings.count < 4 {
                         Button {
                             engine.modAssign.begin(forLFOIndex: lfoIndex)
+                            // The targets live in the main window. If the
+                            // user closed it, reopen it; its ContentView
+                            // then opens the editor and raises itself.
+                            if !WeakWindowRef.main.isOpen {
+                                openWindow(id: "main")
+                            }
                         } label: {
                             Text("+ Add binding")
                                 .font(.mono(.footnote))

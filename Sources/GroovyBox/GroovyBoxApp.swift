@@ -74,7 +74,7 @@ struct GroovyBoxApp: App {
     var body: some Scene {
         let theme = currentTheme
 
-        WindowGroup {
+        WindowGroup(id: "main") {
             ContentView(engine: engine)
                 .frame(minWidth: 1080, minHeight: 760)
                 .environment(\.theme, theme)

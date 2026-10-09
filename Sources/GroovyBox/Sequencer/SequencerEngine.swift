@@ -112,7 +112,16 @@ final class SequencerEngine: @unchecked Sendable {
 
     /// Initialize synth engines, load defaults, pre-render all samples.
     /// Rendering happens on a background queue; UI gates on `isReady`.
+    /// Set by the first `initBridge()` call. A reopened main window
+    /// (after close, or via "+ Add binding" in the LFO window) runs
+    /// ContentView's `onAppear` again; without this guard that would
+    /// reset every track's synth params to engine defaults and rebuild
+    /// the sample cache.
+    @ObservationIgnored private var bridgeInitialized = false
+
     func initBridge() {
+        guard !bridgeInitialized else { return }
+        bridgeInitialized = true
         patternView.loadDefaultsFromEngines()
         let cache = SampleCache()
         sampleCache = cache
@@ -371,6 +380,10 @@ final class SequencerEngine: @unchecked Sendable {
     /// unit tests can drive them directly without going through the audio engine.
     /// Not part of the public API; only accessible via `@testable import`.
     var testDelayProcessors: [DelayProcessor] { trackDelays }
+
+    /// Internal test accessor: the per-track FX state the audio path
+    /// reads. Only accessible via `@testable import`.
+    var testTrackFXStates: [FXState] { trackFX }
 
     func setTrackReverb(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackReverbs.count else { return }

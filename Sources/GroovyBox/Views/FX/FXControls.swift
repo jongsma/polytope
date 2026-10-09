@@ -70,16 +70,24 @@ extension PatternView {
 extension SequencerEngine {
     /// `ModulationLookup` closure for KnobView halos: live per-block
     /// offset from `modMonitor` plus a bound flag (any LFO binding on
-    /// the target, regardless of depth -- drives the static affordance).
+    /// the target, regardless of depth -- drives the static affordance)
+    /// and the swing range (sum of `abs(depth)` over enabled LFOs --
+    /// drives the range band).
     func modulationLookup(trackIndex: Int, kind: LFOParamKind) -> () -> ModulationLookup? {
         return {
             let target = LFOTarget(trackIndex: trackIndex, kind: kind)
-            let bound = self.lfos.contains { lfo in
-                lfo.bindings.contains { $0.target == target }
+            var bound = false
+            var range = 0.0
+            for lfo in self.lfos {
+                for binding in lfo.bindings where binding.target == target {
+                    bound = true
+                    if lfo.enabled { range += abs(binding.depth) }
+                }
             }
             return ModulationLookup(
                 offset: self.modMonitor.read(trackIndex: trackIndex, kind: kind),
-                bound: bound
+                bound: bound,
+                range: range
             )
         }
     }

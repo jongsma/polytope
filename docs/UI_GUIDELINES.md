@@ -448,6 +448,12 @@ Text("OFF")
 
 This keeps the section's footprint roughly consistent with its enabled neighbours so the row doesn't visually collapse asymmetrically.
 
+Exception -- LFO assign-mode: while `engine.modAssign.assigningLFO != nil`, FILTER and CRUSH render their bindable knobs even when off, at 0.5 opacity (applied to the knob only, so the green `assignableTarget` ring stays full strength). Binding to an off section switches it on.
+
+**Modulation halo:**
+
+A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt) at base + live LFO offset when any LFO binds it. Underneath, a faint band (`theme.accent` at 0.18, 3 pt) spans base +/- `ModulationLookup.range` -- the sum of `abs(depth)` over bindings on *enabled* LFOs -- so the reachable swing is visible at a glance; no band when the range is 0.
+
 ### Other panel layouts
 
 *Still to be captured during v0.7 redesign:*
