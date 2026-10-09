@@ -430,11 +430,15 @@ final class PatternView: @unchecked Sendable {
     // MARK: - Preset loading
 
     /// Load pattern, BPM, and per-track state from a preset. WARNING: callers must
-    /// follow up with engine.setBPM(patternView.bpm) to resync BPM-locked delays.
+    /// follow up with engine.setBPM(patternView.bpm) and engine.applyAllTrackFX() to
+    /// resync BPM-locked delays and push the restored FX to the audio engine.
     func loadPreset(_ preset: GroovyPreset) {
-        pending.bpm = preset.bpm
+        // Same range as the transport BPM control; non-finite -> default.
+        pending.bpm = preset.bpm.isFinite
+            ? min(max(preset.bpm, 40), 300) : 120
         pending.setGroove(preset.groove)
         pending.setStepCount(preset.stepCount)
+        let stepCount = pending.stepCount
 
         for trackPreset in preset.tracks {
             guard let idx = pending.trackIndex(for: trackPreset.name) else { continue }
@@ -456,6 +460,16 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].pan = trackPreset.pan
             pending.tracks[idx].timbreDrift = trackPreset.timbreDrift
             pending.tracks[idx].manualSteps = trackPreset.steps
+            // Crafted files may carry arrays shorter (or longer) than the
+            // step count; the audio callback indexes them by step.
+            pending.tracks[idx].steps = pending.resized(
+                pending.tracks[idx].steps, to: stepCount, default: false)
+            pending.tracks[idx].velocities = pending.resized(
+                pending.tracks[idx].velocities, to: stepCount, default: 1.0)
+            pending.tracks[idx].notes = pending.resized(
+                pending.tracks[idx].notes, to: stepCount, default: "C2")
+            pending.tracks[idx].manualSteps = pending.resized(
+                pending.tracks[idx].manualSteps, to: stepCount, default: false)
 
             let mode = trackPreset.rhythmMode.toRhythmMode()
             pending.tracks[idx].rhythmMode = mode
@@ -480,16 +494,22 @@ final class PatternView: @unchecked Sendable {
             // Restore engine
             if let engine = SynthEngines.all.first(where: { $0.name == trackPreset.engineName }) {
                 pending.tracks[idx].engine = engine
-                params[trackPreset.name] = trackPreset.synthParams.isEmpty
-                    ? engine.defaultParams : trackPreset.synthParams
+                params[trackPreset.name] = engine.sanitisedParams(
+                    trackPreset.synthParams.isEmpty
+                        ? engine.defaultParams : trackPreset.synthParams)
                 paramRanges[trackPreset.name] = engine.paramRanges
             } else {
-                params[trackPreset.name] = trackPreset.synthParams
+                params[trackPreset.name] = pending.tracks[idx].engine
+                    .sanitisedParams(trackPreset.synthParams)
             }
 
             // Restore display name
             pending.tracks[idx].displayName = trackPreset.displayName
             pending.tracks[idx].customColor = trackPreset.customColor
+
+            // Track FX: a preset without `fx` (pre-2026-10-09) resets to
+            // defaults so the previous pattern's FX do not leak through.
+            trackFXUIState[trackPreset.name] = trackPreset.fx ?? TrackFXUIState()
         }
 
         needsSwap = true
@@ -565,6 +585,17 @@ final class PatternView: @unchecked Sendable {
     func loadDefaultsFromEngines() {
         for track in pending.tracks {
             params[track.name] = track.engine.defaultParams
+            paramRanges[track.name] = track.engine.paramRanges
+        }
+    }
+
+    /// Like `loadDefaultsFromEngines` but keeps params that are already
+    /// present (restored from a session); only fills in what is missing.
+    func fillMissingDefaultsFromEngines() {
+        for track in pending.tracks {
+            if params[track.name]?.isEmpty ?? true {
+                params[track.name] = track.engine.defaultParams
+            }
             paramRanges[track.name] = track.engine.paramRanges
         }
     }

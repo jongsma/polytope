@@ -53,12 +53,17 @@ struct TrackPreset: Codable {
     /// theme's `trackColor(name)`. `decodeIfPresent` keeps pre-2026-05-03
     /// presets loadable.
     var customColor: String?
+    /// Per-track FX chain (filter / crusher / stutter / delay / reverb).
+    /// `nil` in files written before 2026-10-09; loading such a file
+    /// resets the track's FX to defaults.
+    var fx: TrackFXUIState?
 
     init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
          soloed: Bool = false, notes: [String] = [], patternOffset: Int,
          panSpread: Float, pan: Float = 0, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
-         engineName: String, displayName: String? = nil, customColor: String? = nil) {
+         engineName: String, displayName: String? = nil, customColor: String? = nil,
+         fx: TrackFXUIState? = nil) {
         self.name = name
         self.steps = steps
         self.velocities = velocities
@@ -75,6 +80,7 @@ struct TrackPreset: Codable {
         self.engineName = engineName
         self.displayName = displayName
         self.customColor = customColor
+        self.fx = fx
     }
 
     init(from decoder: Decoder) throws {
@@ -98,6 +104,7 @@ struct TrackPreset: Codable {
         engineName = try c.decodeIfPresent(String.self, forKey: .engineName) ?? ""
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName)
         customColor = try c.decodeIfPresent(String.self, forKey: .customColor)
+        fx = try c.decodeIfPresent(TrackFXUIState.self, forKey: .fx)
     }
 }
 
@@ -197,7 +204,8 @@ extension GroovyPreset {
                     synthParams: patternView.params[track.name] ?? [:],
                     engineName: track.engine.name,
                     displayName: track.displayName,
-                    customColor: track.customColor
+                    customColor: track.customColor,
+                    fx: patternView.trackFX(track.name)
                 )
             },
             lfos: engine.lfos.map { lfo in

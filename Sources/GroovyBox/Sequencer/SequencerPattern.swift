@@ -116,7 +116,7 @@ struct SequencerPattern {
         return !anyTrackSoloed || track.soloed
     }
 
-    private func resized<T>(_ array: [T], to count: Int, default value: T) -> [T] {
+    func resized<T>(_ array: [T], to count: Int, default value: T) -> [T] {
         if array.count >= count {
             return Array(array.prefix(count))
         }

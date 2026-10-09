@@ -20,6 +20,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat
 - **Preset save/load** -- full session export/import as `.groovy` JSON files
+- **Sound presets** -- save a track's engine, parameters and FX chain to a built-in library and load it onto any track from the SOUND menu. Pattern presets now also keep every track's FX.
 - **Synth engine selector** -- switch any engine to any track, knobs update dynamically
 - **Track rename** -- editable display names per lane
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs

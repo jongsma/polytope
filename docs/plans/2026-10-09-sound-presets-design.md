@@ -1,7 +1,7 @@
 # Sound presets -- design
 
 Date: 2026-10-09
-Status: approved in conversation, awaiting spec review
+Status: implemented 2026-10-09 (plan: docs/plans/2026-10-09-sound-presets-plan.md)
 Source: beta feedback 2026-10-09 (tester A): "Presets van sounds opslaan/terugroepen" -- save and recall sounds, separately from whole patterns.
 
 ## Goal

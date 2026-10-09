@@ -353,7 +353,9 @@ struct DelayWiringTests {
                 timbreDrift: track.timbreDrift,
                 rhythmMode: RhythmModeCodable(from: track.rhythmMode),
                 synthParams: [:],
-                engineName: track.engine.name
+                engineName: track.engine.name,
+                // Presets now carry track FX; a preset without fx resets them.
+                fx: engine.patternView.trackFX(track.name)
             )
         }
         let loadedPreset = GroovyPreset(
@@ -366,6 +368,94 @@ struct DelayWiringTests {
         engine.patternView.loadPreset(loadedPreset)
         // setBPM: same call ContentView.openPreset makes after loadPreset.
         engine.setBPM(engine.patternView.bpm)
+
+        // Phase 3: reset and re-drive; echo must now land at bpmNew timing.
+        proc.reset()
+        let (posNew, ampNew) = probe(bufLen: bufLen)
+        #expect(ampNew > 0.01, "Phase 2: must produce a detectable echo at 240 BPM (amp=\(ampNew))")
+        let nearNew = abs(posNew - samplesAtNew) <= tolerance
+        let nearOld = abs(posNew - samplesAtStart) <= tolerance
+        #expect(nearNew,
+                "Phase 2: echo at \(posNew) must follow preset BPM (\(samplesAtNew) @ 240 BPM), not stale \(samplesAtStart) @ 120. nearNew=\(nearNew), nearOld=\(nearOld)")
+    }
+
+    @Test("applyAllTrackFX pushes BPM-synced delays at the loaded tempo")
+    func applyAllTrackFXUsesLoadedBPM() {
+        let engine = SequencerEngine()
+        let sr = Const.sampleRate
+        let bpmStart: Double = 120.0
+        let bpmNew:   Double = 240.0
+        let divIndex = 8  // 1/4 note: at 120 BPM -> 500 ms; at 240 BPM -> 250 ms
+
+        let msAtStart = DelayDivision.msAt(index: divIndex, bpm: bpmStart)
+        let msAtNew   = DelayDivision.msAt(index: divIndex, bpm: bpmNew)
+        let samplesAtStart = Int(msAtStart * Double(sr) / 1000)  // 22050
+        let samplesAtNew   = Int(msAtNew   * Double(sr) / 1000)  // 11025
+
+        // E(4,4)=[1,1,1,1]: first echo at 1*spp.  See bpmResyncReachesAllTracks for
+        // the full explanation of why steps=4,taps=4 is the correct probe after the
+        // Task-3 slot-0 fix (the old steps=4,taps=1 relied on the now-removed i>0 skip).
+        let trackName = Const.tracks[0]
+        var uiState = TrackFXUIState()
+        uiState.delayType    = 1          // Euclidean
+        uiState.dlSyncEuclid = true
+        uiState.dlDivEuclid  = Double(divIndex)
+        uiState.dlSteps      = 4
+        uiState.dlTaps       = 4          // E(4,4): first echo at 1*spp = stepMs ms
+        uiState.dlFeedback   = 0.0        // single clean echo, no recirculation
+        uiState.dlDecay      = 1.0
+        uiState.dlFilter     = 20000
+        uiState.dlMix        = 1.0
+
+        engine.patternView.setTrackFX(trackName, uiState)
+        let paramsStart = uiState.delayParams(bpm: bpmStart)
+        engine.setTrackDelay(index: 0, type: Int(uiState.delayType), params: paramsStart)
+
+        let proc = engine.testDelayProcessors[0]
+        let tolerance = 2000  // +-2000 samples (~45 ms)
+
+        // Helper: drive the processor with one impulse; return (peakPos, peakAmp).
+        func probe(bufLen: Int) -> (pos: Int, amp: Float) {
+            var sigL = [Float](repeating: 0, count: bufLen)
+            var sigR = [Float](repeating: 0, count: bufLen)
+            sigL[0] = 1.0
+            var pos = 0
+            let blockSize = 512
+            while pos < bufLen {
+                let end = min(pos + blockSize, bufLen)
+                let n = end - pos
+                var blockL = Array(sigL[pos..<end])
+                var blockR = Array(sigR[pos..<end])
+                proc.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sr)
+                sigL.replaceSubrange(pos..<end, with: blockL)
+                sigR.replaceSubrange(pos..<end, with: blockR)
+                pos = end
+            }
+            let searchStart = 1000
+            var peakPos = searchStart
+            var peakAmp: Float = 0
+            for i in searchStart..<bufLen {
+                if abs(sigL[i]) > peakAmp {
+                    peakAmp = abs(sigL[i])
+                    peakPos = i
+                }
+            }
+            return (peakPos, peakAmp)
+        }
+
+        // Phase 1: verify echo lands at bpmStart timing.
+        proc.reset()
+        let bufLen = samplesAtStart + 5000
+        let (posStart, ampStart) = probe(bufLen: bufLen)
+        #expect(ampStart > 0.01, "Phase 1: must produce a detectable echo at 120 BPM (amp=\(ampStart))")
+        #expect(abs(posStart - samplesAtStart) <= tolerance,
+                "Phase 1: echo at \(posStart) must be near \(samplesAtStart) at 120 BPM")
+
+        // Phase 2: as if a 240 BPM preset was just loaded: the UI state is in
+        // place, pending.bpm changed, and the load path calls applyAllTrackFX.
+        engine.patternView.setTrackFX(trackName, uiState)
+        engine.patternView.bpm = bpmNew
+        engine.applyAllTrackFX()
 
         // Phase 3: reset and re-drive; echo must now land at bpmNew timing.
         proc.reset()

@@ -53,3 +53,26 @@ struct SequencerEngineTests {
         }
     }
 }
+
+@Suite("SequencerEngine FX apply")
+@MainActor
+struct SequencerEngineFXApplyTests {
+    @Test("applyAllTrackFX pushes every track's UI FX to the audio state")
+    func applyAllTrackFXPushes() {
+        let engine = SequencerEngine()
+        for (i, name) in Const.tracks.enumerated() {
+            var fx = engine.patternView.trackFX(name)
+            fx.filterOn = i.isMultiple(of: 2)
+            fx.crushOn = !i.isMultiple(of: 2)
+            fx.crushBits = Double(4 + i)
+            engine.patternView.setTrackFX(name, fx)
+        }
+        engine.applyAllTrackFX()
+        let states = engine.testTrackFXStates
+        for i in Const.tracks.indices {
+            #expect(states[i].filterOn == i.isMultiple(of: 2))
+            #expect(states[i].crushOn == !i.isMultiple(of: 2))
+            #expect(states[i].crushBits == 4 + i)
+        }
+    }
+}

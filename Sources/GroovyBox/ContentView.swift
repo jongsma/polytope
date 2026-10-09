@@ -214,7 +214,10 @@ struct ContentView: View {
             // pending.bpm directly; calling setBPM propagates the new BPM to
             // resyncBPMLockedDelays so every track whose delay has a dlSync* flag
             // gets its echo timing updated immediately (idempotent write + resync).
+            // applyAllTrackFX then pushes the restored per-track FX (FXPanel only
+            // pushes for the visible track).
             engine.setBPM(engine.patternView.bpm)
+            engine.applyAllTrackFX()
             engine.reRenderAllSamples()
         } catch {
             print("Failed to open preset: \(error)")

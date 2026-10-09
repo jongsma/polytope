@@ -355,4 +355,68 @@ struct PresetTests {
                     "Legacy preset without customColor key should decode to nil for \(track.name)")
         }
     }
+
+    @Test("TrackPreset round-trips fx")
+    func trackPresetFXRoundTrip() throws {
+        var fx = TrackFXUIState()
+        fx.filterOn = true
+        fx.filterFreq = 900
+        let tp = TrackPreset(name: "kick", steps: [true], velocities: [1], gain: 1, muted: false,
+                             patternOffset: 0, panSpread: 0, timbreDrift: 0,
+                             rhythmMode: RhythmModeCodable(from: .manual),
+                             synthParams: [:], engineName: "PitchSweepDrum", fx: fx)
+        let data = try JSONEncoder().encode(tp)
+        let decoded = try JSONDecoder().decode(TrackPreset.self, from: data)
+        #expect(decoded.fx == fx)
+    }
+
+    @Test("TrackPreset without fx key decodes with fx == nil")
+    func trackPresetLegacyNoFX() throws {
+        let json = #"""
+        {"name":"kick","steps":[true],"velocities":[1],"gain":1,"muted":false,
+         "patternOffset":0,"panSpread":0,"timbreDrift":0,
+         "rhythmMode":{"type":"manual"},"synthParams":{},"engineName":"PitchSweepDrum"}
+        """#
+        let decoded = try JSONDecoder().decode(TrackPreset.self, from: Data(json.utf8))
+        #expect(decoded.fx == nil)
+    }
+}
+
+@Suite("Preset FX persistence")
+@MainActor
+struct PresetFXPersistenceTests {
+
+    @Test("track FX survive GroovyPreset save and load")
+    func fxSurviveSaveLoad() throws {
+        let source = SequencerEngine()
+        var kickFX = source.patternView.trackFX("kick")
+        kickFX.filterOn = true
+        kickFX.filterFreq = 750
+        source.patternView.setTrackFX("kick", kickFX)
+        var hatFX = source.patternView.trackFX("hihat")
+        hatFX.reverbType = 2
+        hatFX.rvMix = 0.6
+        source.patternView.setTrackFX("hihat", hatFX)
+
+        let data = try GroovyPreset.from(patternView: source.patternView, engine: source).encode()
+        let target = SequencerEngine()
+        target.patternView.loadPreset(try GroovyPreset.decode(from: data))
+
+        #expect(target.patternView.trackFX("kick") == kickFX)
+        #expect(target.patternView.trackFX("hihat") == hatFX)
+    }
+
+    @Test("loading a preset without fx resets FX to defaults")
+    func legacyPresetResetsFX() throws {
+        let engine = SequencerEngine()
+        var dirty = engine.patternView.trackFX("snare")
+        dirty.crushOn = true
+        engine.patternView.setTrackFX("snare", dirty)
+
+        var preset = GroovyPreset.from(patternView: engine.patternView, engine: engine)
+        for i in preset.tracks.indices { preset.tracks[i].fx = nil }
+        engine.patternView.loadPreset(preset)
+
+        #expect(engine.patternView.trackFX("snare") == TrackFXUIState())
+    }
 }

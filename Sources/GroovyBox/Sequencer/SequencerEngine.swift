@@ -122,7 +122,7 @@ final class SequencerEngine: @unchecked Sendable {
     func initBridge() {
         guard !bridgeInitialized else { return }
         bridgeInitialized = true
-        patternView.loadDefaultsFromEngines()
+        patternView.fillMissingDefaultsFromEngines()
         let cache = SampleCache()
         sampleCache = cache
         let tracks = patternView.pending.tracks
@@ -370,6 +370,26 @@ final class SequencerEngine: @unchecked Sendable {
         trackFX[index].stutterLen = state.stutterLen
     }
 
+    /// Push one track's UI FX state (filter / crusher / stutter, delay,
+    /// reverb) to the audio engine. FXPanel only pushes for the track it
+    /// shows; preset loads, session restore and sound presets change FX
+    /// for tracks that may not be on screen, so they call this instead.
+    func applyTrackFX(index: Int) {
+        guard index >= 0 && index < Const.tracks.count else { return }
+        let ui = patternView.trackFX(Const.tracks[index])
+        setTrackFX(index: index, state: ui.toFXState())
+        setTrackDelay(index: index, type: Int(ui.delayType), params: ui.delayParams(bpm: patternView.bpm))
+        setTrackReverb(index: index, type: Int(ui.reverbType), params: ui.reverbParams)
+    }
+
+    /// Push every track's UI FX state to the audio engine. Call after any
+    /// preset load, once BPM is set (BPM-synced delays read it).
+    func applyAllTrackFX() {
+        for index in Const.tracks.indices {
+            applyTrackFX(index: index)
+        }
+    }
+
     func setTrackDelay(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackDelays.count else { return }
         trackDelays[index].updateType(type, sampleRate: Const.sampleRate)
@@ -520,6 +540,30 @@ final class SequencerEngine: @unchecked Sendable {
         sampleCache?.invalidate(track: patternView.pending.tracks[idx],
                                 userParams: patternView.params[track] ?? [:],
                                 resetDrift: true)
+    }
+
+    /// Load a saved sound onto `track`: switch to the sound's engine, set
+    /// its params (engine defaults overlaid with the saved values; keys
+    /// the engine does not have are dropped, values are clamped to the
+    /// engine's ranges), replace the track FX, push the FX to the audio
+    /// engine and re-render the track once. Pattern, notes, mix, colour,
+    /// name and LFO bindings are left alone.
+    /// Returns false, changing nothing, if the engine or track is unknown.
+    @discardableResult
+    func applySound(_ sound: SoundPreset, to track: String) -> Bool {
+        guard let synth = SynthEngines.all.first(where: { $0.name == sound.engineName }),
+              let idx = patternView.pending.trackIndex(for: track) else { return false }
+
+        patternView.setEngine(track: track, engine: synth)
+        let known = sound.synthParams.filter { synth.defaultParams[$0.key] != nil }
+        patternView.params[track] = synth.sanitisedParams(
+            synth.defaultParams.merging(known) { _, saved in saved })
+        patternView.setTrackFX(track, sound.fx)
+        applyTrackFX(index: idx)
+        sampleCache?.invalidate(track: patternView.pending.tracks[idx],
+                                userParams: patternView.params[track] ?? [:],
+                                resetDrift: true)
+        return true
     }
 
     // MARK: - Offline render (export with FX)

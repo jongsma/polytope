@@ -184,6 +184,7 @@ struct EditorPanel: View {
             HStack(spacing: 8) {
                 rhythmMenu
                 engineMenu
+                SoundPresetMenu(engine: engine, track: selectedTrack)
                 Spacer()
             }
             .padding(.horizontal, 24)
@@ -454,18 +455,9 @@ struct EditorPanel: View {
         .tooltip(engine.subtitle)
     }
 
-    /// Split CamelCase identifiers into space-separated words for display.
-    /// "PitchSweepDrum" -> "Pitch Sweep Drum"; "FM2Op" -> "FM2 Op";
-    /// "VOSIM" stays "VOSIM"; already-spaced names ("Drunk Drummer") pass
-    /// through unchanged.
+    /// See `String.humanisedIdentifier`.
     private func humanise(_ raw: String) -> String {
-        raw
-            .replacingOccurrences(of: "([a-z])([A-Z])",
-                                  with: "$1 $2",
-                                  options: .regularExpression)
-            .replacingOccurrences(of: "([A-Z]+\\d*)([A-Z][a-z])",
-                                  with: "$1 $2",
-                                  options: .regularExpression)
+        raw.humanisedIdentifier
     }
 
     private func pulldownLabel(prefix: String, value: String) -> some View {

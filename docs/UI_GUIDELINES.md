@@ -259,6 +259,8 @@ The prefix is a small leading label that names the control (RHYTHM, ENGINE, GRV,
 
 Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor header twin pulldowns.
 
+The editor header row holds three pulldowns in the order RHYTHM, ENGINE, SOUND. SOUND is an action menu (save / load / reveal) rather than a value picker, so its value text is the fixed word "Presets" (`SoundPresetMenu`), not the name of the loaded sound.
+
 ### Step grid: brush input
 
 Step cells are not `Button`s. `SequencerGrid` owns one

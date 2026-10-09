@@ -235,3 +235,173 @@ extension TrackFXUIState {
         Self.reverbGroupDoubles.allSatisfy { self[keyPath: $0] == other[keyPath: $0] }
     }
 }
+
+// MARK: - Persistence
+
+/// Saved in pattern presets (`TrackPreset.fx`) and sound presets
+/// (`SoundPreset.fx`). Decoding is forgiving per field: a missing key
+/// keeps the property default, so files written before a field existed
+/// still load. Unknown keys are ignored. Encoding is synthesized.
+extension TrackFXUIState: Codable {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var s = self
+        func read<T: Decodable>(_ key: CodingKeys, _ path: WritableKeyPath<TrackFXUIState, T>) throws {
+            if let v = try c.decodeIfPresent(T.self, forKey: key) { s[keyPath: path] = v }
+        }
+        // Per-track FX (filter / crusher / stutter)
+        try read(.filterOn, \.filterOn)
+        try read(.filterType, \.filterType)
+        try read(.filterFreq, \.filterFreq)
+        try read(.filterRes, \.filterRes)
+        try read(.crushOn, \.crushOn)
+        try read(.crushRate, \.crushRate)
+        try read(.crushBits, \.crushBits)
+        try read(.stutterOn, \.stutterOn)
+        try read(.stutterLen, \.stutterLen)
+        // Delay -- core
+        try read(.delayType, \.delayType)
+        try read(.dlTime, \.dlTime)
+        try read(.dlFeedback, \.dlFeedback)
+        try read(.dlMix, \.dlMix)
+        // Delay -- Euclidean
+        try read(.dlSteps, \.dlSteps)
+        try read(.dlTaps, \.dlTaps)
+        try read(.dlDecay, \.dlDecay)
+        try read(.dlFilter, \.dlFilter)
+        // Delay -- BBD
+        try read(.dlDrive, \.dlDrive)
+        try read(.dlTone, \.dlTone)
+        try read(.dlLfoRate, \.dlLfoRate)
+        try read(.dlLfoDepth, \.dlLfoDepth)
+        try read(.dlChip, \.dlChip)
+        // Delay -- Per-Band
+        try read(.dlBands, \.dlBands)
+        try read(.dlBase, \.dlBase)
+        try read(.dlSpread, \.dlSpread)
+        try read(.dlTilt, \.dlTilt)
+        // Delay -- Pitch-Shift
+        try read(.dlShift, \.dlShift)
+        try read(.dlGrain, \.dlGrain)
+        // Delay -- Waveguide
+        try read(.dlFreq, \.dlFreq)
+        try read(.dlPreset, \.dlPreset)
+        try read(.dlLoss, \.dlLoss)
+        try read(.dlImpedance, \.dlImpedance)
+        // Delay -- BPM sync
+        try read(.dlSyncEuclid, \.dlSyncEuclid)
+        try read(.dlDivEuclid, \.dlDivEuclid)
+        try read(.dlSyncBBD, \.dlSyncBBD)
+        try read(.dlDivBBD, \.dlDivBBD)
+        try read(.dlSyncPitch, \.dlSyncPitch)
+        try read(.dlDivPitch, \.dlDivPitch)
+        // Reverb -- core
+        try read(.reverbType, \.reverbType)
+        try read(.rvSize, \.rvSize)
+        try read(.rvPredelay, \.rvPredelay)
+        try read(.rvDecay, \.rvDecay)
+        try read(.rvDamping, \.rvDamping)
+        try read(.rvDiffusion, \.rvDiffusion)
+        try read(.rvLowCut, \.rvLowCut)
+        try read(.rvHighCut, \.rvHighCut)
+        try read(.rvMix, \.rvMix)
+        // Reverb -- Spring / FDN extras
+        try read(.rvTension, \.rvTension)
+        try read(.rvBounce, \.rvBounce)
+        try read(.rvTone, \.rvTone)
+        try read(.rvDrive, \.rvDrive)
+        try read(.rvMod, \.rvMod)
+        // Reverb -- Granular extras
+        try read(.rvDensity, \.rvDensity)
+        try read(.rvGrain, \.rvGrain)
+        try read(.rvPitch, \.rvPitch)
+        try read(.rvSpread, \.rvSpread)
+        // Reverb -- Modal extras
+        try read(.rvModes, \.rvModes)
+        try read(.rvInharm, \.rvInharm)
+        self = s.clampedToUIRanges()
+    }
+}
+
+// MARK: - Decode-time range clamping
+
+extension TrackFXUIState {
+    /// Returns a copy with every field clamped to the range its control
+    /// allows in the FX panel. Applied only when decoding, so a corrupt or
+    /// hostile file cannot trap on `Int(...)` conversions or feed absurd
+    /// values to the DSP. Whole-number fields (`whole: true`) are rounded.
+    /// Fields shared by several delay/reverb types use the union of the
+    /// per-type knob ranges. Every default lies inside its range, so
+    /// normal files are unchanged.
+    func clampedToUIRanges() -> TrackFXUIState {
+        var s = self
+        func clamp(_ path: WritableKeyPath<TrackFXUIState, Double>,
+                   _ range: ClosedRange<Double>, whole: Bool = false) {
+            var v = s[keyPath: path]
+            if !v.isFinite { v = range.lowerBound }
+            if whole { v = v.rounded() }
+            s[keyPath: path] = min(max(v, range.lowerBound), range.upperBound)
+        }
+        let divs = 0...Double(DelayDivision.all.count - 1)  // DelaySection div knobs
+
+        // TrackFXSections.swift
+        clamp(\.filterType, 0...2, whole: true)      // LP / HP / BP menu
+        clamp(\.filterFreq, 20...20000)              // FREQ knob
+        clamp(\.filterRes, 0.5...20)                 // RES knob
+        clamp(\.crushRate, 1...44, whole: true)      // RATE knob
+        clamp(\.crushBits, 1...16, whole: true)      // BITS knob
+        clamp(\.stutterLen, 1...16, whole: true)     // LEN knob
+
+        // DelaySection.swift
+        clamp(\.delayType, 0...5, whole: true)       // none + 5 types in the chip picker
+        clamp(\.dlTime, 10...2000)                   // TIME knobs (250 / 1365 / 2000): union
+        clamp(\.dlFeedback, 0...0.9)                 // FDBK knobs (0.9 / 0.85)
+        clamp(\.dlMix, 0...1)
+        clamp(\.dlSteps, 4...32, whole: true)
+        clamp(\.dlTaps, 1...16, whole: true)
+        clamp(\.dlDecay, 0.3...1)
+        clamp(\.dlFilter, 500...20000)               // 500...18000 and 1000...20000: union
+        clamp(\.dlDrive, 0.5...3)
+        clamp(\.dlTone, 0...1)
+        clamp(\.dlLfoRate, 0...10)
+        clamp(\.dlLfoDepth, 0...0.5)
+        clamp(\.dlChip, 0...3, whole: true)          // four chip options
+        clamp(\.dlBands, 2...4, whole: true)
+        clamp(\.dlBase, 10...1000)
+        clamp(\.dlSpread, 0...500)
+        clamp(\.dlTilt, 0.5...1.5)
+        clamp(\.dlShift, -24...24, whole: true)      // semitone menu
+        clamp(\.dlGrain, 20...120)
+        clamp(\.dlFreq, 40...2000)
+        clamp(\.dlPreset, 0...3, whole: true)        // Unison / Fifth / Metal / Custom
+        clamp(\.dlLoss, 0.8...0.9999)
+        clamp(\.dlImpedance, 1...4)
+        clamp(\.dlDivEuclid, divs, whole: true)      // index into DelayDivision.all
+        clamp(\.dlDivBBD, divs, whole: true)
+        clamp(\.dlDivPitch, divs, whole: true)
+
+        // ReverbSection.swift
+        clamp(\.reverbType, 0...6, whole: true)      // none + 6 types in the picker
+        clamp(\.rvSize, 0.1...4.0)                   // 0.1...3 / 0.2...2 / 0.1...4 / 0.3...2: union
+        clamp(\.rvPredelay, 0...100)
+        clamp(\.rvDecay, 0.1...20)                   // per-type 0.1...20 down to 0.3...8: union
+        clamp(\.rvDamping, 0...1)
+        clamp(\.rvDiffusion, 0...1)
+        clamp(\.rvLowCut, 20...500)
+        clamp(\.rvHighCut, 1000...20000)
+        clamp(\.rvMix, 0...1)
+        clamp(\.rvTension, 0...1)
+        clamp(\.rvBounce, 0...1)
+        clamp(\.rvTone, 0...4000)                    // Spring 0...1 and Modal 20...4000: union
+        clamp(\.rvDrive, 0.5...3)
+        clamp(\.rvMod, 0...1)
+        clamp(\.rvDensity, 0...1)
+        clamp(\.rvGrain, 20...500)
+        clamp(\.rvPitch, -12...12)
+        clamp(\.rvSpread, 0...1)
+        clamp(\.rvModes, 0...4, whole: true)         // Bell / Bar / Plate / Cymbal / Custom
+        clamp(\.rvInharm, 0...1)
+        return s
+    }
+}

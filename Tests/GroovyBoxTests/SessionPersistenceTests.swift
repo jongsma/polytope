@@ -194,4 +194,26 @@ struct SessionPersistenceTests {
         #expect(engine.lfos[0].division == .quarter)
         #expect(engine.lfos[0].phaseOffset == 0)
     }
+
+    @Test("last-session restore brings back track FX")
+    func restoreBringsBackFX() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let source = SequencerEngine()
+        var fx = source.patternView.trackFX("clap")
+        fx.stutterOn = true
+        fx.stutterLen = 8
+        source.patternView.setTrackFX("clap", fx)
+        try SessionPersistence.save(patternView: source.patternView, engine: source, to: dir)
+
+        let target = SequencerEngine()
+        let preset = try SessionPersistence.loadPreset(from: dir)
+        target.patternView.loadPreset(preset)
+        target.applyAllTrackFX()
+
+        #expect(target.patternView.trackFX("clap") == fx)
+        let idx = Const.tracks.firstIndex(of: "clap")!
+        #expect(target.testTrackFXStates[idx].stutterOn == true)
+    }
 }

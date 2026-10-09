@@ -91,8 +91,10 @@ enum SessionPersistence {
                 // pending.bpm directly; calling setBPM propagates the new BPM to
                 // resyncBPMLockedDelays so every track whose delay has a dlSync*
                 // flag gets its echo timing updated immediately (idempotent write
-                // + resync).
+                // + resync). applyAllTrackFX then pushes the restored per-track FX
+                // (FXPanel only pushes for the visible track).
                 engine.setBPM(engine.patternView.bpm)
+                engine.applyAllTrackFX()
             } catch {
                 log.info("No last-session file or load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }
@@ -122,8 +124,10 @@ enum SessionPersistence {
                 // Re-sync BPM-locked delays after preset load.  Same reasoning
                 // as the .lastPattern path above: idempotent setBPM write so
                 // every sync-enabled track's delay echo timing follows the
-                // loaded BPM.
+                // loaded BPM. applyAllTrackFX then pushes the restored per-track FX
+                // (FXPanel only pushes for the visible track).
                 engine.setBPM(engine.patternView.bpm)
+                engine.applyAllTrackFX()
             } catch {
                 log.info("Default preset load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }

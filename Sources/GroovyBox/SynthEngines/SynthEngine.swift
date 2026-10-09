@@ -30,6 +30,27 @@ extension SynthEngine {
     var paramHelp: [String: String] { [:] }
     var isTonal: Bool { false }
     var group: String? { nil }
+
+    /// Clamp `params` into this engine's `paramRanges`. Preset and sound
+    /// files are shared between users and their synth params are decoded
+    /// unclamped, while many engines convert params with `Int(...)` before
+    /// clamping (which traps on huge or non-finite values). Non-finite
+    /// values become the engine default (or the range's lower bound);
+    /// finite values are clamped; keys without a `paramRanges` entry are
+    /// dropped (e.g. a crafted `note_hz` on an engine that does not range
+    /// it; the sample cache injects `note_hz` itself at render time).
+    func sanitisedParams(_ params: [String: Double]) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for (key, value) in params {
+            guard let range = paramRanges[key] else { continue }
+            if value.isFinite {
+                out[key] = min(max(value, range.lowerBound), range.upperBound)
+            } else {
+                out[key] = defaultParams[key] ?? range.lowerBound
+            }
+        }
+        return out
+    }
 }
 
 enum SynthEngines {
