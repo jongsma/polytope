@@ -8,6 +8,20 @@ struct GolombControls: View {
     @State private var order: Double = 5
     @State private var rotate: Double = 0
 
+    /// Seeds the @State from the model so a freshly created view (the
+    /// editor re-creates it after a roll or Back) starts on the real
+    /// values and its onChange handlers never see a load-time change.
+    init(track: String, patternView: PatternView, color: Color) {
+        self.track = track
+        self.patternView = patternView
+        self.color = color
+        if case .golomb(let gen) = patternView.rhythmMode(for: track) {
+            _order = State(initialValue: Double(gen.order))
+        }
+
+        _rotate = State(initialValue: Double(patternView.patternOffset(for: track)))
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             KnobView(label: "ORDER", value: $order, range: 4...8, color: color)

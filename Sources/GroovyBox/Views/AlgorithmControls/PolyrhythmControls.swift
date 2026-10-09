@@ -13,6 +13,24 @@ struct PolyrhythmControls: View {
     @State private var timbreDrift: Double = 0.15
     @State private var rotate: Double = 0
 
+    /// Seeds the @State from the model so a freshly created view (the
+    /// editor re-creates it after a roll or Back) starts on the real
+    /// values and its onChange handlers never see a load-time change.
+    init(track: String, patternView: PatternView, color: Color) {
+        self.track = track
+        self.patternView = patternView
+        self.color = color
+        if case .polyrhythm(let gen) = patternView.rhythmMode(for: track) {
+            _k1 = State(initialValue: Double(gen.k1))
+            _n1 = State(initialValue: Double(gen.n1))
+            _k2 = State(initialValue: Double(gen.k2))
+            _n2 = State(initialValue: Double(gen.n2))
+        }
+        _panSpread = State(initialValue: Double(patternView.panSpread(for: track)))
+        _timbreDrift = State(initialValue: Double(patternView.timbreDrift(for: track)))
+        _rotate = State(initialValue: Double(patternView.patternOffset(for: track)))
+    }
+
     var body: some View {
         VStack(spacing: 16) {
             HStack(spacing: 24) {

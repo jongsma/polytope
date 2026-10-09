@@ -53,4 +53,19 @@ struct RollHistoryTests {
         #expect(h.canPopPattern(track: "kick") == false)
         #expect(h.canPopSound(track: "snare") == false)
     }
+
+    @Test("pattern revision bumps on push and pop, per track")
+    func patternRevision() {
+        let h = RollHistory()
+        let k0 = h.patternRevision(track: "kick")
+        h.pushPattern(snap(1), track: "kick")
+        let k1 = h.patternRevision(track: "kick")
+        #expect(k1 != k0)
+        _ = h.popPattern(track: "kick")
+        #expect(h.patternRevision(track: "kick") != k1)
+        #expect(h.patternRevision(track: "snare") == h.patternRevision(track: "snare"))
+        let s0 = h.patternRevision(track: "snare")
+        h.pushPattern(snap(2), track: "kick")
+        #expect(h.patternRevision(track: "snare") == s0)
+    }
 }

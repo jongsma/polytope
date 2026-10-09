@@ -11,6 +11,13 @@ final class RollHistory: @unchecked Sendable {
 
     private var sound: [String: [[String: Double]]] = [:]
     private var pattern: [String: [PatternSnapshot]] = [:]
+    private var revisions: [String: Int] = [:]
+
+    /// Bumps on every pattern push and pop. The editor keys the algorithm
+    /// controls on it so their `@State` reloads after a roll or Back.
+    func patternRevision(track: String) -> Int {
+        revisions[track, default: 0]
+    }
 
     func pushSound(_ params: [String: Double], track: String) {
         sound[track, default: []].append(params)
@@ -27,11 +34,13 @@ final class RollHistory: @unchecked Sendable {
 
     func pushPattern(_ snapshot: PatternSnapshot, track: String) {
         pattern[track, default: []].append(snapshot)
+        revisions[track, default: 0] += 1
         trim(&pattern, track)
     }
 
     func popPattern(track: String) -> PatternSnapshot? {
-        pattern[track]?.popLast()
+        revisions[track, default: 0] += 1
+        return pattern[track]?.popLast()
     }
 
     func canPopPattern(track: String) -> Bool {

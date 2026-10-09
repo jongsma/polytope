@@ -54,9 +54,13 @@ struct PatternRandomiserTests {
         for snap in Self.snapshots(Self.S) {
             var current = snap
             for _ in 0..<200 {
+                let previousLen = Self.length(current.mode)
                 current = PatternRandomiser.roll(kind, current, stepCount: Self.S, using: &rng)
                 #expect(Self.sameCase(current.mode, snap.mode))
-                if let len = Self.length(current.mode) { #expect(len == Self.S) }
+                if let len = Self.length(current.mode) {
+                    // Mutate keeps the generator's own length; randomise sets it to S.
+                    #expect(len == (kind == .mutate ? previousLen : Self.S))
+                }
                 #expect((0..<Self.S).contains(current.offset))
                 if case .manual = current.mode {
                     #expect(current.steps.count == Self.S)
@@ -123,6 +127,20 @@ struct PatternRandomiserTests {
                 default: break
                 }
             }
+        }
+    }
+
+    @Test("Euclidean mutate keeps the generator's own N")
+    func euclideanMutateKeepsN() {
+        var rng = SplitMix64(seed: 15)
+        let row = (0..<16).map { $0 % 4 == 0 }
+        var current = PatternSnapshot(mode: .euclidean(EuclideanGenerator(k: 3, n: 8)),
+                                      offset: 0, steps: row, manualSteps: row)
+        for _ in 0..<200 {
+            current = PatternRandomiser.roll(.mutate, current, stepCount: 16, using: &rng)
+            guard case .euclidean(let g) = current.mode else { Issue.record("mode changed"); return }
+            #expect(g.n == 8)
+            #expect((1...7).contains(g.k))
         }
     }
 

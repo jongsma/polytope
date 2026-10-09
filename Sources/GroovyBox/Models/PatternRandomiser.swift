@@ -75,9 +75,9 @@ enum PatternRandomiser {
             out.offset = 0
         case .euclidean(let g):
             if Bool.random(using: &rng) {
-                out.mode = .euclidean(EuclideanGenerator(k: clamp(g.k + sign(&rng), 1, max(1, n - 1)), n: n))
+                out.mode = .euclidean(EuclideanGenerator(k: clamp(g.k + sign(&rng), 1, max(1, g.n - 1)), n: g.n))
             } else {
-                out.mode = .euclidean(EuclideanGenerator(k: clamp(g.k, 1, max(1, n - 1)), n: n))
+                out.mode = .euclidean(EuclideanGenerator(k: clamp(g.k, 1, max(1, g.n - 1)), n: g.n))
                 out.offset = wrap(s.offset + sign(&rng), n)
             }
         case .aksak(let g):

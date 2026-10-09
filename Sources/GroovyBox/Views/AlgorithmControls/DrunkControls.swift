@@ -8,6 +8,20 @@ struct DrunkControls: View {
     @State private var density: Double = 0.4
     @State private var rotate: Double = 0
 
+    /// Seeds the @State from the model so a freshly created view (the
+    /// editor re-creates it after a roll or Back) starts on the real
+    /// values and its onChange handlers never see a load-time change.
+    init(track: String, patternView: PatternView, color: Color) {
+        self.track = track
+        self.patternView = patternView
+        self.color = color
+        if case .drunk(let gen) = patternView.rhythmMode(for: track) {
+            _density = State(initialValue: Double(gen.density))
+        }
+
+        _rotate = State(initialValue: Double(patternView.patternOffset(for: track)))
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             KnobView(label: "DENSITY", value: $density, range: 0...1, color: color)

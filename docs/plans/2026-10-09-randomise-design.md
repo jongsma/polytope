@@ -76,7 +76,7 @@ enum PatternRandomiser {
 }
 ```
 
-`stepCount` is the pattern's step count (S). Every result keeps the generator's length equal to S. `offset` (the ROTATE knob, `patternOffset`) is in `0..<S`.
+`stepCount` is the pattern's step count (S). Randomise sets the generator's length to S; Mutate keeps the generator's current length (Euclidean N and Polyrhythm N1/N2 are user-chosen and may differ from S). `offset` (the ROTATE knob, `patternOffset`) is in `0..<S`.
 
 | Mode | Randomise | Mutate |
 |---|---|---|
@@ -91,6 +91,7 @@ enum PatternRandomiser {
 | Manual | steps = S steps, each on with probability uniform in 0.20...0.45 (drawn once per roll), at least one hit; `manualSteps` set to the result | flip 1...3 distinct random steps (keep at least one hit) |
 
 Notes:
+- Cellular and Fibonacci Mutate first snap an off-list rule / value to the nearest curated entry, so the first mutate from a hand-set value can be a larger step.
 - Field names above are the generators' stored properties (`EuclideanGenerator.k/n`, `AksakGenerator.groups/totalSteps`, ...). If a generator's initialiser normalises or validates its inputs, go through the initialiser.
 - Every generator mode has a ROTATE knob (`patternOffset`, range `0...S-1`, verified in each `AlgorithmControls/*Controls.swift`). Randomise sets `offset` uniform in `0..<S` for every generator mode, including the rows above that do not repeat it. Mutate leaves `offset` alone except where the table says otherwise. Manual has no ROTATE (its SHIFT moves steps directly), so Manual keeps `offset = 0`.
 - Phase has two offsets: its generator `offset` (the OFFSET knob, phase shift between stems) and the track ROTATE. The table's Phase row refers to the generator offset; ROTATE follows the rule above.

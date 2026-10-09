@@ -112,4 +112,49 @@ struct RandomiseIntegrationTests {
         engine.applySound(sound, to: "kick")
         #expect(engine.rollHistory.canPopSound(track: "kick") == false)
     }
+
+    @Test("Back restores a Drunk pattern exactly, steps included")
+    func drunkBackIsExact() throws {
+        let engine = makeEngine()
+        let pv = engine.patternView
+        pv.setRhythmMode(track: "kick", mode: .drunk(DrunkGenerator(density: 0.5, totalSteps: pv.stepCount)))
+        let before = try #require(pv.patternSnapshot(track: "kick"))
+        var rng = SplitMix64(seed: 31)
+        engine.rollPattern(track: "kick", kind: .randomise, using: &rng)
+        engine.stepBackPattern(track: "kick")
+        #expect(pv.patternSnapshot(track: "kick") == before)
+    }
+
+    @Test("Back restores Polyrhythm and Phase exactly, stems included")
+    func multiStemBackIsExact() throws {
+        let engine = makeEngine()
+        let pv = engine.patternView
+        let n = pv.stepCount
+        let row = (0..<n).map { $0 % 4 == 0 }
+        let modes: [RhythmMode] = [
+            .polyrhythm(PolyrhythmGenerator(k1: 3, n1: n, k2: 2, n2: 5)),
+            .phase(PhaseGenerator(source: row, offset: 3)),
+        ]
+        for mode in modes {
+            pv.setRhythmMode(track: "kick", mode: mode)
+            let before = try #require(pv.patternSnapshot(track: "kick"))
+            let a = pv.stemA(for: "kick"), b = pv.stemB(for: "kick")
+            var rng = SplitMix64(seed: 32)
+            engine.rollPattern(track: "kick", kind: .randomise, using: &rng)
+            engine.stepBackPattern(track: "kick")
+            #expect(pv.patternSnapshot(track: "kick") == before)
+            #expect(pv.stemA(for: "kick") == a)
+            #expect(pv.stemB(for: "kick") == b)
+        }
+    }
+
+    @Test("Back discards sound history from a different engine")
+    func backDiscardsForeignParams() {
+        let engine = makeEngine()
+        let before = engine.patternView.params["snare"]
+        engine.rollHistory.pushSound(["bogus_key": 1], track: "snare")
+        engine.stepBackSound(track: "snare")
+        #expect(engine.patternView.params["snare"] == before)
+        #expect(engine.rollHistory.canPopSound(track: "snare") == false)
+    }
 }

@@ -188,7 +188,11 @@ final class PatternView: @unchecked Sendable {
     /// fields itself because `setRhythmMode(.manual)` on a Manual track
     /// would overwrite `manualSteps` with the current row. Velocities and
     /// notes are left alone.
-    func restorePattern(track: String, _ snapshot: PatternSnapshot) {
+    ///
+    /// `exactSteps` (Back): after regenerating a single-stem generator
+    /// mode, overwrite the row with the snapshot's, since unseeded
+    /// generators (Drunk) would otherwise produce a different row.
+    func restorePattern(track: String, _ snapshot: PatternSnapshot, exactSteps: Bool = false) {
         guard let idx = pending.trackIndex(for: track) else { return }
         let wasMultiStem = isMultiStem(trackIndex: idx)
         let n = pending.stepCount
@@ -203,6 +207,10 @@ final class PatternView: @unchecked Sendable {
             if wasMultiStem { onDriftInputsChanged?(track) }
         } else {
             regenerateSteps(trackIndex: idx)
+            if exactSteps, !isMultiStem(trackIndex: idx) {
+                pending.tracks[idx].steps = pending.resized(snapshot.steps, to: n, default: false)
+                needsSwap = true
+            }
         }
     }
 

@@ -109,4 +109,13 @@ struct SoundRandomiserTests {
         #expect(SoundRandomiser.roll(.mutate, params: params, ranges: ranges, discrete: discrete, using: &a)
                 == SoundRandomiser.mutate(params: params, ranges: ranges, discrete: discrete, using: &b))
     }
+
+    @Test("every discrete param's label count matches its range", arguments: SynthEngines.all.map { $0.name })
+    func discreteLabelsMatchRanges(name: String) throws {
+        let engine = try #require(SynthEngines.all.first { $0.name == name })
+        for (key, labels) in engine.discreteParams {
+            let range = try #require(engine.paramRanges[key], "\(name).\(key) has no range")
+            #expect(labels.count == Int(range.upperBound - range.lowerBound) + 1, "\(name).\(key)")
+        }
+    }
 }

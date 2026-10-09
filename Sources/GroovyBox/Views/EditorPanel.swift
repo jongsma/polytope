@@ -220,6 +220,8 @@ struct EditorPanel: View {
                     .frame(height: 300)
             } else if showAlgorithm {
                 algorithmControlsView
+                    // Re-create after a roll or Back so the controls' @State reloads.
+                    .id("\(selectedTrack)-\(engine.rollHistory.patternRevision(track: selectedTrack))")
             } else {
                 switch activeTab {
                 case .sound:

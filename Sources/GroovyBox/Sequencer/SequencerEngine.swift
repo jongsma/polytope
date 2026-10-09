@@ -592,6 +592,11 @@ final class SequencerEngine: @unchecked Sendable {
 
     func stepBackSound(track: String) {
         guard let params = rollHistory.popSound(track: track) else { return }
+        // Engine swapped since the roll (e.g. CAPCOM): the old params do not fit.
+        guard let current = patternView.params[track], Set(current.keys) == Set(params.keys) else {
+            rollHistory.clearSound(track: track)
+            return
+        }
         updateSynthParams(track: track, params: params)
     }
 
@@ -611,7 +616,7 @@ final class SequencerEngine: @unchecked Sendable {
 
     func stepBackPattern(track: String) {
         guard let snapshot = rollHistory.popPattern(track: track) else { return }
-        patternView.restorePattern(track: track, snapshot)
+        patternView.restorePattern(track: track, snapshot, exactSteps: true)
     }
 
     // MARK: - Offline render (export with FX)
