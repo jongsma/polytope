@@ -1,7 +1,7 @@
 # Randomise and mutate -- design
 
 Date: 2026-10-09
-Status: approved in conversation, awaiting spec review
+Status: implemented 2026-10-09 (plan: docs/plans/2026-10-09-randomise-plan.md)
 Source: beta feedback 2026-10-09 (tester A): "Random functie sound/pattern".
 
 ## Goal
