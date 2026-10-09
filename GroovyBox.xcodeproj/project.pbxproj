@@ -148,6 +148,7 @@
 		F3F5E378E1C454B5703642F1 /* WaveshaperOversampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6543B37920B37880C6F9F57 /* WaveshaperOversampler.swift */; };
 		F40965BDFB46C6E6ED6E70EF /* ScannedEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2152BCC694D9B88FE69DB741 /* ScannedEngine.swift */; };
 		F4B6C218C0A648FFB1FD62E1 /* StepFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE879E9CECA9DB44001021A9 /* StepFill.swift */; };
+		F62F2F716C72374990AE4EBC /* RollHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F799126FBFA13F8549D7DDE /* RollHistory.swift */; };
 		F6881879D8869223CA3F4985 /* DSPFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253E99E9A69DA46D59A57EC1 /* DSPFilters.swift */; };
 		FBE8CBD0C2C27A8F8D4D84FB /* DrunkControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7EFAD81547C28BA87DD4FB /* DrunkControls.swift */; };
 		FFFFCFBBA11B277F2343AF67 /* TapeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE7FD9B5E46A2C1F3440F40 /* TapeMachine.swift */; };
@@ -179,6 +180,7 @@
 		3905981E1B766EA5DB96C315 /* LFO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFO.swift; sourceTree = "<group>"; };
 		3BE7FD9B5E46A2C1F3440F40 /* TapeMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TapeMachine.swift; sourceTree = "<group>"; };
 		3C237CE62879443E3D2BA83C /* SoundRandomiser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundRandomiser.swift; sourceTree = "<group>"; };
+		3F799126FBFA13F8549D7DDE /* RollHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RollHistory.swift; sourceTree = "<group>"; };
 		4145E45AFF8F0A3CBC1D5571 /* RhythmGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RhythmGenerator.swift; sourceTree = "<group>"; };
 		4366747D5005CBC94650E8CC /* GolombGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GolombGenerator.swift; sourceTree = "<group>"; };
 		4752FA55BB3CFA9043D8E5A8 /* QuindarTone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuindarTone.swift; sourceTree = "<group>"; };
@@ -315,6 +317,7 @@
 				202314C0293B08F9EF0609E0 /* PatternSnapshot.swift */,
 				DCA2A642BBA4D1D971C99DBD /* Preferences.swift */,
 				C643013ECA30E1C23E947A6A /* PreferenceSeeding.swift */,
+				3F799126FBFA13F8549D7DDE /* RollHistory.swift */,
 				8DBF75A0F2682ADDD2A4C6E5 /* SessionPersistence.swift */,
 				3137407A9C2ADC22187AE280 /* SoundLibrary.swift */,
 				8FA5527A26E68265A010A7BA /* SoundPreset.swift */,
@@ -746,6 +749,7 @@
 				B78A51ACAC13E4063F27FAD2 /* ReverbPrimes.swift in Sources */,
 				106B392CD1C9194AEBC4DBC0 /* ReverbSection.swift in Sources */,
 				63D02E76865F3944CCAF6ACC /* RhythmGenerator.swift in Sources */,
+				F62F2F716C72374990AE4EBC /* RollHistory.swift in Sources */,
 				C5E49C3A7FCC186D4AC34697 /* RoutingWindowView.swift in Sources */,
 				0A8B705704E3D33C826D271C /* SampleCache.swift in Sources */,
 				F40965BDFB46C6E6ED6E70EF /* ScannedEngine.swift in Sources */,
