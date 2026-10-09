@@ -183,7 +183,21 @@ struct EditorPanel: View {
             // Rhythm + engine selection pulldowns
             HStack(spacing: 8) {
                 rhythmMenu
+                RollButtons(
+                    subject: "pattern",
+                    canStepBack: engine.rollHistory.canPopPattern(track: selectedTrack),
+                    rollDisabled: false,
+                    onMutate: { engine.rollPattern(track: selectedTrack, kind: .mutate) },
+                    onRandomise: { engine.rollPattern(track: selectedTrack, kind: .randomise) },
+                    onBack: { engine.stepBackPattern(track: selectedTrack) })
                 engineMenu
+                RollButtons(
+                    subject: "sound",
+                    canStepBack: engine.rollHistory.canPopSound(track: selectedTrack),
+                    rollDisabled: (patternView.params[selectedTrack] ?? [:]).isEmpty,
+                    onMutate: { engine.rollSound(track: selectedTrack, kind: .mutate) },
+                    onRandomise: { engine.rollSound(track: selectedTrack, kind: .randomise) },
+                    onBack: { engine.stepBackSound(track: selectedTrack) })
                 SoundPresetMenu(engine: engine, track: selectedTrack)
                 Spacer()
             }

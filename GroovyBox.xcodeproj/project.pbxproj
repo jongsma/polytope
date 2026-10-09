@@ -11,6 +11,7 @@
 		0340B7A5667F066268928066 /* PolyrhythmControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84578CE2820505C708286E6 /* PolyrhythmControls.swift */; };
 		04E315D94CA30DACF12C181D /* AnalogSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 588A2B36E9FF050997938D01 /* AnalogSections.swift */; };
 		06D99CFB55F17A7E25ED68FC /* PitchShiftDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85D2D9A2A71ADCB59CCA0D4B /* PitchShiftDelay.swift */; };
+		071709BF71FE39E7348C00FA /* RollButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F777C66DA7FDB33327A29CE /* RollButtons.swift */; };
 		07BCCDC02BFC3B11E9170292 /* DSPEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52C9524065F62904B6059B22 /* DSPEnvelope.swift */; };
 		08C9FA0148F7B9F2E6006A36 /* CellularGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6537CE9462EC4CDC59EB7E43 /* CellularGenerator.swift */; };
 		097150321EAE75C8A46EB25F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5D0DCF8E84664BCA2B3BE570 /* Assets.xcassets */; };
@@ -187,6 +188,7 @@
 		4965D878986644755E2196D8 /* SequencerGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerGrid.swift; sourceTree = "<group>"; };
 		4CA72FE379AD20AADB1B82A0 /* MeterState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterState.swift; sourceTree = "<group>"; };
 		4CD244A5F8D9960C98E44092 /* DelayDivisions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayDivisions.swift; sourceTree = "<group>"; };
+		4F777C66DA7FDB33327A29CE /* RollButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RollButtons.swift; sourceTree = "<group>"; };
 		4FDDD286C59966D3D9ECCB03 /* Constants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Constants.swift; sourceTree = "<group>"; };
 		51ED4A652D4BF984355DDF2F /* FXPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXPanel.swift; sourceTree = "<group>"; };
 		52C9524065F62904B6059B22 /* DSPEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPEnvelope.swift; sourceTree = "<group>"; };
@@ -415,6 +417,7 @@
 				6E5DCCF6E9F5CD7E6FEE49BE /* PitchEditor.swift */,
 				97EEE8FC61A4A1BE90C6A6BA /* PolytopeLogo.swift */,
 				AC81D3FCD2FB4751EA827267 /* PreferencesView.swift */,
+				4F777C66DA7FDB33327A29CE /* RollButtons.swift */,
 				4965D878986644755E2196D8 /* SequencerGrid.swift */,
 				55E04ABA4E97A38A8C95DEDE /* SoundEditor.swift */,
 				224206066AA05D9A11F7CBEA /* SoundPresetMenu.swift */,
@@ -749,6 +752,7 @@
 				B78A51ACAC13E4063F27FAD2 /* ReverbPrimes.swift in Sources */,
 				106B392CD1C9194AEBC4DBC0 /* ReverbSection.swift in Sources */,
 				63D02E76865F3944CCAF6ACC /* RhythmGenerator.swift in Sources */,
+				071709BF71FE39E7348C00FA /* RollButtons.swift in Sources */,
 				F62F2F716C72374990AE4EBC /* RollHistory.swift in Sources */,
 				C5E49C3A7FCC186D4AC34697 /* RoutingWindowView.swift in Sources */,
 				0A8B705704E3D33C826D271C /* SampleCache.swift in Sources */,
