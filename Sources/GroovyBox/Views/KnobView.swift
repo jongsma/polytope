@@ -231,18 +231,12 @@ struct KnobView: View {
 
     /// Normalize value to 0-1, applying curve (inverse power)
     private var normalizedValue: Double {
-        let span = range.upperBound - range.lowerBound
-        guard span > 0 else { return 0 }
-        let linear = (value - range.lowerBound) / span
-        guard curve != 1.0 else { return linear }
-        return pow(linear, 1.0 / curve)
+        ParamCurve.normalise(value, range: range, curve: curve)
     }
 
     /// Convert normalized 0-1 back to value, applying curve (power)
     private func denormalize(_ norm: Double) -> Double {
-        let span = range.upperBound - range.lowerBound
-        let shaped = curve != 1.0 ? pow(norm, curve) : norm
-        return range.lowerBound + shaped * span
+        ParamCurve.denormalise(norm, range: range, curve: curve)
     }
 
     /// Maps a key event's modifier flags to the normalized-space step

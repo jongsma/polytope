@@ -197,12 +197,6 @@ struct SoundEditor: View {
     }
 
     private func curveForParam(_ key: String) -> Double {
-        if key.contains("decay") || key.contains("time") {
-            return 2.0
-        }
-        if key.contains("pitch") || key.contains("freq") {
-            return 2.0
-        }
-        return 1.0
+        ParamCurve.knobCurve(for: key)
     }
 }
