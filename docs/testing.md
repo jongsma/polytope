@@ -32,6 +32,11 @@ non-silent output and correct sample counts rather than bit-exact waveforms.
 | `BrushStrokeTests` | `Sequencer/BrushStroke` | Paint vs erase from the first cell; each cell once; gap filling horizontally, diagonally, in reverse, and after leaving the grid |
 | `GridHitTesterTests` | `Sequencer/GridHitTester` | Point to cell; horizontal gap maps left; vertical gap / outside map to nil; wider leading pill still maps |
 | `PatternViewBrushTests` | `PatternView` brush / fill / shift | Manual brush syncs `manualSteps`; generated rows convert to Manual with displayed steps; no-op brush keeps generated mode; Polyrhythm drops stems + fires drift hook; Phase edits source (short source is a no-op); fills keep velocities/notes and cover 32 steps; shift moves steps/velocities/notes and wraps; Manual offset is always 0, including legacy presets |
+| `ParamCurveTests` | `Models/ParamCurve` (suite lives in `SoundRandomiserTests.swift`) | Normalise / denormalise round-trip per range; knob-travel mapping stays inside the param range |
+| `SoundRandomiserTests` | `SoundRandomiser` | Randomise and mutate stay in range, `note_hz` untouched, mutate step span of 0.10 of travel, discrete mutate probability, discrete label count matches range for every engine |
+| `PatternRandomiserTests` | `PatternRandomiser` | Every rhythm mode keeps its case and valid bounds, randomise sets length to S, mutate keeps the generator's own length (Euclidean N), tiny patterns never trap |
+| `RollHistoryTests` | `RollHistory` | LIFO per track, sections independent, capacity 16, clear semantics, pattern revision bumps on push and pop |
+| `RandomiseIntegrationTests` | `SequencerEngine` rolls + Back | Roll then Back restores exact params / pattern (Manual, Drunk, Polyrhythm, Phase stems), scope of rolls, history cleared on engine change / loads, foreign-engine params discarded on Back |
 | `SequencerPatternTests` | `Sequencer/` data model | Default 16 steps x 6 tracks, track manipulation, groove sample conversion |
 | `SequencerEngineTests` | Engine lifecycle | Starts not-playing, `initBridge` readiness, start/stop, pattern swap flag |
 | `EngineSelectorTests` | Track engine swapping | `TrackState` display name, changing engine clears stale params, defaults repopulate |

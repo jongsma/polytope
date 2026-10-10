@@ -175,6 +175,45 @@ final class PatternView: @unchecked Sendable {
         if wasMultiStem { onDriftInputsChanged?(track) }
     }
 
+    /// Current pattern state of `track`, for randomise rolls and Back.
+    func patternSnapshot(track: String) -> PatternSnapshot? {
+        guard let idx = pending.trackIndex(for: track) else { return nil }
+        let t = pending.tracks[idx]
+        return PatternSnapshot(mode: t.rhythmMode, offset: t.patternOffset,
+                               steps: t.steps, manualSteps: t.manualSteps)
+    }
+
+    /// Apply a pattern snapshot to `track`: generator modes regenerate
+    /// their steps; Manual writes the snapshot's row directly. Writes the
+    /// fields itself because `setRhythmMode(.manual)` on a Manual track
+    /// would overwrite `manualSteps` with the current row. Velocities and
+    /// notes are left alone.
+    ///
+    /// `exactSteps` (Back): after regenerating a single-stem generator
+    /// mode, overwrite the row with the snapshot's, since unseeded
+    /// generators (Drunk) would otherwise produce a different row.
+    func restorePattern(track: String, _ snapshot: PatternSnapshot, exactSteps: Bool = false) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        let wasMultiStem = isMultiStem(trackIndex: idx)
+        let n = pending.stepCount
+        pending.tracks[idx].manualSteps = pending.resized(snapshot.manualSteps, to: n, default: false)
+        pending.tracks[idx].rhythmMode = snapshot.mode
+        pending.tracks[idx].patternOffset = max(0, min(n - 1, snapshot.offset))
+        if case .manual = snapshot.mode {
+            pending.tracks[idx].steps = pending.resized(snapshot.steps, to: n, default: false)
+            pending.tracks[idx].stemA = nil
+            pending.tracks[idx].stemB = nil
+            needsSwap = true
+            if wasMultiStem { onDriftInputsChanged?(track) }
+        } else {
+            regenerateSteps(trackIndex: idx)
+            if exactSteps, !isMultiStem(trackIndex: idx) {
+                pending.tracks[idx].steps = pending.resized(snapshot.steps, to: n, default: false)
+                needsSwap = true
+            }
+        }
+    }
+
     /// Replace the row's on/off steps with `fill` over the full pattern
     /// length. Velocities and notes stay where they are.
     func applyFill(track: String, _ fill: StepFill) {

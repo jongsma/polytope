@@ -261,6 +261,8 @@ Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor hea
 
 The editor header row holds three pulldowns in the order RHYTHM, ENGINE, SOUND. SOUND is an action menu (save / load / reveal) rather than a value picker, so its value text is the fixed word "Presets" (`SoundPresetMenu`), not the name of the loaded sound.
 
+**Action cluster after a pulldown.** Icon-only actions that act on what a pulldown selects sit directly after that pulldown, spacing 4 inside the cluster (the row's spacing 8 separates clusters): `.bordered`, `.controlSize(.small)`, SF Symbol, a `.tooltip` and an `accessibilityLabel` that say what the action does. Example: `RollButtons` -- Mutate (`wand.and.stars`), Randomise (`dice`), Back (`arrow.uturn.backward`) after RHYTHM (pattern) and after ENGINE (sound).
+
 ### Step grid: brush input
 
 Step cells are not `Button`s. `SequencerGrid` owns one
