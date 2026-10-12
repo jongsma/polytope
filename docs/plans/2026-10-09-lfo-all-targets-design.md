@@ -86,7 +86,22 @@ Offsets are in normalised knob space (0...1 of the control's travel, using `Para
 - **Texts:** `AssignmentBanner` -> "Assigning LFO n -- click a knob with a green ring to bind"; LFO window instruction -> "Click a knob with a green ring in the main window or the mixer".
 - If the mixer window is closed, assign mode does not open it (the main window raise stays as is).
 
-## Persistence
+## Assign-mode focus (added 2026-10-12, after spec review)
+
+While an LFO is in assign mode, the app shows what can and cannot be mapped:
+
+- **Mappable controls** keep the green ring (see above).
+- **Every other control in the main and mixer windows is dimmed and blocked.** It renders at 0.35 opacity and is disabled, so clicks, drags and keyboard focus do nothing. This covers:
+  - synth engine parameters and the rhythm/algorithm panel;
+  - the sequencer grid, the step and pitch editors, and the PITCH/RHYTHM tabs;
+  - the rhythm, engine, roll and sound-preset row;
+  - STEPS/TAPS, the SYNC toggles and the FX menus (filter TYPE, CHIP, BANDS, SHIFT, PRESET, MODES);
+  - the MASTER button, and the mixer's FX badges, mute/solo and master strip.
+- **Navigation stays live** so the user can reach targets and hear the result: track selection, SOUND/FX tabs, FX section pills, delay/reverb type chips, the editor close button, and the transport.
+- **Delay or reverb switched off:** a green "Turn on to map" hint shows under its pill.
+- **Already-bound targets:** a knob the assigning LFO already drives shows a green "LFO n" tag. Clicking it ends assign mode without adding a duplicate binding.
+
+
 
 - No new fields: bindings already persist `target.kind` by raw value.
 - `TrackFXUIState` clamping stays the source of truth for ranges; `ModTarget.range` reads from the same table (refactor `clampedToUIRanges()` to a static range table both use).

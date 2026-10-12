@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Every track FX knob, plus track gain, pan and pan spread, can be bound to any of the 4 LFOs. Modulation sounds continuous, every bindable knob shows the live halo and range band, and every target can be reached by clicking the knob in assign mode or from a grouped picker.
+**Goal:** Every track FX knob, plus track gain, pan and pan spread, can be bound to any of the 4 LFOs. Modulation sounds continuous, every bindable knob shows the live halo and range band, and every target can be reached by clicking the knob in assign mode or from a grouped picker. While assigning, controls that cannot take an LFO are dimmed and blocked, and a knob the assigning LFO already drives shows an "LFO n" tag.
 
 **Architecture:**
 - A new `ModTarget` enum replaces `LFOParamKind` and carries per-target metadata: group, behaviour, and the knob range and curve per delay or reverb type.
@@ -2746,4 +2746,246 @@ Use the `run` skill if it is available to screenshot the FX panel in assign mode
 xcodegen generate
 git add -A Sources docs README.md TODO.md GroovyBox.xcodeproj
 git commit -m "feat: click-to-bind and halos on every FX knob, level and mixer"
+```
+
+---
+
+### Task 10: Assign-mode focus (dim and block non-mappable controls, "LFO n" tag)
+
+Added after spec review, at the user's request (2026-10-12): while assigning, it must be obvious what can and cannot take an LFO. The spec's "Assign-mode focus" section is the requirement.
+
+**Files:**
+- Create: `Sources/GroovyBox/Views/Routing/AssignFocus.swift` (environment key + `.notMappable()` modifier)
+- Modify: `Sources/GroovyBox/Models/ModulationAssignState.swift` (`isBoundToAssigning(_:on:)`; `commit` ignores an already-bound target)
+- Modify: `Sources/GroovyBox/Views/Routing/AssignableTargetModifier.swift` ("LFO n" tag)
+- Modify: `Sources/GroovyBox/ContentView.swift`, `Sources/GroovyBox/Views/Mixer/MixerWindow.swift` (set the environment flag)
+- Modify (apply `.notMappable()`):
+  - `Sources/GroovyBox/ContentView.swift` (sequencer grid)
+  - `Sources/GroovyBox/Views/EditorPanel.swift` (PITCH / RHYTHM tabs, rhythm + engine + roll + sound-preset row, step rows, pitch editor, algorithm controls)
+  - `Sources/GroovyBox/Views/SoundEditor.swift` (engine parameter grid, not LEVEL)
+  - `Sources/GroovyBox/Views/FX/FXPanel.swift` (MASTER button)
+  - `Sources/GroovyBox/Views/FX/TrackFXSections.swift` (filter TYPE menu)
+  - `Sources/GroovyBox/Views/FX/DelaySection.swift` (STEPS, TAPS, SYNC toggles, CHIP / BANDS / SHIFT / PRESET menus)
+  - `Sources/GroovyBox/Views/FX/ReverbSection.swift` (MODES menu)
+  - `Sources/GroovyBox/Views/Mixer/ChannelStrip.swift` (FX badges, mute / solo)
+  - `Sources/GroovyBox/Views/Mixer/MixerWindow.swift` (master strip)
+- Modify: `Sources/GroovyBox/Views/FX/DelaySection.swift`, `ReverbSection.swift` ("Turn on to map" hint)
+- Modify: `docs/UI_GUIDELINES.md`
+- Test: `Tests/GroovyBoxTests/ModulationAssignStateTests.swift`
+
+**Interfaces:**
+- Consumes: `ModulationAssignState.assigningLFO`, `AssignableTargetModifier` (Task 9 version, with `ring:`), `LFOTarget`.
+- Produces:
+  - `EnvironmentValues.assignFocus: Bool`
+  - `View.notMappable() -> some View`
+  - `ModulationAssignState.isBoundToAssigning(_ target: LFOTarget, on engine: SequencerEngine) -> Bool`
+
+**What stays live while assigning:** everything you need to navigate to a target or hear the result:
+- the editor track selector, the SOUND / FX tabs and the editor close button;
+- the FILTER / CRUSH / STUTTER / DELAY / REVERB pills and the delay / reverb type chips;
+- the toolbar transport, so you can play while mapping (this deliberately revises the "transport dimmed" idea from the conversation).
+
+**What becomes dimmed and inert:** everything else. Opacity 0.35 plus `.disabled(true)`, so clicks, drags and keyboard focus are all blocked.
+
+- [ ] **Step 1: Write the failing tests**
+
+Add to `Tests/GroovyBoxTests/ModulationAssignStateTests.swift`:
+
+```swift
+    @Test("isBoundToAssigning reflects only the assigning LFO's bindings")
+    @MainActor
+    func boundToAssigning() {
+        let state = ModulationAssignState()
+        let engine = SequencerEngine()
+        let target = LFOTarget(trackIndex: 1, kind: .dlMix)
+        engine.lfos[2].bindings = [LFOBinding(target: target, depth: 0.5)]
+        #expect(!state.isBoundToAssigning(target, on: engine), "idle: never bound")
+        state.begin(forLFOIndex: 2)
+        #expect(state.isBoundToAssigning(target, on: engine))
+        state.cancel()
+        state.begin(forLFOIndex: 0)
+        #expect(!state.isBoundToAssigning(target, on: engine), "bound to LFO 3, not LFO 1")
+    }
+
+    @Test("commit on an already-bound target adds no duplicate and exits")
+    @MainActor
+    func commitNoDuplicate() {
+        let state = ModulationAssignState()
+        let engine = SequencerEngine()
+        let target = LFOTarget(trackIndex: 0, kind: .filterFreq)
+        engine.lfos[0].bindings = [LFOBinding(target: target, depth: 0.3)]
+        state.begin(forLFOIndex: 0)
+        state.commit(target: target, on: engine)
+        #expect(engine.lfos[0].bindings.count == 1)
+        #expect(engine.lfos[0].bindings[0].depth == 0.3, "existing depth untouched")
+        #expect(state.assigningLFO == nil)
+    }
+```
+
+- [ ] **Step 2: Run the tests and confirm they fail**
+
+Run: `swift test --filter ModulationAssignState`
+Expected: a compile failure (`isBoundToAssigning` is missing). Once it compiles, `commitNoDuplicate` fails with count 2.
+
+- [ ] **Step 3: Implement the state helpers**
+
+In `ModulationAssignState`, add:
+
+```swift
+    /// True when assign-mode is active and the assigning LFO already has
+    /// a binding to `target`. Drives the "LFO n" tag on that knob.
+    @MainActor func isBoundToAssigning(_ target: LFOTarget, on engine: SequencerEngine) -> Bool {
+        guard let i = assigningLFO, i < engine.lfos.count else { return false }
+        return engine.lfos[i].bindings.contains { $0.target == target }
+    }
+```
+
+In `commit(target:on:)`, directly after the `guard let i = assigningLFO ...` line, add:
+
+```swift
+        // Clicking a knob this LFO already drives (it carries the "LFO n"
+        // tag) must not stack a second binding on the same target.
+        if engine.lfos[i].bindings.contains(where: { $0.target == target }) {
+            assigningLFO = nil
+            return
+        }
+```
+
+- [ ] **Step 4: Add the focus modifier and set the flag**
+
+Create `Sources/GroovyBox/Views/Routing/AssignFocus.swift`:
+
+```swift
+import SwiftUI
+
+/// True while an LFO is in assign-mode. Set at the root of the main
+/// window and the mixer window; read by `.notMappable()`.
+private struct AssignFocusKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var assignFocus: Bool {
+        get { self[AssignFocusKey.self] }
+        set { self[AssignFocusKey.self] = newValue }
+    }
+}
+
+/// Dims and disables a control or region that cannot take an LFO while
+/// assign-mode is active, so the green-ringed targets stand out and a
+/// stray click cannot change a setting mid-assign. Inert otherwise.
+private struct NotMappableModifier: ViewModifier {
+    @Environment(\.assignFocus) private var assignFocus
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(assignFocus ? 0.35 : 1)
+            .disabled(assignFocus)
+            .animation(.easeOut(duration: 0.15), value: assignFocus)
+    }
+}
+
+extension View {
+    /// Mark a control or region as not LFO-mappable (see `NotMappableModifier`).
+    func notMappable() -> some View {
+        modifier(NotMappableModifier())
+    }
+}
+```
+
+In `ContentView.body`, add `.environment(\.assignFocus, engine.modAssign.isAssigning)` on the outer `ZStack`, next to its other modifiers. Do the same on the root `HStack` in `MixerWindow.body`.
+
+Respect Reduce Motion: if `accessibilityReduceMotion` is read anywhere in the modifier's context, use `.none` for the animation. Add `@Environment(\.accessibilityReduceMotion)` to `NotMappableModifier` and write `.animation(reduceMotion ? .none : .easeOut(duration: 0.15), value: assignFocus)`.
+
+- [ ] **Step 5: Apply `.notMappable()`**
+
+Add `.notMappable()` to each of these:
+- **ContentView:** the `SequencerGrid(...)` view.
+- **EditorPanel:**
+  - the PITCH tab button and the RHYTHM tab button (not the `EditorTab` SOUND / FX buttons);
+  - the whole "Rhythm + engine selection pulldowns" `HStack`;
+  - `editorStepRows`;
+  - the `PitchEditor(...)`;
+  - `algorithmControlsView`.
+- **SoundEditor:** the engine parameter area, meaning the view built from `patternView.params[track]` (the grouped knob rows and discrete menus) and the engine header. Do not apply it to the LEVEL knob or its divider. If the LEVEL knob is a sibling inside the same `HStack`, apply the modifier to the parameter-grid child only.
+- **FXPanel:** the MASTER toggle button. FXPanel already forces TRACK view on entering assign-mode (lines ~70-75), so dimming MASTER keeps the user there.
+- **TrackFXSections:** the filter `LabeledMenu(label: "TYPE", ...)`.
+- **DelaySection:**
+  - the STEPS and TAPS `KnobView`s;
+  - each `syncToggle(...)` call site;
+  - `chipMenu`, `bandsMenu`, `shiftMenu` and `presetMenu`.
+  - Do not apply it to the DELAY pill or the type chip.
+- **ReverbSection:** the MODES `LabeledMenu`. Do not apply it to the REVERB pill or the type picker.
+- **ChannelStrip:** `fxBadges` and `muteSoloButtons`.
+- **MixerWindow:** `MasterStrip(...)`.
+
+**"Turn on to map" hint.** In `DelaySection.body`, directly under the `HStack` holding the DELAY pill, add:
+
+```swift
+            if !active && assigning {
+                Text("Turn on to map")
+                    .font(.mono(.caption))
+                    .foregroundStyle(Color.green)
+            }
+```
+
+`assigning` is the property Task 9 added to `DelaySection`. It is false in MASTER view, which hides this section anyway. Make the same addition in `ReverbSection` under the REVERB pill, where its active flag is `Int(reverbType) > 0`.
+
+- [ ] **Step 6: Add the "LFO n" tag**
+
+In `AssignableTargetModifier.body`, when `active && engine.modAssign.isBoundToAssigning(target, on: engine)`, overlay a tag at `.topTrailing` of the ring:
+
+```swift
+            .overlay(alignment: .topTrailing) {
+                if active, let i = engine.modAssign.assigningLFO,
+                   engine.modAssign.isBoundToAssigning(target, on: engine) {
+                    Text("LFO \(i + 1)")
+                        .font(.mono(.caption2, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color.green))
+                        .offset(x: 6, y: -6)
+                        .allowsHitTesting(false)
+                }
+            }
+```
+
+The tag uses `.black` text on the bright green fill, the same rule as track-colour pills. The modifier's existing capture `Button` still covers the knob. Clicking a tagged knob now exits assign-mode without a duplicate (Step 3), which is the expected behaviour.
+
+- [ ] **Step 7: Run the tests and build**
+
+Run `swift test --filter ModulationAssignState` (expected: PASS), then `swift build`, then `swift test` (expected: all pass).
+
+- [ ] **Step 8: Manual verification (`swift run`)**
+
+1. Open the LFO window and click "+ Add binding". In the main window, check each of these:
+   - the sequencer grid, the PITCH / RHYTHM tabs, the rhythm / engine / roll / sound-preset row and the MASTER button are dimmed and do not react to clicks;
+   - the track selector, the SOUND / FX tabs, the FX pills and the type chips still work;
+   - play / stop in the toolbar still works.
+2. On the FX tab:
+   - the STEPS / TAPS knobs, the SYNC toggles, the filter TYPE menu and the CHIP / BANDS / SHIFT / PRESET / MODES menus are dimmed;
+   - every other knob is bright with a green ring.
+3. With delay off, "Turn on to map" shows under DELAY. Click the DELAY pill: the delay turns on, and its knobs appear with rings.
+4. Switch to the SOUND tab. The engine knobs are dimmed, and LEVEL is bright with a ring.
+5. Open the mixer:
+   - the faders and pan / spread controls have rect rings;
+   - the FX badges, mute / solo and the master strip are dimmed.
+6. Bind LFO 1 to filter FREQ, then click "+ Add binding" on LFO 1 again. FREQ shows a green "LFO 1" tag. Click it: no second binding appears, and assign-mode ends.
+7. Press Esc. Everything returns to normal opacity and is clickable again.
+8. Turn on Reduce Motion (System Settings > Accessibility > Display) and repeat step 1. The dimming applies instantly.
+
+- [ ] **Step 9: Docs**
+
+In `docs/UI_GUIDELINES.md`, under the assign-mode section, document the focus convention:
+- every new control is either a modulation target (`ModKnobView` or `.assignableTarget`) or wrapped in `.notMappable()`;
+- navigation controls stay live: track selection, tabs, section pills, type chips, transport;
+- the "LFO n" tag marks targets the assigning LFO already drives.
+
+- [ ] **Step 10: Commit**
+
+```bash
+xcodegen generate
+git add -A Sources Tests docs/UI_GUIDELINES.md GroovyBox.xcodeproj
+git commit -m "feat: assign-mode focus dims unmappable controls, LFO tag"
 ```
