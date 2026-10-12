@@ -28,9 +28,17 @@ struct KnobView: View {
     var help: String? = nil
     /// Optional modulation lookup. Returns the live `ModulationLookup`
     /// for this knob (offset + bound flag), or nil if no modulation
-    /// applies. When non-nil, the knob renders an outer-arc halo at
-    /// display refresh via `TimelineView(.animation)`.
+    /// applies. When the lookup reports `bound`, the knob renders an
+    /// outer-arc halo at display refresh via `TimelineView(.animation)`;
+    /// unbound knobs draw statically.
     var modulationLookup: (() -> ModulationLookup?)? = nil
+
+    /// True when the knob must redraw at display refresh: only a target
+    /// bound to at least one LFO shows a halo. Unbound knobs (and knobs
+    /// with no lookup) stay on the static path.
+    static func needsLiveHalo(_ lookup: ModulationLookup?) -> Bool {
+        lookup?.bound ?? false
+    }
 
     @Environment(\.theme) private var theme
     @State private var dragStartValue: Double?
@@ -156,7 +164,12 @@ struct KnobView: View {
     var body: some View {
         VStack(spacing: 6) {
             Group {
-                if let lookup = modulationLookup {
+                // Evaluated outside the TimelineView: the lookup reads the
+                // observable `lfo.bindings`, so Observation re-runs this body
+                // when a binding is added or removed. Unbound knobs take the
+                // plain path and never redraw at display refresh.
+                if let lookup = modulationLookup,
+                   Self.needsLiveHalo(lookup()) {
                     TimelineView(.animation) { _ in
                         ZStack {
                             knobDisc

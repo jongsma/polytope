@@ -29,5 +29,6 @@ struct RoutingWindowView: View {
             .navigationTitle("LFO \(selectedLFO + 1)")
             .frame(minWidth: 480)
         }
+        .cancelsAssignOnEscape(engine)
     }
 }

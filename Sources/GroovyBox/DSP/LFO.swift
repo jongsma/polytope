@@ -1,5 +1,9 @@
 import Foundation
 
+/// Pre-2026-10 name of `ModTarget`. Kept for one release so older call
+/// sites and tests compile; new code uses `ModTarget`.
+typealias LFOParamKind = ModTarget
+
 /// Low-Frequency Oscillator shape options. Used by the modulation
 /// system's 4 global LFOs to drive parameter modulation.
 enum LFOShape: String, CaseIterable, Codable, Sendable {
@@ -57,27 +61,11 @@ enum LFODivision: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Identifies a single modulation target. Slice B universe: 4 FX
-/// params x 6 tracks = 24 targets. Future slices extend this enum
-/// to cover more parameter classes.
-enum LFOParamKind: String, CaseIterable, Codable, Sendable {
-    case filterFreq, filterRes, crushRate, crushBits
-
-    var displayName: String {
-        switch self {
-        case .filterFreq: return "Filter freq"
-        case .filterRes:  return "Filter Q"
-        case .crushRate:  return "Crush rate"
-        case .crushBits:  return "Crush bits"
-        }
-    }
-}
-
-/// Identifier struct combining track and param. Used as the routing
-/// key from binding -> audio-path slot.
+/// Identifier struct combining track and modulation target. Used as the
+/// routing key from binding -> audio-path slot.
 struct LFOTarget: Codable, Sendable, Equatable, Hashable {
     var trackIndex: Int
-    var kind: LFOParamKind
+    var kind: ModTarget
 }
 
 /// One slot in an LFO's destination list. Lists are dynamic (not
@@ -180,20 +168,6 @@ final class LFO: @unchecked Sendable {
         case .saw:        return Float(2 * phase - 1)
         case .square:     return phase < 0.5 ? -1 : 1
         case .sampleHold: return sampleHoldValue
-        }
-    }
-}
-
-extension LFOParamKind {
-    /// Stable index for `ModulationMonitorState` slot computation.
-    /// Distinct from the `String` rawValue (which orders alphabetically
-    /// and would shift if cases are renamed).
-    var rawIndex: Int {
-        switch self {
-        case .filterFreq: return 0
-        case .filterRes:  return 1
-        case .crushRate:  return 2
-        case .crushBits:  return 3
         }
     }
 }

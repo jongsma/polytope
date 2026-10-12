@@ -99,6 +99,18 @@ document any implementation in `NEW_SYNTH_ENGINES.md`.
 - `rebuildTaps` runs on the UI thread (`updateParams` / `reset`). `process`
   contains a defensive re-check but normally never reaches it.
 
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `dlMix`, `dlFeedback`, `dlDecay`, `dlFilter` |
+| Line length (glides) | `dlTime` |
+| Stepped | `dlDivEuclid` (synced TIME; the time change glides like `dlTime`) |
+
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated.
+
 ---
 
 ### 2. BBD -- Bucket Brigade Device Emulation
@@ -217,6 +229,18 @@ noise floor per stage, MN3007 and Custom stage-count presets. The spec's
 - `tanhApprox`: Pade approximant, clamped at +-3 -> +-1.
 - `clockAccum` is bounded by the multi-advance loop; no unbounded growth.
 
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `dlMix`, `dlFeedback`, `dlDrive`, `dlTone`, `dlLfoRate`, `dlLfoDepth` |
+| Line length (glides) | `dlTime` |
+| Stepped | `dlDivBBD` (synced TIME; glides like `dlTime`) |
+
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated.
+
 ---
 
 ### 3. Per-Band Delay -- Frequency-Dispersive Echo
@@ -272,6 +296,18 @@ Crossover frequencies are fixed per band-count in `crossoverFreqs(for:)`.
   thread (inside `process`); this allocates new crossover and buffer arrays.
   Could be moved to `updateParams` in a future cleanup pass.
 - NaN flush covers all bands and both crossover filter sets.
+
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `dlMix`, `dlFeedback`, `dlTilt`, `dlFilter` |
+| Line length (glides) | `dlBase`, `dlSpread` |
+| Stepped | none |
+
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. Changing BANDS rebuilds band state and is not a target.
 
 ---
 
@@ -330,6 +366,18 @@ and reanchor offsets when non-finite.
 **Unimplemented spec proposals:** `shift2_semitones` / `shift2_level` (second
 pitch-shift layer), `stereo_spread` (ping-pong), `n_repeats` (explicit decay
 count). These remain spec-only.
+
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `dlMix`, `dlFeedback`, `dlFilter`, `dlGrain` (Hann-windowed grains are click-free) |
+| Line length (glides) | `dlTime` |
+| Stepped | `dlDivPitch` (synced TIME; glides like `dlTime`), `dlShift` (a menu, so picker-only, no halo) |
+
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated.
 
 ---
 
@@ -427,6 +475,18 @@ tail is genuinely stereo.
 **Unimplemented spec proposals:** `len_1`..`len_4` custom line lengths (ms),
 `termination` (free vs rigid end), `input_gain` as a separate knob. Custom
 preset (3) uses a hardcoded ratio set rather than user-editable lengths.
+
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `dlMix`, `dlDrive`, `dlLoss` (DECAY), `dlImpedance` |
+| Line length (glides) | `dlFreq` |
+| Stepped | none |
+
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. `dlFeedback` is not a Waveguide target (no FDBK knob).
 
 ---
 

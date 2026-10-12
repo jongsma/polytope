@@ -166,4 +166,72 @@ struct ModulationAssignStateTests {
         state.cancel()
         #expect(state.isAssigning == false)
     }
+
+    @Test("binding a stutter target turns stutter on")
+    @MainActor
+    func commitEnablesStutter() {
+        let state = ModulationAssignState()
+        let engine = SequencerEngine()
+        let name = Const.tracks[1]
+        #expect(!engine.patternView.trackFX(name).stutterOn)
+        state.begin(forLFOIndex: 0)
+        state.commit(target: LFOTarget(trackIndex: 1, kind: .stutterLen), on: engine)
+        #expect(engine.patternView.trackFX(name).stutterOn)
+    }
+
+    @Test("binding a delay target never changes the delay type")
+    @MainActor
+    func commitKeepsDelayType() {
+        let state = ModulationAssignState()
+        let engine = SequencerEngine()
+        let name = Const.tracks[2]
+        let before = engine.patternView.trackFX(name)
+        state.begin(forLFOIndex: 0)
+        state.commit(target: LFOTarget(trackIndex: 2, kind: .dlDrive), on: engine)
+        #expect(engine.patternView.trackFX(name) == before)
+        #expect(engine.lfos[0].bindings.first?.target.kind == .dlDrive)
+    }
+
+    @Test("binding a mix target leaves FX untouched")
+    @MainActor
+    func commitMixLeavesFX() {
+        let state = ModulationAssignState()
+        let engine = SequencerEngine()
+        let name = Const.tracks[0]
+        let before = engine.patternView.trackFX(name)
+        state.begin(forLFOIndex: 1)
+        let target = LFOTarget(trackIndex: 0, kind: .pan)
+        state.commit(target: target, on: engine)
+        #expect(engine.patternView.trackFX(name) == before)
+        #expect(engine.lfos[1].bindings.map(\.target) == [target])
+    }
+
+    @Test("isBoundToAssigning reflects only the assigning LFO's bindings")
+    @MainActor
+    func boundToAssigning() {
+        let state = ModulationAssignState()
+        let engine = SequencerEngine()
+        let target = LFOTarget(trackIndex: 1, kind: .dlMix)
+        engine.lfos[2].bindings = [LFOBinding(target: target, depth: 0.5)]
+        #expect(!state.isBoundToAssigning(target, on: engine), "idle: never bound")
+        state.begin(forLFOIndex: 2)
+        #expect(state.isBoundToAssigning(target, on: engine))
+        state.cancel()
+        state.begin(forLFOIndex: 0)
+        #expect(!state.isBoundToAssigning(target, on: engine), "bound to LFO 3, not LFO 1")
+    }
+
+    @Test("commit on an already-bound target adds no duplicate and exits")
+    @MainActor
+    func commitNoDuplicate() {
+        let state = ModulationAssignState()
+        let engine = SequencerEngine()
+        let target = LFOTarget(trackIndex: 0, kind: .filterFreq)
+        engine.lfos[0].bindings = [LFOBinding(target: target, depth: 0.3)]
+        state.begin(forLFOIndex: 0)
+        state.commit(target: target, on: engine)
+        #expect(engine.lfos[0].bindings.count == 1)
+        #expect(engine.lfos[0].bindings[0].depth == 0.3, "existing depth untouched")
+        #expect(state.assigningLFO == nil)
+    }
 }

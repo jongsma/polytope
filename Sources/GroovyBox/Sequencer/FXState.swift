@@ -67,24 +67,31 @@ struct FXState {
     }
 }
 
-/// Per-block modulation offsets in normalized space (0..1) applied
-/// to a single track's FX params. All four offsets are bipolar
-/// (negative reduces, positive increases). Final value computed in
-/// the audio path: clamp(baseNorm + offset, 0, 1) -> denormalize.
-/// Defaults are zero so an unmodulated track produces the same audio
-/// as before slice B.
-struct FXModulation {
-    var filterFreqOffset: Double = 0
-    var filterResOffset: Double = 0
-    var crushRateOffset: Double = 0
-    var crushBitsOffset: Double = 0
+/// Read-only view of one track's LFO offsets (normalised knob space,
+/// bipolar), one per `ModTarget`. Points into a `ModOffsetTable` row;
+/// `.zero` reads 0 everywhere. Copying is free and never allocates.
+/// Only valid while the owning table is alive -- read it within the
+/// block it was handed out for.
+struct FXModulation: @unchecked Sendable {
+    private let storage: UnsafePointer<Double>?
 
-    /// True if any offset is non-zero (cheap skip in the audio path).
+    init(storage: UnsafePointer<Double>?) {
+        self.storage = storage
+    }
+
+    static let zero = FXModulation(storage: nil)
+
+    @inline(__always)
+    subscript(_ target: ModTarget) -> Double {
+        guard let storage else { return 0 }
+        return storage[target.index]
+    }
+
+    /// True if any offset in the row is non-zero (cheap skip).
     var hasAnyOffset: Bool {
-        filterFreqOffset != 0 ||
-        filterResOffset != 0 ||
-        crushRateOffset != 0 ||
-        crushBitsOffset != 0
+        guard let storage else { return false }
+        for i in 0..<ModTarget.count where storage[i] != 0 { return true }
+        return false
     }
 }
 
@@ -122,9 +129,11 @@ enum FXProcessor {
     }
 
     static func applyStutter(left: inout [Float], right: inout [Float], count: Int,
-                              state: inout FXState, stepSamples: Int) {
+                              state: inout FXState, stepSamples: Int,
+                              lenOverride: Int? = nil) {
         guard state.stutterOn else { return }
-        let stutterSamples = min(stepSamples * state.stutterLen, state.stutterBufferL.count)
+        let len = lenOverride ?? state.stutterLen
+        let stutterSamples = min(stepSamples * len, state.stutterBufferL.count)
         guard stutterSamples > 0 else { return }
         // Short linear crossfade at both loop boundaries: kills the step
         // discontinuity that clicks hard on sustained/sine-heavy material.
@@ -178,28 +187,15 @@ enum FXProcessor {
         state: inout FXState, stepSamples: Int,
         modulation: FXModulation? = nil
     ) {
-        // Filter modulation: re-derive cutoff and q from base + offset in
-        // normalized space, recalc biquad coefficients before processing.
-        if let m = modulation, state.filterOn, (m.filterFreqOffset != 0 || m.filterResOffset != 0) {
-            let cutoffOverride: Float?
-            if m.filterFreqOffset != 0 {
-                // 20...20000 Hz, curve 2.0 (matches KnobView).
-                let baseLinear = (Double(state.filterFreq) - 20) / (20000 - 20)
-                let baseNorm = baseLinear > 0 ? pow(baseLinear, 0.5) : 0
-                let modNorm = max(0, min(1, baseNorm + m.filterFreqOffset))
-                cutoffOverride = Float(20 + pow(modNorm, 2.0) * (20000 - 20))
-            } else {
-                cutoffOverride = nil
-            }
-            let qOverride: Float?
-            if m.filterResOffset != 0 {
-                // 0.5...20, curve 1.0 (linear).
-                let baseNorm = (Double(state.filterRes) - 0.5) / (20 - 0.5)
-                let modNorm = max(0, min(1, baseNorm + m.filterResOffset))
-                qOverride = Float(0.5 + modNorm * (20 - 0.5))
-            } else {
-                qOverride = nil
-            }
+        // Filter modulation: base + offset in knob space, then recalc the
+        // biquad coefficients in place before processing.
+        if let m = modulation, state.filterOn, (m[.filterFreq] != 0 || m[.filterRes] != 0) {
+            let cutoffOverride: Float? = m[.filterFreq] != 0
+                ? Float(ModTarget.filterFreq.modulated(Double(state.filterFreq), by: m[.filterFreq]))
+                : nil
+            let qOverride: Float? = m[.filterRes] != 0
+                ? Float(ModTarget.filterRes.modulated(Double(state.filterRes), by: m[.filterRes]))
+                : nil
             state.recalculateFilter(
                 sampleRate: Float(Const.sampleRate),
                 cutoffOverride: cutoffOverride,
@@ -208,30 +204,25 @@ enum FXProcessor {
         }
         applyFilter(left: &left, right: &right, count: count, state: &state)
 
-        // Crusher modulation: integer params, linear curve.
-        if let m = modulation, state.crushOn, (m.crushRateOffset != 0 || m.crushBitsOffset != 0) {
-            let rateOverride: Int?
-            if m.crushRateOffset != 0 {
-                let baseNorm = (Double(state.crushRate) - 1) / (44 - 1)
-                let modNorm = max(0, min(1, baseNorm + m.crushRateOffset))
-                rateOverride = max(1, Int((1.0 + modNorm * (44 - 1)).rounded()))
-            } else {
-                rateOverride = nil
-            }
-            let bitsOverride: Int?
-            if m.crushBitsOffset != 0 {
-                let baseNorm = (Double(state.crushBits) - 1) / (16 - 1)
-                let modNorm = max(0, min(1, baseNorm + m.crushBitsOffset))
-                bitsOverride = max(1, Int((1.0 + modNorm * (16 - 1)).rounded()))
-            } else {
-                bitsOverride = nil
-            }
+        // Crusher modulation: integer params (stepped targets round).
+        if let m = modulation, state.crushOn, (m[.crushRate] != 0 || m[.crushBits] != 0) {
+            let rateOverride: Int? = m[.crushRate] != 0
+                ? max(1, Int(ModTarget.crushRate.modulated(Double(state.crushRate), by: m[.crushRate])))
+                : nil
+            let bitsOverride: Int? = m[.crushBits] != 0
+                ? max(1, Int(ModTarget.crushBits.modulated(Double(state.crushBits), by: m[.crushBits])))
+                : nil
             applyCrush(left: &left, right: &right, count: count, state: &state,
                        rateOverride: rateOverride, bitsOverride: bitsOverride)
         } else {
             applyCrush(left: &left, right: &right, count: count, state: &state)
         }
 
-        applyStutter(left: &left, right: &right, count: count, state: &state, stepSamples: stepSamples)
+        let lenOverride: Int? = (modulation.map { $0[.stutterLen] } ?? 0) != 0
+            ? max(1, Int(ModTarget.stutterLen.modulated(Double(state.stutterLen),
+                                                       by: modulation?[.stutterLen] ?? 0)))
+            : nil
+        applyStutter(left: &left, right: &right, count: count, state: &state,
+                     stepSamples: stepSamples, lenOverride: lenOverride)
     }
 }

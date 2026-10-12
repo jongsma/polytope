@@ -13,11 +13,12 @@ final class SequencerEngine: @unchecked Sendable {
     // Voice pool for sample playback
     private var voicePool = VoicePool()
     private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
-    /// Pre-allocated per-track modulation accumulator. Reset to zero at
-    /// the top of each block, then bindings from enabled LFOs add their
-    /// offsets in normalized space. Allocated on the main thread; the
-    /// audio thread only reads / mutates existing entries (no growth).
-    private var lfoModulation: [FXModulation] = (0..<Const.tracks.count).map { _ in FXModulation() }
+    /// Pre-allocated per-track LFO offset table. The render callback
+    /// zeroes it at the top of each block, then enabled LFO bindings add
+    /// their offsets into it. See `ModOffsetTable`.
+    private let modTable = ModOffsetTable(trackCount: Const.tracks.count)
+    /// Per-track mix-modulation ramps, carried across blocks for continuity.
+    private var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
     private var trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
     private var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
     private var masterFX = FXState()
@@ -125,6 +126,18 @@ final class SequencerEngine: @unchecked Sendable {
     func initBridge() {
         guard !bridgeInitialized else { return }
         bridgeInitialized = true
+        // Warm lazy static globals here, off the audio thread: lazy global
+        // init can allocate, and the render callback reaches these via
+        // ModTarget.knob/modulated.
+        _ = DelayDivision.all.count
+        _ = ModTarget.implemented.count
+        _ = FXModulation.zero
+        // FDN / Diffusion first read these in process() (their inits do
+        // not), and a size change (now every block under SIZE modulation)
+        // re-reads them there.
+        _ = ReverbPrimes.fdnBaseLengths.count
+        _ = ReverbPrimes.diffusionCombLengths.count
+        _ = ReverbPrimes.diffusionAllpassLengths.count
         patternView.fillMissingDefaultsFromEngines()
         let cache = SampleCache()
         sampleCache = cache
@@ -207,7 +220,8 @@ final class SequencerEngine: @unchecked Sendable {
                 currentStep: &step,
                 trackFX: &self.trackFX,
                 lfos: self.lfos,
-                lfoModulation: &self.lfoModulation,
+                modTable: self.modTable,
+                mixRamps: &self.mixRamps,
                 modMonitor: self.modMonitor,
                 trackDelays: &self.trackDelays,
                 trackReverbs: &self.trackReverbs,

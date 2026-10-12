@@ -128,6 +128,7 @@ struct EditorPanel: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .notMappable()
                     }
 
                     // Rhythm tab toggles the per-algorithm controls panel.
@@ -150,6 +151,7 @@ struct EditorPanel: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .notMappable()
 
                     ForEach(EditorTab.allCases, id: \.self) { tab in
                         Button {
@@ -201,6 +203,7 @@ struct EditorPanel: View {
                 SoundPresetMenu(engine: engine, track: selectedTrack)
                 Spacer()
             }
+            .notMappable()
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
 
@@ -210,6 +213,7 @@ struct EditorPanel: View {
             // it since the mini grid is just read-only output preview there.
             if showStepLane {
                 editorStepRows
+                    .notMappable()
                     .padding(.horizontal, 24)
                     .padding(.bottom, 16)
             }
@@ -217,9 +221,11 @@ struct EditorPanel: View {
             // Tab content
             if showPitch && patternView.isTonalEngine(for: selectedTrack) {
                 PitchEditor(patternView: patternView, track: selectedTrack)
+                    .notMappable()
                     .frame(height: 300)
             } else if showAlgorithm {
                 algorithmControlsView
+                    .notMappable()
                     // Re-create after a roll or Back so the controls' @State reloads.
                     .id("\(selectedTrack)-\(engine.rollHistory.patternRevision(track: selectedTrack))")
             } else {
@@ -228,6 +234,7 @@ struct EditorPanel: View {
                     SoundEditor(
                         patternView: patternView,
                         track: selectedTrack,
+                        engine: engine,
                         onParamsChanged: onParamsChanged,
                         onEngineChanged: onEngineChanged
                     )

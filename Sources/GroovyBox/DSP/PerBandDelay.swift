@@ -69,6 +69,35 @@ class PerBandDelay: DelayEffect {
     private var filterHz: Float = 5000
     private var mix: Float = 0.5
 
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    private struct Offsets {
+        var mix: Double = 0
+        var feedback: Double = 0
+        var tilt: Double = 0
+        var filter: Double = 0
+        var base: Double = 0
+        var spread: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Gliding per-band read offsets (samples) for BASE / SPREAD modulation.
+    // Four named fields (not an array) so `process` never allocates.
+    private var bandSlew0 = SlewedLength(0)
+    private var bandSlew1 = SlewedLength(0)
+    private var bandSlew2 = SlewedLength(0)
+    private var bandSlew3 = SlewedLength(0)
+    // Unmodulated per-band lengths as last seen by process (audio thread).
+    // A base change while a slew rests on the old length snaps it, so an
+    // unmodulated BASE / SPREAD knob change behaves exactly as before.
+    private var slewBase0: Float = 0
+    private var slewBase1: Float = 0
+    private var slewBase2: Float = 0
+    private var slewBase3: Float = 0
+
     init(sampleRate: Int) {
         self.sampleRate = Float(sampleRate)
         // Allocate for max 4 bands; state initialised on first process call
@@ -78,6 +107,21 @@ class PerBandDelay: DelayEffect {
         for i in bands.indices { bands[i].clear() }
         for i in crossoversL.indices { crossoversL[i].reset() }
         for i in crossoversR.indices { crossoversR[i].reset() }
+        off = Offsets()
+        mixRamp.reset()
+        bandSlew0.reset(to: slewBase0)
+        bandSlew1.reset(to: slewBase1)
+        bandSlew2.reset(to: slewBase2)
+        bandSlew3.reset(to: slewBase3)
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.dlMix]
+        off.feedback = mod[.dlFeedback]
+        off.tilt = mod[.dlTilt]
+        off.filter = mod[.dlFilter]
+        off.base = mod[.dlBase]
+        off.spread = mod[.dlSpread]
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -143,15 +187,21 @@ class PerBandDelay: DelayEffect {
         let n        = self.n
         let baseMs   = self.baseMs
         let spreadMs = self.spreadMs
-        let feedback = self.feedback
-        let tilt     = self.tilt
-        let filterHz = self.filterHz
-        let mix      = self.mix
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero).
+        let feedback = Float(ModTarget.dlFeedback.modulated(Double(self.feedback), by: off.feedback, delayType: 3))
+        let tilt     = Float(ModTarget.dlTilt.modulated(Double(self.tilt), by: off.tilt, delayType: 3))
+        let filterHz = Float(ModTarget.dlFilter.modulated(Double(self.filterHz), by: off.filter, delayType: 3))
+        let mix      = Float(ModTarget.dlMix.modulated(Double(self.mix), by: off.mix, delayType: 3))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
+        let effBase   = Float(ModTarget.dlBase.modulated(Double(baseMs), by: off.base, delayType: 3))
+        let effSpread = Float(ModTarget.dlSpread.modulated(Double(spreadMs), by: off.spread, delayType: 3))
         let sr = Float(sampleRate)
 
         let maxSamples = Int(sr * 1.5) + 1
 
-        if n != bandCount {
+        let rebuilt = n != bandCount
+        if rebuilt {
             rebuild(bandCount: n, maxSamples: maxSamples)
         }
 
@@ -180,6 +230,55 @@ class PerBandDelay: DelayEffect {
             case 0: ds0 = ds; case 1: ds1 = ds; case 2: ds2 = ds; case 3: ds3 = ds
             default: break
             }
+        }
+
+        // BASE / SPREAD modulation: each band's read offset glides toward
+        // its modulated length. Unmodulated, the target is the exact integer
+        // base length so the glide settles and hands back to the integer read.
+        let lengthModulated = off.base != 0 || off.spread != 0
+        // Snap only for an unmodulated knob turn; under modulation the
+        // glide carries the slew to the new base.
+        // Bands >= n have length 0. Fresh buffers after a rebuild hold no
+        // history to glide through, so the slews snap there too.
+        let fds0 = Float(ds0), fds1 = Float(ds1), fds2 = Float(ds2), fds3 = Float(ds3)
+        if rebuilt {
+            bandSlew0.reset(to: fds0); bandSlew1.reset(to: fds1)
+            bandSlew2.reset(to: fds2); bandSlew3.reset(to: fds3)
+            slewBase0 = fds0; slewBase1 = fds1; slewBase2 = fds2; slewBase3 = fds3
+        }
+        if fds0 != slewBase0 {
+            if !lengthModulated && bandSlew0.isSettled(at: slewBase0) { bandSlew0.reset(to: fds0) }
+            slewBase0 = fds0
+        }
+        if fds1 != slewBase1 {
+            if !lengthModulated && bandSlew1.isSettled(at: slewBase1) { bandSlew1.reset(to: fds1) }
+            slewBase1 = fds1
+        }
+        if fds2 != slewBase2 {
+            if !lengthModulated && bandSlew2.isSettled(at: slewBase2) { bandSlew2.reset(to: fds2) }
+            slewBase2 = fds2
+        }
+        if fds3 != slewBase3 {
+            if !lengthModulated && bandSlew3.isSettled(at: slewBase3) { bandSlew3.reset(to: fds3) }
+            slewBase3 = fds3
+        }
+        var tgt0 = fds0, tgt1 = fds1, tgt2 = fds2, tgt3 = fds3
+        if lengthModulated {
+            for i in 0..<n {
+                let spread = n > 1 ? effSpread * Float(i) / Float(n - 1) : 0
+                let t = min((effBase + spread) * sr / 1000, Float(maxSamples - 1))
+                switch i {
+                case 0: tgt0 = t; case 1: tgt1 = t; case 2: tgt2 = t; case 3: tgt3 = t
+                default: break
+                }
+            }
+        }
+        let glide = lengthModulated
+            || !bandSlew0.isSettled(at: fds0) || !bandSlew1.isSettled(at: fds1)
+            || !bandSlew2.isSettled(at: fds2) || !bandSlew3.isSettled(at: fds3)
+        if !glide {
+            bandSlew0.reset(to: fds0); bandSlew1.reset(to: fds1)
+            bandSlew2.reset(to: fds2); bandSlew3.reset(to: fds3)
         }
 
         // Per-band feedback gains clamped to prevent divergence at max-knob settings.
@@ -220,9 +319,28 @@ class PerBandDelay: DelayEffect {
             var wetL: Float = 0
             var wetR: Float = 0
 
+            // Advance every band's glide once per sample (unused bands
+            // simply rest at length 0).
+            var o0: Float = 0, o1: Float = 0, o2: Float = 0, o3: Float = 0
+            if glide {
+                o0 = bandSlew0.next(toward: tgt0)
+                o1 = bandSlew1.next(toward: tgt1)
+                o2 = bandSlew2.next(toward: tgt2)
+                o3 = bandSlew3.next(toward: tgt3)
+            }
+
             for b in 0..<n {
-                let delayedL = bands[b].bufL.read(offset: delaySamples(b))
-                let delayedR = bands[b].bufR.read(offset: delaySamples(b))
+                let delayedL: Float
+                let delayedR: Float
+                if glide {
+                    let o: Float
+                    switch b { case 0: o = o0; case 1: o = o1; case 2: o = o2; default: o = o3 }
+                    delayedL = bands[b].bufL.readLinear(offset: o)
+                    delayedR = bands[b].bufR.readLinear(offset: o)
+                } else {
+                    delayedL = bands[b].bufL.read(offset: delaySamples(b))
+                    delayedR = bands[b].bufR.read(offset: delaySamples(b))
+                }
 
                 bands[b].lpL += lpCoeff * (delayedL - bands[b].lpL)
                 bands[b].lpR += lpCoeff * (delayedR - bands[b].lpR)
@@ -234,8 +352,10 @@ class PerBandDelay: DelayEffect {
                 wetR += delayedR
             }
 
-            left[frame]  = dryL * (1 - mix) + wetL * mix
-            right[frame] = dryR * (1 - mix) + wetR * mix
+            let mixNow = mixRamping ? mixRamp.next() : mix
+            left[frame]  = dryL * (1 - mixNow) + wetL * mixNow
+            right[frame] = dryR * (1 - mixNow) + wetR * mixNow
         }
+        if mixRamping { mixRamp.land() }
     }
 }

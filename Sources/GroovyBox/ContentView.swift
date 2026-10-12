@@ -36,6 +36,7 @@ struct ContentView: View {
                             cursorStep = step
                         }
                     )
+                    .notMappable()
                     .focusable(true)
                     .focusEffectDisabled()
                     .focused($gridFocused)
@@ -125,6 +126,7 @@ struct ContentView: View {
                 }
             }
         }
+        .environment(\.assignFocus, engine.modAssign.isAssigning)
         .sheet(isPresented: $showExport) {
             ExportView(
                 patternView: engine.patternView,

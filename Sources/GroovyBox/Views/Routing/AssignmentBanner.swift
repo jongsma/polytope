@@ -11,7 +11,7 @@ struct AssignmentBanner: View {
     var body: some View {
         if let i = engine.modAssign.assigningLFO {
             HStack(spacing: 12) {
-                Text("Assigning LFO \(i + 1) -- click a FILTER or CRUSH knob to bind")
+                Text("Assigning LFO \(i + 1) -- click a knob with a green ring to bind")
                     .font(.mono(.callout, weight: .semibold))
                     .foregroundStyle(.white)
 
@@ -28,6 +28,7 @@ struct AssignmentBanner: View {
                         .foregroundStyle(.white.opacity(0.85))
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
                 .accessibilityLabel("Cancel assign mode")
             }
             .padding(.horizontal, 16)

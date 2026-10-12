@@ -89,10 +89,10 @@ struct LFOTests {
         #expect(lfo.bindings.isEmpty)
     }
 
-    @Test("LFOParamKind covers exactly the 4 slice-B targets")
+    @Test("LFOParamKind is ModTarget and keeps the legacy four")
     func paramKindCoverage() {
-        #expect(LFOParamKind.allCases.count == 4)
-        #expect(Set(LFOParamKind.allCases) == [.filterFreq, .filterRes, .crushRate, .crushBits])
+        #expect(LFOParamKind.self == ModTarget.self)
+        #expect(Set([LFOParamKind.filterFreq, .filterRes, .crushRate, .crushBits]).count == 4)
     }
 
     @Test("Division to Hz math at 120 BPM")

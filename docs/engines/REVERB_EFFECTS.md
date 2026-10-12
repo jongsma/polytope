@@ -91,6 +91,18 @@ modulation to suppress metallic resonances), `n_lines` (4 vs 8 selection),
 `width` (stereo decorrelation blend), `input_mode` (single-line vs all-line
 injection). These remain spec-only.
 
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `rvMix`, `rvDecay`, `rvDamping`, `rvDiffusion`, `rvLowCut`, `rvHighCut` |
+| Line length (glides) | `rvSize`, `rvPredelay` |
+| Stepped | none |
+
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. The per-line feedback gains (`lineGains`) are ramped per sample across the block so decay changes do not step. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+
 ---
 
 ### 2. Diffusion Reverb -- Schroeder Comb/Allpass Network
@@ -170,6 +182,18 @@ their initial offsets in `reset()`.
 **Unimplemented spec proposals:** `predelay_ms`, `n_combs` selection, early
 reflections (`n_early`, `early_decay`, `early_spread`).
 
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `rvMix`, `rvDecay`, `rvDamping`, `rvDiffusion`, `rvMod`, `rvLowCut`, `rvHighCut` |
+| Line length (glides) | `rvSize` |
+| Stepped | none |
+
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. The comb feedback gains (`combGains`) are ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+
 ---
 
 ### 3. Plate Reverb -- Dattorro Tank
@@ -237,6 +261,18 @@ wrap to a 7-sample tap (tail RMS halved). New capacity:
   Dattorro tank. The `ReverbPrimes.plateAllpassLengths` array provides lengths
   for the 4 input allpasses (indices 0--3) and 2 tank allpasses (indices 6--7).
 - NaN flush: per-block check on `prevTankL`; clears all tank and input states.
+
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `rvMix`, `rvDecay`, `rvDamping`, `rvDiffusion`, `rvMod`, `rvLowCut` |
+| Line length (glides) | `rvSize` |
+| Stepped | none |
+
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. Tank feedback (`tankFb`) is ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -322,6 +358,18 @@ and LP/HP/tone states if non-finite.
 **Unimplemented spec proposals:** `predelay_ms`, `resonant_freq` / `resonance_amt`
 comb-filter spring resonance, `dual_spring` toggle, `wobble_rate` / `wobble_depth`
 LFO modulation of spring length.
+
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `rvMix`, `rvDecay`, `rvDamping`, `rvBounce`, `rvDrive`, `rvTone` |
+| Line length (glides) | `rvTension` |
+| Stepped | none |
+
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. Because the 4 dispersion stages are in series, tension slews per stage at `maxStepPerSample / 4`. Main feedback and tone are ramped per sample across the block. TENSION sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -423,6 +471,18 @@ active filter states if non-finite.
 `preset 1` hall mode distribution, `n_modes` variable count (currently fixed
 per preset), `decay_spread`, `freq_jitter`, `diffusion` output allpass,
 `low_cut` / `high_cut` output filters.
+
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `rvMix`, `rvDecay`, `rvDamping`, `rvTone`, `rvInharm`, `rvDrive` |
+| Line length (glides) | none |
+| Stepped | none |
+
+Wet/dry MIX ramps per sample through `BlockRamp`. Drive ramps within the block, with the resonator bank rebuilt in 32-sample chunks. Note: `TrackFXUIState.rvTone` defaults to 0.55 (shared with Spring, range 0...1), which sits at Modal's 20 Hz floor on a fresh track (see TODO.md).
 
 ---
 
@@ -530,6 +590,18 @@ deactivates all grains if non-finite.
 **Unimplemented spec proposals:** Poisson grain scheduling (exact stochastic
 rate); `freeze` mode (stop writing to input buffer; current loop continues
 indefinitely); `size_jitter` (random per-grain duration variation).
+
+#### LFO modulation
+
+Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assign mode):
+
+| Behaviour | Targets |
+|---|---|
+| Continuous | `rvMix`, `rvDecay`, `rvSize` (grain spawn range), `rvDensity`, `rvGrain`, `rvSpread` |
+| Line length (glides) | none |
+| Stepped | `rvPitch` |
+
+Grains in flight keep their own state, so no slew is needed. Density and feedback are ramped per sample across the block; wet/dry MIX ramps per sample through `BlockRamp`.
 
 ---
 

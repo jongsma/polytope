@@ -20,8 +20,8 @@ struct ModulationLookup {
     var range: Double = 0
 }
 
-/// Lock-free per-(track, kind) modulation snapshot for the UI.
-/// Audio thread writes after per-block accumulation; UI thread reads
+/// Lock-free per-(track, target) modulation snapshot (tracks x all `ModTarget`s) for the UI.
+/// Audio thread publishes the full offset table after per-block accumulation; UI thread reads
 /// via `TimelineView(.animation)` at display refresh.
 ///
 /// Mirrors the slice-A `MeterState` pattern: pre-allocated heap
@@ -31,10 +31,9 @@ struct ModulationLookup {
 /// safe for the render callback. UI may briefly see a stale value;
 /// acceptable for a continuous halo.
 final class ModulationMonitorState: @unchecked Sendable {
-    /// 6 tracks x 4 kinds = 24 slots, indexed `t * 4 + kind.rawIndex`.
-    static let slotCount = 24
-    private static let kindCount = 4
-    private static let trackCount = 6
+    /// tracks x ModTarget.count slots, indexed `t * ModTarget.count + kind.index`.
+    static let trackCount = Const.tracks.count
+    static let slotCount = trackCount * ModTarget.count
 
     private let storage: UnsafeMutablePointer<Double>
 
@@ -50,15 +49,25 @@ final class ModulationMonitorState: @unchecked Sendable {
 
     /// Audio-thread write. Single aligned `Double` store -- atomic, no alloc.
     @inline(__always)
-    func write(trackIndex t: Int, kind: LFOParamKind, offset: Double) {
+    func write(trackIndex t: Int, kind: ModTarget, offset: Double) {
         guard t >= 0, t < Self.trackCount else { return }
-        storage[t * Self.kindCount + kind.rawIndex] = offset
+        storage[t * ModTarget.count + kind.index] = offset
+    }
+
+    /// Audio-thread bulk publish of the whole offset table, once per block.
+    func publish(from table: ModOffsetTable) {
+        let tracks = min(Self.trackCount, table.trackCount)
+        for t in 0..<tracks {
+            for i in 0..<ModTarget.count {
+                storage[t * ModTarget.count + i] = table.offset(track: t, index: i)
+            }
+        }
     }
 
     /// UI-thread read. May briefly see a stale value; fine for a halo.
     @inline(__always)
-    func read(trackIndex t: Int, kind: LFOParamKind) -> Double {
+    func read(trackIndex t: Int, kind: ModTarget) -> Double {
         guard t >= 0, t < Self.trackCount else { return 0 }
-        return storage[t * Self.kindCount + kind.rawIndex]
+        return storage[t * ModTarget.count + kind.index]
     }
 }

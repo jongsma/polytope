@@ -18,10 +18,23 @@ struct ModulationMonitorStateTests {
     func defaultsZero() {
         let mon = ModulationMonitorState()
         for t in 0..<6 {
-            for kind in LFOParamKind.allCases {
+            for kind in ModTarget.allCases {
                 #expect(mon.read(trackIndex: t, kind: kind) == 0)
             }
         }
+    }
+
+    @Test("Every target has its own slot; publish copies the table")
+    @MainActor
+    func fullTablePublish() {
+        let mon = ModulationMonitorState()
+        let table = ModOffsetTable(trackCount: Const.tracks.count)
+        table.set(0.3, track: 4, target: .dlFeedback)
+        table.set(-0.2, track: 4, target: .panSpread)
+        mon.publish(from: table)
+        #expect(mon.read(trackIndex: 4, kind: .dlFeedback) == 0.3)
+        #expect(mon.read(trackIndex: 4, kind: .panSpread) == -0.2)
+        #expect(mon.read(trackIndex: 4, kind: .rvSize) == 0)
     }
 
     @Test("Out-of-range trackIndex is a no-op (no crash)")

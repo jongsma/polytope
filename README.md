@@ -17,6 +17,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Per-voice panning** -- multi-stem generators (Polyrhythm, Phase) pan stems left/right
 - **14 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
+- **LFO modulation** -- 4 LFOs, each with up to 4 bindings to any track FX knob, track level, pan or pan spread
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat
 - **Preset save/load** -- full session export/import as `.groovy` JSON files

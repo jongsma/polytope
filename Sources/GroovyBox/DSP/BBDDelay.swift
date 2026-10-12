@@ -119,6 +119,35 @@ class BBDDelay: DelayEffect {
     private var lfoRate: Float = 0
     private var lfoDepth: Float = 0
     private var mix: Float = 0.5
+    // Tempo sync (for LFO division modulation): `delayMs` already holds the
+    // synced time; these let the division offset step the index.
+    private var syncOn: Bool = false
+    private var divBase: Double = 5
+    private var bpm: Double = 120
+
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    private struct Offsets {
+        var mix: Double = 0
+        var feedback: Double = 0
+        var drive: Double = 0
+        var tone: Double = 0
+        var lfoRate: Double = 0
+        var lfoDepth: Double = 0
+        var time: Double = 0
+        var div: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Gliding delay in samples for TIME modulation (the clock bends).
+    private var delaySlew = SlewedLength(200 * 44.1)
+    // Unmodulated delay in samples as last seen by process (audio thread).
+    // A base change while the slew rests on the old base snaps it, so an
+    // unmodulated TIME knob change behaves exactly as before.
+    private var slewBase: Float = 200 * 44.1
 
     init(sampleRate: Int) {
         stages = BBDDelay.chipTable[0]
@@ -131,6 +160,20 @@ class BBDDelay: DelayEffect {
     func reset() {
         stateL.reset(maxStages: BBDDelay.maxStages)
         stateR.reset(maxStages: BBDDelay.maxStages)
+        off = Offsets()
+        mixRamp.reset()
+        delaySlew.reset(to: slewBase)
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.dlMix]
+        off.feedback = mod[.dlFeedback]
+        off.drive = mod[.dlDrive]
+        off.tone = mod[.dlTone]
+        off.lfoRate = mod[.dlLfoRate]
+        off.lfoDepth = mod[.dlLfoDepth]
+        off.time = mod[.dlTime]
+        off.div = mod[.dlDivBBD]
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -142,18 +185,25 @@ class BBDDelay: DelayEffect {
         lfoRate  = Float(max(0, params["dl_lfo_rate"]       ?? 0))
         lfoDepth = Float(max(0, min(0.5, params["dl_lfo_depth"] ?? 0)))
         mix      = Float(max(0, min(1, params["dl_mix"]     ?? 0.5)))
+        syncOn   = (params["dl_sync"] ?? 0) != 0
+        divBase  = params["dl_div"] ?? 5
+        bpm      = params["dl_bpm"] ?? 120
     }
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
         let chip     = self.chip
         let delayMs  = self.delayMs
-        let feedback = self.feedback
-        let drive    = self.drive
-        let tone     = self.tone
-        let lfoRate  = self.lfoRate
-        let lfoDepth = self.lfoDepth
-        let mix      = self.mix
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero). The knob ranges sit inside the
+        // updateParams clamps, so those still hold.
+        let feedback = Float(ModTarget.dlFeedback.modulated(Double(self.feedback), by: off.feedback, delayType: 2))
+        let drive    = Float(ModTarget.dlDrive.modulated(Double(self.drive), by: off.drive, delayType: 2))
+        let tone     = Float(ModTarget.dlTone.modulated(Double(self.tone), by: off.tone, delayType: 2))
+        let lfoRate  = Float(ModTarget.dlLfoRate.modulated(Double(self.lfoRate), by: off.lfoRate, delayType: 2))
+        let lfoDepth = Float(ModTarget.dlLfoDepth.modulated(Double(self.lfoDepth), by: off.lfoDepth, delayType: 2))
+        let mix      = Float(ModTarget.dlMix.modulated(Double(self.mix), by: off.mix, delayType: 2))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
         let sr = Float(sampleRate)
 
         // Chip switch: update logical stage count and zero the register.
@@ -209,6 +259,35 @@ class BBDDelay: DelayEffect {
         let delaySec = delayMs / 1000.0
         let fClockBase = stagesF / delaySec
 
+        // TIME modulation: glide the delay (in samples) toward the modulated
+        // value; the clock follows per sample. An unchanged time targets the
+        // exact base so the glide settles and hands back to fClockBase.
+        let baseDelaySamples = delayMs * sr / 1000
+        // Snap only for an unmodulated knob turn; under modulation the
+        // glide carries the slew to the new base.
+        if baseDelaySamples != slewBase {
+            if off.time == 0 && off.div == 0 && delaySlew.isSettled(at: slewBase) {
+                delaySlew.reset(to: baseDelaySamples)
+            }
+            slewBase = baseDelaySamples
+        }
+        let effMs = DelayDivision.modulatedMs(
+            baseMs: Double(delayMs), sync: syncOn, div: divBase, bpm: bpm,
+            timeOffset: off.time, divOffset: off.div,
+            delayType: 2, divTarget: .dlDivBBD)
+        let targetDelaySamples: Float = Float(effMs) == delayMs
+            ? baseDelaySamples
+            : max(1, Float(effMs) * sr / 1000)
+        let glide = targetDelaySamples != baseDelaySamples
+            || !delaySlew.isSettled(at: baseDelaySamples)
+        if !glide { delaySlew.reset(to: baseDelaySamples) }
+        // While gliding, the clock-tracking filter cutoff is computed once per
+        // block from where the glide will be at block end (no per-sample exp).
+        let glideReach = SlewedLength.maxStepPerSample * Float(frameCount)
+        let blockEndDelaySamples = delaySlew.current
+            + max(-glideReach, min(glideReach, targetDelaySamples - delaySlew.current))
+        let fClockFilter = glide ? stagesF / (blockEndDelaySamples / sr) : fClockBase
+
         // LFO phase increment per sample.
         let lfoPhaseInc = lfoRate / sr
 
@@ -219,7 +298,7 @@ class BBDDelay: DelayEffect {
         let dcBlockCoeff = 1.0 - (2.0 * Float.pi * 5.0 / sr)
 
         // Anti-aliasing / reconstruction LP cutoff tracks clock: cutoff = f_clock / 3
-        let lpCutoffClock = fClockBase / 3.0
+        let lpCutoffClock = fClockFilter / 3.0
         let lpCutoffTone = 500 + tone * 7500  // 500 Hz..8 kHz
         let lpCutoff = lpCutoffClock + (lpCutoffTone - lpCutoffClock) * tone
         let lpCoeff = 1 - exp(-2 * Float.pi * min(lpCutoff, sr * 0.49) / sr)
@@ -232,6 +311,7 @@ class BBDDelay: DelayEffect {
         for i in 0..<frameCount {
             let dryL = left[i]
             let dryR = right[i]
+            let mixNow = mixRamping ? mixRamp.next() : mix
 
             // LFO modulation of clock (persistent phase accumulated across blocks).
             // L and R are synchronized copies; R evaluates at +0.25 offset for stereo width.
@@ -242,8 +322,11 @@ class BBDDelay: DelayEffect {
             stateR.lfoPhase += lfoPhaseInc
             if stateR.lfoPhase >= 1 { stateR.lfoPhase -= 1 }
 
-            let fClockL = fClockBase * (1.0 + lfoL)
-            let fClockR = fClockBase * (1.0 + lfoR)
+            let fClock = glide
+                ? stagesF / (delaySlew.next(toward: targetDelaySamples) / sr)
+                : fClockBase
+            let fClockL = fClock * (1.0 + lfoL)
+            let fClockR = fClock * (1.0 + lfoR)
 
             let samplesPerTickL = sr / max(fClockL, 1)
             let samplesPerTickR = sr / max(fClockR, 1)
@@ -293,7 +376,7 @@ class BBDDelay: DelayEffect {
             } else {
                 wetL = reconInL
             }
-            left[i] = dryL * (1 - mix) + wetL * mix
+            left[i] = dryL * (1 - mixNow) + wetL * mixNow
 
             // --- Right channel ---
             var aaInR = dryR
@@ -326,8 +409,9 @@ class BBDDelay: DelayEffect {
             } else {
                 wetR = reconInR
             }
-            right[i] = dryR * (1 - mix) + wetR * mix
+            right[i] = dryR * (1 - mixNow) + wetR * mixNow
         }
+        if mixRamping { mixRamp.land() }
     }
 
     // MARK: - Saturation

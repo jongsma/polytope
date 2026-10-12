@@ -18,6 +18,9 @@ struct ChannelStrip: View {
     @State private var lastDelayType: Double = 0
     @State private var lastReverbType: Double = 0
 
+    /// Track index used for LFO bindings.
+    private var modIndex: Int { Const.tracks.firstIndex(of: trackId) ?? 0 }
+
     var body: some View {
         VStack(spacing: 8) {
             // Name: track-coloured chip, hard-coded .black text. Track
@@ -37,6 +40,7 @@ struct ChannelStrip: View {
                 )
 
             fxBadges
+                .notMappable()
 
             // Fader + meter. Dimmed when the track is silenced (muted, or
             // solo is active elsewhere) so it's obvious nothing is reaching
@@ -51,6 +55,7 @@ struct ChannelStrip: View {
                     unityGain: 1.0,
                     accessibilityLabel: "\(Const.trackLabels[trackId] ?? trackId) fader"
                 )
+                .assignableTarget(LFOTarget(trackIndex: modIndex, kind: .gain), engine: engine, ring: .rect)
                 MeterView(style: .mono(
                     currentDb: meterValues.currentDb,
                     peakHoldDb: meterValues.peakHoldDb
@@ -82,6 +87,7 @@ struct ChannelStrip: View {
                         trackName: Const.trackLabels[trackId] ?? trackId
                     )
                     .frame(width: 48)
+                    .assignableTarget(LFOTarget(trackIndex: modIndex, kind: .panSpread), engine: engine, ring: .rect)
                 } else {
                     PanIndicator(
                         pan: Binding(
@@ -91,10 +97,12 @@ struct ChannelStrip: View {
                         trackColor: theme.trackColor(trackId, custom: patternView.customColor(for: trackId)),
                         trackName: Const.trackLabels[trackId] ?? trackId
                     )
+                    .assignableTarget(LFOTarget(trackIndex: modIndex, kind: .pan), engine: engine, ring: .rect)
                 }
             }
 
             muteSoloButtons
+                .notMappable()
         }
         .frame(minWidth: 60, maxWidth: .infinity)
         .padding(.vertical, 12)

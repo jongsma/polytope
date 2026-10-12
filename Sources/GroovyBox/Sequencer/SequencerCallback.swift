@@ -9,6 +9,49 @@ let chokeGroups: [Int: Int] = {
     return [hihatIdx: openhatIdx]
 }()
 
+// MARK: - Mix modulation
+
+/// One block of LFO-driven mix modulation for a track: values at the
+/// block start (`*0`) and end (`*1`), ramped linearly per sample.
+/// `gain` is the absolute effective gain; `pan` / `spread` are deltas
+/// added to a voice's own pan (by `panRole`). Inactive = old path.
+struct TrackMixRamp {
+    var active = false
+    var gain0: Float = 0, gain1: Float = 0
+    var pan0: Float = 0, pan1: Float = 0
+    var spread0: Float = 0, spread1: Float = 0
+}
+
+/// Build this block's mix ramps from the offset table. A track ramps
+/// from where the previous block ended (or from rest when it was idle),
+/// so starting, changing and stopping modulation never steps. After the
+/// offsets go to zero the track takes one more block to glide back to
+/// rest, then returns to the inactive (bit-identical) path.
+func computeMixRamps(pattern: SequencerPattern, table: ModOffsetTable, ramps: inout [TrackMixRamp]) {
+    for t in 0..<min(pattern.tracks.count, ramps.count) {
+        let track = pattern.tracks[t]
+        let gOff = table.offset(track: t, target: .gain)
+        let pOff = table.offset(track: t, target: .pan)
+        let sOff = table.offset(track: t, target: .panSpread)
+        let gain = Float(ModTarget.gain.modulated(Double(track.gain), by: gOff))
+        let panDelta = Float(ModTarget.pan.modulated(Double(track.pan), by: pOff)) - track.pan
+        let spreadDelta = Float(ModTarget.panSpread.modulated(Double(track.panSpread), by: sOff)) - track.panSpread
+        let prev = ramps[t]
+        let modulated = gOff != 0 || pOff != 0 || sOff != 0
+        let gliding = prev.active && (prev.gain1 != track.gain || prev.pan1 != 0 || prev.spread1 != 0)
+        guard modulated || gliding else {
+            ramps[t] = TrackMixRamp()
+            continue
+        }
+        ramps[t] = TrackMixRamp(
+            active: true,
+            gain0: prev.active ? prev.gain1 : track.gain, gain1: gain,
+            pan0: prev.active ? prev.pan1 : 0, pan1: panDelta,
+            spread0: prev.active ? prev.spread1 : 0, spread1: spreadDelta
+        )
+    }
+}
+
 // MARK: - Pass 2: Voice Rendering
 
 func renderVoices(
@@ -19,6 +62,7 @@ func renderVoices(
     panBufL: inout [Float],
     panBufR: inout [Float],
     fadeRamp: [Float],
+    mixRamps: [TrackMixRamp],
     frameCount: Int
 ) {
     for i in 0..<voicePool.voices.count {
@@ -44,11 +88,54 @@ func renderVoices(
         let trackIdx = voicePool.voices[i].trackIndex
         guard trackIdx < trackBufL.count else { continue }
 
+        guard let sampleRef = voicePool.voices[i].sample else { continue }
+
+        if trackIdx < mixRamps.count, mixRamps[trackIdx].active {
+            // Ramped scalar path (LFO on gain / pan / spread): gain and pan
+            // interpolate per sample across the block so modulation is
+            // zipper-free. The live effective gain replaces the voice's
+            // trigger-time gain.
+            let ramp = mixRamps[trackIdx]
+            let vel = voicePool.voices[i].velocity
+            let basePan = voicePool.voices[i].pan
+            let role = voicePool.voices[i].panRole
+            let fading = voicePool.voices[i].isFadingOut
+            let fadeOffset = VoicePool.fadeSamples - voicePool.voices[i].fadeRemaining
+            let fadeAvail = fading ? max(0, min(count, voicePool.voices[i].fadeRemaining)) : count
+            let invN = 1 / Float(frameCount)
+            sampleRef.data.withUnsafeBufferPointer { src in
+                trackBufL[trackIdx].withUnsafeMutableBufferPointer { dl in
+                    trackBufR[trackIdx].withUnsafeMutableBufferPointer { dr in
+                        for j in 0..<count {
+                            let f = startFrame + j
+                            let x = Float(f) * invN
+                            let g = ramp.gain0 + (ramp.gain1 - ramp.gain0) * x
+                            var fade: Float = 1
+                            if fading { fade = j < fadeAvail ? fadeRamp[fadeOffset + j] : 0 }
+                            let s = src[pos + j] * vel * g * fade
+                            let delta = role == 0
+                                ? ramp.pan0 + (ramp.pan1 - ramp.pan0) * x
+                                : role * (ramp.spread0 + (ramp.spread1 - ramp.spread0) * x)
+                            let p = max(-1, min(1, basePan + delta))
+                            dl[f] += s * min(1, 1 - p)
+                            dr[f] += s * min(1, 1 + p)
+                        }
+                    }
+                }
+            }
+            if fading {
+                voicePool.voices[i].fadeRemaining -= count
+                if voicePool.voices[i].fadeRemaining <= 0 { voicePool.voices[i].isActive = false }
+            }
+            voicePool.voices[i].position += count
+            voicePool.voices[i].triggerFrame = 0
+            continue
+        }
+
         var scale = voicePool.voices[i].velocity * voicePool.voices[i].gain
         let pan = voicePool.voices[i].pan
 
         // Copy sample slice scaled by velocity * gain into tempBuf
-        guard let sampleRef = voicePool.voices[i].sample else { continue }
         sampleRef.data.withUnsafeBufferPointer { sampleBuf in
             tempBuf.withUnsafeMutableBufferPointer { tmpBuf in
                 vDSP_vsmul(sampleBuf.baseAddress! + pos, 1,
@@ -124,6 +211,26 @@ func renderVoices(
     }
 }
 
+// MARK: - LFO pass
+
+/// Tick every LFO (phase advances even when disabled so toggling on
+/// doesn't snap) and accumulate each enabled binding's offset into
+/// `table`, which is zeroed first. Allocation-free: iterating the
+/// `bindings` array reads a CoW buffer the UI swaps atomically.
+func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Double) {
+    table.zero()
+    let sr = Double(Const.sampleRate)
+    for i in 0..<lfos.count {
+        let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: bpm))
+        guard lfos[i].enabled else { continue }
+        for binding in lfos[i].bindings {
+            guard binding.depth != 0 else { continue }
+            table.add(output * binding.depth, track: binding.target.trackIndex,
+                      target: binding.target.kind)
+        }
+    }
+}
+
 // MARK: - Main Pipeline
 
 func sequencerRender(
@@ -138,7 +245,8 @@ func sequencerRender(
     currentStep: inout Int,
     trackFX: inout [FXState],
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
-    lfoModulation: inout [FXModulation],
+    modTable: ModOffsetTable,
+    mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
     trackDelays: inout [DelayProcessor],
     trackReverbs: inout [ReverbProcessor],
@@ -161,6 +269,11 @@ func sequencerRender(
     guard let leftPtr = leftBuffer.mData?.assumingMemoryBound(to: Float.self),
           let rightPtr = rightBuffer.mData?.assumingMemoryBound(to: Float.self)
     else { return }
+
+    // -- LFO pass: offsets for this block (mix targets need them before
+    //    voice render, FX targets before pass 3) --
+    accumulateLFOs(lfos: lfos, table: modTable, frameCount: frameCount, bpm: pattern.bpm)
+    modMonitor.publish(from: modTable)
 
     // -- Pass 1: Step boundaries and voice triggering --
     var samplesProcessed = 0
@@ -216,7 +329,7 @@ func sequencerRender(
                     if aActive {
                         _ = voicePool.activate(trackIndex: trackIdx, sample: sample,
                                                velocity: track.velocities[position.step],
-                                               gain: track.gain, pan: -track.panSpread,
+                                               gain: track.gain, pan: -track.panSpread, panRole: -1,
                                                triggerFrame: effectiveTrigger)
                     }
                     if bActive {
@@ -229,7 +342,7 @@ func sequencerRender(
                             : sampleCache.hitSample(for: track.name, drifted: true)
                         _ = voicePool.activate(trackIndex: trackIdx, sample: driftedSample ?? sample,
                                                velocity: track.velocities[position.step],
-                                               gain: track.gain, pan: track.panSpread,
+                                               gain: track.gain, pan: track.panSpread, panRole: 1,
                                                triggerFrame: effectiveTrigger)
                     }
                 } else {
@@ -241,6 +354,9 @@ func sequencerRender(
             }
         }
     }
+
+    // Mix modulation for this block (after any pattern swap in pass 1).
+    computeMixRamps(pattern: pattern, table: modTable, ramps: &mixRamps)
 
     // -- Pass 2: Clear track buffers and render voices --
     for t in 0..<pattern.tracks.count {
@@ -254,7 +370,7 @@ func sequencerRender(
 
     renderVoices(voicePool: &voicePool, trackBufL: &trackBufL, trackBufR: &trackBufR,
                  tempBuf: &tempBuf, panBufL: &panBufL, panBufR: &panBufR,
-                 fadeRamp: fadeRamp, frameCount: frameCount)
+                 fadeRamp: fadeRamp, mixRamps: mixRamps, frameCount: frameCount)
 
     // -- Pass 3: Per-track FX and sum to master --
     masterL.withUnsafeMutableBufferPointer { buf in
@@ -264,46 +380,8 @@ func sequencerRender(
         vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
     }
 
-    // -- LFO tick + per-binding modulation accumulation (slice B) --
-    // Reset accumulator (struct-copy assignment; no heap allocation).
-    for t in 0..<lfoModulation.count {
-        lfoModulation[t] = FXModulation()
-    }
-
-    // Tick every LFO so phase advances even when disabled (so toggling
-    // on doesn't snap to a weird position). Then accumulate offsets
-    // from each enabled LFO's bindings into the per-track accumulator.
-    let sr = Double(Const.sampleRate)
-    for i in 0..<lfos.count {
-        let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: pattern.bpm))
-        guard lfos[i].enabled else { continue }
-        for binding in lfos[i].bindings {
-            guard binding.depth != 0 else { continue }
-            let trackIdx = binding.target.trackIndex
-            guard trackIdx >= 0 && trackIdx < lfoModulation.count else { continue }
-            let offset = output * binding.depth
-            switch binding.target.kind {
-            case .filterFreq: lfoModulation[trackIdx].filterFreqOffset += offset
-            case .filterRes:  lfoModulation[trackIdx].filterResOffset += offset
-            case .crushRate:  lfoModulation[trackIdx].crushRateOffset += offset
-            case .crushBits:  lfoModulation[trackIdx].crushBitsOffset += offset
-            }
-        }
-    }
-
-    // -- Publish per-(track, kind) offsets to the UI monitor (slice E) --
-    // Audio thread writes 24 single-aligned Doubles. UI reads at
-    // display refresh via `TimelineView(.animation)` in `KnobView`.
-    for t in 0..<lfoModulation.count {
-        let m = lfoModulation[t]
-        modMonitor.write(trackIndex: t, kind: .filterFreq, offset: m.filterFreqOffset)
-        modMonitor.write(trackIndex: t, kind: .filterRes,  offset: m.filterResOffset)
-        modMonitor.write(trackIndex: t, kind: .crushRate,  offset: m.crushRateOffset)
-        modMonitor.write(trackIndex: t, kind: .crushBits,  offset: m.crushBitsOffset)
-    }
-
     for t in 0..<min(pattern.tracks.count, trackFX.count) {
-        let trackMod = lfoModulation[t]
+        let trackMod = modTable.modulation(track: t)
         FXProcessor.process(
             left: &trackBufL[t], right: &trackBufR[t],
             count: frameCount, state: &trackFX[t],
@@ -312,11 +390,13 @@ func sequencerRender(
         )
 
         if t < trackDelays.count {
+            trackDelays[t].applyModulation(trackMod)
             trackDelays[t].process(left: &trackBufL[t], right: &trackBufR[t],
                                    frameCount: frameCount, sampleRate: Const.sampleRate)
         }
 
         if t < trackReverbs.count {
+            trackReverbs[t].applyModulation(trackMod)
             trackReverbs[t].process(left: &trackBufL[t], right: &trackBufR[t],
                                     frameCount: frameCount, sampleRate: Const.sampleRate)
         }

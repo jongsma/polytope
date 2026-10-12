@@ -31,6 +31,47 @@ class SpringReverb: ReverbEffect {
     private var drive: Float = 1.2
     private var mix: Float = 0.35
 
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    private struct Offsets {
+        var mix: Double = 0
+        var decay: Double = 0
+        var tension: Double = 0
+        var bounce: Double = 0
+        var tone: Double = 0
+        var damping: Double = 0
+        var drive: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Gliding read positions for TENSION modulation, one per allpass
+    // stage, indexed `s * 4 + j`; each chases `springLengths[s][j]`.
+    private var slews = [SlewedLength](repeating: SlewedLength(0), count: 12)
+    // The 4 stages of a spring sit in series, so the signal's total delay
+    // through one spring moves at the sum of their rates. Dividing the
+    // limit by 4 keeps that sum within `SlewedLength.maxStepPerSample`,
+    // the same bound on the pitch bend as every other glided read (the
+    // Euclidean taps divide by their slot count for the same reason).
+    private let stageMaxStep = SlewedLength.maxStepPerSample / 4
+
+    // Under TENSION / DECAY modulation `feedback` moves every block. It
+    // ramps across the block instead of stepping (`BlockRamp`, which also
+    // ramps the block after the offset returns to zero, the glide back to
+    // the base value).
+    private var feedbackRamp = BlockRamp()
+    // Under TONE modulation the tilt blend and its lowpass coefficient
+    // ramp the same way (stepping them clicks).
+    private var toneRamp = BlockRamp()
+    private var toneCoeffRamp = BlockRamp()
+
+    // Mean raw allpass chain length per spring (sum of all stage lengths
+    // / 3), in samples at 44.1 kHz. Computed once here: `process` used to
+    // rebuild it with map/reduce (allocating) every block.
+    private let rawChainLength: Float
+
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
         springBuffers = ReverbPrimes.springAllpassLengths.map { lengths in
@@ -38,6 +79,9 @@ class SpringReverb: ReverbEffect {
                 CircularBuffer(capacity: Int(Float(len) * sr / 44100) * 3 + 4)
             }
         }
+        rawChainLength = ReverbPrimes.springAllpassLengths.map { lengths in
+            lengths.map { Float($0) }.reduce(0, +)
+        }.reduce(0, +) / 3.0
     }
 
     func reset() {
@@ -50,6 +94,22 @@ class SpringReverb: ReverbEffect {
         toneStateL = 0; toneStateR = 0
         cachedTension = -1
         cachedSampleRate = 0
+        off = Offsets()
+        mixRamp.reset()
+        feedbackRamp.reset()
+        toneRamp.reset()
+        toneCoeffRamp.reset()
+        // cachedTension == -1 makes the next process() snap every slew.
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.rvMix]
+        off.decay = mod[.rvDecay]
+        off.tension = mod[.rvTension]
+        off.bounce = mod[.rvBounce]
+        off.tone = mod[.rvTone]
+        off.damping = mod[.rvDamping]
+        off.drive = mod[.rvDrive]
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -64,23 +124,26 @@ class SpringReverb: ReverbEffect {
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        let tension = self.tension
-        let decayS = self.decayS
-        let bounce = self.bounce
-        let tone = self.tone
-        let damping = self.damping
-        let drive = self.drive
-        let mix = self.mix
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero). The knob ranges sit inside the
+        // updateParams clamps, so those still hold.
+        let tension = Float(ModTarget.rvTension.modulated(Double(self.tension), by: off.tension, reverbType: 2))
+        let decayS  = ModTarget.rvDecay.modulated(self.decayS, by: off.decay, reverbType: 2)
+        let bounce  = Float(ModTarget.rvBounce.modulated(Double(self.bounce), by: off.bounce, reverbType: 2))
+        let tone    = Float(ModTarget.rvTone.modulated(Double(self.tone), by: off.tone, reverbType: 2))
+        let damping = Float(ModTarget.rvDamping.modulated(Double(self.damping), by: off.damping, reverbType: 2))
+        let drive   = Float(ModTarget.rvDrive.modulated(Double(self.drive), by: off.drive, reverbType: 2))
+        let mix     = Float(ModTarget.rvMix.modulated(Double(self.mix), by: off.mix, reverbType: 2))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
 
         let sr = Float(sampleRate)
 
         // Tension scales allpass offsets (longer = lower pitch)
         let tensionScale = 0.5 + tension * 1.5
 
-        // Sum of raw allpass delay-line lengths per spring (the geometric loop).
-        let rawChainLength: Float = ReverbPrimes.springAllpassLengths.map { lengths in
-            lengths.map { Float($0) }.reduce(0, +)
-        }.reduce(0, +) / 3.0 * tensionScale * sr / 44100
+        // Mean raw allpass delay-line length per spring (the geometric loop).
+        // Under TENSION modulation it follows the target lengths, once per block.
+        let chainLength = rawChainLength * tensionScale * sr / 44100
 
         // Effective round-trip period for feedback RT60.
         //
@@ -99,12 +162,12 @@ class SpringReverb: ReverbEffect {
         let g: Float = 0.7
         let dispersion = (1 + g) / (1 - g)               // 5.67 at DC (documented)
         let groupDelayFactor: Float = 1.0 + (dispersion - 1.0) * 0.075  // ~1.35
-        let avgChainLength = rawChainLength * groupDelayFactor
+        let avgChainLength = chainLength * groupDelayFactor
 
         // Feedback coefficient: one application per full delay-chain round-trip.
         // True RT60 (-60 dB) uses ln(1000) = 6.908; the previous -3.0 gave ~RT26
         // and made the decay knob's perceptual range very narrow.
-        let feedback = exp(-6.908 * avgChainLength / (Float(decayS) * sr))
+        let feedbackTarget = exp(-6.908 * avgChainLength / (Float(decayS) * sr))
 
         // Input highpass (spring drivers roll off bass)
         let hpCoeff: Float = 0.98
@@ -133,16 +196,38 @@ class SpringReverb: ReverbEffect {
 
         // Hoist per-sample Int() conversions to per-block (tension/sr change is rare).
         // RT-safe: no allocation in the sample loop -- springLengths is preallocated.
+        // `tension` is the effective tension, so under TENSION modulation
+        // springLengths are the glide targets and the slews chase them.
+        let fresh = cachedTension == -1 || sampleRate != cachedSampleRate
         if tension != cachedTension || sampleRate != cachedSampleRate {
+            // Snap only for a fresh start (no history to glide through) or an
+            // unmodulated knob turn (the reads jump exactly as before).
+            let snap = fresh || (off.tension == 0 && slewsSettled())
             cachedTension = tension
             cachedSampleRate = sampleRate
             for s in 0..<3 {
                 for j in 0..<4 {
                     let len = max(4, Int(Float(ReverbPrimes.springAllpassLengths[s][j]) * tensionScale * sr / 44100))
                     springLengths[s][j] = min(len, springBuffers[s][j].capacity - 1)
+                    if snap { slews[s * 4 + j].reset(to: Float(springLengths[s][j])) }
                 }
             }
         }
+        let glide = off.tension != 0 || !slewsSettled()
+
+        // A fresh start (or sample-rate change) has no earlier value to
+        // glide from: the ramps start the block on its own values.
+        if fresh {
+            feedbackRamp.reset()
+            toneRamp.reset()
+            toneCoeffRamp.reset()
+        }
+        let fbRamping = feedbackRamp.beginBlock(target: feedbackTarget, modulated: glide || off.decay != 0,
+                                                frames: frameCount)
+        let toneRamping = toneRamp.beginBlock(target: tone, modulated: off.tone != 0, frames: frameCount)
+        // Result discarded: toneCoeffRamp moves in lockstep with toneRamp
+        // (same `modulated` flag and frames), so `toneRamping` covers both.
+        _ = toneCoeffRamp.beginBlock(target: toneCoeff, modulated: off.tone != 0, frames: frameCount)
 
         // Per-block NaN guard: springState[0] is the representative feedback state.
         // Spring buffers also store NaN (NaN * g = NaN) -- clear them all on poison.
@@ -175,10 +260,14 @@ class SpringReverb: ReverbEffect {
             var out1: Float = 0
             var out2: Float = 0
 
+            let feedback = fbRamping ? feedbackRamp.next() : feedbackTarget
+
             // Spring 0
             var sig0 = hpOut + springState[0] * feedback
             for j in 0..<4 {
-                let delayed = springBuffers[0][j].read(offset: springLengths[0][j])
+                let delayed = glide
+                    ? springBuffers[0][j].readLinear(offset: slews[0 + j].next(toward: Float(springLengths[0][j]), maxStep: stageMaxStep))
+                    : springBuffers[0][j].read(offset: springLengths[0][j])
                 let apOut = delayed - sig0 * 0.7
                 springBuffers[0][j].write(sig0 + apOut * 0.7)
                 sig0 = apOut
@@ -189,7 +278,9 @@ class SpringReverb: ReverbEffect {
             // Spring 1
             var sig1 = hpOut + springState[1] * feedback
             for j in 0..<4 {
-                let delayed = springBuffers[1][j].read(offset: springLengths[1][j])
+                let delayed = glide
+                    ? springBuffers[1][j].readLinear(offset: slews[4 + j].next(toward: Float(springLengths[1][j]), maxStep: stageMaxStep))
+                    : springBuffers[1][j].read(offset: springLengths[1][j])
                 let apOut = delayed - sig1 * 0.7
                 springBuffers[1][j].write(sig1 + apOut * 0.7)
                 sig1 = apOut
@@ -200,7 +291,9 @@ class SpringReverb: ReverbEffect {
             // Spring 2
             var sig2 = hpOut + springState[2] * feedback
             for j in 0..<4 {
-                let delayed = springBuffers[2][j].read(offset: springLengths[2][j])
+                let delayed = glide
+                    ? springBuffers[2][j].readLinear(offset: slews[8 + j].next(toward: Float(springLengths[2][j]), maxStep: stageMaxStep))
+                    : springBuffers[2][j].read(offset: springLengths[2][j])
                 let apOut = delayed - sig2 * 0.7
                 springBuffers[2][j].write(sig2 + apOut * 0.7)
                 sig2 = apOut
@@ -242,13 +335,43 @@ class SpringReverb: ReverbEffect {
             // -> all lowpass (dark), tone=1 -> all highpass complement (bright),
             // with a midpoint that keeps roughly the full signal. Routed per
             // channel; previously TONE was computed but discarded (dead knob).
-            toneStateL += toneCoeff * (rawL - toneStateL)
-            toneStateR += toneCoeff * (rawR - toneStateR)
-            let wetL = toneStateL * (1 - tone) + (rawL - toneStateL) * tone * 2
-            let wetR = toneStateR * (1 - tone) + (rawR - toneStateR) * tone * 2
+            let tilt = toneRamping ? toneRamp.next() : tone
+            let tiltCoeff = toneRamping ? toneCoeffRamp.next() : toneCoeff
+            toneStateL += tiltCoeff * (rawL - toneStateL)
+            toneStateR += tiltCoeff * (rawR - toneStateR)
+            let wetL = toneStateL * (1 - tilt) + (rawL - toneStateL) * tilt * 2
+            let wetR = toneStateR * (1 - tilt) + (rawR - toneStateR) * tilt * 2
 
-            left[i] = dryL * (1 - mix) + wetL * mix
-            right[i] = dryR * (1 - mix) + wetR * mix
+            let mixNow = mixRamping ? mixRamp.next() : mix
+            left[i] = dryL * (1 - mixNow) + wetL * mixNow
+            right[i] = dryR * (1 - mixNow) + wetR * mixNow
         }
+        if mixRamping { mixRamp.land() }
+        // Land the ramps exactly on this block's values.
+        if fbRamping { feedbackRamp.land() }
+        if toneRamping { toneRamp.land(); toneCoeffRamp.land() }
+    }
+
+    /// TEST ONLY -- never call from `process` (it allocates when `out`
+    /// grows). Appends, per allpass stage in `s * 4 + j` order, the slew's
+    /// current length and the integer length the unmodulated path reads.
+    func debugSlews(currents: inout [Float], targets: inout [Float]) {
+        for s in 0..<3 {
+            for j in 0..<4 {
+                currents.append(slews[s * 4 + j].current)
+                targets.append(Float(springLengths[s][j]))
+            }
+        }
+    }
+
+    /// True when every TENSION slew sits exactly on its current target.
+    @inline(__always)
+    private func slewsSettled() -> Bool {
+        for s in 0..<3 {
+            for j in 0..<4 where !slews[s * 4 + j].isSettled(at: Float(springLengths[s][j])) {
+                return false
+            }
+        }
+        return true
     }
 }

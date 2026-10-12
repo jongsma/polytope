@@ -9,6 +9,17 @@ protocol DelayEffect: AnyObject {
                  frameCount: Int, sampleRate: Int)
 
     func reset()
+
+    /// Audio thread, once per block before `process`. `mod` holds this
+    /// track's LFO offsets (normalised knob space). The effect copies the
+    /// offsets it reads into its own fields and derives effective values
+    /// from its `updateParams` bases. Must not allocate, lock or rebuild
+    /// topology. Effects not yet migrated use the no-op default.
+    func applyModulation(_ mod: FXModulation)
+}
+
+extension DelayEffect {
+    func applyModulation(_ mod: FXModulation) {}
 }
 
 class DelayProcessor {
@@ -61,6 +72,12 @@ class DelayProcessor {
         guard type > 0, let effect else { return }
         effect.process(left: &left, right: &right,
                       frameCount: frameCount, sampleRate: sampleRate)
+    }
+
+    /// Audio thread, before `process`.
+    func applyModulation(_ mod: FXModulation) {
+        guard type > 0, let effect else { return }
+        effect.applyModulation(mod)
     }
 
     /// Clear all internal DSP state on the inner effect (delay lines,

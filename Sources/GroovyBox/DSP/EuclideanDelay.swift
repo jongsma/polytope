@@ -53,6 +53,40 @@ class EuclideanDelay: DelayEffect {
     private var tapDecay: Float = 0.75
     private var lpCutoff: Float = 6000
     private var mix: Float = 0.5
+    // Tempo sync (for LFO division modulation): `stepMs` already holds the
+    // synced time; these let the division offset step the index.
+    private var syncOn: Bool = false
+    private var divBase: Double = 5
+    private var bpm: Double = 120
+
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    private struct Offsets {
+        var mix: Double = 0
+        var feedback: Double = 0
+        var decay: Double = 0
+        var filter: Double = 0
+        var time: Double = 0
+        var div: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Slot multiple of each active tap (tap offset = slot * samplesPerStep),
+    // preallocated to 16 like tapOffsets; read by the modulated time path.
+    private var tapSlots: [Int] = [Int](repeating: 0, count: 16)
+    // Unmodulated samples-per-step from the last rebuildTaps.
+    private var baseSpp: Float = 0
+    // Gliding samples-per-step for TIME modulation (tape-style bend).
+    private var sppSlew = SlewedLength(0)
+    // baseSpp as last seen by process (audio thread). A base change while
+    // the slew rests on the old base snaps it, so an unmodulated TIME knob
+    // change keeps the tap-set crossfade instead of starting a glide.
+    private var slewBase: Float = 0
+    // Decay the current tapGains were computed from.
+    private var lastGainDecay: Float = 0.75
 
     // Wet-output trim constant.
     // Measured 2026-06-13 (post Task 1, pre Task 3): with wetNorm = 1/tapGainSum,
@@ -79,6 +113,8 @@ class EuclideanDelay: DelayEffect {
         // the audio thread.  Const.sampleRate is fixed at 44100; same rate used
         // in updateParams (deliberate -- matches the session rate assumption).
         rebuildTaps(sampleRate: 44100)
+        sppSlew.reset(to: baseSpp)
+        slewBase = baseSpp
     }
 
     func reset() {
@@ -89,6 +125,8 @@ class EuclideanDelay: DelayEffect {
         dcPrevInR = 0; dcPrevOutR = 0
         crossfadeRemain = 0  // cancel any in-flight crossfade -- buffer is cleared
         crossfadeTotal  = 0
+        off = Offsets()
+        mixRamp.reset()
         // Rebuild tap offsets on the calling thread (UI/export thread -- callers are
         // SequencerEngine.exportLoop -> resetFXState, both UI-thread).
         // tapOffsets must be repopulated here because clear() zeroes the circular
@@ -100,6 +138,8 @@ class EuclideanDelay: DelayEffect {
         // The cache keys are updated inside rebuildTaps; we do NOT zero them first so
         // the current steps/taps/stepMs values drive the rebuild.
         rebuildTaps(sampleRate: 44100)
+        sppSlew.reset(to: baseSpp)
+        slewBase = baseSpp
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -110,6 +150,9 @@ class EuclideanDelay: DelayEffect {
         tapDecay = Float(params["dl_decay"]    ?? 0.75)
         lpCutoff = Float(params["dl_filter"]   ?? 6000)
         mix      = Float(params["dl_mix"]      ?? 0.5)
+        syncOn   = (params["dl_sync"] ?? 0) != 0
+        divBase  = params["dl_div"] ?? 5
+        bpm      = params["dl_bpm"] ?? 120
         // Rebuild tap offsets here on the UI thread so process() never allocates.
         // If the tap layout changed, begin a one-block crossfade from the old set.
         rebuildTaps(sampleRate: 44100)  // Const.sampleRate is fixed at 44100; cache key has no sr
@@ -176,11 +219,13 @@ class EuclideanDelay: DelayEffect {
         var newCount = 0
         var newOffsets = [Int](repeating: 0, count: 16)
         var newGains   = [Float](repeating: 0, count: 16)
+        var newSlots   = [Int](repeating: 0, count: 16)
         var tapIdx = 0
         // First pass: non-zero slots (i > 0) in slot order.
         for (i, active) in pattern.enumerated() {
             if active && i > 0 {
                 newOffsets[newCount] = i * samplesPerStep
+                newSlots[newCount]   = i
                 newGains[newCount]   = pow(tapDecay, Float(tapIdx))
                 newCount += 1
                 tapIdx += 1
@@ -192,6 +237,7 @@ class EuclideanDelay: DelayEffect {
         // so this offset is always safe to read.
         if pattern.first == true {
             newOffsets[newCount] = steps * samplesPerStep
+            newSlots[newCount]   = steps
             newGains[newCount]   = pow(tapDecay, Float(tapIdx))
             newCount += 1
         }
@@ -202,6 +248,7 @@ class EuclideanDelay: DelayEffect {
         if newCount == 0 {
             newOffsets[0] = max(1, samplesPerStep)
             newGains[0]   = 1.0
+            newSlots[0]   = 1
             newCount = 1
         }
 
@@ -209,8 +256,11 @@ class EuclideanDelay: DelayEffect {
         for i in 0..<newCount {
             tapOffsets[i] = newOffsets[i]
             tapGains[i]   = newGains[i]
+            tapSlots[i]   = newSlots[i]
         }
         tapCount = newCount
+        baseSpp = Float(samplesPerStep)
+        lastGainDecay = tapDecay
 
         // Recompute tapGainSum from precomputed gains (sum of all tap gains).
         var gs: Float = 0
@@ -218,14 +268,40 @@ class EuclideanDelay: DelayEffect {
         tapGainSum = max(1, gs)  // guard division; <=1 paths unchanged
     }
 
+    /// Rewrite the per-tap gains for a modulated decay, in the same order
+    /// and with the same formula as `rebuildTaps`. Audio thread; no allocation.
+    private func retuneGains(decay: Float) {
+        var gs: Float = 0
+        for i in 0..<tapCount {
+            let g = pow(decay, Float(i))
+            tapGains[i] = g
+            gs += g
+        }
+        tapGainSum = max(1, gs)
+        lastGainDecay = decay
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.dlMix]
+        off.feedback = mod[.dlFeedback]
+        off.decay = mod[.dlDecay]
+        off.filter = mod[.dlFilter]
+        off.time = mod[.dlTime]
+        off.div = mod[.dlDivEuclid]
+    }
+
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
         let steps    = self.steps
         let taps     = self.taps
         let stepMs   = self.stepMs
-        let feedback = self.feedback
-        let lpCutoff = self.lpCutoff
-        let mix      = self.mix
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero).
+        let feedback = Float(ModTarget.dlFeedback.modulated(Double(self.feedback), by: off.feedback, delayType: 1))
+        let lpCutoff = Float(ModTarget.dlFilter.modulated(Double(self.lpCutoff), by: off.filter, delayType: 1))
+        let mix      = Float(ModTarget.dlMix.modulated(Double(self.mix), by: off.mix, delayType: 1))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
+        let decay    = Float(ModTarget.dlDecay.modulated(Double(tapDecay), by: off.decay, delayType: 1))
 
         // Defensive rebuild: params can only diverge from cache via updateParams,
         // which already calls rebuildTaps on the UI thread before returning.  init
@@ -251,6 +327,39 @@ class EuclideanDelay: DelayEffect {
             crossfadeTotal  = 0
         }
 
+        if decay != lastGainDecay {
+            retuneGains(decay: decay)
+        }
+
+        // TIME modulation: glide samples-per-step toward the modulated value.
+        // An unchanged time targets the exact integer base spp so the glide
+        // settles and hands back to the integer-read path below.
+        let sr = Float(sampleRate)
+        // Snap only for an unmodulated knob turn; under modulation the
+        // glide carries the slew to the new base.
+        if baseSpp != slewBase {
+            if off.time == 0 && off.div == 0 && sppSlew.isSettled(at: slewBase) {
+                sppSlew.reset(to: baseSpp)
+            }
+            slewBase = baseSpp
+        }
+        let effMs = DelayDivision.modulatedMs(
+            baseMs: Double(stepMs), sync: syncOn, div: divBase, bpm: bpm,
+            timeOffset: off.time, divOffset: off.div,
+            delayType: 1, divTarget: .dlDivEuclid)
+        let targetSpp: Float = Float(effMs) == stepMs
+            ? baseSpp
+            : min(Float(effMs) * sr / 1000, Float((bufferCapacity - 1) / steps))
+        let glide = targetSpp != baseSpp || !sppSlew.isSettled(at: baseSpp)
+        let sppMaxStep = SlewedLength.maxStepPerSample / Float(steps)
+        if glide {
+            // The glide replaces the tap-set crossfade.
+            crossfadeRemain = 0
+            crossfadeTotal  = 0
+        } else {
+            sppSlew.reset(to: baseSpp)
+        }
+
         // Effective feedback: normalise by tapGainSum so the total loop gain stays
         // below 1 when the tap weights alone would already exceed unity.
         // At default settings (taps=5, tapDecay=0.75):
@@ -273,7 +382,6 @@ class EuclideanDelay: DelayEffect {
         // DC-blocker path.  See kWetTrim declaration for the calibration basis.
         let wetNorm = kWetTrim / tapGainSum
 
-        let sr = Float(sampleRate)
         let lpCoeff = 1 - exp(-2 * Float.pi * lpCutoff / sr)
         // DC-block pole: 0.9995 gives -3 dB at ~3.5 Hz at 44100 Hz (removes steady offset,
         // transparent to audio content).
@@ -298,7 +406,17 @@ class EuclideanDelay: DelayEffect {
             let dryL = left[i]; let dryR = right[i]
             var wetL: Float = 0; var wetR: Float = 0
 
-            if xfadeTotal > 0 && (xfadeDone + i) < xfadeTotal {
+            if glide {
+                // Modulated time: every tap reads at slot * spp; the farthest
+                // tap (slot == steps) moves at most maxStepPerSample.
+                let spp = sppSlew.next(toward: targetSpp, maxStep: sppMaxStep)
+                for ti in 0..<tapCount {
+                    let g = tapGains[ti]
+                    let o = Float(tapSlots[ti]) * spp
+                    wetL += bufferL.readLinear(offset: o) * g
+                    wetR += bufferR.readLinear(offset: o) * g
+                }
+            } else if xfadeTotal > 0 && (xfadeDone + i) < xfadeTotal {
                 // During crossfade: blend old and new tap sets.
                 // rampOld: 1 -> 0 over xfadeTotal; rampNew: 0 -> 1 over xfadeTotal.
                 // t is the global position in the crossfade (not restarted per block).
@@ -347,9 +465,11 @@ class EuclideanDelay: DelayEffect {
 
             bufferL.write(dryL + dcOutL)
             bufferR.write(dryR + dcOutR)
-            left[i] = dryL * (1 - mix) + wetL * wetNorm * mix
-            right[i] = dryR * (1 - mix) + wetR * wetNorm * mix
+            let mixNow = mixRamping ? mixRamp.next() : mix
+            left[i] = dryL * (1 - mixNow) + wetL * wetNorm * mixNow
+            right[i] = dryR * (1 - mixNow) + wetR * wetNorm * mixNow
         }
+        if mixRamping { mixRamp.land() }
 
         // Decrement crossfade counter after processing the block.
         if crossfadeRemain > 0 {

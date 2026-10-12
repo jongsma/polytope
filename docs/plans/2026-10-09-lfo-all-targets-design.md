@@ -1,7 +1,7 @@
 # LFO destinations: all track FX and mix -- design
 
 Date: 2026-10-09
-Status: approved 2026-10-12 (spec reviewed)
+Status: implemented 2026-10-12 (plan: docs/plans/2026-10-09-lfo-all-targets-plan.md)
 Source: user request 2026-10-09 ("LFO destinations for all engine parameters and FX"), split into two sub-projects:
 - **A (this spec):** every track FX parameter and the mix (gain, pan, pan spread) as LFO targets, continuous, on today's architecture.
 - **B (separate):** real-time voice rendering so synth engine parameters can sweep *within* a hit. Starts with a throwaway spike (one simple and one heavy engine streamed on the audio thread, CPU measured in a release build, Swift vs C++ recommendation). Not covered here.
@@ -37,19 +37,20 @@ Offsets are in normalised knob space (0...1 of the control's travel, using `Para
 | Filter | `filterFreq`, `filterRes` | continuous (existing) |
 | Crush | `crushRate`, `crushBits` | stepped (existing) |
 | Stutter | `stutterLen` | stepped |
-| Delay, all types | `dlMix`, `dlFeedback` | continuous |
+| Delay, all types | `dlMix` | continuous |
+| Delay, Euclidean / BBD / Per-Band / Pitch-Shift | `dlFeedback` (not Waveguide: no FDBK knob) | continuous |
 | Delay, Euclidean / BBD / Pitch-Shift | `dlTime` | line length |
 | Delay, Euclidean | `dlDecay`, `dlFilter` | continuous |
 | Delay, BBD | `dlDrive`, `dlTone`, `dlLfoRate`, `dlLfoDepth` | continuous |
-| Delay, Per-Band | `dlBase` (line length), `dlSpread`, `dlTilt`, `dlFilter` | as noted, rest continuous |
-| Delay, Pitch-Shift | `dlShift` (stepped, semitones), `dlGrain` (line length), `dlFilter` | as noted |
+| Delay, Per-Band | `dlBase`, `dlSpread` (line length), `dlTilt`, `dlFilter` | as noted, rest continuous |
+| Delay, Pitch-Shift | `dlShift` (stepped, semitones), `dlGrain` (continuous), `dlFilter` | as noted |
 | Delay, Waveguide | `dlFreq` (line length), `dlLoss`, `dlImpedance`, `dlDrive` | as noted, rest continuous |
 | Delay, synced | `dlDivEuclid`, `dlDivBBD`, `dlDivPitch` | stepped; the resulting time change glides like `dlTime` |
 | Reverb, all types | `rvMix`, `rvDecay` | continuous |
 | Reverb, Diffusion / FDN / Plate | `rvSize` (line length), `rvDamping`, `rvDiffusion`, `rvLowCut`; plus `rvHighCut` (Diffusion, FDN), `rvMod` (Diffusion, Plate), `rvPredelay` (FDN, line length) | as noted |
-| Reverb, Granular | `rvDensity`, `rvGrain`, `rvPitch` (stepped), `rvSpread`, `rvSize` (line length) | as noted |
+| Reverb, Granular | `rvDensity`, `rvGrain`, `rvPitch` (stepped), `rvSpread`, `rvSize` (continuous: a grain spawn range) | as noted |
 | Reverb, Modal | `rvDamping`, `rvDrive`, `rvInharm`, `rvTone` | continuous |
-| Reverb, Spring | `rvTension`, `rvBounce`, `rvDamping`, `rvDrive`, `rvTone` | continuous |
+| Reverb, Spring | `rvTension` (line length), `rvBounce`, `rvDamping`, `rvDrive`, `rvTone` | as noted, rest continuous |
 | Mix | `gain`, `pan`, `panSpread` | continuous |
 
 **Never targets (structural):** `filterType`, `delayType`, `reverbType`, `dlSteps`, `dlTaps` (Euclidean `rebuildTaps`), `dlBands`, `dlChip`, `dlPreset`, `rvModes`, the three `dlSync*` toggles, `crushOn` / `filterOn` / `stutterOn`. Changing them rebuilds or reallocates.
@@ -57,6 +58,28 @@ Offsets are in normalised knob space (0...1 of the control's travel, using `Para
 **Verification rule:** this table is the starting classification from the effects' `updateParams` keys. Each implementation slice confirms, per effect, that applying a target's offset does not allocate, lock or rebuild topology. A target that cannot be applied allocation-free moves to "never targets", and the spec's table is updated in the same slice. The allocation test (below) is the arbiter.
 
 `timbreDrift` is not a target: it changes a pre-rendered sample variant (sub-project B territory).
+
+## Rulings during planning
+
+Made while writing the plan and recorded here; they override the text above where they differ.
+
+1. **Ranges are per type, not the union.** `ModTarget.knob(delayType:reverbType:)` returns the range and curve of the knob that actually shows for that type. The union ranges in `clampedToUIRanges()` stay the decode clamp. The "one source of truth" becomes: the FX knob views read their range and curve from `ModTarget` (via `ModKnobView`), so the knob, halo and audio always agree.
+2. **`dlFeedback` is not a Waveguide target.** Waveguide has no FDBK knob, and `dl_feedback` is unused there.
+3. **Classification changes.** Line length (it changes delay-line lengths): `dlSpread` (Per-Band), `rvTension` (Spring). Continuous (neither moves a read position; Hann-windowed grains and grain-spawn ranges are click-free): `dlGrain` (Pitch-Shift), `rvSize` (Granular).
+4. **Synced divisions land with `dlTime`**, not with Per-Band/Waveguide. The same code path computes the effective time either way.
+5. **Picker-only targets.** `dlShift` is a menu, not a knob, so it is reachable from the picker only, with no halo. The mixer window's fader, pan dial and spread indicator get the green assign ring (rect) but no halo. The halo stays a `KnobView` feature, and the editor's LEVEL knob does get one.
+6. **The LFO pass moves to the top of the callback**, before the step scan. This spec says the order is unchanged and wrongly assumed the LFO pass already ran first; it ran after voice render. Mix targets need the offsets before voice render.
+7. **Slew limit.** A read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample = 0.5`), bounding the pitch bend to between -1 octave and +7 semitones. This is the concrete form of "+/-1 octave per 100 ms".
+8. **Export stays unmodulated.** `AudioExporter.renderWithFX` never ran LFOs, so it is unchanged. Noted in TODO.md.
+
+### Deviations found during implementation
+
+- **Per-block ramps** were added wherever a per-block step of a feedback or coefficient value clicked under modulation: FDN `lineGains`, Diffusion `combGains`, Plate `tankFb`, Spring feedback and tone, Granular density and feedback, Modal drive (with a 32-sample chunked bank rebuild).
+- **Wet/dry mix ramps per sample** on every delay and reverb through a shared `BlockRamp` helper (`DSP/BlockRamp.swift`).
+- **Spring tension** slews per stage at `maxStepPerSample / 4`, because its 4 stages are in series.
+- **Snap-to-new-base rule.** A base change snaps a slew only when the relevant offsets are zero (so an unmodulated knob change keeps its existing crossfade), plus a snap on fresh start or rebuild.
+- **Line-length tests** use a structural slew probe (rate bound, then settle to integer targets). A level-independent curvature detector replaces the absolute jump test where a resonant tail defeats it.
+- **Known audible effect.** SIZE / TENSION sweeps on FDN, Diffusion, Plate and Spring can surge the level by about +10-13 dB while modulated. It is resonance, not clicks.
 
 ## Audio path
 
@@ -101,7 +124,7 @@ While an LFO is in assign mode, the app shows what can and cannot be mapped:
 - **Delay or reverb switched off:** a green "Turn on to map" hint shows under its pill.
 - **Already-bound targets:** a knob the assigning LFO already drives shows a green "LFO n" tag. Clicking it ends assign mode without adding a duplicate binding.
 
-
+## Persistence
 
 - No new fields: bindings already persist `target.kind` by raw value.
 - `TrackFXUIState` clamping stays the source of truth for ranges; `ModTarget.range` reads from the same table (refactor `clampedToUIRanges()` to a static range table both use).

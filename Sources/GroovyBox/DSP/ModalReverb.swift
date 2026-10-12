@@ -48,10 +48,43 @@ class ModalReverb: ReverbEffect {
     private var drive: Float = 1.2
     private var mix: Float = 0.3
 
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    private struct Offsets {
+        var mix: Double = 0
+        var decay: Double = 0
+        var damping: Double = 0
+        var tone: Double = 0
+        var inharm: Double = 0
+        var drive: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Under TONE / INHARM / DECAY / DAMP modulation the bank is rebuilt
+    // every block, and one step per block of high-Q resonator coefficients
+    // and mode gains clicks. A modulated retune is therefore spread across
+    // the block: the bank is rebuilt every `rampChunk` samples from values
+    // interpolated between the last block's and this block's, landing
+    // exactly on this block's in the last chunk. (Per-sample linear
+    // coefficient increments were tried and rejected: at low mode
+    // frequencies the poles sit a few float ulps inside the unit circle,
+    // and 512 accumulated increments drift past it.) `bankRampLast`
+    // remembers that the previous block was modulated, so the return to
+    // the base values glides too. DRIVE ramps per sample (`BlockRamp`).
+    private static let rampChunk = 32
+    private var bankRampLast = false
+    private var driveRamp = BlockRamp()
+
     init(sampleRate: Int) {
         // Pre-allocate fixed-capacity bank: 12 identity biquads (pass-through until configured).
         filtersL = [BiquadFilter](repeating: BiquadFilter(), count: ModalReverb.maxModes)
         filtersR = [BiquadFilter](repeating: BiquadFilter(), count: ModalReverb.maxModes)
+        // Initialise the lazy static here, off the audio thread: rebuildBank
+        // (every block under TONE / INHARM / DECAY / DAMP modulation) reads it.
+        _ = ModalReverb.modeSets.count
     }
 
     func reset() {
@@ -66,6 +99,19 @@ class ModalReverb: ReverbEffect {
         cachedDecay = -1
         cachedDamping = -1
         modeCount = 0
+        off = Offsets()
+        mixRamp.reset()
+        bankRampLast = false
+        driveRamp.reset()
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.rvMix]
+        off.decay = mod[.rvDecay]
+        off.damping = mod[.rvDamping]
+        off.tone = mod[.rvTone]
+        off.inharm = mod[.rvInharm]
+        off.drive = mod[.rvDrive]
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -82,7 +128,11 @@ class ModalReverb: ReverbEffect {
     // STATE-PRESERVING: uses updateCoefficients(from:) for existing active modes
     // so the ringing tail survives a live knob drag (modalParamDragKeepsTail).
     // Only newly-activated slots (mode count expansion) are reset.
-    private func rebuildBank(sampleRate: Float) {
+    // Takes the effective (LFO-modulated) values, so a sweep retunes the
+    // ringing modes without clearing them. Allocation-free:
+    // `modeSets[preset]` retains a stored array, `enumerated()` is lazy.
+    private func rebuildBank(sampleRate: Float, preset: Int, tone: Double,
+                             inharm: Float, decayS: Double, damping: Float) {
         let ratios = ModalReverb.modeSets[preset]
         let newCount = ratios.count
         let prevCount = modeCount
@@ -164,23 +214,46 @@ class ModalReverb: ReverbEffect {
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        let decayS = self.decayS
-        let damping = self.damping
-        let tone = self.tone
-        let preset = self.preset
-        let inharm = self.inharm
-        let drive = self.drive
-        let mix = self.mix
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero). The knob ranges sit inside the
+        // updateParams clamps, so those still hold.
+        let decayS  = ModTarget.rvDecay.modulated(self.decayS, by: off.decay, reverbType: 6)
+        let damping = Float(ModTarget.rvDamping.modulated(Double(self.damping), by: off.damping, reverbType: 6))
+        let tone    = ModTarget.rvTone.modulated(self.tone, by: off.tone, reverbType: 6)
+        let preset  = self.preset
+        let inharm  = Float(ModTarget.rvInharm.modulated(Double(self.inharm), by: off.inharm, reverbType: 6))
+        let drive   = Float(ModTarget.rvDrive.modulated(Double(self.drive), by: off.drive, reverbType: 6))
+        let mix     = Float(ModTarget.rvMix.modulated(Double(self.mix), by: off.mix, reverbType: 6))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
 
         let sr = Float(sampleRate)
 
         // Rebuild filter bank when params change. DAMP now folds into the
         // per-mode output gain (modeGain), so a DAMP change must rebuild too.
         // rebuildBank uses updateCoefficients(from:) to preserve state on retune.
+        let fresh = cachedPreset == -1
+        let bankModulated = off.tone != 0 || off.inharm != 0 || off.decay != 0 || off.damping != 0
+        let bankRampWanted = bankModulated || bankRampLast
+        bankRampLast = bankModulated
+        var bankRamp = false
+        // Where the glide starts: the values the bank was last built from.
+        let fromTone = cachedTone, fromInharm = cachedInharm
+        let fromDecay = cachedDecay, fromDamping = cachedDamping
         if preset != cachedPreset || tone != cachedTone || inharm != cachedInharm
             || decayS != cachedDecay || damping != cachedDamping {
-            rebuildBank(sampleRate: sr)
+            // Glide only a modulated retune of the same bank (rebuilt per
+            // chunk in the loop below); a preset change, the first block or
+            // an unmodulated knob turn rebuilds at once as before.
+            bankRamp = bankRampWanted && preset == cachedPreset
+            if !bankRamp {
+                rebuildBank(sampleRate: sr, preset: preset, tone: tone,
+                            inharm: inharm, decayS: decayS, damping: damping)
+            }
         }
+
+        // A fresh start has no earlier value to glide from.
+        if fresh { driveRamp.reset() }
+        let driveRamping = driveRamp.beginBlock(target: drive, modulated: off.drive != 0, frames: frameCount)
 
         // Per-block NaN guard: nanProbe carries the last wet output. Biquad
         // states go NaN on a poisoned sample and stay NaN (NaN*coeff=NaN).
@@ -201,6 +274,22 @@ class ModalReverb: ReverbEffect {
             // resonators see the dry signal directly -- DRIVE is now an OUTPUT
             // saturation per its label (the old tanh(x*drive)/drive at the
             // input both attenuated and contradicted the "output" help).
+            if bankRamp && i % ModalReverb.rampChunk == 0 {
+                let end = min(i + ModalReverb.rampChunk, frameCount)
+                if end == frameCount {
+                    // Last chunk: land exactly on this block's values.
+                    rebuildBank(sampleRate: sr, preset: preset, tone: tone,
+                                inharm: inharm, decayS: decayS, damping: damping)
+                } else {
+                    let t = Double(end) / Double(frameCount)
+                    let tf = Float(t)
+                    rebuildBank(sampleRate: sr, preset: preset,
+                                tone: fromTone + (tone - fromTone) * t,
+                                inharm: fromInharm + (inharm - fromInharm) * tf,
+                                decayS: fromDecay + (decayS - fromDecay) * t,
+                                damping: fromDamping + (damping - fromDamping) * tf)
+                }
+            }
             var wetL: Float = 0
             var wetR: Float = 0
             for k in 0..<modeCount {
@@ -211,9 +300,10 @@ class ModalReverb: ReverbEffect {
             // Output saturation (character, not volume). Normalize-before-
             // saturate per d8615e5: divide by tanh(drive) so DRIVE changes the
             // curve, not the level.
-            let driveNorm = tanh(drive)
-            wetL = tanh(wetL * drive) / driveNorm
-            wetR = tanh(wetR * drive) / driveNorm
+            let drv = driveRamping ? driveRamp.next() : drive
+            let driveNorm = tanh(drv)
+            wetL = tanh(wetL * drv) / driveNorm
+            wetR = tanh(wetR * drv) / driveNorm
 
             // Output limiter: ceiling ~0.92 so a sustained tone parked on a
             // resonance (Q buildup -> per-mode output approaches its makeup gain)
@@ -223,8 +313,12 @@ class ModalReverb: ReverbEffect {
             wetR = tanh(wetR * 1.087) * 0.92
 
             nanProbe = wetL
-            left[i] = dryL * (1 - mix) + wetL * mix
-            right[i] = dryR * (1 - mix) + wetR * mix
+            let mixNow = mixRamping ? mixRamp.next() : mix
+            left[i] = dryL * (1 - mixNow) + wetL * mixNow
+            right[i] = dryR * (1 - mixNow) + wetR * mixNow
         }
+        if mixRamping { mixRamp.land() }
+        // Land the drive ramp exactly on this block's value.
+        if driveRamping { driveRamp.land() }
     }
 }

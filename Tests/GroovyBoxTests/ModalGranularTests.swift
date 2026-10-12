@@ -281,7 +281,7 @@ struct ModalGranularTests {
     func sustainedDoesNotClip() {
         // The big voicing change must not make a sustained tone at a resonance
         // pin the soft-clip rail. -9 dBFS sine (amp 0.355) at the fundamental.
-        var p = modalDefaults
+        let p = modalDefaults
         let wet = wetSine(ModalReverb(sampleRate: 44100), params: p,
                           freq: 200, amp: 0.355, seconds: 2.0)
         var peak: Float = 0

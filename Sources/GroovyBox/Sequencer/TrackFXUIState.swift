@@ -111,6 +111,18 @@ extension TrackFXUIState {
 
     /// Params dict for the active delay type (caller supplies BPM so the
     /// sync-locked types can convert their division to milliseconds).
+    /// `dlTime` is shared across delay types, so a value set on one type
+    /// can sit outside another type's TIME knob (1500 ms from Pitch-Shift
+    /// on Euclidean, whose knob stops at 250). Clamp it to the selected
+    /// type's knob range so the audio matches the knob and TIME
+    /// modulation, which normalises against that range, does not jump.
+    private var unsyncedDelayTime: Double {
+        guard let range = ModTarget.dlTime.knob(delayType: Int(delayType))?.range else {
+            return dlTime
+        }
+        return min(max(dlTime, range.lowerBound), range.upperBound)
+    }
+
     func delayParams(bpm: Double) -> [String: Double] {
         var params: [String: Double] = ["dl_mix": dlMix]
         switch Int(delayType) {
@@ -118,13 +130,19 @@ extension TrackFXUIState {
             params["dl_steps"] = dlSteps; params["dl_taps"] = dlTaps
             params["dl_time"] = dlSyncEuclid
                 ? DelayDivision.msAt(index: Int(dlDivEuclid), bpm: bpm)
-                : dlTime
+                : unsyncedDelayTime
+            params["dl_sync"] = dlSyncEuclid ? 1 : 0
+            params["dl_div"] = dlDivEuclid
+            params["dl_bpm"] = bpm
             params["dl_feedback"] = dlFeedback
             params["dl_decay"] = dlDecay; params["dl_filter"] = dlFilter
         case 2:
             params["dl_time"] = dlSyncBBD
                 ? DelayDivision.msAt(index: Int(dlDivBBD), bpm: bpm)
-                : dlTime
+                : unsyncedDelayTime
+            params["dl_sync"] = dlSyncBBD ? 1 : 0
+            params["dl_div"] = dlDivBBD
+            params["dl_bpm"] = bpm
             params["dl_feedback"] = dlFeedback
             params["dl_drive"] = dlDrive; params["dl_tone"] = dlTone
             params["dl_lfo_rate"] = dlLfoRate; params["dl_lfo_depth"] = dlLfoDepth
@@ -136,7 +154,10 @@ extension TrackFXUIState {
         case 4:
             params["dl_time"] = dlSyncPitch
                 ? DelayDivision.msAt(index: Int(dlDivPitch), bpm: bpm)
-                : dlTime
+                : unsyncedDelayTime
+            params["dl_sync"] = dlSyncPitch ? 1 : 0
+            params["dl_div"] = dlDivPitch
+            params["dl_bpm"] = bpm
             params["dl_shift"] = dlShift
             params["dl_feedback"] = dlFeedback; params["dl_grain"] = dlGrain
             params["dl_filter"] = dlFilter

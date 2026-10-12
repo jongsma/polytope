@@ -91,7 +91,7 @@ struct LFODetailView: View {
                         // so say where to click instead of a button
                         // that appears to do nothing.
                         HStack(spacing: 8) {
-                            Text("Click a FILTER or CRUSH knob (green ring) in the main window")
+                            Text("Click a knob with a green ring in the main window or the mixer")
                                 .font(.mono(.footnote))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -127,6 +127,11 @@ struct LFODetailView: View {
         }
     }
 
+    private func setKind(_ kind: ModTarget, at index: Int) {
+        guard index < lfo.bindings.count else { return }
+        lfo.bindings[index].target.kind = kind
+    }
+
     @ViewBuilder
     private func bindingRow(index: Int) -> some View {
         // SwiftUI keeps a row's `Binding(get:set:)` closures alive in
@@ -156,23 +161,37 @@ struct LFODetailView: View {
                 .labelsHidden()
                 .frame(width: 100)
 
-                Picker("Param", selection: Binding<LFOParamKind>(
-                    get: {
-                        guard index < lfo.bindings.count else { return .filterFreq }
-                        return lfo.bindings[index].target.kind
-                    },
-                    set: { newValue in
-                        guard index < lfo.bindings.count else { return }
-                        lfo.bindings[index].target.kind = newValue
+                let currentKind = index < lfo.bindings.count ? lfo.bindings[index].target.kind : .filterFreq
+                let trackName = Const.tracks[max(0, min(Const.tracks.count - 1,
+                    index < lfo.bindings.count ? lfo.bindings[index].target.trackIndex : 0))]
+                Menu {
+                    ForEach(ModTargetMenuModel.sections(for: engine.patternView.trackFX(trackName)),
+                            id: \.title) { section in
+                        if section.submenus.isEmpty {
+                            Menu(section.title) {
+                                ForEach(section.entries, id: \.self) { entry in
+                                    Button(entry.title) { setKind(entry.target, at: index) }
+                                }
+                            }
+                        } else {
+                            Menu(section.title) {
+                                ForEach(section.submenus, id: \.title) { sub in
+                                    Menu(sub.title) {
+                                        ForEach(sub.entries, id: \.self) { entry in
+                                            Button(entry.title) { setKind(entry.target, at: index) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                )) {
-                    ForEach(LFOParamKind.allCases, id: \.self) { kind in
-                        Text(kind.displayName).tag(kind)
-                    }
+                } label: {
+                    Text(currentKind.bindingRowLabel(in: engine.patternView.trackFX(trackName)))
+                        .font(.mono(.footnote))
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .frame(width: 120)
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .frame(width: 150, alignment: .leading)
 
                 Slider(value: Binding<Double>(
                     get: {

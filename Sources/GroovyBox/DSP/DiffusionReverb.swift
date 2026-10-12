@@ -61,6 +61,39 @@ class DiffusionReverb: ReverbEffect {
     private var highCut: Double = 10000
     private var mix: Float = 0.3
 
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    private struct Offsets {
+        var mix: Double = 0
+        var decay: Double = 0
+        var diffusion: Double = 0
+        var damping: Double = 0
+        var mod: Double = 0
+        var lowCut: Double = 0
+        var highCut: Double = 0
+        var size: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Gliding read positions for SIZE modulation; they chase
+    // `combLengths`, `allpassLengths` and `decorrLength`.
+    private var combSlews = [SlewedLength](repeating: SlewedLength(0), count: 4)
+    private var allpassSlews = [SlewedLength](repeating: SlewedLength(0), count: 2)
+    private var decorrSlew = SlewedLength(0)
+
+    // Under SIZE / DECAY modulation `combGains` move every block. Stepping
+    // them writes a small step into the feedback that surfaces later as a
+    // click, so they ramp across the block instead: `rampGains` holds the
+    // gains in use, `gainStep` the per-sample increment. `gainRampLast`
+    // remembers that the previous block ramped, so the return to the base
+    // gains ramps too.
+    private var rampGains = [Float](repeating: 0, count: 4)
+    private var gainStep = [Float](repeating: 0, count: 4)
+    private var gainRampLast = false
+
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
         maxCombLen = Int(Float(2251) * 2.0 * sr / 44100) + 16
@@ -89,6 +122,21 @@ class DiffusionReverb: ReverbEffect {
         cachedSize = -1
         cachedDecayS = -1
         cachedSampleRate = 0
+        off = Offsets()
+        mixRamp.reset()
+        gainRampLast = false
+        // cachedSize == -1 makes the next process() snap every slew.
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.rvMix]
+        off.decay = mod[.rvDecay]
+        off.diffusion = mod[.rvDiffusion]
+        off.damping = mod[.rvDamping]
+        off.mod = mod[.rvMod]
+        off.lowCut = mod[.rvLowCut]
+        off.highCut = mod[.rvHighCut]
+        off.size = mod[.rvSize]
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -104,21 +152,32 @@ class DiffusionReverb: ReverbEffect {
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        let size = self.size
-        let decayS = self.decayS
-        let diffusion = self.diffusion
-        let damping = self.damping
-        let mod = self.mod
-        let lowCut = self.lowCut
-        let highCut = self.highCut
-        let mix = self.mix
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero). The knob ranges sit inside the
+        // updateParams clamps, so those still hold.
+        let size      = ModTarget.rvSize.modulated(self.size, by: off.size, reverbType: 3)
+        let decayS    = ModTarget.rvDecay.modulated(self.decayS, by: off.decay, reverbType: 3)
+        let diffusion = Float(ModTarget.rvDiffusion.modulated(Double(self.diffusion), by: off.diffusion, reverbType: 3))
+        let damping   = Float(ModTarget.rvDamping.modulated(Double(self.damping), by: off.damping, reverbType: 3))
+        let mod       = Float(ModTarget.rvMod.modulated(Double(self.mod), by: off.mod, reverbType: 3))
+        let lowCut    = ModTarget.rvLowCut.modulated(self.lowCut, by: off.lowCut, reverbType: 3)
+        let highCut   = ModTarget.rvHighCut.modulated(self.highCut, by: off.highCut, reverbType: 3)
+        let mix       = Float(ModTarget.rvMix.modulated(Double(self.mix), by: off.mix, reverbType: 3))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
 
         let sr = Float(sampleRate)
 
         // Recompute lengths and gains when size, decay, or sampleRate changes.
         // combGains is stored as an instance field to eliminate the per-block
         // [Float] allocation that existed in the original per-block computation.
+        //
+        // SIZE modulation: `size` is the effective size, so the lengths are
+        // the glide targets and the slews below chase them.
         if size != cachedSize || decayS != cachedDecayS || sampleRate != cachedSampleRate {
+            // Snap only for a fresh start (no history to glide through) or an
+            // unmodulated knob turn (the reads jump exactly as before).
+            let fresh = cachedSize == -1
+            let snap = fresh || (off.size == 0 && sizeSlewsSettled())
             cachedSize = size
             cachedDecayS = decayS
             cachedSampleRate = sampleRate
@@ -134,6 +193,23 @@ class DiffusionReverb: ReverbEffect {
             }
             decorrLength = min(decorrAllpass.capacity - 1,
                 Int(Float(241) * Float(size) * sr / 44100))
+            if snap {
+                for c in 0..<4 { combSlews[c].reset(to: Float(combLengths[c])) }
+                for a in 0..<2 { allpassSlews[a].reset(to: Float(allpassLengths[a])) }
+                decorrSlew.reset(to: Float(decorrLength))
+            }
+            if fresh {
+                for c in 0..<4 { rampGains[c] = combGains[c] }
+            }
+        }
+        let sizeGlide = off.size != 0 || !sizeSlewsSettled()
+        let gainsModulated = sizeGlide || off.decay != 0
+        let gainRamp = gainsModulated || gainRampLast
+        gainRampLast = gainsModulated
+        let invFrames = 1 / Float(max(1, frameCount))
+        for c in 0..<4 {
+            if gainRamp { gainStep[c] = (combGains[c] - rampGains[c]) * invFrames }
+            else { rampGains[c] = combGains[c] }
         }
 
         // Damping: lowpass coefficient applied inside feedback path
@@ -180,11 +256,23 @@ class DiffusionReverb: ReverbEffect {
                 modPhases[c] += modInc
                 if modPhases[c] >= 1 { modPhases[c] -= 1 }
                 let modOffset = Int(sin(2 * Float.pi * modPhases[c]) * modDepth)
-                let readPos = max(1, combLengths[c] + modOffset)
-                let delayed = combs[c].read(offset: readPos)
+                let delayed: Float
+                if sizeGlide {
+                    // Gliding length plus the MOD LFO's (integer) offset.
+                    let len = combSlews[c].next(toward: Float(combLengths[c]))
+                    delayed = combs[c].readLinear(offset: max(1, len + Float(modOffset)))
+                } else {
+                    let readPos = max(1, combLengths[c] + modOffset)
+                    delayed = combs[c].read(offset: readPos)
+                }
                 combStates[c] = dampCoeff * combStates[c] + (1 - dampCoeff) * delayed
                 let filtered = combStates[c]
-                combs[c].write(monoIn + filtered * combGains[c])
+                if gainRamp {
+                    rampGains[c] += gainStep[c]
+                    combs[c].write(monoIn + filtered * rampGains[c])
+                } else {
+                    combs[c].write(monoIn + filtered * combGains[c])
+                }
                 combOut += filtered
                 combDiff += (c == 0 || c == 2) ? filtered : -filtered
             }
@@ -194,14 +282,18 @@ class DiffusionReverb: ReverbEffect {
             // Series allpass stages (mono diffusion)
             var apSig = combOut
             for a in 0..<2 {
-                let delayed = allpasses[a].read(offset: allpassLengths[a])
+                let delayed = sizeGlide
+                    ? allpasses[a].readLinear(offset: allpassSlews[a].next(toward: Float(allpassLengths[a])))
+                    : allpasses[a].read(offset: allpassLengths[a])
                 let apIn = apSig + delayed * apGain
                 allpasses[a].write(apIn)
                 apSig = delayed - apIn * apGain
             }
 
             // Decorrelation allpass on the side signal -> independent phase.
-            let dDelayed = decorrAllpass.read(offset: max(1, decorrLength))
+            let dDelayed = sizeGlide
+                ? decorrAllpass.readLinear(offset: max(1, decorrSlew.next(toward: Float(decorrLength))))
+                : decorrAllpass.read(offset: max(1, decorrLength))
             let dIn = combDiff + dDelayed * apGain
             decorrAllpass.write(dIn)
             let side = dDelayed - dIn * apGain
@@ -226,9 +318,33 @@ class DiffusionReverb: ReverbEffect {
             let hpOutR = wetMonoR - hpStateR
             lpStateR += lpCoeff * (hpOutR - lpStateR)
 
-            left[i] = dryL * (1 - mix) + lpStateL * mix
-            right[i] = dryR * (1 - mix) + lpStateR * mix
+            let mixNow = mixRamping ? mixRamp.next() : mix
+            left[i] = dryL * (1 - mixNow) + lpStateL * mixNow
+            right[i] = dryR * (1 - mixNow) + lpStateR * mixNow
         }
+        if mixRamping { mixRamp.land() }
+        // Land the ramp exactly on this block's gains.
+        if gainRamp {
+            for c in 0..<4 { rampGains[c] = combGains[c] }
+        }
+    }
+
+    /// TEST ONLY -- never call from `process` (it allocates when `out`
+    /// grows). Appends, per glided read, the slew's current length and
+    /// the integer length the unmodulated path reads, in the order
+    /// combs 0-3, allpasses 0-1, decorrelator.
+    func debugSlews(currents: inout [Float], targets: inout [Float]) {
+        for c in 0..<4 { currents.append(combSlews[c].current); targets.append(Float(combLengths[c])) }
+        for a in 0..<2 { currents.append(allpassSlews[a].current); targets.append(Float(allpassLengths[a])) }
+        currents.append(decorrSlew.current); targets.append(Float(decorrLength))
+    }
+
+    /// True when every SIZE slew sits exactly on its current target.
+    @inline(__always)
+    private func sizeSlewsSettled() -> Bool {
+        for c in 0..<4 where !combSlews[c].isSettled(at: Float(combLengths[c])) { return false }
+        for a in 0..<2 where !allpassSlews[a].isSettled(at: Float(allpassLengths[a])) { return false }
+        return decorrSlew.isSettled(at: Float(decorrLength))
     }
 
     // MARK: - Test hook

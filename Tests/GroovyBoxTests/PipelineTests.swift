@@ -73,7 +73,8 @@ struct PipelineTests {
 
         let meterState = MeterState()
         var lfos = (0..<4).map { _ in LFO() }
-        var lfoModulation = (0..<Const.tracks.count).map { _ in FXModulation() }
+        let modTable = ModOffsetTable(trackCount: Const.tracks.count)
+        var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
             sequencerRender(
                 buffer: ablPtr, frameCount: frameCount,
@@ -82,7 +83,8 @@ struct PipelineTests {
                 voicePool: &voicePool, sampleCache: cache,
                 currentStep: &currentStep, trackFX: &trackFX,
                 lfos: lfos,
-                lfoModulation: &lfoModulation,
+                modTable: modTable,
+                mixRamps: &mixRamps,
                 modMonitor: ModulationMonitorState(),
                 trackDelays: &trackDelays,
                 trackReverbs: &trackReverbs,
@@ -141,7 +143,8 @@ struct PipelineTests {
         let drifted = try #require(cache.hitSample(for: "kick", drifted: true))
         #expect(plain !== drifted)
 
-        var lfoModulation = (0..<Const.tracks.count).map { _ in FXModulation() }
+        let modTable = ModOffsetTable(trackCount: Const.tracks.count)
+        var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
             sequencerRender(
                 buffer: ablPtr, frameCount: frameCount,
@@ -150,7 +153,8 @@ struct PipelineTests {
                 voicePool: &voicePool, sampleCache: cache,
                 currentStep: &currentStep, trackFX: &trackFX,
                 lfos: (0..<4).map { _ in LFO() },
-                lfoModulation: &lfoModulation,
+                modTable: modTable,
+                mixRamps: &mixRamps,
                 modMonitor: ModulationMonitorState(),
                 trackDelays: &trackDelays,
                 trackReverbs: &trackReverbs,
@@ -196,7 +200,9 @@ struct PipelineTests {
         // but triggerFrame should be carried forward (reduced by frameCount)
         renderVoices(voicePool: &voicePool, trackBufL: &trackBufL, trackBufR: &trackBufR,
                      tempBuf: &tempBuf, panBufL: &panBufL, panBufR: &panBufR,
-                     fadeRamp: fadeRamp, frameCount: frameCount)
+                     fadeRamp: fadeRamp,
+                     mixRamps: [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count),
+                     frameCount: frameCount)
 
         #expect(voicePool.voices[0].isActive, "Voice should still be active after first block")
         #expect(voicePool.voices[0].triggerFrame == 1500 - 1024,
@@ -207,7 +213,9 @@ struct PipelineTests {
         trackBufR[0] = [Float](repeating: 0, count: frameCount)
         renderVoices(voicePool: &voicePool, trackBufL: &trackBufL, trackBufR: &trackBufR,
                      tempBuf: &tempBuf, panBufL: &panBufL, panBufR: &panBufR,
-                     fadeRamp: fadeRamp, frameCount: frameCount)
+                     fadeRamp: fadeRamp,
+                     mixRamps: [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count),
+                     frameCount: frameCount)
 
         // Frames 0-475 should be silent, 476+ should have signal
         for i in 0..<476 {
@@ -255,7 +263,8 @@ struct PipelineTests {
         let meterState = MeterState()
         let modMonitor = ModulationMonitorState()
         var lfos = (0..<4).map { _ in LFO() }
-        var lfoModulation = (0..<Const.tracks.count).map { _ in FXModulation() }
+        let modTable = ModOffsetTable(trackCount: Const.tracks.count)
+        var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         for block in 0..<100 {
             Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
                 sequencerRender(
@@ -265,7 +274,8 @@ struct PipelineTests {
                     voicePool: &voicePool, sampleCache: cache,
                     currentStep: &currentStep, trackFX: &trackFX,
                     lfos: lfos,
-                    lfoModulation: &lfoModulation,
+                    modTable: modTable,
+                    mixRamps: &mixRamps,
                     modMonitor: modMonitor,
                     trackDelays: &trackDelays,
                     trackReverbs: &trackReverbs,
@@ -323,7 +333,8 @@ struct PipelineTests {
             let modMonitor = ModulationMonitorState()
 
             var lfos = (0..<4).map { _ in LFO() }
-            var lfoModulation = (0..<tc).map { _ in FXModulation() }
+            let modTable = ModOffsetTable(trackCount: tc)
+            var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
             var peak: Float = 0
             for _ in 0..<blocks {
                 Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
@@ -334,7 +345,8 @@ struct PipelineTests {
                         voicePool: &voicePool, sampleCache: cache,
                         currentStep: &currentStep, trackFX: &trackFX,
                         lfos: lfos,
-                        lfoModulation: &lfoModulation,
+                        modTable: modTable,
+                        mixRamps: &mixRamps,
                         modMonitor: modMonitor,
                         trackDelays: &trackDelays,
                         trackReverbs: &trackReverbs,
@@ -372,5 +384,160 @@ struct PipelineTests {
                 "Bypassed chain with gain=5 should saturate soft clip near ceiling (got \(bypassedPeak))")
         #expect(bypassedPeak <= Const.softClipCeiling + 0.001,
                 "Bypassed peak \(bypassedPeak) should not exceed soft-clip ceiling \(Const.softClipCeiling)")
+    }
+
+    // MARK: - LFO wiring through sequencerRender
+
+    /// One kick sample cache shared by the wiring tests, so a bound and an
+    /// unbound run play the identical sample (rendering is not
+    /// deterministic across caches).
+    private static func kickCache(_ pattern: SequencerPattern) -> SampleCache {
+        let cache = SampleCache()
+        cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
+        cache.waitUntilIdle()
+        return cache
+    }
+
+    private static func kickPattern() -> SequencerPattern {
+        var pattern = SequencerPattern()
+        pattern.tracks[0].steps[0] = true
+        pattern.tracks[0].gain = 1.0
+        pattern.tracks[0].velocities[0] = 1.0
+        return pattern
+    }
+
+    /// Renders `blocks` blocks of a single kick hit on track 0 through
+    /// `sequencerRender` and returns track 0's post-FX output (after delay
+    /// and reverb), L then R per block. When `binding` is set, LFO 0
+    /// (square, slow, phase 0, so its output stays -1 for the whole render)
+    /// drives that target at depth 1.
+    private static func renderTrackZero(binding: ModTarget?,
+                                        fx: TrackFXUIState = TrackFXUIState(),
+                                        cache: SampleCache,
+                                        blocks: Int = 24) -> [Float] {
+        var pattern = kickPattern()
+        let frameCount = 1024
+        let tc = Const.tracks.count
+        let fs = VoicePool.fadeSamples
+        let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
+
+        var position = SequencerPosition()
+        position.reset(bpm: 120)
+        position.step = -1
+        position.sampleInStep = position.stepSamples
+        var voicePool = VoicePool()
+        var needsSwap = false
+        var currentStep = -1
+        var trackFX = (0..<tc).map { _ in FXState() }
+        var masterFX = FXState()
+        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var tempBuf = [Float](repeating: 0, count: frameCount)
+        var panBufL = [Float](repeating: 0, count: frameCount)
+        var panBufR = [Float](repeating: 0, count: frameCount)
+        var masterBufL = [Float](repeating: 0, count: frameCount)
+        var masterBufR = [Float](repeating: 0, count: frameCount)
+        var trackDelays = (0..<tc).map { _ in DelayProcessor() }
+        var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
+        trackDelays[0].updateType(Int(fx.delayType), sampleRate: Const.sampleRate)
+        trackDelays[0].updateParams(fx.delayParams(bpm: 120))
+        trackReverbs[0].updateType(Int(fx.reverbType), sampleRate: Const.sampleRate)
+        trackReverbs[0].updateParams(fx.reverbParams)
+
+        let lfos = (0..<4).map { _ in LFO() }
+        lfos[0].enabled = true
+        lfos[0].shape = .square
+        lfos[0].rateHz = 0.05   // half-cycle = 10 s: output stays -1
+        if let binding {
+            lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 0, kind: binding), depth: 1)]
+        }
+        let modTable = ModOffsetTable(trackCount: tc)
+        var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
+        let chain = MasterBusChain()
+        chain.effects = []
+        let meterState = MeterState()
+        let modMonitor = ModulationMonitorState()
+
+        var out: [Float] = []
+        out.reserveCapacity(blocks * frameCount * 2)
+        for _ in 0..<blocks {
+            Self.withStereoABL(frameCount: frameCount) { ablPtr, _, _ in
+                sequencerRender(
+                    buffer: ablPtr, frameCount: frameCount,
+                    position: &position, pattern: &pattern,
+                    pendingPattern: pattern, needsSwap: &needsSwap,
+                    voicePool: &voicePool, sampleCache: cache,
+                    currentStep: &currentStep, trackFX: &trackFX,
+                    lfos: lfos,
+                    modTable: modTable,
+                    mixRamps: &mixRamps,
+                    modMonitor: modMonitor,
+                    trackDelays: &trackDelays,
+                    trackReverbs: &trackReverbs,
+                    masterFX: &masterFX, masterBusChain: chain,
+                    trackBufL: &trackBufL,
+                    trackBufR: &trackBufR, tempBuf: &tempBuf,
+                    panBufL: &panBufL, panBufR: &panBufR,
+                    masterL: &masterBufL, masterR: &masterBufR,
+                    fadeRamp: fadeRamp,
+                    meterState: meterState
+                )
+            }
+            out += trackBufL[0]
+            out += trackBufR[0]
+        }
+        return out
+    }
+
+    private static func energy(_ x: [Float]) -> Float {
+        x.reduce(0) { $0 + $1 * $1 }
+    }
+
+    /// Energy of the difference between two renders, relative to the
+    /// reference energy. 0 for identical renders.
+    private static func relativeDifference(_ a: [Float], _ b: [Float]) -> Float {
+        let diff = zip(a, b).reduce(Float(0)) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) }
+        return diff / max(energy(b), 1e-12)
+    }
+
+    @Test("Gain binding at LFO -1 lowers the track level (computeMixRamps wired)")
+    func gainBindingChangesLevel() {
+        let cache = Self.kickCache(Self.kickPattern())
+        let unbound = Self.renderTrackZero(binding: nil, cache: cache)
+        let bound = Self.renderTrackZero(binding: .gain, cache: cache)
+        #expect(Self.energy(unbound) > 0.01, "kick must be audible")
+        #expect(Self.energy(bound) < 0.9 * Self.energy(unbound),
+                "gain at -1 must lower the level: bound=\(Self.energy(bound)) unbound=\(Self.energy(unbound))")
+    }
+
+    @Test("dlMix binding changes the output (delay applyModulation wired)")
+    func delayMixBindingChangesOutput() {
+        var fx = TrackFXUIState()
+        fx.delayType = 2   // BBD
+        fx.dlFeedback = 0.5
+        fx.dlMix = 0.5
+        let cache = Self.kickCache(Self.kickPattern())
+        let unbound = Self.renderTrackZero(binding: nil, fx: fx, cache: cache)
+        let unbound2 = Self.renderTrackZero(binding: nil, fx: fx, cache: cache)
+        let bound = Self.renderTrackZero(binding: .dlMix, fx: fx, cache: cache)
+        #expect(Self.energy(unbound) > 0.01, "kick must be audible")
+        let noise = Self.relativeDifference(unbound2, unbound)
+        let change = Self.relativeDifference(bound, unbound)
+        #expect(change > 0.05 && change > 10 * noise, "change=\(change) run-to-run=\(noise)")
+    }
+
+    @Test("rvMix binding changes the output (reverb applyModulation wired)")
+    func reverbMixBindingChangesOutput() {
+        var fx = TrackFXUIState()
+        fx.reverbType = 1   // FDN
+        fx.rvMix = 0.5
+        let cache = Self.kickCache(Self.kickPattern())
+        let unbound = Self.renderTrackZero(binding: nil, fx: fx, cache: cache)
+        let unbound2 = Self.renderTrackZero(binding: nil, fx: fx, cache: cache)
+        let bound = Self.renderTrackZero(binding: .rvMix, fx: fx, cache: cache)
+        #expect(Self.energy(unbound) > 0.01, "kick must be audible")
+        let noise = Self.relativeDifference(unbound2, unbound)
+        let change = Self.relativeDifference(bound, unbound)
+        #expect(change > 0.05 && change > 10 * noise, "change=\(change) run-to-run=\(noise)")
     }
 }

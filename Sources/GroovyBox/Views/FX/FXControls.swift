@@ -73,7 +73,7 @@ extension SequencerEngine {
     /// the target, regardless of depth -- drives the static affordance)
     /// and the swing range (sum of `abs(depth)` over enabled LFOs --
     /// drives the range band).
-    func modulationLookup(trackIndex: Int, kind: LFOParamKind) -> () -> ModulationLookup? {
+    func modulationLookup(trackIndex: Int, kind: ModTarget) -> () -> ModulationLookup? {
         return {
             let target = LFOTarget(trackIndex: trackIndex, kind: kind)
             var bound = false
@@ -90,5 +90,40 @@ extension SequencerEngine {
                 range: range
             )
         }
+    }
+}
+
+/// KnobView for a modulatable track-FX control: range and curve come from
+/// `ModTarget.knob(...)` (so the knob, its halo and the audio path share
+/// one table), and it carries the live halo plus the assign-mode ring.
+struct ModKnobView: View {
+    let label: String
+    var displayLabel: String? = nil
+    let target: ModTarget
+    let track: String
+    let trackIndex: Int
+    @Bindable var patternView: PatternView
+    let engine: SequencerEngine
+    let keyPath: WritableKeyPath<TrackFXUIState, Double> & Sendable
+    let color: Color
+    var unit: String? = nil
+    var valueScale: Double = 1
+    var help: String? = nil
+    var assigning: Bool = true
+    /// Dims the knob only; the assign ring stays full strength.
+    var knobOpacity: Double = 1
+
+    var body: some View {
+        let fx = patternView.trackFX(track)
+        let knob = target.knob(delayType: Int(fx.delayType), reverbType: Int(fx.reverbType))
+            ?? ModKnob(0...1)
+        KnobView(label: label, displayLabel: displayLabel,
+                 value: patternView.fxBinding(track, keyPath),
+                 range: knob.range, color: color, curve: knob.curve,
+                 unit: unit, valueScale: valueScale, help: help,
+                 modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: target))
+            .opacity(knobOpacity)
+            .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: target),
+                              engine: engine, enabled: assigning)
     }
 }

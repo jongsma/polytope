@@ -73,7 +73,25 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
   - [x] Save / recall per-track sound presets (engine + params, possibly + track FX). Separate from the whole-pattern `.groovy` preset browser item above. As built (2026-10-09): SOUND pulldown next to ENGINE; `.groovysound` files in `Application Support/GroovyBox/Sounds/`; engine + params + track FX. Spec: `docs/plans/2026-10-09-sound-presets-design.md`.
   - [x] Track FX were never saved -- `.groovy` presets and the last session lost every track's filter / crusher / stutter / delay / reverb. Fixed 2026-10-09 (`TrackPreset.fx`, `SequencerEngine.applyAllTrackFX`). Decoded FX values are clamped to their control ranges, and preset synth params are clamped to each engine's paramRanges (a crafted file can no longer crash the app on load).
   - [ ] Master-bus state is not saved either (MASTER-view filter / crusher / stutter, dynamics, analog stages). Found while fixing track FX persistence.
-  - [ ] LFO "+ Add binding" looks like it does nothing. It enters assign mode in the *main* window, but the LFO window usually covers it, and only FILTER FREQ/RES and CRUSH RATE/BITS on the selected track are targets -- if those sections are off, nothing visible happens. Fix: hint inside the LFO window, bring the main window forward, reveal / enable the target sections. Cheap, and makes a working feature look broken. The tester also asked about modulation amount -- per-binding depth exists, so this is the same discoverability gap.
+  - [x] LFO destinations: all engine params and FX -- part A shipped (2026-10): every track FX knob, the track level, pan and pan spread are LFO targets, with click-to-bind rings and halos. Spec: `docs/plans/2026-10-09-lfo-all-targets-design.md`. Synth params *within* a hit are sub-project B (not started).
+    Known limitations and follow-ups:
+    - [ ] Euclidean STEPS/TAPS change during active TIME modulation swaps taps without a crossfade (click).
+    - [ ] Mix targets: `pan` is silent on multi-stem tracks and `panSpread` is silent on single-stem tracks, but the picker shows both as live.
+    - [ ] Euclidean `retuneGains` (audio thread) vs `rebuildTaps` (UI thread) write race: fold into the delay/reverb thread-synchronization pass (v0.10).
+    - [ ] Waveguide `lineGains` are computed from the target offsets, not the slewed offsets.
+    - [ ] Sample-rate change: reverb slews glide to the new values instead of snapping.
+    - [ ] Test-coverage follow-ups:
+      - [ ] Fill `targetIsAudible` gaps (some implemented targets are untested).
+      - [ ] Extend `rangesInsideClamp` to all targets.
+      - [ ] Seed the stress-test RNG.
+      - [ ] Add a Euclidean return-to-base test.
+      - [ ] Add trailing-glide coverage on all 11 effects.
+      - [ ] Make the BlockRamp `zeroLength` test bite.
+    - [ ] Closing the editor while assigning leaves the grid disabled, so the editor cannot be reopened except by Esc or the banner X. Consider keeping a way to reopen it.
+    - [ ] Forward compatibility: older builds drop bindings to targets they do not know.
+  - [ ] Offline export ignores LFO modulation (live only).
+  - [ ] Modal reverb: `TrackFXUIState.rvTone` default 0.55 is shared with Spring (0...1), so a fresh Modal track sits at Modal's 20 Hz floor; give Modal its own default.
+  - [x] LFO "+ Add binding" looks like it does nothing. Fixed: hint inside the LFO window, assign-mode reveal of bypassed sections, and (2026-10) every track FX knob, LEVEL and the mixer fader / pan / spread are targets with green rings. Per-binding depth exists for the modulation-amount question.
   - [x] Randomise function for sound and pattern (one-click random engine params and/or steps). Distinct from Drunk and the "Hiccup mode" item. As built (2026-10-09): Mutate / Randomise / Back after RHYTHM (pattern) and ENGINE (sound), selected track only, 16-step history per section. Spec: `docs/plans/2026-10-09-randomise-design.md`.
   - [ ] EQ / high-low pass on sounds for mixing. The per-track FILTER already does LP / HP / BP but is hidden until its pill is on. Asked the tester whether that covers it or whether they want a separate mix EQ that leaves the filter free for creative use.
   - [ ] Bug (needs repro): "solo naar alles aan" -- solo logic looks correct (`SequencerPattern.isAudible`). Candidates: solo applies at the next step boundary; already-sounding voices and delay / reverb tails keep ringing. Asked the tester for steps.
@@ -97,7 +115,7 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
   - [ ] Per-lane length (polymeter, e.g. 12-step hat against a 16-step kick). New -- `stepCount` is pattern-wide today.
   - Velocity: per-step `velocities` already exist in the model; UI is the "Velocity painting with the brush" item above.
   - P-locks: the "Parameter locks" item below.
-  - Automation: LFO modulation exists (filter / crush targets only); per-lane automation does not.
+  - Automation: LFO modulation exists (all track FX, level, pan and pan spread); per-lane automation does not.
   - Design question: group these as per-lane settings next to the track row rather than as separate global editors.
 - [ ] Single-window app (beta feedback, 2026-10-09, tester B). Tester prefers one-window apps; today the Mixer (Cmd+Shift+M) and LFO routing (Cmd+Shift+L) are separate windows, and the planned P-lock editor would add another. Two testers have now hit window friction (the "Add binding" issue is a symptom). Revisit the v0.7 "keep the standalone Mixer window" decision -- e.g. collapsible panels in the main window. Asked the tester which windows bother them most.
 - [ ] Parameter locks (S-MTX + F-MTX) -- per-step parameter overrides, Elektron-style, with up to 4 locked parameters per step.
@@ -113,6 +131,7 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 - [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
 - [ ] Rethink groove/shuffle engine
 - [ ] ADAA for transformer extreme-drive aliasing. The `TransformerSaturation` flux model cannot use the block-oversampler approach (the group delay inside the integrate->saturate->differentiate feedback loop shifts the in-band harmonic profile). Residual HF aliasing at extreme drive can be addressed via ADAA (antiderivative anti-aliasing) applied directly to the `fluxSaturate` polynomial -- zero added latency, no feedback-path change. Low priority (transformer aliases are audible only at `xform_drive >= 3.0`; default 1.8 is clean). See `MASTER_BUS_EFFECTS.md` (Transformer Swift notes) for the constraint.
+- [ ] PerBandDelay rebuilds band state on the audio thread when BANDS changes.
 - [ ] Delay/reverb thread synchronization pass. Per-track delay and reverb effects use typed instance-field parameters (updated by `updateParams` on the UI thread, read by `process` on the audio thread) with no synchronization -- the accepted torn-read posture of the codebase. `updateType` swaps the effect reference on the UI thread; the audio thread reads the old reference until the next call. This pattern applies chain-wide (filter, crusher, stutter, delay, reverb) and to the master-bus effects. A future pass to add lightweight synchronization (e.g. `nonisolated(unsafe)` or an atomic reference swap) would remove the potential for a torn read at a parameter update. Note: the current posture has been stable in practice; this is a correctness-not-a-crash concern.
 
 ## v1.0 -- Platform

@@ -148,6 +148,9 @@ struct Voice {
     var isFadingOut: Bool = false
     var fadeRemaining: Int = 0
     var triggerFrame: Int = 0
+    /// Pan role for mix modulation: 0 single-stem (takes the pan delta),
+    /// -1 stem A / +1 stem B (take +/- the pan-spread delta).
+    var panRole: Float = 0
 }
 
 struct VoicePool {
@@ -160,7 +163,7 @@ struct VoicePool {
         voices.count(where: { $0.isActive })
     }
 
-    mutating func activate(trackIndex: Int, sample: SampleRef, velocity: Float, gain: Float, pan: Float = 0, triggerFrame: Int = 0) -> Int? {
+    mutating func activate(trackIndex: Int, sample: SampleRef, velocity: Float, gain: Float, pan: Float = 0, panRole: Float = 0, triggerFrame: Int = 0) -> Int? {
         guard let idx = voices.firstIndex(where: { !$0.isActive }) else { return nil }
         voices[idx].trackIndex = trackIndex
         voices[idx].sample = sample
@@ -169,6 +172,7 @@ struct VoicePool {
         voices[idx].velocity = velocity
         voices[idx].gain = gain
         voices[idx].pan = pan
+        voices[idx].panRole = panRole
         voices[idx].isActive = true
         voices[idx].isFadingOut = false
         voices[idx].fadeRemaining = 0

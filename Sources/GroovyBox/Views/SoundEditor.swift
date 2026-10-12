@@ -3,6 +3,8 @@ import SwiftUI
 struct SoundEditor: View {
     @Bindable var patternView: PatternView
     let track: String
+    /// Optional: enables the LEVEL knob's modulation halo and click-to-bind ring.
+    var engine: SequencerEngine? = nil
     var onParamsChanged: ((String, [String: Double]) -> Void)?
     var onEngineChanged: ((String, any SynthEngine) -> Void)?
 
@@ -56,6 +58,7 @@ struct SoundEditor: View {
                         .padding(.leading, 24)
                         .padding(.trailing, 32)
                         .padding(.vertical, 16)
+                        .notMappable()
                     } else {
                         Text("No parameters")
                             .font(.mono(.headline))
@@ -85,17 +88,29 @@ struct SoundEditor: View {
                 Divider()
                     .frame(height: 50)
                     .padding(.horizontal, 8)
-                KnobView(
-                    label: "LEVEL",
-                    value: Binding(
-                        get: { Double(patternView.gain(for: track)) },
-                        set: { patternView.setGain(track: track, gain: Float($0)) }
-                    ),
-                    range: 0...1.5,
-                    color: trackColor
-                )
-                .padding(.trailing, 24)
+                levelKnob
+                    .padding(.trailing, 24)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var levelKnob: some View {
+        let idx = Const.tracks.firstIndex(of: track) ?? 0
+        let knob = KnobView(
+            label: "LEVEL",
+            value: Binding(
+                get: { Double(patternView.gain(for: track)) },
+                set: { patternView.setGain(track: track, gain: Float($0)) }
+            ),
+            range: ModTarget.gain.knob()?.range ?? 0...1.5,
+            color: trackColor,
+            modulationLookup: engine?.modulationLookup(trackIndex: idx, kind: .gain)
+        )
+        if let engine {
+            knob.assignableTarget(LFOTarget(trackIndex: idx, kind: .gain), engine: engine)
+        } else {
+            knob
         }
     }
 

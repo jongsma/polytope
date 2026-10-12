@@ -31,7 +31,10 @@ struct MixerWindow: View {
                 leftMeter: engine.meterUiState.masterLeft,
                 rightMeter: engine.meterUiState.masterRight
             )
+            .notMappable()
         }
+        .environment(\.assignFocus, engine.modAssign.isAssigning)
+        .cancelsAssignOnEscape(engine)
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .themePanelBackground(theme: theme)

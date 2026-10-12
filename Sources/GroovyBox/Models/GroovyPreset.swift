@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Codable serialization of an LFO's user-facing state. Audio-only
 /// fields (`phase`, `sampleHoldValue`) are not persisted -- they're
@@ -14,6 +15,38 @@ struct LFOPersistedConfig: Codable, Sendable {
     var rateMode: LFORateMode?
     var division: LFODivision?
     var phaseOffset: Double?
+}
+
+extension LFOPersistedConfig {
+    /// Forgiving decode: a binding whose target this build does not know
+    /// (a file saved by a newer build) is dropped and logged; the rest of
+    /// the LFO and the preset still load. Encoding stays synthesized.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        rateHz = try c.decode(Double.self, forKey: .rateHz)
+        shape = try c.decode(LFOShape.self, forKey: .shape)
+        let lossy = try c.decodeIfPresent([LossyBinding].self, forKey: .bindings) ?? []
+        bindings = lossy.compactMap(\.value)
+        let dropped = lossy.count - bindings.count
+        if dropped > 0 {
+            Self.log.notice("Dropped \(dropped) LFO binding(s) with unknown targets")
+        }
+        rateMode = try c.decodeIfPresent(LFORateMode.self, forKey: .rateMode)
+        division = try c.decodeIfPresent(LFODivision.self, forKey: .division)
+        phaseOffset = try c.decodeIfPresent(Double.self, forKey: .phaseOffset)
+    }
+
+    private static let log = Logger(subsystem: "com.tonefreak.groovybox", category: "Presets")
+
+    /// Decodes one array element, swallowing its error so the unkeyed
+    /// container still advances past a bad element.
+    private struct LossyBinding: Decodable {
+        let value: LFOBinding?
+        init(from decoder: Decoder) throws {
+            value = try? LFOBinding(from: decoder)
+        }
+    }
 }
 
 struct GroovyPreset: Codable {

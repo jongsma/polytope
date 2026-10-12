@@ -40,6 +40,33 @@ class GranularReverb: ReverbEffect {
     private var spread: Float = 0.7
     private var mix: Float = 0.4
 
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    // Every target is continuous or stepped: grains in flight keep their
+    // own read position, rate and length, so a parameter change only
+    // shapes the grains spawned after it (no slews needed).
+    private struct Offsets {
+        var mix: Double = 0
+        var decay: Double = 0
+        var size: Double = 0
+        var density: Double = 0
+        var grain: Double = 0
+        var pitch: Double = 0
+        var spread: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Under DENSITY / DECAY modulation the density normalisation and the
+    // feedback gain move every block; stepping them clicks, so they ramp
+    // across the block instead (`BlockRamp`, which also ramps the block
+    // after the offset returns to zero, and starts the first block after
+    // init / reset on its own values).
+    private var densityNormRamp = BlockRamp()
+    private var feedbackRamp = BlockRamp()
+
     init(sampleRate: Int) {
         voices = [Grain](repeating: Grain(), count: 16)
         let maxSamples = Int(Float(sampleRate) * 10.0) + 1
@@ -56,6 +83,20 @@ class GranularReverb: ReverbEffect {
         fbInjectL = 0; fbInjectR = 0
         fbHpL = 0; fbHpR = 0
         fbHpPrevL = 0; fbHpPrevR = 0
+        off = Offsets()
+        mixRamp.reset()
+        densityNormRamp.reset()
+        feedbackRamp.reset()
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.rvMix]
+        off.decay = mod[.rvDecay]
+        off.size = mod[.rvSize]
+        off.density = mod[.rvDensity]
+        off.grain = mod[.rvGrain]
+        off.pitch = mod[.rvPitch]
+        off.spread = mod[.rvSpread]
     }
 
     // 0..1 uniform from the inline LCG, using the HIGH bits (rng >> 8). The low
@@ -78,13 +119,17 @@ class GranularReverb: ReverbEffect {
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        let sizeS = self.sizeS
-        let density = self.density
-        let grainMs = self.grainMs
-        let decayS = self.decayS
-        let pitchSemis = self.pitchSemis
-        let spread = self.spread
-        let mix = self.mix
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero). The knob ranges sit inside the
+        // updateParams clamps, so those still hold.
+        let sizeS      = ModTarget.rvSize.modulated(self.sizeS, by: off.size, reverbType: 4)
+        let density    = Float(ModTarget.rvDensity.modulated(Double(self.density), by: off.density, reverbType: 4))
+        let grainMs    = ModTarget.rvGrain.modulated(self.grainMs, by: off.grain, reverbType: 4)
+        let decayS     = ModTarget.rvDecay.modulated(self.decayS, by: off.decay, reverbType: 4)
+        let pitchSemis = ModTarget.rvPitch.modulated(self.pitchSemis, by: off.pitch, reverbType: 4)
+        let spread     = Float(ModTarget.rvSpread.modulated(Double(self.spread), by: off.spread, reverbType: 4))
+        let mix        = Float(ModTarget.rvMix.modulated(Double(self.mix), by: off.mix, reverbType: 4))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
 
         let sr = Float(sampleRate)
         let grainSamples = Int(Float(grainMs) * sr / 1000)
@@ -111,6 +156,10 @@ class GranularReverb: ReverbEffect {
         let fb: Float = min(0.85, 0.2 + 0.65 * (Float(decayS) - 0.5) / 9.5)
         // One-pole highpass coefficient (~20 Hz) for the feedback loop.
         let hpCoeff: Float = 1 - 2 * Float.pi * 20 / sr
+
+        let normRamp = densityNormRamp.beginBlock(target: densityNorm, modulated: off.density != 0,
+                                                  frames: frameCount)
+        let fbRamp = feedbackRamp.beginBlock(target: fb, modulated: off.decay != 0, frames: frameCount)
 
         for i in 0..<frameCount {
             let dryL = left[i]
@@ -181,23 +230,30 @@ class GranularReverb: ReverbEffect {
                 }
             }
 
-            wetL *= densityNorm
-            wetR *= densityNorm
+            let norm = normRamp ? densityNormRamp.next() : densityNorm
+            wetL *= norm
+            wetR *= norm
 
             // Feedback path: HP-filter wet*fb and stash for the next sample's
             // buffer write. The HP (first-difference one-pole) blocks DC so the
             // loop cannot wind up a constant offset.
-            let fbL = wetL * fb
-            let fbR = wetR * fb
+            let g = fbRamp ? feedbackRamp.next() : fb
+            let fbL = wetL * g
+            let fbR = wetR * g
             fbHpL = fbL - fbHpPrevL + hpCoeff * fbHpL
             fbHpR = fbR - fbHpPrevR + hpCoeff * fbHpR
             fbHpPrevL = fbL; fbHpPrevR = fbR
             fbInjectL = fbHpL
             fbInjectR = fbHpR
 
-            left[i] = dryL * (1 - mix) + wetL * mix
-            right[i] = dryR * (1 - mix) + wetR * mix
+            let mixNow = mixRamping ? mixRamp.next() : mix
+            left[i] = dryL * (1 - mixNow) + wetL * mixNow
+            right[i] = dryR * (1 - mixNow) + wetR * mixNow
         }
+        if mixRamping { mixRamp.land() }
+        // Land the ramps exactly on this block's values.
+        if normRamp { densityNormRamp.land() }
+        if fbRamp { feedbackRamp.land() }
 
         // Per-block NaN guard on the feedback state (the only recirculating path).
         if !fbInjectL.isFinite || !fbInjectR.isFinite {

@@ -65,6 +65,27 @@ class WaveguideDelay: DelayEffect {
     private var drive: Float = 1.0
     private var mix: Float = 0.5
 
+    // LFO modulation. `applyModulation` copies this track's offsets here
+    // once per block; `process` derives effective values from the bases.
+    private struct Offsets {
+        var mix: Double = 0
+        var drive: Double = 0
+        var impedance: Double = 0
+        var loss: Double = 0
+        var freq: Double = 0
+    }
+    private var off = Offsets()
+    // Wet/dry MIX under modulation ramps per sample across the block (a
+    // per-block step clicks); settled, the per-block value is used as is.
+    private var mixRamp = BlockRamp()
+
+    // Gliding read offsets for FREQ modulation, one per line. They chase
+    // `readOffsets`, which follow the effective freq.
+    private var slew0 = SlewedLength(0)
+    private var slew1 = SlewedLength(0)
+    private var slew2 = SlewedLength(0)
+    private var slew3 = SlewedLength(0)
+
     init(sampleRate: Int) {
         sampleRateF = Float(sampleRate)
         maxLength = sampleRate / 20  // supports down to 20 Hz
@@ -75,11 +96,25 @@ class WaveguideDelay: DelayEffect {
 
     func reset() {
         for i in 0..<4 { lines[i].clear() }
-        hfState = [0, 0, 0, 0]
+        for i in 0..<4 { hfState[i] = 0 }
         dcPrevIn = (0, 0)
         dcPrevOut = (0, 0)
         cachedPreset = -1
         cachedFreq = -1
+        off = Offsets()
+        mixRamp.reset()
+        slew0.reset(to: readOffsets[0])
+        slew1.reset(to: readOffsets[1])
+        slew2.reset(to: readOffsets[2])
+        slew3.reset(to: readOffsets[3])
+    }
+
+    func applyModulation(_ mod: FXModulation) {
+        off.mix = mod[.dlMix]
+        off.drive = mod[.dlDrive]
+        off.impedance = mod[.dlImpedance]
+        off.loss = mod[.dlLoss]
+        off.freq = mod[.dlFreq]
     }
 
     func updateParams(_ params: [String: Double]) {
@@ -93,12 +128,16 @@ class WaveguideDelay: DelayEffect {
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        let freq      = self.freqParam
+        // Effective values: bases moved by the LFO offsets (identical to the
+        // bases when the offsets are zero). The knob ranges sit inside the
+        // updateParams clamps, so those still hold.
+        let freq      = ModTarget.dlFreq.modulated(self.freqParam, by: off.freq, delayType: 5)
         let preset    = self.preset
-        let lossRaw   = self.lossRaw
-        let impedance = self.impedance
-        let drive     = self.drive
-        let mix       = self.mix
+        let lossRaw   = ModTarget.dlLoss.modulated(self.lossRaw, by: off.loss, delayType: 5)
+        let impedance = Float(ModTarget.dlImpedance.modulated(Double(self.impedance), by: off.impedance, delayType: 5))
+        let drive     = Float(ModTarget.dlDrive.modulated(Double(self.drive), by: off.drive, delayType: 5))
+        let mix       = Float(ModTarget.dlMix.modulated(Double(self.mix), by: off.mix, delayType: 5))
+        let mixRamping = mixRamp.beginBlock(target: mix, modulated: off.mix != 0, frames: frameCount)
         let sr        = Double(sampleRate)
 
         // dl_loss is interpreted as decay time. UI range 0.8..0.9999 maps
@@ -122,7 +161,20 @@ class WaveguideDelay: DelayEffect {
         // tail mid-ring and stepped level on every FREQ/preset twitch). Keeping
         // the buffer contents and just moving the read offsets chirps the pitch
         // rather than dropping to silence -- a chirp beats a gap.
+        //
+        // FREQ modulation: `freq` is the effective freq, so the targets move
+        // with the LFO and the slews below glide the reads toward them.
         if preset != cachedPreset || freq != cachedFreq {
+            // Snap only for an unmodulated knob turn (keeps the chirp exactly
+            // as before); under modulation the glide carries the reads. A
+            // fresh start (first block, or after reset) always snaps: the
+            // lines hold no history to glide through.
+            let fresh = cachedPreset == -1
+            let unmod = off.freq == 0
+            let snap0 = fresh || (unmod && slew0.isSettled(at: readOffsets[0]))
+            let snap1 = fresh || (unmod && slew1.isSettled(at: readOffsets[1]))
+            let snap2 = fresh || (unmod && slew2.isSettled(at: readOffsets[2]))
+            let snap3 = fresh || (unmod && slew3.isSettled(at: readOffsets[3]))
             cachedPreset = preset
             cachedFreq = freq
             let ratios = WaveguideDelay.presetRatios[preset]
@@ -135,6 +187,18 @@ class WaveguideDelay: DelayEffect {
                 let offset = max(2.0, min(Float(maxLength), period - damperDelay))
                 readOffsets[i] = offset
             }
+            if snap0 { slew0.reset(to: readOffsets[0]) }
+            if snap1 { slew1.reset(to: readOffsets[1]) }
+            if snap2 { slew2.reset(to: readOffsets[2]) }
+            if snap3 { slew3.reset(to: readOffsets[3]) }
+        }
+        let t0 = readOffsets[0], t1 = readOffsets[1], t2 = readOffsets[2], t3 = readOffsets[3]
+        let glide = off.freq != 0
+            || !slew0.isSettled(at: t0) || !slew1.isSettled(at: t1)
+            || !slew2.isSettled(at: t2) || !slew3.isSettled(at: t3)
+        if !glide {
+            slew0.reset(to: t0); slew1.reset(to: t1)
+            slew2.reset(to: t2); slew3.reset(to: t3)
         }
 
         // Per-line RT60 gain (the ONLY energy sink -- junction is lossless).
@@ -203,7 +267,7 @@ class WaveguideDelay: DelayEffect {
         if !hfState[0].isFinite || !hfState[1].isFinite ||
            !hfState[2].isFinite || !hfState[3].isFinite {
             for i in 0..<4 { lines[i].clear() }
-            hfState = [0, 0, 0, 0]
+            for i in 0..<4 { hfState[i] = 0 }
             dcPrevIn = (0, 0)
             dcPrevOut = (0, 0)
         }
@@ -216,10 +280,19 @@ class WaveguideDelay: DelayEffect {
 
             // Read outputs from each line at its fractional offset (linear interp
             // -- fixes integer-length detune).
-            let out0 = lines[0].readLinear(offset: readOffsets[0])
-            let out1 = lines[1].readLinear(offset: readOffsets[1])
-            let out2 = lines[2].readLinear(offset: readOffsets[2])
-            let out3 = lines[3].readLinear(offset: readOffsets[3])
+            // While FREQ glides, each read offset chases its target.
+            let out0: Float, out1: Float, out2: Float, out3: Float
+            if glide {
+                out0 = lines[0].readLinear(offset: slew0.next(toward: t0))
+                out1 = lines[1].readLinear(offset: slew1.next(toward: t1))
+                out2 = lines[2].readLinear(offset: slew2.next(toward: t2))
+                out3 = lines[3].readLinear(offset: slew3.next(toward: t3))
+            } else {
+                out0 = lines[0].readLinear(offset: readOffsets[0])
+                out1 = lines[1].readLinear(offset: readOffsets[1])
+                out2 = lines[2].readLinear(offset: readOffsets[2])
+                out3 = lines[3].readLinear(offset: readOffsets[3])
+            }
 
             // Lossless scattering. J1 couples lines 0<->3, J2 couples lines 1<->2.
             //   out_a = c*a + s*b ; out_b = s*a - c*b  (orthogonal, energy-exact).
@@ -275,9 +348,11 @@ class WaveguideDelay: DelayEffect {
             let clampedL = max(-2.0, min(2.0, rawOutL))
             let clampedR = max(-2.0, min(2.0, rawOutR))
 
-            left[i]  = dryL * (1 - mix) + clampedL * mix
-            right[i] = dryR * (1 - mix) + clampedR * mix
+            let mixNow = mixRamping ? mixRamp.next() : mix
+            left[i]  = dryL * (1 - mixNow) + clampedL * mixNow
+            right[i] = dryR * (1 - mixNow) + clampedR * mixNow
         }
+        if mixRamping { mixRamp.land() }
     }
 
     // Pade approximant for tanh -- fast and safe for any float input.

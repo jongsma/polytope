@@ -148,6 +148,7 @@ struct FXPanel: View {
                     )
             }
             .buttonStyle(.plain)
+            .notMappable()
 
             Button {
                 masterBypass.toggle()
@@ -189,15 +190,21 @@ struct FXPanel: View {
                          patternView: patternView, engine: engine, color: color,
                          isMasterView: showMaster)
             Divider()
-            StutterSection(track: track, patternView: patternView, color: color)
+            StutterSection(track: track, trackIndex: trackIndex,
+                           patternView: patternView, engine: engine, color: color,
+                           isMasterView: showMaster)
             if !showMaster {
                 Divider()
-                DelaySection(track: track, patternView: patternView, color: color,
+                DelaySection(track: track, trackIndex: trackIndex,
+                             patternView: patternView, engine: engine, color: color,
+                             assigning: !showMaster,
                              lastDelayType: $lastDelayType)
             }
             if !showMaster {
                 Divider()
-                ReverbSection(track: track, patternView: patternView, color: color,
+                ReverbSection(track: track, trackIndex: trackIndex,
+                              patternView: patternView, engine: engine, color: color,
+                              assigning: !showMaster,
                               lastReverbType: $lastReverbType)
             }
             if showMaster {
