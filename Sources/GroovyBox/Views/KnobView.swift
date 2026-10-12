@@ -171,12 +171,16 @@ struct KnobView: View {
                 if let lookup = modulationLookup,
                    Self.needsLiveHalo(lookup()) {
                     TimelineView(.animation) { _ in
-                        ZStack {
-                            knobDisc
-                            if let m = lookup(), m.bound {
-                                haloArc(lookup: m)
+                        // Overlay, not ZStack: the 72pt halo must not grow
+                        // the knob's 56pt layout box, or the disc shifts
+                        // down and stops lining up with the assign-mode
+                        // ring and with unbound neighbours.
+                        knobDisc
+                            .overlay {
+                                if let m = lookup(), m.bound {
+                                    haloArc(lookup: m)
+                                }
                             }
-                        }
                     }
                 } else {
                     knobDisc
