@@ -30,18 +30,19 @@ swift test
 
 **main** -- stable, working code. Always builds and passes tests.
 
-**feature/<name>** -- new features and larger changes. Branch from main, squash-merge back.
+**feat/<name>** -- new features and larger changes. Branch from main, squash-merge back.
 
 **fix/<name>** -- bug fixes. Branch from main, squash-merge back.
 
 ### Workflow
 
-1. Create a branch from main: `git checkout -b feature/my-feature`
-2. Make your changes, commit frequently
-3. Run tests before pushing: `swift test`
-4. Push your branch: `git push -u origin feature/my-feature`
-5. When done, squash-merge to main for a clean history
-6. Delete the feature branch after merge
+1. For a new feature, get the spec and plan approved first (see [Design Workflow](#design-workflow-spec-plan-implement) below)
+2. Create a branch from main: `git checkout -b feat/my-feature`
+3. Make your changes, commit frequently
+4. Run tests before pushing: `swift test`
+5. Push your branch: `git push -u origin feat/my-feature`
+6. When done, squash-merge to main for a clean history
+7. Delete the feature branch after merge
 
 ### Commit Messages
 
@@ -58,6 +59,74 @@ test:     test additions or fixes
 ```
 
 Keep the first line under 70 characters. Add detail in the body if needed.
+
+---
+
+## Design Workflow: Spec, Plan, Implement
+
+Every new feature goes through the same three gates: a written **spec**, then a written **implementation plan**, then the code. Each gate needs approval before the next one starts. The spec settles *what* we build and why; the plan settles *how*, task by task; the code follows the plan. This keeps decisions reviewable before they are expensive to change, and leaves a record of why the code looks the way it does.
+
+### When it is required
+
+Pick the lightest path that fits. When in doubt, take the heavier one.
+
+| Kind of change | Examples | What you write |
+|---|---|---|
+| **Feature** (required: spec + plan) | A new synth engine, rhythm algorithm or effect; anything touching the audio callback, `SequencerEngine`, the save format (`.groovy`, `.groovysound`, session) or persistence; a new UI surface or convention; anything spanning several subsystems or more than a few files | `docs/plans/YYYY-MM-DD-<topic>-design.md`, then `docs/plans/YYYY-MM-DD-<topic>-plan.md` |
+| **Bounded change** (short design, no docs) | A one-file fix with a known cause, a new knob on an existing engine, a tooltip or copy change, a small refactor | A few sentences of design in the issue or PR description, agreed before you code |
+| **Spike** (findings only) | "Can we render voices in real time?", "Is X fast enough?" | `docs/plans/YYYY-MM-DD-<topic>-spike.md` with the question, what you measured and a recommendation. Spike code is throwaway and is not merged. |
+
+A bounded change that turns out bigger than expected (new state, a second subsystem, a format change) moves up to the feature path. Stop and write the spec; do not finish it as a bounded change.
+
+All of these docs live in `docs/plans/` -- not in `docs/` root and not in a subfolder. Use the date you start the design in the file name; the plan keeps the spec's date and topic so they sort together.
+
+### 1. Spec (`-design.md`)
+
+Write the spec after the idea is understood (questions answered, two or three approaches weighed) and before any code. It covers:
+
+- **Header:** date, `Status:` line (`draft`, `approved YYYY-MM-DD`, `implemented YYYY-MM-DD (plan: ...)`), source (the request, issue or tester feedback it answers), and related earlier docs.
+- **Goal:** what the user can do afterwards, in a sentence or two, and what success looks like.
+- **Decisions:** a table of the questions settled while designing and the answer to each.
+- **Design:** model, audio path, UI and persistence -- whatever the feature touches. Name the files and types involved. Call out audio-thread rules, backwards compatibility of saved files, and the naming rules (Polytope for users, GroovyBox in code).
+- **Testing:** what the tests prove and what has to be checked by ear or by hand.
+- **Out of scope:** what this deliberately does not do.
+
+Get the spec reviewed and approved, then set its `Status:` to approved. Write no plan until it is.
+
+### 2. Implementation plan (`-plan.md`)
+
+The plan turns the approved spec into tasks someone with no context could execute. It starts with:
+
+- **Goal, architecture, tech stack** and a link to the spec.
+- **Global constraints:** the project-wide rules every task must obey, copied with exact values (audio-thread rules, compatibility guarantees, naming, commit format).
+- **Rulings:** any place the plan deliberately deviates from or sharpens the spec, with the reason. These go back into the spec when the work lands.
+- **Review focus:** the inputs or failure modes most likely to hurt a user that the spec does not spell out, each pinned to a test in the task that owns the code.
+
+Then the tasks. Each task is the smallest unit worth its own review and ends in something testable on its own:
+
+- **Files:** exact paths to create, modify and test.
+- **Interfaces:** what it consumes from earlier tasks and produces for later ones (names, signatures, types).
+- **Steps:** write the failing test (with the actual test code), run it and see it fail, implement (with the actual code), run it and see it pass, commit. No "TBD", no "add error handling", no "similar to Task 3".
+
+Self-review the plan against the spec before handing it over: every spec requirement maps to a task, names and signatures agree across tasks, nothing is a placeholder. Get the plan approved before writing code.
+
+### 3. Implementation
+
+- Work on a `feat/<topic>` branch from `main`, one task at a time, in plan order, test first.
+- **Review every task before starting the next:** does it match the task (nothing missing, nothing extra), and is it well built? Fix what the review finds, then re-review the fix.
+- Review the whole branch once all tasks are done, before merging.
+- If implementation shows the plan is wrong, record the decision (what you changed and why) instead of silently diverging; it goes into the spec's rulings at the end.
+- Audio changes are checked by ear as well as by tests: `swift run` and listen to what the plan's manual checks list.
+
+AI-assisted work (for example with Claude Code) follows the same gates: the spec and plan are approved by a human before code is written, and each task is implemented and reviewed separately.
+
+### 4. Finishing
+
+Before merging, in the same branch:
+
+- Update the docs the feature touches: `README.md` (features), `TODO.md` (tick the item, add any gaps found), the engine references in `docs/engines/` for DSP changes, and `docs/UI_GUIDELINES.md` for new UI conventions.
+- Set the spec's `Status:` to `implemented YYYY-MM-DD (plan: docs/plans/...)` and copy any rulings made along the way into it.
+- Run `swift test`, then squash-merge to `main`.
 
 ---
 
@@ -93,6 +162,8 @@ Pattern changes go through a double-buffer swap at step boundaries.
 
 ### Adding a New Rhythm Algorithm
 
+A new algorithm or engine is a feature: write and get approval for its spec and plan first (see [Design Workflow](#design-workflow-spec-plan-implement)). The steps below are what the plan's tasks will cover.
+
 1. Create a struct conforming to `RhythmGenerator` (and `Equatable`) in `RhythmGenerators/`
 2. Add a case to `RhythmMode` enum in `RhythmGenerator.swift`
 3. Add the `name`, `generate()`, and `==` cases to `RhythmMode`
@@ -104,6 +175,8 @@ Pattern changes go through a double-buffer swap at step boundaries.
 See the existing generators (e.g. `EuclideanGenerator.swift`) for the pattern.
 
 ### Adding a New Synth Engine
+
+A new algorithm or engine is a feature: write and get approval for its spec and plan first (see [Design Workflow](#design-workflow-spec-plan-implement)). The steps below are what the plan's tasks will cover.
 
 1. Create a struct conforming to `SynthEngine` in `SynthEngines/`
 2. Implement `name`, `subtitle`, and `render(sampleCount:sampleRate:params:)` returning `[Float]`

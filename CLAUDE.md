@@ -87,7 +87,7 @@ SwiftUI with `@Observable`. `PatternView` is the observable projection the UI bi
 - Commit prefixes: `feat:`, `fix:`, `refactor:`, `style:`, `docs:`, `chore:`, `test:` (first line <70 chars). Squash-merge feature branches to `main`.
 - Push to `origin` (the fork), never upstream.
 - No emojis anywhere -- in code, output, or docs -- unless the user explicitly asks.
-- Design/plan docs go directly in `docs/` (not in a `docs/superpowers/` subdirectory). Engine reference docs live in `docs/engines/`.
+- New features follow the spec -> plan -> implementation workflow in `CONTRIBUTING.md` ("Design Workflow"): approved spec, then approved plan, then code. Spec, plan and spike docs go in `docs/plans/` (not `docs/` root, not a `superpowers/` subdirectory). Engine reference docs live in `docs/engines/`.
 - When finishing a design cycle, update relevant markdown (README.md, TODO.md, and any engine doc under `docs/engines/`).
 - Prefer structs over classes for data; avoid force-unwraps except where guaranteed safe (e.g. `AVAudioFormat`).
 - The `Waveguide` engine is the quality benchmark for new engines -- A/B against it.
