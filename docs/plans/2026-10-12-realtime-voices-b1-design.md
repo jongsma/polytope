@@ -1,7 +1,7 @@
 # Real-time voices B1: C++ render core and Waveguide -- design
 
 Date: 2026-10-12
-Status: draft, awaiting spec review
+Status: approved 2026-10-12
 Source: LFO destinations, sub-project B ("synth params must sweep within a hit"). User decision 2026-10-12: go, with a C++ render core, split into B1 (this spec) and engine batches B2+.
 Builds on:
 - `docs/plans/2026-10-09-realtime-voice-spike.md`: measurements, the calibration approach, and the C vs Swift findings.
