@@ -144,6 +144,7 @@ struct ContentView: View {
                            value: engine.modAssign.assigningLFO)
         }
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
+        .navigationTitle(engine.patternView.windowTitle)
         .background(WindowAccessor { window in
             mainWindow.window = window
             if let window { WeakWindowRef.main.window = window }
@@ -186,12 +187,14 @@ struct ContentView: View {
     private func savePreset() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.init(filenameExtension: "groovy")!]
-        panel.nameFieldStringValue = "pattern.groovy"
+        panel.nameFieldStringValue = "\(engine.patternView.presetName ?? "pattern").groovy"
         panel.title = "Save Preset"
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         do {
+            // The saved file's name becomes the pattern name (window title).
+            engine.patternView.presetName = GroovyPreset.displayName(for: url)
             let preset = GroovyPreset.from(patternView: engine.patternView, engine: engine)
             let data = try preset.encode()
             try data.write(to: url)
@@ -211,6 +214,10 @@ struct ContentView: View {
             let data = try Data(contentsOf: url)
             let preset = try GroovyPreset.decode(from: data)
             engine.patternView.loadPreset(preset)
+            // Older files carry no name; fall back to the file name.
+            if engine.patternView.presetName == nil {
+                engine.patternView.presetName = GroovyPreset.displayName(for: url)
+            }
             SessionPersistence.applyLFOs(from: preset, to: engine)
             // Re-sync BPM-locked delays after preset load.  loadPreset writes
             // pending.bpm directly; calling setBPM propagates the new BPM to

@@ -120,6 +120,9 @@ enum SessionPersistence {
                 let data = try Data(contentsOf: url)
                 let preset = try GroovyPreset.decode(from: data)
                 engine.patternView.loadPreset(preset)
+                if engine.patternView.presetName == nil {
+                    engine.patternView.presetName = GroovyPreset.displayName(for: url)
+                }
                 applyLFOs(from: preset, to: engine)
                 // Re-sync BPM-locked delays after preset load.  Same reasoning
                 // as the .lastPattern path above: idempotent setBPM write so

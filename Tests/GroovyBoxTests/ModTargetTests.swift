@@ -64,7 +64,7 @@ struct ModTargetTests {
         let hi = maxed.clampedToUIRanges(), lo = mined.clampedToUIRanges()
         let fields: [(ModTarget, WritableKeyPath<TrackFXUIState, Double>)] = [
             (.dlTime, \.dlTime), (.dlFeedback, \.dlFeedback), (.dlFilter, \.dlFilter),
-            (.rvSize, \.rvSize), (.rvDecay, \.rvDecay), (.rvTone, \.rvTone),
+            (.rvSize, \.rvSize), (.rvDecay, \.rvDecay),
         ]
         for (t, path) in fields {
             for d in 0...5 { if let k = t.knob(delayType: d) {
@@ -73,6 +73,14 @@ struct ModTargetTests {
             for r in 0...6 { if let k = t.knob(reverbType: r) {
                 #expect(k.range.lowerBound >= lo[keyPath: path] && k.range.upperBound <= hi[keyPath: path], "\(t) rv \(r)")
             } }
+        }
+        // rvTone reads a different field per type: Spring's 0...1 rvTone,
+        // Modal's Hz rvModalTone.
+        if let spring = ModTarget.rvTone.knob(reverbType: 2) {
+            #expect(spring.range.lowerBound >= lo.rvTone && spring.range.upperBound <= hi.rvTone)
+        }
+        if let modal = ModTarget.rvTone.knob(reverbType: 6) {
+            #expect(modal.range.lowerBound >= lo.rvModalTone && modal.range.upperBound <= hi.rvModalTone)
         }
     }
 

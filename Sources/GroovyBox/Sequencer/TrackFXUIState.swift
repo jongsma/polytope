@@ -86,6 +86,9 @@ struct TrackFXUIState: Equatable {
     // Reverb -- Modal extras
     var rvModes: Double = 0
     var rvInharm: Double = 0.3
+    /// Modal TONE (fundamental, Hz). Separate from Spring's 0...1 `rvTone`:
+    /// sharing one field left a fresh Modal track at its 20 Hz floor.
+    var rvModalTone: Double = 200
 }
 
 // MARK: - Audio-thread state conversion
@@ -198,7 +201,7 @@ extension TrackFXUIState {
             params["rv_mod"] = rvMod; params["rv_low_cut"] = rvLowCut
         case 6:
             params["rv_decay"] = rvDecay; params["rv_damping"] = rvDamping
-            params["rv_tone"] = rvTone; params["rv_modes"] = rvModes
+            params["rv_tone"] = rvModalTone; params["rv_modes"] = rvModes
             params["rv_inharm"] = rvInharm; params["rv_drive"] = rvDrive
         default: break
         }
@@ -239,7 +242,7 @@ extension TrackFXUIState {
         \.rvDiffusion, \.rvLowCut, \.rvHighCut, \.rvMix,
         \.rvTension, \.rvBounce, \.rvTone, \.rvDrive, \.rvMod,
         \.rvDensity, \.rvGrain, \.rvPitch, \.rvSpread,
-        \.rvModes, \.rvInharm,
+        \.rvModes, \.rvInharm, \.rvModalTone,
     ]
 
     func fxGroupEquals(_ other: Self) -> Bool {
@@ -341,6 +344,19 @@ extension TrackFXUIState: Codable {
         // Reverb -- Modal extras
         try read(.rvModes, \.rvModes)
         try read(.rvInharm, \.rvInharm)
+        try read(.rvModalTone, \.rvModalTone)
+        // Files from before rvModalTone existed kept Modal's tone (Hz) in
+        // the shared rvTone. Move it over so saved Modal sounds play as
+        // before: a value above Spring's 0...1 range is a Modal tone, and a
+        // Modal track with a Spring-range value played at Modal's 20 Hz floor.
+        if !c.contains(.rvModalTone) {
+            if s.rvTone > 1 {
+                s.rvModalTone = s.rvTone
+                s.rvTone = TrackFXUIState().rvTone
+            } else if Int(s.reverbType) == 6 {
+                s.rvModalTone = 20
+            }
+        }
         self = s.clampedToUIRanges()
     }
 }
@@ -414,7 +430,8 @@ extension TrackFXUIState {
         clamp(\.rvMix, 0...1)
         clamp(\.rvTension, 0...1)
         clamp(\.rvBounce, 0...1)
-        clamp(\.rvTone, 0...4000)                    // Spring 0...1 and Modal 20...4000: union
+        clamp(\.rvTone, 0...1)                       // Spring TONE
+        clamp(\.rvModalTone, 20...4000)              // Modal TONE
         clamp(\.rvDrive, 0.5...3)
         clamp(\.rvMod, 0...1)
         clamp(\.rvDensity, 0...1)

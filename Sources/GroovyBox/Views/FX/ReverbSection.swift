@@ -136,7 +136,7 @@ struct ReverbSection: View {
         case 6: // Modal
             ModKnobView(label: "DECAY", target: .rvDecay, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.rvDecay, color: color, help: "Global decay time multiplier (s)", assigning: assigning)
             ModKnobView(label: "DAMP", target: .rvDamping, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.rvDamping, color: color, unit: "%", valueScale: 100, help: "High-mode rolloff -- tilts amplitude away from upper modes (0=full bank, 100=dark)", assigning: assigning)
-            ModKnobView(label: "TONE", target: .rvTone, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.rvTone, color: color, help: "Fundamental frequency for tuned/harmonic mode presets (Hz)", assigning: assigning)
+            ModKnobView(label: "TONE", target: .rvTone, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.rvModalTone, color: color, help: "Fundamental frequency for tuned/harmonic mode presets (Hz)", assigning: assigning)
             modesMenu
             ModKnobView(label: "INHRM", target: .rvInharm, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.rvInharm, color: color, help: "Inharmonicity -- quadratic per-mode frequency stretch (breaks harmonic periodicity)", assigning: assigning)
             ModKnobView(label: "DRIVE", target: .rvDrive, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.rvDrive, color: color, help: "Output saturation drive -- character not level (0.5–3)", assigning: assigning)

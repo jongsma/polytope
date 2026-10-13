@@ -15,6 +15,17 @@ final class PatternView: @unchecked Sendable {
 
     // Synth params and ranges (for UI knobs, not used by audio thread)
     var params: [String: [String: Double]] = [:]
+
+    /// Name of the loaded or last-saved pattern preset, shown in the
+    /// window title. `nil` for an unsaved pattern. Restored with the last
+    /// session; sound presets and randomise leave it alone.
+    var presetName: String?
+
+    /// Main-window title: the preset name, or the app name when unnamed.
+    var windowTitle: String {
+        let trimmed = presetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Polytope" : trimmed
+    }
     var paramRanges: [String: [String: ClosedRange<Double>]] = [:]
 
     /// Per-track FX panel UI state (filter/crusher/stutter, delay +
@@ -472,6 +483,7 @@ final class PatternView: @unchecked Sendable {
     /// follow up with engine.setBPM(patternView.bpm) and engine.applyAllTrackFX() to
     /// resync BPM-locked delays and push the restored FX to the audio engine.
     func loadPreset(_ preset: GroovyPreset) {
+        presetName = preset.name
         // Same range as the transport BPM control; non-finite -> default.
         pending.bpm = preset.bpm.isFinite
             ? min(max(preset.bpm, 40), 300) : 120

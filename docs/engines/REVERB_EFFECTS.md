@@ -482,7 +482,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | none |
 | Stepped | none |
 
-Wet/dry MIX ramps per sample through `BlockRamp`. Drive ramps within the block, with the resonator bank rebuilt in 32-sample chunks. Note: `TrackFXUIState.rvTone` defaults to 0.55 (shared with Spring, range 0...1), which sits at Modal's 20 Hz floor on a fresh track (see TODO.md).
+Wet/dry MIX ramps per sample through `BlockRamp`. Drive ramps within the block, with the resonator bank rebuilt in 32-sample chunks. Modal TONE has its own UI field, `TrackFXUIState.rvModalTone` (default 200 Hz, 20...4000); Spring keeps the 0...1 `rvTone`. Files saved before the split migrate on load so saved Modal sounds play unchanged.
 
 ---
 

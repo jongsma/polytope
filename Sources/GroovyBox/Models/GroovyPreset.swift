@@ -62,6 +62,16 @@ struct GroovyPreset: Codable {
     /// Persisted modulation LFO state. `nil` for pre-slice-B presets;
     /// loading them leaves the engine's default empty LFO bank in place.
     var lfos: [LFOPersistedConfig]?
+    /// Pattern name shown in the window title. `nil` in files written
+    /// before 2026-10-12 and for unsaved patterns.
+    var name: String? = nil
+}
+
+extension GroovyPreset {
+    /// Name to show for a preset file: its file name without extension.
+    static func displayName(for url: URL) -> String {
+        url.deletingPathExtension().lastPathComponent
+    }
 }
 
 struct TrackPreset: Codable {
@@ -251,7 +261,8 @@ extension GroovyPreset {
                     division: lfo.division,
                     phaseOffset: lfo.phaseOffset
                 )
-            }
+            },
+            name: patternView.presetName
         )
     }
 
