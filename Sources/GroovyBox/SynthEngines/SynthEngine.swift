@@ -21,6 +21,10 @@ protocol SynthEngine: Sendable {
     /// non-nil `group` value are nested under a sub-menu titled with that
     /// value. `nil` engines render as flat top-level entries.
     var group: String? { get }
+    /// GroovyDSP engine id (`GDSP_ENGINE_*`) when the engine plays live
+    /// through the streaming voice pool instead of the sample cache.
+    /// 0 (`GDSP_ENGINE_NONE`, the default) = cached samples.
+    var streamKind: Int32 { get }
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
 }
@@ -30,6 +34,7 @@ extension SynthEngine {
     var paramHelp: [String: String] { [:] }
     var isTonal: Bool { false }
     var group: String? { nil }
+    var streamKind: Int32 { 0 }
 
     /// Clamp `params` into this engine's `paramRanges`. Preset and sound
     /// files are shared between users and their synth params are decoded

@@ -63,9 +63,72 @@ enum LFODivision: String, CaseIterable, Codable, Sendable {
 
 /// Identifier struct combining track and modulation target. Used as the
 /// routing key from binding -> audio-path slot.
+///
+/// `param` names the synth parameter key for `kind == .synth` (nil for
+/// every other kind). `synthSlot` is its index in the track engine's
+/// GroovyDSP slot order, resolved on the main thread by
+/// `SequencerEngine.resolveSynthSlots()`; -1 means unresolved or the
+/// engine lacks the key (the binding is kept but inactive). The slot is
+/// transient: it is not persisted and not part of equality, so a binding
+/// keeps its identity across engine switches.
 struct LFOTarget: Codable, Sendable, Equatable, Hashable {
     var trackIndex: Int
     var kind: ModTarget
+    var param: String?
+    var synthSlot: Int = -1
+
+    init(trackIndex: Int, kind: ModTarget, param: String? = nil) {
+        self.trackIndex = trackIndex
+        self.kind = kind
+        self.param = param
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case trackIndex, kind, param
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        trackIndex = try c.decode(Int.self, forKey: .trackIndex)
+        kind = try c.decode(ModTarget.self, forKey: .kind)
+        param = try c.decodeIfPresent(String.self, forKey: .param)
+    }
+
+    /// `param` is written only when non-nil, so FX bindings encode exactly
+    /// as they did before synth targets existed.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(trackIndex, forKey: .trackIndex)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(param, forKey: .param)
+    }
+
+    /// Change the target kind. Leaving `.synth` clears `param`; choosing
+    /// `.synth` sets the param key. Callers then run
+    /// `SequencerEngine.resolveSynthSlots()`.
+    mutating func setKind(_ newKind: ModTarget, param newParam: String? = nil) {
+        kind = newKind
+        param = newKind == .synth ? newParam : nil
+        synthSlot = -1
+    }
+
+    /// Label for an LFO binding row. Synth targets read
+    /// "<paramTitle> (Sound)", with " (inactive)" while no slot resolves.
+    func rowLabel(fx: TrackFXUIState, paramTitle: String?) -> String {
+        guard kind == .synth else { return kind.bindingRowLabel(in: fx) }
+        let title = paramTitle ?? param.map(StreamedEngines.displayTitle(for:)) ?? "Sound"
+        return synthSlot < 0 ? "\(title) (Sound) (inactive)" : "\(title) (Sound)"
+    }
+
+    static func == (a: LFOTarget, b: LFOTarget) -> Bool {
+        a.trackIndex == b.trackIndex && a.kind == b.kind && a.param == b.param
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(trackIndex)
+        hasher.combine(kind)
+        hasher.combine(param)
+    }
 }
 
 /// One slot in an LFO's destination list. Lists are dynamic (not

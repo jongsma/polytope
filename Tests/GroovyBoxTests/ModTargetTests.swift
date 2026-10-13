@@ -25,9 +25,11 @@ struct ModTargetTests {
         #expect(ModTarget.crushBits.rawValue == "crushBits" && ModTarget.crushBits.index == 3)
     }
 
-    @Test("every target has a knob in at least one type")
+    @Test("every FX / mix target has a knob in at least one type")
     func everyTargetReachable() {
-        for t in ModTarget.allCases {
+        // `.synth` takes its range from the engine, never from `knob`.
+        #expect(ModTarget.synth.knob() == nil)
+        for t in ModTarget.allCases where t != .synth {
             var found = false
             for d in 0...5 { if t.knob(delayType: d) != nil { found = true } }
             for r in 0...6 { if t.knob(reverbType: r) != nil { found = true } }
@@ -188,5 +190,28 @@ struct ModTargetTests {
         #expect(ModTarget.dlDivBBD.bindingRowLabel(in: fx) == "Delay time (sync, BBD)")
         #expect(ModTarget.dlTime.bindingRowLabel(in: fx) == "Delay time (inactive)")
         #expect(ModTarget.filterFreq.bindingRowLabel(in: fx) == "Filter freq")
+    }
+
+    @Test("synth binding row label reads '<title> (Sound)', inactive without a slot")
+    func synthRowLabel() {
+        var t = LFOTarget(trackIndex: 0, kind: .synth, param: "wg_brightness")
+        let fx = TrackFXUIState()
+        t.synthSlot = 2
+        #expect(t.rowLabel(fx: fx, paramTitle: "BRIGHTNESS") == "BRIGHTNESS (Sound)")
+        t.synthSlot = -1
+        #expect(t.rowLabel(fx: fx, paramTitle: "BRIGHTNESS") == "BRIGHTNESS (Sound) (inactive)")
+        let fxTarget = LFOTarget(trackIndex: 0, kind: .filterFreq)
+        #expect(fxTarget.rowLabel(fx: fx, paramTitle: nil) == "Filter freq")
+    }
+
+    @Test("switching a synth binding to an FX kind clears its param")
+    func switchingKindClearsParam() {
+        var t = LFOTarget(trackIndex: 0, kind: .synth, param: "wg_brightness")
+        t.synthSlot = 2
+        t.setKind(.filterFreq)
+        #expect(t.kind == .filterFreq)
+        #expect(t.param == nil)
+        t.setKind(.synth, param: "wg_damping")
+        #expect(t.kind == .synth && t.param == "wg_damping")
     }
 }

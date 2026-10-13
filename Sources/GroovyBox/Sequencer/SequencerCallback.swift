@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Accelerate
+import GroovyDSP
 
 /// Choke group definitions: triggering the key track fades out the value track.
 let chokeGroups: [Int: Int] = {
@@ -225,9 +226,55 @@ func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Do
         guard lfos[i].enabled else { continue }
         for binding in lfos[i].bindings {
             guard binding.depth != 0 else { continue }
-            table.add(output * binding.depth, track: binding.target.trackIndex,
-                      target: binding.target.kind)
+            if binding.target.kind == .synth {
+                // Slot resolved on the main thread; -1 = the track's engine
+                // lacks the key (or is not streamed): inactive, no effect.
+                if binding.target.synthSlot >= 0 {
+                    table.addSynth(output * binding.depth, track: binding.target.trackIndex,
+                                   slot: binding.target.synthSlot)
+                }
+            } else {
+                table.add(output * binding.depth, track: binding.target.trackIndex,
+                          target: binding.target.kind)
+            }
         }
+    }
+}
+
+// MARK: - Streamed triggers (pass 1 helpers)
+
+/// Choke `chokedIdx`: fade its cached voices and, when its engine is
+/// streamed, its streamed voices too.
+private func chokeTrack(_ chokedIdx: Int, pattern: SequencerPattern,
+                        voicePool: inout VoicePool, streaming: StreamingVoices?) {
+    voicePool.fadeOut(trackIndex: chokedIdx)
+    if let streaming, chokedIdx < pattern.tracks.count,
+       pattern.tracks[chokedIdx].engine.streamKind != 0 {
+        streaming.addChoke(track: chokedIdx)
+    }
+}
+
+/// Queue the step's trigger(s) for a streamed track: one per active stem
+/// on multi-stem tracks (stem B plays the drifted params), else one.
+private func triggerStreamed(track: TrackState, trackIdx: Int, step: Int, offset: Int,
+                             streaming: StreamingVoices) {
+    let noteIndex = track.engine.isTonal ? StreamedEngines.resolveNoteIndex(track.notes[step]) : -1
+    let velocity = track.velocities[step]
+    if let stemA = track.stemA, let stemB = track.stemB {
+        if step < stemA.count && stemA[step] {
+            streaming.addTrigger(track: trackIdx, offset: offset, noteIndex: noteIndex,
+                                 velocity: velocity, gain: track.gain, pan: -track.panSpread,
+                                 panRole: -1, stemB: 0)
+        }
+        if step < stemB.count && stemB[step] {
+            streaming.addTrigger(track: trackIdx, offset: offset, noteIndex: noteIndex,
+                                 velocity: velocity, gain: track.gain, pan: track.panSpread,
+                                 panRole: 1, stemB: 1)
+        }
+    } else {
+        streaming.addTrigger(track: trackIdx, offset: offset, noteIndex: noteIndex,
+                             velocity: velocity, gain: track.gain, pan: track.pan,
+                             panRole: 0, stemB: 0)
     }
 }
 
@@ -242,6 +289,7 @@ func sequencerRender(
     needsSwap: inout Bool,
     voicePool: inout VoicePool,
     sampleCache: SampleCache,
+    streaming: StreamingVoices?,
     currentStep: inout Int,
     trackFX: inout [FXState],
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
@@ -276,6 +324,7 @@ func sequencerRender(
     modMonitor.publish(from: modTable)
 
     // -- Pass 1: Step boundaries and voice triggering --
+    streaming?.beginBlock()
     var samplesProcessed = 0
     while samplesProcessed < frameCount {
         let samplesUntilBoundary = position.stepSamples - position.sampleInStep
@@ -305,6 +354,20 @@ func sequencerRender(
                 if !pattern.isAudible(track) { continue }
                 if !track.steps[position.step] { continue }
 
+                // Streamed engines (Waveguide) trigger voices in the C++
+                // pool instead of playing cached samples.
+                if track.engine.streamKind != 0 {
+                    guard let streaming else { continue }
+                    if let chokedIdx = chokeGroups[trackIdx] {
+                        chokeTrack(chokedIdx, pattern: pattern, voicePool: &voicePool, streaming: streaming)
+                    }
+                    let offsetSamples = position.step < pattern.grooveOffsetSamples.count
+                        ? pattern.grooveOffsetSamples[position.step] : 0
+                    triggerStreamed(track: track, trackIdx: trackIdx, step: position.step,
+                                    offset: triggerFrame + offsetSamples, streaming: streaming)
+                    continue
+                }
+
                 let sample: SampleRef
                 if track.engine.isTonal {
                     let note = track.notes[position.step]
@@ -316,7 +379,7 @@ func sequencerRender(
                 }
 
                 if let chokedIdx = chokeGroups[trackIdx] {
-                    voicePool.fadeOut(trackIndex: chokedIdx)
+                    chokeTrack(chokedIdx, pattern: pattern, voicePool: &voicePool, streaming: streaming)
                 }
 
                 let offsetSamples = position.step < pattern.grooveOffsetSamples.count
@@ -371,6 +434,28 @@ func sequencerRender(
     renderVoices(voicePool: &voicePool, trackBufL: &trackBufL, trackBufR: &trackBufR,
                  tempBuf: &tempBuf, panBufL: &panBufL, panBufR: &panBufR,
                  fadeRamp: fadeRamp, mixRamps: mixRamps, frameCount: frameCount)
+
+    // Streamed voices (C++ pool) render with the same mix ramps and add
+    // into the track accumulators before the per-track FX.
+    if let streaming {
+        // gdsp_render reads GDSP_MAX_TRACKS rows; hand it the table only
+        // when it has that many.
+        let hasRows = modTable.trackCount >= Int(GDSP_MAX_TRACKS)
+        streaming.render(frames: frameCount,
+                         synthOffsets: hasRows ? modTable.synthBase() : nil,
+                         offsetStride: hasRows ? modTable.stride : 0,
+                         ramps: mixRamps)
+        for t in 0..<min(pattern.tracks.count, Int(GDSP_MAX_TRACKS)) {
+            let srcL = streaming.output(track: t, channel: 0)
+            let srcR = streaming.output(track: t, channel: 1)
+            trackBufL[t].withUnsafeMutableBufferPointer { buf in
+                vDSP_vadd(srcL, 1, buf.baseAddress!, 1, buf.baseAddress!, 1, vDSP_Length(frameCount))
+            }
+            trackBufR[t].withUnsafeMutableBufferPointer { buf in
+                vDSP_vadd(srcR, 1, buf.baseAddress!, 1, buf.baseAddress!, 1, vDSP_Length(frameCount))
+            }
+        }
+    }
 
     // -- Pass 3: Per-track FX and sum to master --
     masterL.withUnsafeMutableBufferPointer { buf in

@@ -16,6 +16,27 @@ swift test --parallel                           # parallel (default for Swift Te
 Tests run against the `GroovyBox` target via `@testable import GroovyBox`, so
 internal types are reachable from test code.
 
+### Release benchmark (`GroovyBoxBench`)
+
+`Tests/GroovyBoxBench/` holds the streaming CPU benchmark
+(`StreamingBenchmark`). It is a separate test target because
+`GroovyBoxTests` does not build in `-c release` (it uses DEBUG-only helpers).
+Run it with `GROOVY_BENCH=1` set on the command itself:
+
+```bash
+GROOVY_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter StreamingBenchmark
+```
+
+Set `GROOVY_BENCH=1` per command; do not `export` it. `Package.swift` reads
+it and, when set, declares only the bench target, so an exported variable
+makes every later `swift build` / `swift test` in that shell skip
+`GroovyBoxTests`.
+
+The C++ allocation counter (`gdsp_alloc_counter_begin` / `_end`, used by the
+"render allocates nothing" tests) is compiled in only in debug builds, via
+the `GDSP_ALLOC_COUNTER` define (`Package.swift` debug configuration and the
+Xcode Debug config). In release builds it counts nothing and returns 0.
+
 ## Coverage map
 
 Pure-logic modules are unit-tested. Audio rendering is verified by asserting

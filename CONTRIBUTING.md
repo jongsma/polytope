@@ -11,6 +11,8 @@ Thanks for your interest in contributing. This document covers setup, workflow, 
 - macOS 14.0 or newer to **run** the app (deployment target).
 - Xcode 26+ (Swift 6.3+) to **build** -- the macOS 26 SDK is required because `Sources/GroovyBox/Theme/Materials.swift` references `.glassEffect()` behind `if #available(macOS 26.0, *)`. The runtime fallback to `.regularMaterial` keeps macOS 14 / 15 users covered, but the symbol still needs to resolve at compile time, so older Xcode (which ships an older SDK) won't build.
 
+A C++20 toolchain is needed for the `GroovyDSP` render core; the Xcode command line tools that come with Xcode 26+ include it. Nothing extra to install.
+
 No external dependencies. No Python, no pip, no venv.
 
 ---
@@ -186,6 +188,15 @@ A new algorithm or engine is a feature: write and get approval for its spec and 
 6. Prefix param keys with a short engine code (e.g. `wg_`, `pu_`, `st_`) for SoundEditor grouping
 7. Add to `SynthEngines.all` and add the prefix to `SoundEditor.stageOrder`
 8. Add tests verifying non-silent output and correct sample count
+
+**Streamed engines (C++).** Waveguide is rendered live by `Sources/GroovyDSP/` instead of being cached; later batches move other engines over. To stream an engine, in addition to the steps above:
+
+1. Port the render loop to C++ in `Sources/GroovyDSP/` as a per-voice streaming class. Parameters are a plain struct: one float per continuous param (in the engine's slot order), one int per discrete param. Every audio-thread function is `GDSP_NONBLOCKING` (repeat the marker on out-of-line definitions); the build fails on any call that could block.
+2. Register the engine in `Engines.cpp` and the voice pool, and add its enum value to `GroovyDSP.h`.
+3. Set `streamKind` on the Swift engine and add its slot keys to `StreamedEngines` so `gdspParams`, calibration (`setup`) and LFO "Sound" targets resolve.
+4. Calibrate: gain is `1 / pre-saturation peak` per note, fixed per voice, applied before saturation.
+5. Add a fidelity test against the Swift `render` (deterministic cases to -60 dB RMS, noise cases by envelope and peak), plus the no-allocation and no-click sweep checks.
+6. Re-run the release benchmark and record the numbers in the batch's spec.
 
 Engines are either **percussion** (unpitched) or **tonal** (respond to `note_hz`).
 See `SYNTH_ENGINES.md` for current engine specs.

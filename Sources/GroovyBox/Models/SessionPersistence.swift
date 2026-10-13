@@ -48,6 +48,9 @@ enum SessionPersistence {
     /// user-triggered "Open" flows).
     @MainActor
     static func applyLFOs(from preset: GroovyPreset, to engine: SequencerEngine) {
+        // The preset may have switched track engines even when it carries
+        // no LFO config, so synth slots are re-resolved on every path.
+        defer { engine.resolveSynthSlots() }
         guard let configs = preset.lfos else { return }
         for (i, config) in configs.enumerated() where i < engine.lfos.count {
             engine.lfos[i].enabled = config.enabled

@@ -251,17 +251,7 @@ extension GroovyPreset {
                     fx: patternView.trackFX(track.name)
                 )
             },
-            lfos: engine.lfos.map { lfo in
-                LFOPersistedConfig(
-                    enabled: lfo.enabled,
-                    rateHz: lfo.rateHz,
-                    shape: lfo.shape,
-                    bindings: lfo.bindings,
-                    rateMode: lfo.rateMode,
-                    division: lfo.division,
-                    phaseOffset: lfo.phaseOffset
-                )
-            },
+            lfos: engine.persistedLFOConfigs(),
             name: patternView.presetName
         )
     }

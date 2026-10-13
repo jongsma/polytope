@@ -1,5 +1,6 @@
 import Foundation
 import os
+import GroovyDSP
 
 /// Reference-counted wrapper for pre-rendered sample data.
 /// Avoids copying Float arrays when voices are activated from the cache.
@@ -39,6 +40,12 @@ final class SampleCache: @unchecked Sendable {
 
     private(set) var isReady = false
 
+    /// Streaming voice pool for tracks whose engine is streamed
+    /// (`streamKind != 0`). For those the cache calibrates and publishes a
+    /// setup instead of rendering samples (ruling 5). Set once before the
+    /// first `renderAll`; nil = streamed tracks stay silent (tests).
+    var streaming: StreamingVoices?
+
     /// Single-sample lookup for percussion tracks. Called from the audio
     /// thread -- lock-free read. `drifted` asks for the stem-B variant and
     /// falls back to the plain sample when none exists.
@@ -74,6 +81,34 @@ final class SampleCache: @unchecked Sendable {
 
         for track in tracks {
             let params = mergedParams(engine: track.engine, userParams: userParams[track.name])
+            if track.engine.streamKind != 0 {
+                // Cancel queued renders / setups for the track (the drift
+                // counter too: the setup carries the drifted params) and
+                // drop its old samples, then publish synchronously.
+                let gen: Int = lock.withLock {
+                    generation[track.name, default: 0] += 1
+                    driftGeneration[track.name, default: 0] += 1
+                    dropCachedSamples(track.name)
+                    return generation[track.name, default: 0]
+                }
+                if let index = Self.trackIndex(track.name) {
+                    let setup = streamedSetup(track: track, params: params)
+                    // Publish under the lock with a generation re-check, like
+                    // publishStreamed, so it orders against queued jobs'
+                    // clearTrack / publish.
+                    lock.withLock {
+                        guard generation[track.name, default: 0] == gen else { return }
+                        streaming?.publish(track: index, setup: setup)
+                    }
+                }
+                continue
+            }
+            // Bump the generation so a queued publishStreamed job from a
+            // previous (streamed) engine cannot republish over this clear.
+            lock.withLock {
+                generation[track.name, default: 0] += 1
+                if let index = Self.trackIndex(track.name) { streaming?.clearTrack(index) }
+            }
             if track.engine.isTonal {
                 var perNote: [String: SampleRef] = [:]
                 for note in Const.bassNoteNames {
@@ -95,7 +130,7 @@ final class SampleCache: @unchecked Sendable {
 
         // Drifted variants render after the plain samples are published,
         // on the drift queue, so the normal sound is never held up.
-        for track in tracks {
+        for track in tracks where track.engine.streamKind == 0 {
             let params = mergedParams(engine: track.engine, userParams: userParams[track.name])
             scheduleDrift(track: track, params: params, resetExisting: true)
         }
@@ -107,6 +142,10 @@ final class SampleCache: @unchecked Sendable {
     /// engine); knob drags leave it false so the old variant keeps playing
     /// until its replacement lands.
     func invalidate(track: TrackState, userParams: [String: Double], resetDrift: Bool = false) {
+        if track.engine.streamKind != 0 {
+            publishStreamed(track: track, userParams: userParams)
+            return
+        }
         let name = track.name
         let gen: Int = lock.withLock {
             generation[name, default: 0] += 1
@@ -117,6 +156,19 @@ final class SampleCache: @unchecked Sendable {
             // Skip if a newer invalidation has been queued
             let current = lock.withLock { generation[name, default: 0] }
             guard gen == current else { return }
+
+            // The track left a streamed engine (or never had one): stop
+            // new streamed triggers. Ringing streamed voices finish. The
+            // re-check and the clear happen together under the lock (as in
+            // publishStreamed): otherwise a renderAll that bumps the
+            // generation and publishes a streamed setup between the check
+            // above and this clear would be overwritten with NONE.
+            let cleared: Bool = lock.withLock {
+                guard generation[name, default: 0] == gen else { return false }
+                if let index = Self.trackIndex(name) { streaming?.clearTrack(index) }
+                return true
+            }
+            guard cleared else { return }
 
             let params = mergedParams(engine: track.engine, userParams: userParams)
             if track.engine.isTonal {
@@ -165,9 +217,64 @@ final class SampleCache: @unchecked Sendable {
     /// the main sound. Existing drifted variants keep playing until their
     /// replacements land.
     func invalidateDrift(track: TrackState, userParams: [String: Double]) {
+        if track.engine.streamKind != 0 {
+            publishStreamed(track: track, userParams: userParams)
+            return
+        }
         scheduleDrift(track: track,
                       params: mergedParams(engine: track.engine, userParams: userParams),
                       resetExisting: false)
+    }
+
+    // MARK: - Streamed engines
+
+    private static func trackIndex(_ name: String) -> Int? {
+        Const.tracks.firstIndex(of: name)
+    }
+
+    /// Calibrated setup for a streamed track (drifted stem-B values only
+    /// when the track wants drift). Slow: calibrates whole hits.
+    private func streamedSetup(track: TrackState, params: [String: Double]) -> GDSPTrackSetup {
+        StreamedEngines.setup(engine: track.engine, params: params,
+                              drift: Self.wantsDrift(track) ? track.timbreDrift : 0,
+                              trackName: track.name)
+    }
+
+    /// Remove every cached sample of `name`. Call with `lock` held.
+    private func dropCachedSamples(_ name: String) {
+        hits.removeValue(forKey: name)
+        tonalHits.removeValue(forKey: name)
+        driftedHits.removeValue(forKey: name)
+        driftedTonalHits.removeValue(forKey: name)
+    }
+
+    /// Streamed counterpart of `invalidate` / `invalidateDrift`: drop the
+    /// track's cached samples now, then calibrate and publish its setup on
+    /// the render queue. One setup holds both the base and the drifted
+    /// params, so knob and drift changes share the plain generation
+    /// counter; the drift counter is bumped to cancel queued drift renders
+    /// from a previous engine.
+    private func publishStreamed(track: TrackState, userParams: [String: Double]) {
+        let name = track.name
+        guard let index = Self.trackIndex(name) else { return }
+        let gen: Int = lock.withLock {
+            generation[name, default: 0] += 1
+            driftGeneration[name, default: 0] += 1
+            dropCachedSamples(name)
+            return generation[name, default: 0]
+        }
+
+        queue.async { [self] in
+            let current = lock.withLock { generation[name, default: 0] }
+            guard gen == current else { return }
+            let setup = streamedSetup(track: track,
+                                      params: mergedParams(engine: track.engine, userParams: userParams))
+            lock.withLock {
+                // A newer invalidation superseded this one while calibrating.
+                guard generation[name, default: 0] == gen else { return }
+                streaming?.publish(track: index, setup: setup)
+            }
+        }
     }
 
     /// Only multi-stem tracks with non-zero drift get drifted variants.

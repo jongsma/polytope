@@ -127,9 +127,22 @@ struct LFODetailView: View {
         }
     }
 
-    private func setKind(_ kind: ModTarget, at index: Int) {
+    private func setKind(_ kind: ModTarget, param: String? = nil, at index: Int) {
         guard index < lfo.bindings.count else { return }
-        lfo.bindings[index].target.kind = kind
+        lfo.bindings[index].target.setKind(kind, param: param)
+        engine.resolveSynthSlots()
+    }
+
+    /// The Sound menu for `trackName`'s current engine.
+    private func soundMenu(for trackName: String) -> ModTargetMenuModel.SoundMenu {
+        guard let i = engine.patternView.pending.trackIndex(for: trackName) else {
+            return .init(engineName: "", params: nil)
+        }
+        let synth = engine.patternView.pending.tracks[i].engine
+        let params = StreamedEngines.slotKeys(for: synth)?.map {
+            (key: $0, title: StreamedEngines.displayTitle(for: $0))
+        }
+        return .init(engineName: synth.name, params: params)
     }
 
     @ViewBuilder
@@ -151,6 +164,8 @@ struct LFODetailView: View {
                     set: { newValue in
                         guard index < lfo.bindings.count else { return }
                         lfo.bindings[index].target.trackIndex = newValue
+                        // A synth binding's slot follows the new track's engine.
+                        engine.resolveSynthSlots()
                     }
                 )) {
                     ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, name in
@@ -161,16 +176,19 @@ struct LFODetailView: View {
                 .labelsHidden()
                 .frame(width: 100)
 
-                let currentKind = index < lfo.bindings.count ? lfo.bindings[index].target.kind : .filterFreq
+                let rowTarget = index < lfo.bindings.count
+                    ? lfo.bindings[index].target : LFOTarget(trackIndex: 0, kind: .filterFreq)
                 let trackName = Const.tracks[max(0, min(Const.tracks.count - 1,
                     index < lfo.bindings.count ? lfo.bindings[index].target.trackIndex : 0))]
                 Menu {
-                    ForEach(ModTargetMenuModel.sections(for: engine.patternView.trackFX(trackName)),
+                    ForEach(ModTargetMenuModel.sections(for: engine.patternView.trackFX(trackName),
+                                                    sound: soundMenu(for: trackName)),
                             id: \.title) { section in
                         if section.submenus.isEmpty {
                             Menu(section.title) {
                                 ForEach(section.entries, id: \.self) { entry in
-                                    Button(entry.title) { setKind(entry.target, at: index) }
+                                    Button(entry.title) { setKind(entry.target, param: entry.param, at: index) }
+                                        .disabled(!entry.isEnabled)
                                 }
                             }
                         } else {
@@ -186,7 +204,8 @@ struct LFODetailView: View {
                         }
                     }
                 } label: {
-                    Text(currentKind.bindingRowLabel(in: engine.patternView.trackFX(trackName)))
+                    Text(rowTarget.rowLabel(fx: engine.patternView.trackFX(trackName),
+                                            paramTitle: rowTarget.param.map(StreamedEngines.displayTitle(for:))))
                         .font(.mono(.footnote))
                 }
                 .menuStyle(.borderlessButton)

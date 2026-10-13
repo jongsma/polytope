@@ -2,6 +2,19 @@ import Testing
 import Foundation
 import AVFoundation
 @testable import GroovyBox
+import GroovyDSP
+
+/// Percussion stub whose first sample is non-zero, so the first non-zero
+/// output sample marks the trigger exactly.
+private struct OnsetHit: SynthEngine {
+    let name = "OnsetHit"
+    let subtitle = "test"
+    let defaultParams: [String: Double] = [:]
+    let paramRanges: [String: ClosedRange<Double>] = [:]
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        (0..<sampleCount).map { Float(0.5 * exp(-Double($0) / 2000)) }
+    }
+}
 
 @Suite("Pipeline Tests")
 struct PipelineTests {
@@ -80,7 +93,7 @@ struct PipelineTests {
                 buffer: ablPtr, frameCount: frameCount,
                 position: &position, pattern: &pattern,
                 pendingPattern: pattern, needsSwap: &needsSwap,
-                voicePool: &voicePool, sampleCache: cache,
+                voicePool: &voicePool, sampleCache: cache, streaming: nil,
                 currentStep: &currentStep, trackFX: &trackFX,
                 lfos: lfos,
                 modTable: modTable,
@@ -150,7 +163,7 @@ struct PipelineTests {
                 buffer: ablPtr, frameCount: frameCount,
                 position: &position, pattern: &pattern,
                 pendingPattern: pattern, needsSwap: &needsSwap,
-                voicePool: &voicePool, sampleCache: cache,
+                voicePool: &voicePool, sampleCache: cache, streaming: nil,
                 currentStep: &currentStep, trackFX: &trackFX,
                 lfos: (0..<4).map { _ in LFO() },
                 modTable: modTable,
@@ -271,7 +284,7 @@ struct PipelineTests {
                     buffer: ablPtr, frameCount: frameCount,
                     position: &position, pattern: &pattern,
                     pendingPattern: pattern, needsSwap: &needsSwap,
-                    voicePool: &voicePool, sampleCache: cache,
+                    voicePool: &voicePool, sampleCache: cache, streaming: nil,
                     currentStep: &currentStep, trackFX: &trackFX,
                     lfos: lfos,
                     modTable: modTable,
@@ -342,7 +355,7 @@ struct PipelineTests {
                         buffer: ablPtr, frameCount: frameCount,
                         position: &position, pattern: &pattern,
                         pendingPattern: pattern, needsSwap: &needsSwap,
-                        voicePool: &voicePool, sampleCache: cache,
+                        voicePool: &voicePool, sampleCache: cache, streaming: nil,
                         currentStep: &currentStep, trackFX: &trackFX,
                         lfos: lfos,
                         modTable: modTable,
@@ -466,7 +479,7 @@ struct PipelineTests {
                     buffer: ablPtr, frameCount: frameCount,
                     position: &position, pattern: &pattern,
                     pendingPattern: pattern, needsSwap: &needsSwap,
-                    voicePool: &voicePool, sampleCache: cache,
+                    voicePool: &voicePool, sampleCache: cache, streaming: nil,
                     currentStep: &currentStep, trackFX: &trackFX,
                     lfos: lfos,
                     modTable: modTable,
@@ -539,5 +552,175 @@ struct PipelineTests {
         let noise = Self.relativeDifference(unbound2, unbound)
         let change = Self.relativeDifference(bound, unbound)
         #expect(change > 0.05 && change > 10 * noise, "change=\(change) run-to-run=\(noise)")
+    }
+
+    // MARK: - Streamed (Waveguide) tracks through sequencerRender
+
+    private static func waveguideKickPattern() -> SequencerPattern {
+        var pattern = kickPattern()
+        pattern.tracks[0].engine = WaveguideEngine()
+        return pattern
+    }
+
+    /// Renders `blocks` blocks of `pattern` and returns the master left
+    /// channel. `afterBlock` runs after each block (block index, pattern,
+    /// voice pool) so a test can change the pattern mid-run.
+    private static func renderMaster(
+        pattern initial: SequencerPattern, cache: SampleCache, streaming: StreamingVoices?,
+        blocks: Int, bpm: Double = 120,
+        afterBlock: (Int, inout SequencerPattern, VoicePool) -> Void = { _, _, _ in }
+    ) -> [Float] {
+        var pattern = initial
+        let frameCount = 1024
+        let tc = Const.tracks.count
+        let fs = VoicePool.fadeSamples
+        let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
+        var position = SequencerPosition()
+        position.reset(bpm: bpm)
+        position.step = -1
+        position.sampleInStep = position.stepSamples
+        // As SequencerEngine.start(): bake the groove into sample offsets.
+        pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
+        var voicePool = VoicePool()
+        var needsSwap = false
+        var currentStep = -1
+        var trackFX = (0..<tc).map { _ in FXState() }
+        var masterFX = FXState()
+        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        var tempBuf = [Float](repeating: 0, count: frameCount)
+        var panBufL = [Float](repeating: 0, count: frameCount)
+        var panBufR = [Float](repeating: 0, count: frameCount)
+        var masterBufL = [Float](repeating: 0, count: frameCount)
+        var masterBufR = [Float](repeating: 0, count: frameCount)
+        var trackDelays = (0..<tc).map { _ in DelayProcessor() }
+        var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
+        let lfos = (0..<4).map { _ in LFO() }
+        let modTable = ModOffsetTable(trackCount: tc)
+        var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
+        let chain = MasterBusChain()
+        chain.effects = []
+        let meterState = MeterState()
+        let modMonitor = ModulationMonitorState()
+        var out: [Float] = []
+        for block in 0..<blocks {
+            Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
+                sequencerRender(
+                    buffer: ablPtr, frameCount: frameCount,
+                    position: &position, pattern: &pattern,
+                    pendingPattern: pattern, needsSwap: &needsSwap,
+                    voicePool: &voicePool, sampleCache: cache, streaming: streaming,
+                    currentStep: &currentStep, trackFX: &trackFX,
+                    lfos: lfos,
+                    modTable: modTable,
+                    mixRamps: &mixRamps,
+                    modMonitor: modMonitor,
+                    trackDelays: &trackDelays,
+                    trackReverbs: &trackReverbs,
+                    masterFX: &masterFX, masterBusChain: chain,
+                    trackBufL: &trackBufL,
+                    trackBufR: &trackBufR, tempBuf: &tempBuf,
+                    panBufL: &panBufL, panBufR: &panBufR,
+                    masterL: &masterBufL, masterR: &masterBufR,
+                    fadeRamp: fadeRamp,
+                    meterState: meterState
+                )
+                out += Array(UnsafeBufferPointer(start: leftPtr, count: frameCount))
+            }
+            afterBlock(block, &pattern, voicePool)
+        }
+        return out
+    }
+
+    @Test("A Waveguide track is audible through the stream (gdsp_render wired)")
+    func waveguideTrackIsAudibleThroughStream() {
+        let pattern = Self.waveguideKickPattern()
+        let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+        let cache = SampleCache()
+        cache.streaming = streaming
+        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.waitUntilIdle()
+        #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_WAVEGUIDE))
+        #expect(cache.tonalHitSample(for: "kick", note: "C2") == nil)
+
+        let streamed = Self.renderMaster(pattern: pattern, cache: cache, streaming: streaming, blocks: 1)
+        let peak = streamed.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.001, "streamed Waveguide must be audible, peak \(peak)")
+
+        let none = Self.renderMaster(pattern: pattern, cache: cache, streaming: nil, blocks: 1)
+        #expect(none.allSatisfy { $0 == 0 }, "without the stream the Waveguide track is silent")
+    }
+
+    @Test("A grooved streamed trigger lands where the cached one would")
+    func groovedStreamedTriggerMatchesCachedTiming() {
+        // Swing pushes step 1 late enough that its trigger lands past the
+        // block it was scanned in. The cached reference is a hit whose
+        // first sample is non-zero, so its onset is the trigger sample; the
+        // streamed onset must sit the same distance after the trigger as an
+        // unswung streamed hit does.
+        func onsets(groove: String) -> (streamed: Int?, cached: Int?) {
+            var pattern = Self.waveguideKickPattern()
+            for i in 0..<16 { pattern.tracks[0].steps[i] = false }
+            pattern.tracks[0].steps[1] = true
+            pattern.tracks[0].velocities[1] = 1
+            pattern.setGroove(groove)
+            var cachedPattern = pattern
+            cachedPattern.tracks[0].engine = OnsetHit()
+
+            let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+            let streamCache = SampleCache()
+            streamCache.streaming = streaming
+            streamCache.renderAll(tracks: pattern.tracks, userParams: [:])
+            let plainCache = SampleCache()
+            plainCache.renderAll(tracks: cachedPattern.tracks, userParams: [:])
+
+            let s = Self.renderMaster(pattern: pattern, cache: streamCache, streaming: streaming, blocks: 10)
+            let c = Self.renderMaster(pattern: cachedPattern, cache: plainCache, streaming: nil, blocks: 10)
+            return (s.firstIndex { $0 != 0 }, c.firstIndex { $0 != 0 })
+        }
+        let straight = onsets(groove: "Straight")
+        let swung = onsets(groove: "Swing 65%")
+        guard let ss = straight.streamed, let sc = straight.cached,
+              let ws = swung.streamed, let wc = swung.cached else {
+            Issue.record("missing onset: straight \(straight), swung \(swung)")
+            return
+        }
+        // The swung trigger crosses a block boundary relative to its step.
+        #expect(wc / 1024 > sc / 1024, "swing must push the trigger into a later block: \(sc) -> \(wc)")
+        #expect(ws - wc == ss - sc, "streamed latency straight \(ss - sc), swung \(ws - wc)")
+    }
+
+    @Test("Switching a streamed track's engine mid-pattern plays new hits from the cache")
+    func engineSwitchMidPatternUsesCache() {
+        var pattern = Self.waveguideKickPattern()
+        pattern.tracks[0].steps[2] = true
+        pattern.tracks[0].velocities[2] = 1
+        let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+        let cache = SampleCache()
+        cache.streaming = streaming
+        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.waitUntilIdle()
+
+        var cachedVoicesAfterSwitch = 0
+        var streamedVoicesAfterSwitch: Int32 = 0
+        _ = Self.renderMaster(pattern: pattern, cache: cache, streaming: streaming, blocks: 14) { block, p, pool in
+            if block == 0 {
+                #expect(gdsp_active_voices(streaming.handle) == 1)
+                #expect(pool.activeCount == 0)
+                p.tracks[0].engine = PitchSweepDrum()
+                cache.invalidate(track: p.tracks[0], userParams: PitchSweepDrum().defaultParams,
+                                 resetDrift: true)
+                cache.waitUntilIdle()
+            }
+            if block == 13 {
+                cachedVoicesAfterSwitch = pool.voices.filter { $0.isActive && $0.trackIndex == 0 }.count
+                streamedVoicesAfterSwitch = gdsp_active_voices(streaming.handle)
+            }
+        }
+        // Step 2 (sample 11025, block 10) triggered through the cache; the
+        // first streamed note is still ringing out and no new one started.
+        #expect(cachedVoicesAfterSwitch == 1)
+        #expect(streamedVoicesAfterSwitch == 1)
+        #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_NONE))
     }
 }

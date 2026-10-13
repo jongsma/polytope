@@ -75,7 +75,17 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
   - [x] Track FX were never saved -- `.groovy` presets and the last session lost every track's filter / crusher / stutter / delay / reverb. Fixed 2026-10-09 (`TrackPreset.fx`, `SequencerEngine.applyAllTrackFX`). Decoded FX values are clamped to their control ranges, and preset synth params are clamped to each engine's paramRanges (a crafted file can no longer crash the app on load).
   - [ ] Master-bus state is not saved either (MASTER-view filter / crusher / stutter, dynamics, analog stages). Found while fixing track FX persistence.
   - [x] LFO destinations: all engine params and FX -- part A shipped (2026-10): every track FX knob, the track level, pan and pan spread are LFO targets, with click-to-bind rings and halos. Spec: `docs/plans/2026-10-09-lfo-all-targets-design.md`. Synth params *within* a hit are sub-project B (not started).
-    - [ ] **Synth engine params as LFO targets (sub-project B).** Today LFOs only reach track FX and the mix, not the sound (engine) knobs. Engine params need to sweep *within* a hit, but hits are pre-rendered by `SampleCache`, so this needs real-time voice rendering on the audio thread. Spike done: `docs/plans/2026-10-09-realtime-voice-spike.md` -- recommendation: go, with a C/C++ render core (compile-time nonblocking checks, reusable for the AU port), estimated 5-7 weeks. Awaiting the go/no-go decision; then spec + plan.
+    - [x] ~~Synth engine params as LFO targets (sub-project B).~~ Split into B1 (shipped, below) and engine batches B2+. Original note: hits were pre-rendered by `SampleCache`, so sweeping inside a hit needs real-time voice rendering. Spike: `docs/plans/2026-10-09-realtime-voice-spike.md`.
+    - [x] **B1 (shipped 2026-10-13): C++ render core + Waveguide.** `GroovyDSP` target (C++20, compile-time nonblocking checks), streaming voice pool, Waveguide streamed live, every continuous Waveguide parameter (pitch included) an LFO target, streamed export. Release benchmark of the whole callback with 24 streamed voices: mean 4.78%, p99 5.51%, max 6.32% of the 512-frame budget. Spec and results: `docs/plans/2026-10-12-realtime-voices-b1-design.md`.
+    - [ ] B2 (percussion): stream PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient.
+    - [ ] B3 (strings and modal): stream KarplusStrong, Modal.
+    - [ ] B4 (FM and phase distortion): stream FM2Op, FM4Op, PhaseDist.
+    - [ ] B5 (granular and stochastic): stream Vosim, Pulsar, Stochastic, Scanned.
+    - [ ] Precompute tonal note indices for streamed tracks (ruling 4): today the callback does a per-step string lookup (`StreamedEngines.noteIndex`).
+    - [ ] Chokes in export (ruling 7): neither the cached nor the streamed export path applies choke groups.
+    - [ ] Per-hit noise variation for streamed engines (needs per-seed level handling).
+    - [ ] Waveguide knob changes recalibrate all 21 notes before publishing; measure latency in release and prioritise the playing note if needed.
+    - [ ] Known divergence: a choke does not cancel a streamed trigger that is still deferred to a later block (needs a large groove offset plus a choke group).
     Known limitations and follow-ups:
     - [ ] Euclidean STEPS/TAPS change during active TIME modulation swaps taps without a crossfade (click).
     - [ ] Mix targets: `pan` is silent on multi-stem tracks and `panSpread` is silent on single-stem tracks, but the picker shows both as live.

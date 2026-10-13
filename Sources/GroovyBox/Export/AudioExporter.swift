@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import GroovyDSP
 
 struct StereoBuffer {
     var left: [Float]
@@ -36,13 +37,18 @@ enum AudioExportFormat {
 }
 
 enum AudioExporter {
-    /// Render selected tracks mixed into one stereo buffer.
+    /// Render selected tracks mixed into one stereo buffer. Cached tracks
+    /// mix their samples; streamed tracks (Waveguide) render through
+    /// `StreamedExport` from `setups` (`StreamingVoices.lastSetups`) with
+    /// the synth-parameter LFOs in `lfoConfigs`.
     static func render(
         pattern: SequencerPattern,
         sampleCache: SampleCache,
         trackIndices: [Int],
         steps: Int,
-        repetitions: Int
+        repetitions: Int,
+        setups: [GDSPTrackSetup] = [],
+        lfoConfigs: [LFOPersistedConfig] = []
     ) -> StereoBuffer {
         let sr = Const.sampleRate
         let samplesPerStep = Int(round(Double(sr) * 60.0 / pattern.bpm / 4.0))
@@ -65,6 +71,7 @@ enum AudioExporter {
                     guard trackIdx < pattern.tracks.count else { continue }
                     let track = pattern.tracks[trackIdx]
                     if track.muted { continue }
+                    if StreamedExport.isStreamed(track) { continue }
                     let stepIdx = step % track.steps.count
                     if !track.steps[stepIdx] { continue }
 
@@ -73,6 +80,19 @@ enum AudioExporter {
                             writeStart: max(0, stepOffset + grooveOffset),
                             left: &left, right: &right)
                 }
+            }
+        }
+
+        // Streamed tracks (not in the cache) render through the stream.
+        let streamed = StreamedExport.renderTracks(
+            pattern: pattern, setups: setups, lfoConfigs: lfoConfigs,
+            trackIndices: trackIndices, steps: steps, repetitions: repetitions,
+            sampleRate: sr)
+        for idx in trackIndices {
+            guard let buf = streamed[idx] else { continue }
+            for i in 0..<totalSamples {
+                left[i] += buf.l[i]
+                right[i] += buf.r[i]
             }
         }
 
@@ -91,12 +111,15 @@ enum AudioExporter {
     /// before/after to avoid concurrency with the live render callback.
     /// Mirrors the pass 2-4 pipeline in SequencerCallback: per-track FX,
     /// per-track delay, per-track reverb, sum, master FX, master bus.
+    /// Streamed tracks render through `StreamedExport` as in `render`.
     static func renderWithFX(
         pattern: SequencerPattern,
         sampleCache: SampleCache,
         trackIndices: [Int],
         steps: Int,
         repetitions: Int,
+        setups: [GDSPTrackSetup] = [],
+        lfoConfigs: [LFOPersistedConfig] = [],
         trackFX: inout [FXState],
         trackDelays: [DelayProcessor],
         trackReverbs: [ReverbProcessor],
@@ -132,6 +155,7 @@ enum AudioExporter {
                     guard trackIdx < pattern.tracks.count else { continue }
                     let track = pattern.tracks[trackIdx]
                     if track.muted { continue }
+                    if StreamedExport.isStreamed(track) { continue }
                     let stepIdx = step % track.steps.count
                     if !track.steps[stepIdx] { continue }
 
@@ -142,6 +166,16 @@ enum AudioExporter {
                             right: &perTrackR[trackIdx, default: []])
                 }
             }
+        }
+
+        // Streamed tracks render through the stream into their buffers.
+        let streamed = StreamedExport.renderTracks(
+            pattern: pattern, setups: setups, lfoConfigs: lfoConfigs,
+            trackIndices: trackIndices, steps: steps, repetitions: repetitions,
+            sampleRate: sr)
+        for (idx, buf) in streamed {
+            perTrackL[idx] = buf.l
+            perTrackR[idx] = buf.r
         }
 
         // Per-track FX chain + sum to master.
@@ -246,7 +280,9 @@ enum AudioExporter {
         sampleCache: SampleCache,
         trackIndices: [Int],
         steps: Int,
-        repetitions: Int
+        repetitions: Int,
+        setups: [GDSPTrackSetup] = [],
+        lfoConfigs: [LFOPersistedConfig] = []
     ) -> [StereoBuffer] {
         trackIndices.map { idx in
             var buffer = render(
@@ -254,7 +290,9 @@ enum AudioExporter {
                 sampleCache: sampleCache,
                 trackIndices: [idx],
                 steps: steps,
-                repetitions: repetitions
+                repetitions: repetitions,
+                setups: setups,
+                lfoConfigs: lfoConfigs
             )
             buffer.name = pattern.tracks[idx].name
             return buffer

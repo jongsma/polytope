@@ -23,6 +23,26 @@ settings:
     ENABLE_HARDENED_RUNTIME: YES
 
 targets:
+  GroovyDSP:
+    type: library.static
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources/GroovyDSP
+    settings:
+      base:
+        CLANG_CXX_LANGUAGE_STANDARD: c++20
+        GCC_ENABLE_CPP_EXCEPTIONS: NO
+        GCC_ENABLE_CPP_RTTI: NO
+        OTHER_CPLUSPLUSFLAGS: "$(inherited) -Wfunction-effects -Werror=function-effects"
+        HEADER_SEARCH_PATHS: "$(SRCROOT)/Sources/GroovyDSP/include"
+        DEFINES_MODULE: YES
+      configs:
+        # Debug-only allocation counter (replaces operator new). Never in
+        # Release / TestFlight. See Sources/GroovyDSP/AllocCounter.cpp.
+        Debug:
+          GCC_PREPROCESSOR_DEFINITIONS: "$(inherited) GDSP_ALLOC_COUNTER=1"
+
   GroovyBox:
     type: application
     platform: macOS
@@ -30,8 +50,14 @@ targets:
     sources:
       - path: Sources/GroovyBox
       - path: Assets.xcassets
+    dependencies:
+      - target: GroovyDSP
+      # GroovyDSP is C++: the app links the C++ runtime once Swift code
+      # references the static library (SwiftPM adds it automatically).
+      - sdk: libc++.tbd
     settings:
       base:
+        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Sources/GroovyDSP/include"
         PRODUCT_NAME: Polytope
         PRODUCT_BUNDLE_IDENTIFIER: com.tonefreak.groovybox
         CODE_SIGN_ENTITLEMENTS: GroovyBox.entitlements

@@ -34,23 +34,9 @@ struct SoundEditor: View {
                                 ForEach(group.keys, id: \.self) { key in
                                     if let labels = discrete[key] {
                                         discreteParamMenu(key: key, labels: labels)
+                                            .notMappable()
                                     } else {
-                                        KnobView(
-                                            label: displayLabel(key),
-                                            value: Binding(
-                                                get: { patternView.params[track]?[key] ?? 0 },
-                                                set: { newValue in
-                                                    patternView.params[track]?[key] = newValue
-                                                    if let allParams = patternView.params[track] {
-                                                        onParamsChanged?(track, allParams)
-                                                    }
-                                                }
-                                            ),
-                                            range: patternView.paramRanges[track]?[key] ?? 0...1,
-                                            color: trackColor,
-                                            curve: curveForParam(key),
-                                            help: patternView.engineParamHelp(track: track, key: key)
-                                        )
+                                        soundKnob(key: key)
                                     }
                                 }
                             }
@@ -58,7 +44,7 @@ struct SoundEditor: View {
                         .padding(.leading, 24)
                         .padding(.trailing, 32)
                         .padding(.vertical, 16)
-                        .notMappable()
+                        .modifier(NotMappableUnlessStreamed(streamed: isStreamed))
                     } else {
                         Text("No parameters")
                             .font(.mono(.headline))
@@ -91,6 +77,42 @@ struct SoundEditor: View {
                 levelKnob
                     .padding(.trailing, 24)
             }
+        }
+    }
+
+    private var trackIndex: Int { Const.tracks.firstIndex(of: track) ?? 0 }
+
+    /// True when the track's current engine renders through the C++ voice
+    /// pool, so its continuous knobs can take an LFO.
+    private var isStreamed: Bool {
+        guard engine != nil,
+              let i = patternView.pending.trackIndex(for: track) else { return false }
+        return StreamedEngines.slotKeys(for: patternView.pending.tracks[i].engine) != nil
+    }
+
+    @ViewBuilder
+    private func soundKnob(key: String) -> some View {
+        let knob = KnobView(
+            label: StreamedEngines.displayTitle(for: key),
+            value: Binding(
+                get: { patternView.params[track]?[key] ?? 0 },
+                set: { newValue in
+                    patternView.params[track]?[key] = newValue
+                    if let allParams = patternView.params[track] {
+                        onParamsChanged?(track, allParams)
+                    }
+                }
+            ),
+            range: patternView.paramRanges[track]?[key] ?? 0...1,
+            color: trackColor,
+            curve: curveForParam(key),
+            help: patternView.engineParamHelp(track: track, key: key),
+            modulationLookup: isStreamed ? engine?.modulationLookup(trackIndex: trackIndex, synthParam: key) : nil
+        )
+        if isStreamed, let engine {
+            knob.assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .synth, param: key), engine: engine)
+        } else {
+            knob
         }
     }
 
@@ -156,14 +178,6 @@ struct SoundEditor: View {
         return key
     }
 
-    private func displayLabel(_ key: String) -> String {
-        if let idx = key.firstIndex(of: "_") {
-            let suffix = key[key.index(after: idx)...]
-            return suffix.replacingOccurrences(of: "_", with: " ").uppercased()
-        }
-        return key.uppercased()
-    }
-
     private func discreteParamMenu(key: String, labels: [String]) -> some View {
         let range = patternView.paramRanges[track]?[key] ?? 0...1
         let minVal = Int(range.lowerBound)
@@ -203,7 +217,7 @@ struct SoundEditor: View {
             .menuStyle(.button)
             .buttonStyle(.plain)
 
-            Text(displayLabel(key))
+            Text(StreamedEngines.displayTitle(for: key))
                 .font(.mono(.callout, weight: .semibold))
                 .foregroundStyle(Color.secondary.opacity(0.6))
                 .lineLimit(1)
@@ -213,5 +227,14 @@ struct SoundEditor: View {
 
     private func curveForParam(_ key: String) -> Double {
         ParamCurve.knobCurve(for: key)
+    }
+}
+
+/// Applies `.notMappable()` unless the engine is streamed (whose continuous
+/// knobs are LFO targets and whose discrete menus are wrapped individually).
+private struct NotMappableUnlessStreamed: ViewModifier {
+    let streamed: Bool
+    func body(content: Content) -> some View {
+        if streamed { content } else { content.notMappable() }
     }
 }

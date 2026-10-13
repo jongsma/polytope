@@ -1,0 +1,112 @@
+// GroovyDSP: real-time C++ render core for Polytope (codebase GroovyBox).
+// Plain C API so the Swift module does not need C++ interop.
+#pragma once
+#include <stdint.h>
+
+#if defined(__cplusplus)
+#define GDSP_NONBLOCKING [[clang::nonblocking]]
+extern "C" {
+#else
+#define GDSP_NONBLOCKING
+#endif
+
+/// Bumped when the C API changes shape.
+int32_t gdsp_abi_version(void);
+
+/// Debug-only allocation counter (operator new on the calling thread
+/// between begin and end). Compiled in only with GDSP_ALLOC_COUNTER (debug
+/// builds); otherwise both exist, count nothing, and end returns 0.
+void gdsp_alloc_counter_begin(void);
+int64_t gdsp_alloc_counter_end(void);
+/// Test positive control: allocates `bytes` with operator new, frees it,
+/// returns 1.
+int32_t gdsp_debug_allocate_for_test(int32_t bytes);
+
+enum { GDSP_SYNTH_SLOTS = 32 };
+enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1 };
+
+typedef struct {
+    float cont[32];      /* continuous params, engine slot order */
+    int32_t disc[4];     /* discrete params (Waveguide: disc[0] = excite) */
+} GDSPParams;
+
+int32_t gdsp_slot_count(int32_t engine);
+const char *gdsp_slot_key(int32_t engine, int32_t slot);
+float gdsp_slot_lower(int32_t engine, int32_t slot);
+float gdsp_slot_upper(int32_t engine, int32_t slot);
+float gdsp_slot_curve(int32_t engine, int32_t slot);
+int32_t gdsp_engine_is_tonal(int32_t engine);
+
+/* Off the audio thread. Renders one whole hit with base params (no LFO,
+   seed 0x5EED) and returns the calibration gain 1/peak (pre-saturation). */
+float gdsp_calibrate(int32_t engine, const GDSPParams *params, float noteHz, int32_t sampleRate);
+
+/* As gdsp_calibrate but with an explicit exciter seed (tests, per-seed
+   normalisation). gdsp_calibrate is this with seed 0x5EED. */
+float gdsp_calibrate_seeded(int32_t engine, const GDSPParams *params, float noteHz, int32_t sampleRate,
+                            uint32_t seed);
+
+/* Off the audio thread. Renders one whole hit into out[frames] with a
+   given gain and seed. Returns 1 on success, 0 for an unknown engine. */
+int32_t gdsp_render_hit(int32_t engine, const GDSPParams *params, float noteHz, float gain,
+                        uint32_t seed, int32_t sampleRate, float *out, int32_t frames);
+
+/* ---- Streaming voice pool (VoicePool.cpp) ---- */
+
+enum { GDSP_MAX_TRACKS = 6, GDSP_MAX_FRAMES = 4096, GDSP_NOTE_COUNT = 21,
+       GDSP_MAX_EVENTS = 64, GDSP_LIVE_VOICES = 24, GDSP_VOICE_SLOTS = 32 };
+enum { GDSP_EVENT_TRIGGER = 0, GDSP_EVENT_CHOKE = 1 };
+enum { GDSP_PAN_SINGLE = 0, GDSP_PAN_STEM_A = -1, GDSP_PAN_STEM_B = 1 };
+
+typedef struct {
+    int32_t engine;                 /* GDSP_ENGINE_*; NONE ignores triggers */
+    GDSPParams base;                /* single / stem A */
+    GDSPParams drifted;             /* stem B (== base when no drift) */
+    float noteHz[21];
+    float gain[21];                 /* calibration per note; percussion uses [0] */
+    float gainDrifted[21];
+} GDSPTrackSetup;
+
+typedef struct {
+    int32_t type;      /* TRIGGER / CHOKE */
+    int32_t track;
+    int32_t offset;    /* sample offset in this block */
+    int32_t noteIndex; /* 0..20, or -1 for percussion */
+    float velocity;
+    float gain;        /* track gain at trigger */
+    float pan;         /* voice pan (stems: -+panSpread) */
+    int32_t panRole;   /* GDSP_PAN_* */
+    int32_t stemB;     /* 1 = use drifted params + gainDrifted */
+} GDSPEvent;
+
+typedef struct {
+    int32_t active;
+    float gain0, gain1, pan0, pan1, spread0, spread1;
+} GDSPMixRamp;
+
+typedef struct GDSPHandle GDSPHandle;
+
+GDSPHandle *gdsp_create(int32_t sampleRate);
+void gdsp_destroy(GDSPHandle *h);
+/* Main thread. Seqlock publish: the audio thread picks it up next block. */
+void gdsp_publish_track(GDSPHandle *h, int32_t track, const GDSPTrackSetup *setup);
+/* Stop every voice (export / tests). Not on the audio thread. */
+void gdsp_reset(GDSPHandle *h);
+
+/* Audio thread. synthOffsets: per-track rows of GDSP_SYNTH_SLOTS doubles,
+   track t at synthOffsets + t * offsetStride (may be NULL = no modulation).
+   ramps: GDSP_MAX_TRACKS entries (may be NULL). */
+void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t eventCount,
+                 const double *synthOffsets, int32_t offsetStride,
+                 const GDSPMixRamp *ramps, int32_t frames) GDSP_NONBLOCKING;
+/* Track output of the last gdsp_render (NULL for an out-of-range track). */
+const float *gdsp_track_output(const GDSPHandle *h, int32_t track, int32_t channel) GDSP_NONBLOCKING;
+int32_t gdsp_active_voices(const GDSPHandle *h) GDSP_NONBLOCKING;
+
+/* Test-only probes. Voice slot 0..31; track is -1 for an inactive slot. */
+float gdsp_debug_voice_length(const GDSPHandle *h, int32_t voiceSlot);
+int32_t gdsp_debug_voice_track(const GDSPHandle *h, int32_t voiceSlot);
+
+#if defined(__cplusplus)
+}
+#endif

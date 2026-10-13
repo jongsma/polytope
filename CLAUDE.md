@@ -51,6 +51,18 @@ UI thread writes into `patternView.pending` (a `SequencerPattern`). The audio th
 
 Key invariant: **order matters in engines** -- normalize before saturation so drive changes character, not volume (see recent commit `d8615e5`). Apply this to any new engine.
 
+### GroovyDSP (C++ render core)
+
+`Sources/GroovyDSP/` is a C++20 SwiftPM/Xcode target with a plain C API (`include/GroovyDSP.h`); the Swift module does not enable C++ interop. It owns the streaming voice pool and renders migrated engines live (today only Waveguide; engines with `streamKind != 0`). `Sequencer/StreamingVoices.swift` wraps the opaque handle, `SynthEngines/StreamedEngines.swift` maps params to C++ slots and calibrates, `Export/StreamedExport.swift` renders streamed tracks offline. The render callback calls `gdsp_render` once per block between pass 1 and pass 3.
+
+C++ rules:
+- Flags: `-std=c++20 -fno-exceptions -fno-rtti -Wfunction-effects -Werror=function-effects`.
+- Every audio-thread function is marked `GDSP_NONBLOCKING` (`[[clang::nonblocking]]`), and an out-of-line definition must repeat the marker. Setup functions (create, destroy, publish, calibrate, render_hit, reset) are unmarked and never run on the audio thread.
+- No allocation, locks or ObjC bridging on the audio thread. All storage is allocated at create time. A debug allocation counter (`AllocCounter.cpp`) backs the zero-allocation tests.
+- Normalise before saturation: per-note calibration gain is fixed per voice; knob changes ramp, they do not rescale.
+- New `.cpp` files are picked up by SwiftPM automatically; the Xcode project needs `xcodegen generate` (and links `libc++.tbd` via `project.yml`).
+- CPU benchmark (release only): `GROOVY_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter StreamingBenchmark` (own target `GroovyBoxBench`, because `GroovyBoxTests` does not build in release).
+
 ### Pluggable engines and generators
 
 Two protocols define the plugin surfaces:

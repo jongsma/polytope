@@ -1,0 +1,4 @@
+module GroovyDSP {
+    header "GroovyDSP.h"
+    export *
+}

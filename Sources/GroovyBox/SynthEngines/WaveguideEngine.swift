@@ -1,10 +1,13 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct WaveguideEngine: SynthEngine {
     let name = "Waveguide"
     let subtitle = "Bidirectional delay"
     let isTonal = true
+    /// Plays live through the GroovyDSP voice pool (see `StreamedEngines`).
+    var streamKind: Int32 { Int32(GDSP_ENGINE_WAVEGUIDE) }
 
     let defaultParams: [String: Double] = [
         "wg_pitch": 220, "wg_excite": 0, "wg_excite_time": 0.005,

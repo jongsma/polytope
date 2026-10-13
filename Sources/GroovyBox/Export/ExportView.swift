@@ -205,7 +205,9 @@ struct ExportView: View {
                 sampleCache: cache,
                 trackIndices: indices,
                 steps: steps,
-                repetitions: repetitions
+                repetitions: repetitions,
+                setups: engine.streaming.lastSetups,
+                lfoConfigs: engine.persistedLFOConfigs()
             )
             for stem in stems {
                 let url = folder.appendingPathComponent("\(stem.name).\(audioFormat.fileExtension)")
@@ -229,7 +231,9 @@ struct ExportView: View {
                     sampleCache: cache,
                     trackIndices: indices,
                     steps: steps,
-                    repetitions: repetitions
+                    repetitions: repetitions,
+                    setups: engine.streaming.lastSetups,
+                    lfoConfigs: engine.persistedLFOConfigs()
                 )
             } else {
                 buffer = engine.offlineRenderWithFX(

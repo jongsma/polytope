@@ -35,13 +35,18 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
     case rvDrive, rvInharm, rvTone, rvTension, rvBounce
     // Mix
     case gain, pan, panSpread
+    // Synth parameter of the track's streamed engine. Which one is named
+    // by `LFOTarget.param` and resolved to a voice-pool slot on the main
+    // thread (`LFOTarget.synthSlot`); offsets go to `ModOffsetTable`'s
+    // synth region, not the FX row.
+    case synth
 
     /// Literal so it is a compile-time constant (no lazy global init on
     /// the audio thread). `ModTargetTests.countMatches` pins it.
-    static let count = 46
+    static let count = 47
 
     enum Group: String, CaseIterable, Sendable {
-        case filter, crush, stutter, delay, reverb, mix
+        case filter, crush, stutter, delay, reverb, mix, sound
 
         var displayName: String {
             switch self {
@@ -51,6 +56,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
             case .delay:   return "Delay"
             case .reverb:  return "Reverb"
             case .mix:     return "Mix"
+            case .sound:   return "Sound"
             }
         }
     }
@@ -120,6 +126,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .gain: return 43
         case .pan: return 44
         case .panSpread: return 45
+        case .synth: return 46
         }
     }
 
@@ -129,6 +136,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .crushRate, .crushBits: return .crush
         case .stutterLen: return .stutter
         case .gain, .pan, .panSpread: return .mix
+        case .synth: return .sound
         case .dlMix, .dlFeedback, .dlTime, .dlDivEuclid, .dlDivBBD, .dlDivPitch,
              .dlDecay, .dlFilter, .dlDrive, .dlTone, .dlLfoRate, .dlLfoDepth,
              .dlBase, .dlSpread, .dlTilt, .dlShift, .dlGrain,
@@ -199,6 +207,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .gain: return "Level"
         case .pan: return "Pan"
         case .panSpread: return "Pan spread"
+        case .synth: return "Sound"
         }
     }
 
@@ -298,6 +307,10 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
             }
         case .rvTension: return reverbType == 2 ? ModKnob(0...1) : nil
         case .rvBounce: return reverbType == 2 ? ModKnob(0...1) : nil
+
+        // Range and curve come from the engine's `paramRanges` and are
+        // applied inside the voice pool, not through this table.
+        case .synth: return nil
         }
     }
 
@@ -344,6 +357,9 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
     func isActive(in fx: TrackFXUIState) -> Bool {
         switch group {
         case .filter, .crush, .stutter, .mix:
+            return true
+        case .sound:
+            // The resolved slot decides (`LFOTarget.synthSlot`).
             return true
         case .reverb:
             return knob(reverbType: Int(fx.reverbType)) != nil

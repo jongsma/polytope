@@ -91,6 +91,32 @@ extension SequencerEngine {
             )
         }
     }
+
+    /// `ModulationLookup` closure for a synth-parameter knob: matches
+    /// `.synth` bindings on `trackIndex` by key, and reads the live offset
+    /// from the monitor slot the key resolves to on the track's current
+    /// engine (0 when the engine lacks the key).
+    func modulationLookup(trackIndex: Int, synthParam key: String) -> () -> ModulationLookup? {
+        return {
+            var bound = false
+            var range = 0.0
+            var slot = -1
+            for lfo in self.lfos {
+                for binding in lfo.bindings
+                where binding.target.kind == .synth && binding.target.trackIndex == trackIndex
+                    && binding.target.param == key {
+                    bound = true
+                    slot = binding.target.synthSlot
+                    if lfo.enabled { range += abs(binding.depth) }
+                }
+            }
+            return ModulationLookup(
+                offset: self.modMonitor.read(trackIndex: trackIndex, synthSlot: slot),
+                bound: bound,
+                range: range
+            )
+        }
+    }
 }
 
 /// KnobView for a modulatable track-FX control: range and curve come from

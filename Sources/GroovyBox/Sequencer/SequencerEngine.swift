@@ -96,6 +96,11 @@ final class SequencerEngine: @unchecked Sendable {
     // Sample cache for pre-rendered hits
     private(set) var sampleCache: SampleCache?
 
+    /// C++ streaming voice pool for streamed engines (Waveguide). The
+    /// sample cache publishes calibrated track setups into it; the render
+    /// callback triggers and renders its voices.
+    let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+
     // Public observable state
     let patternView: PatternView
     var isPlaying = false
@@ -138,8 +143,11 @@ final class SequencerEngine: @unchecked Sendable {
         _ = ReverbPrimes.fdnBaseLengths.count
         _ = ReverbPrimes.diffusionCombLengths.count
         _ = ReverbPrimes.diffusionAllpassLengths.count
+        // The callback looks up streamed tonal steps' note indices here.
+        _ = StreamedEngines.noteIndex.count
         patternView.fillMissingDefaultsFromEngines()
         let cache = SampleCache()
+        cache.streaming = streaming
         sampleCache = cache
         let tracks = patternView.pending.tracks
         let params = patternView.params
@@ -173,6 +181,7 @@ final class SequencerEngine: @unchecked Sendable {
         position.step = -1
         position.sampleInStep = position.stepSamples // force immediate step boundary
         voicePool = VoicePool()
+        streaming.reset()
         _needsSwap = false
         // Read the saved safety-clip ceiling from Preferences (main-thread only
         // access -- start() is always called from the UI thread).  Pass it to
@@ -197,6 +206,7 @@ final class SequencerEngine: @unchecked Sendable {
         )!
 
         let cache = sampleCache!
+        let streaming = self.streaming
 
         sourceNode = AVAudioSourceNode(format: format) {
             [weak self] _, _, frameCount, bufferList -> OSStatus in
@@ -217,6 +227,7 @@ final class SequencerEngine: @unchecked Sendable {
                 needsSwap: &swap,
                 voicePool: &self.voicePool,
                 sampleCache: cache,
+                streaming: streaming,
                 currentStep: &step,
                 trackFX: &self.trackFX,
                 lfos: self.lfos,
@@ -554,10 +565,38 @@ final class SequencerEngine: @unchecked Sendable {
     func setEngine(track: String, engine: any SynthEngine) {
         rollHistory.clearSound(track: track)
         patternView.setEngine(track: track, engine: engine)
+        resolveSynthSlots()
         guard let idx = patternView.pending.trackIndex(for: track) else { return }
         sampleCache?.invalidate(track: patternView.pending.tracks[idx],
                                 userParams: patternView.params[track] ?? [:],
                                 resetDrift: true)
+    }
+
+    /// Resolve every `.synth` binding's `synthSlot` from its `param` and
+    /// the bound track's current engine (`StreamedEngines.slotKeys`); -1
+    /// when the engine is not streamed or lacks the key, which keeps the
+    /// binding but makes it inactive. Main thread only: each LFO's
+    /// `bindings` array is rebuilt and assigned once (one CoW swap the
+    /// audio thread picks up on its next block), and only when a slot
+    /// actually changed. Call after anything that changes bindings or a
+    /// track's engine.
+    func resolveSynthSlots() {
+        for lfo in lfos {
+            var bindings = lfo.bindings
+            var changed = false
+            for i in bindings.indices where bindings[i].target.kind == .synth {
+                let slot = synthSlot(for: bindings[i].target)
+                if bindings[i].target.synthSlot != slot {
+                    bindings[i].target.synthSlot = slot
+                    changed = true
+                }
+            }
+            if changed { lfo.bindings = bindings }
+        }
+    }
+
+    private func synthSlot(for target: LFOTarget) -> Int {
+        StreamedEngines.synthSlot(for: target, in: patternView.pending)
     }
 
     /// Load a saved sound onto `track`: switch to the sound's engine, set
@@ -578,6 +617,7 @@ final class SequencerEngine: @unchecked Sendable {
             synth.defaultParams.merging(known) { _, saved in saved })
         patternView.setTrackFX(track, sound.fx)
         applyTrackFX(index: idx)
+        resolveSynthSlots()
         sampleCache?.invalidate(track: patternView.pending.tracks[idx],
                                 userParams: patternView.params[track] ?? [:],
                                 resetDrift: true)
@@ -660,6 +700,8 @@ final class SequencerEngine: @unchecked Sendable {
             trackIndices: trackIndices,
             steps: steps,
             repetitions: repetitions,
+            setups: streaming.lastSetups,
+            lfoConfigs: persistedLFOConfigs(),
             trackFX: &trackFX,
             trackDelays: trackDelays,
             trackReverbs: trackReverbs,
@@ -670,6 +712,22 @@ final class SequencerEngine: @unchecked Sendable {
 
         resetFXState()
         return buffer
+    }
+
+    /// The LFO bank as presets persist it (no phase / sample-and-hold
+    /// state). Used by `GroovyPreset.from` and by export.
+    func persistedLFOConfigs() -> [LFOPersistedConfig] {
+        lfos.map { lfo in
+            LFOPersistedConfig(
+                enabled: lfo.enabled,
+                rateHz: lfo.rateHz,
+                shape: lfo.shape,
+                bindings: lfo.bindings,
+                rateMode: lfo.rateMode,
+                division: lfo.division,
+                phaseOffset: lfo.phaseOffset
+            )
+        }
     }
 
     /// Reset per-track and master FX state (filter memory, stutter

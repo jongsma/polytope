@@ -55,6 +55,7 @@ final class ModulationAssignState: @unchecked Sendable {
         engine.lfos[i].bindings.append(
             LFOBinding(target: target, depth: 0.5)
         )
+        engine.resolveSynthSlots()
         enableTargetSection(target, on: engine)
         assigningLFO = nil
     }
@@ -80,10 +81,10 @@ final class ModulationAssignState: @unchecked Sendable {
         case .stutter:
             guard !fx.stutterOn else { return }
             fx.stutterOn = true
-        case .delay, .reverb, .mix:
+        case .delay, .reverb, .mix, .sound:
             // Never switch a delay / reverb type: a binding to a parameter
             // of another type waits until that type is selected. Mix
-            // controls have no bypass.
+            // controls and synth parameters have no bypass.
             return
         }
         engine.patternView.setTrackFX(name, fx)

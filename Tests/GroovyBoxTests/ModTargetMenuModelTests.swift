@@ -39,4 +39,30 @@ struct ModTargetMenuModelTests {
         #expect(modal?.entries.map(\.target).contains(.rvInharm) == true)
         #expect(modal?.entries.map(\.target).contains(.rvSize) == false)
     }
+
+    @Test("Sound section lists the streamed engine's params with keys")
+    func soundSectionListsStreamedParams() {
+        let engine = WaveguideEngine()
+        let keys = StreamedEngines.slotKeys(for: engine) ?? []
+        let menu = ModTargetMenuModel.SoundMenu(
+            engineName: engine.name,
+            params: keys.map { (key: $0, title: StreamedEngines.displayTitle(for: $0)) })
+        let sound = ModTargetMenuModel.sections(for: TrackFXUIState(), sound: menu)
+            .first { $0.title == "Sound" }
+        #expect(sound?.entries.count == 12)
+        #expect(sound?.entries.allSatisfy { $0.target == .synth && $0.param != nil } == true)
+        #expect(sound?.entries.contains { $0.param == "wg_brightness" && $0.title == "BRIGHTNESS" } == true)
+    }
+
+    @Test("Sound section is one disabled entry for a non-streamed engine")
+    func soundSectionComingSoon() {
+        let engine = FM2OpEngine()
+        let menu = ModTargetMenuModel.SoundMenu(engineName: engine.name, params: nil)
+        let sound = ModTargetMenuModel.sections(for: TrackFXUIState(), sound: menu)
+            .first { $0.title == "Sound" }
+        #expect(sound?.entries.count == 1)
+        #expect(sound?.entries.first?.title == "Sound modulation for \(engine.name) coming soon")
+        #expect(sound?.entries.first?.param == nil)
+        #expect(sound?.entries.first?.isEnabled == false)
+    }
 }
