@@ -353,7 +353,7 @@ extension TrackFXUIState: Codable {
             if s.rvTone > 1 {
                 s.rvModalTone = s.rvTone
                 s.rvTone = TrackFXUIState().rvTone
-            } else if Int(s.reverbType) == 6 {
+            } else if s.reverbType == 6 {  // Double compare: runs before the clamp, Int() could trap
                 s.rvModalTone = 20
             }
         }

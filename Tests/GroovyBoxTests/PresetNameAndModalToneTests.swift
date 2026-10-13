@@ -93,6 +93,13 @@ struct PresetNameAndModalToneTests {
         #expect(spring.rvModalTone == 200)
     }
 
+    @Test("a hostile reverbType in an old file decodes without trapping")
+    func hostileReverbTypeDoesNotTrap() throws {
+        let s = try decode(#"{"reverbType": 1e300, "rvTone": 0.5}"#)
+        #expect(s.reverbType == 6)
+        #expect(s.rvModalTone == 200)
+    }
+
     @Test("new files round-trip both tones")
     func roundTrip() throws {
         var fx = TrackFXUIState()
