@@ -1,11 +1,11 @@
 #pragma once
 #include <atomic>
 #include "GroovyDSP.h"
-#include "Waveguide.h"
+#include "Voices.h"
 
 namespace gdsp {
 
-/// Bookkeeping for one voice slot (the DSP state is in WaveguideVoice).
+/// Bookkeeping for one voice slot (the DSP state is in VoiceSet).
 struct VoiceSlot {
     bool active = false;
     bool fading = false;
@@ -24,7 +24,8 @@ struct VoiceSlot {
     /// Base params the live values modulate. Refreshed from the track's
     /// current setup every block while it still names this voice's engine;
     /// held when the track switches engine, so the ringing voice finishes.
-    float params[WG_SLOT_COUNT] = {};
+    float params[GDSP_SYNTH_SLOTS] = {};
+    float notePitch = 0;           // the voice's unmodulated note pitch
 };
 
 /// Seqlock-published setup of one track. The main thread writes `pending`;
@@ -43,10 +44,13 @@ struct TrackSlot {
 struct GDSPHandle {
     float sampleRate = 44100;
     uint64_t ageCounter = 0;
-    gdsp::WaveguideVoice voices[GDSP_VOICE_SLOTS];
+    gdsp::VoiceSet voices[GDSP_VOICE_SLOTS];
     gdsp::VoiceSlot slots[GDSP_VOICE_SLOTS];
     gdsp::TrackSlot tracks[GDSP_MAX_TRACKS];
     GDSPTrackSetup staging{};         // seqlock read target (audio thread)
     float out[GDSP_MAX_TRACKS][2][GDSP_MAX_FRAMES];
     float tmp[GDSP_MAX_FRAMES];
+    bool smoothing = true;           // gdsp_debug_set_smoothing (click-test mutant)
 };
+
+static_assert(sizeof(GDSPHandle) < 4 * 1024 * 1024, "voice storage must stay under 4 MB (spec)");

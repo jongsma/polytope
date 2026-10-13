@@ -17,8 +17,8 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Per-voice panning** -- multi-stem generators (Polyrhythm, Phase) pan stems left/right
 - **14 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
-- **Live Waveguide voices** -- a real-time C++ render core streams Waveguide hits, so LFOs can sweep any Waveguide knob (pitch included) inside a hit
-- **LFO modulation** -- 4 LFOs, each with up to 4 bindings to any track FX knob, track level, pan or pan spread
+- **Live voices** -- a real-time C++ render core streams Waveguide hits and the percussion kit (PitchSweepDrum kick, DualOscNoise snare, MetallicPartials hats, LayeredTransient clap), so LFOs can sweep their Sound knobs (Waveguide pitch included) inside a hit. Every continuous Sound knob of these engines is an LFO target, except the clap's structural `body_layers`, `body_spread` and `air_start`
+- **LFO modulation** -- 4 LFOs, each with up to 4 bindings to any track FX knob, track level, pan or pan spread, or a Sound (synth) knob of a live engine
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat
 - **Preset save/load** -- full session export/import as `.groovy` JSON files

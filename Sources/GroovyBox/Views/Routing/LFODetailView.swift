@@ -139,7 +139,7 @@ struct LFODetailView: View {
             return .init(engineName: "", params: nil)
         }
         let synth = engine.patternView.pending.tracks[i].engine
-        let params = StreamedEngines.slotKeys(for: synth)?.map {
+        let params = StreamedEngines.targetKeys(for: synth)?.map {
             (key: $0, title: StreamedEngines.displayTitle(for: $0))
         }
         return .init(engineName: synth.name, params: params)

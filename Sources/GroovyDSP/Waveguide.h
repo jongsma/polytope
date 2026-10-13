@@ -8,15 +8,14 @@ enum WGSlot : int {
     WG_DETUNE, WG_POSITION, WG_BODY, WG_DRIVE, WG_HP, WG_MIX, WG_SLOT_COUNT
 };
 
-/// Range and knob curve of one continuous slot.
-struct SlotInfo { const char *key; float lo; float hi; float curve; };
-
 /// Must match WaveguideEngine.paramRanges and ParamCurve.knobCurve(for:).
+/// wg_excite_time and wg_position shape the exciter at trigger only, so
+/// they take the LFO offset at trigger (atTrigger, B2 ruling H).
 inline constexpr SlotInfo kWaveguideSlots[WG_SLOT_COUNT] = {
-    {"wg_pitch", 20, 4000, 2}, {"wg_excite_time", 0.0005f, 0.1f, 2},
+    {"wg_pitch", 20, 4000, 2}, {"wg_excite_time", 0.0005f, 0.1f, 2, true, true},
     {"wg_brightness", 0.05f, 1, 1}, {"wg_damping", 0.8f, 0.9999f, 1},
     {"wg_scatter", 0, 1, 1}, {"wg_nonlin", 0, 1, 1}, {"wg_detune", 0, 0.1f, 1},
-    {"wg_position", 0.01f, 0.99f, 1}, {"wg_body", 0, 1, 1}, {"wg_drive", 0.5f, 11, 1},
+    {"wg_position", 0.01f, 0.99f, 1, true, true}, {"wg_body", 0, 1, 1}, {"wg_drive", 0.5f, 11, 1},
     {"wg_hp", 10, 800, 1}, {"wg_mix", 0, 1, 1},
 };
 
@@ -40,6 +39,7 @@ struct WaveguideVoice {
     // Previous block's live values for per-sample ramps.
     float prev[WG_SLOT_COUNT];
     bool hasPrev = false;
+    bool smooth = true;        // false: no per-sample ramp (click-test mutant)
 
     /// Exact target length for a pitch / detune. `integer` reproduces the
     /// Swift engine's truncation (unmodulated path, ruling 2).

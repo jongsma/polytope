@@ -572,8 +572,9 @@ final class SequencerEngine: @unchecked Sendable {
                                 resetDrift: true)
     }
 
-    /// Resolve every `.synth` binding's `synthSlot` from its `param` and
-    /// the bound track's current engine (`StreamedEngines.slotKeys`); -1
+    /// Resolve every `.synth` binding's `synthSlot` (and the `synthEngine`
+    /// it indexes, ruling J) from its `param` and the bound track's current
+    /// engine (`StreamedEngines.slotKeys`); -1
     /// when the engine is not streamed or lacks the key, which keeps the
     /// binding but makes it inactive. Main thread only: each LFO's
     /// `bindings` array is rebuilt and assigned once (one CoW swap the
@@ -585,18 +586,12 @@ final class SequencerEngine: @unchecked Sendable {
             var bindings = lfo.bindings
             var changed = false
             for i in bindings.indices where bindings[i].target.kind == .synth {
-                let slot = synthSlot(for: bindings[i].target)
-                if bindings[i].target.synthSlot != slot {
-                    bindings[i].target.synthSlot = slot
+                if StreamedEngines.resolve(&bindings[i].target, in: patternView.pending) {
                     changed = true
                 }
             }
             if changed { lfo.bindings = bindings }
         }
-    }
-
-    private func synthSlot(for target: LFOTarget) -> Int {
-        StreamedEngines.synthSlot(for: target, in: patternView.pending)
     }
 
     /// Load a saved sound onto `track`: switch to the sound's engine, set

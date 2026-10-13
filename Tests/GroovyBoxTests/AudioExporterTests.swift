@@ -46,6 +46,7 @@ struct AudioExporterTests {
     @Test("Render with active step produces non-silent output")
     func renderWithStep() {
         var pattern = SequencerPattern()
+        pattern.tracks[0].engine = CachedTestEngine()
         pattern.tracks[0].steps[0] = true
         let cache = makeSampleCache(pattern: pattern)
         let result = AudioExporter.render(
@@ -62,6 +63,8 @@ struct AudioExporterTests {
     @Test("Stems mode produces separate buffers per track")
     func renderStems() {
         var pattern = SequencerPattern()
+        pattern.tracks[0].engine = CachedTestEngine()
+        pattern.tracks[1].engine = CachedTestEngine()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[1].steps[4] = true
         let cache = makeSampleCache(pattern: pattern)
@@ -83,6 +86,7 @@ struct AudioExporterTests {
         var pattern = SequencerPattern()
         pattern.bpm = 120
         if let idx = pattern.trackIndex(for: "snare") {
+            pattern.tracks[idx].engine = CachedTestEngine()
             pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
             pattern.tracks[idx].velocities = [Float](repeating: 0.8, count: pattern.stepCount)
         }
@@ -151,6 +155,7 @@ struct AudioExporterTests {
         var pattern = SequencerPattern()
         pattern.bpm = 120
         if let idx = pattern.trackIndex(for: "snare") {
+            pattern.tracks[idx].engine = CachedTestEngine()
             pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
             pattern.tracks[idx].velocities = [Float](repeating: 1.0, count: pattern.stepCount)
         }

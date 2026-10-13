@@ -27,6 +27,13 @@ Run it with `GROOVY_BENCH=1` set on the command itself:
 GROOVY_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter StreamingBenchmark
 ```
 
+It runs one case per streamed engine, plus "MetallicPartials heavy" (10
+partials, long decay, 200 BPM, so the pool stays at 24 live voices). It runs
+them one after another at user-interactive QoS and prints wall-clock and
+thread-CPU mean / p99 / max. The gate is thread-CPU max < 25% of the
+512-frame budget: thread CPU time leaves out preemption by other threads,
+which otherwise spikes the wall-clock max of every engine.
+
 Set `GROOVY_BENCH=1` per command; do not `export` it. `Package.swift` reads
 it and, when set, declares only the bench target, so an exported variable
 makes every later `swift build` / `swift test` in that shell skip
@@ -81,7 +88,15 @@ non-silent output and correct sample counts rather than bit-exact waveforms.
 | `DSPProbeHelpers` | Shared test utility | `harmonicAmplitude(signal:bin:fundamental:sr:)` (Goertzel-style projection), `rmsDb(_:)`, `renderSine(freq:amp:seconds:sr:)` -- reused across the five new master-bus suites |
 | `TapeWowFlutterTests` | `DSP/TapeMachine` wow/flutter | Calibration: flutter depth 0.001 -> <0.4% pitch deviation; wow depth 0.003 -> <0.9%; cross-speed consistency; stability ordering (speed 0 > speed 2); transient-coupled flutter boost (loud > quiet); `tapeNoiseIsDeterministic` (two instances same seed produce bit-identical output; noise present and pink-ish) |
 | `WaveshaperOversamplerTests` | `DSP/WaveshaperOversampler` | `identityIsUnityGain` (flat across audio band, both 2x and 4x, within 0.2 dB); `identityAddsNoDistortion` (H2/H3 < -80 dB for identity nonlinearity); `fourXBeatsTwoXOnSteepCurve` (4x vs 2x at 12 kHz steep curve: 4x must beat 2x by >= 10 dB and reach < -38 dB worst fold) |
-| `PipelineTests` | `Sequencer/SequencerCallback` | 4-pass pipeline end-to-end on a synthetic `AudioBufferList`; stem B of a drifted multi-stem track triggers the drifted sample |
+| `PipelineTests` | `Sequencer/SequencerCallback` | 4-pass pipeline end-to-end on a synthetic `AudioBufferList`; stem B of a drifted multi-stem track triggers the drifted sample; for every streamed engine in `StreamedEngines.registry`: the track is audible through the stream and a synth LFO binding changes its output |
+| `GroovyDSPFoundationTests` | `GroovyDSP` engine table (B2) | ABI 2 and the setup's aux arrays; unknown engines have no slots / prepare / hit; Waveguide slots are all targets; hostile params render finite; RNG streams; smoothing switch is per handle |
+| `VoiceRngTests` | `DSP/VoiceRng` | Bit-identical draws vs the C++ `Rng` for several seeds and streams; seeded pink normalises by the C++ peak; `Float.pi` matches the C++ `kSwiftPi` |
+| `PitchSweepStreamTests`, `DualOscStreamTests`, `MetallicStreamTests`, `LayeredStreamTests` | Streamed percussion ports (B2) | Slot table matches the Swift engine (ranges, curves, target flags); fidelity vs the seeded Swift render on the spec cases (RMS error <= -60 dB, peak within 0.1 dB); hostile params; per-slot click sweeps (plan ruling 6); structural params read at trigger; latched cut fades into structural cuts (DualOsc body, Metallic hit end, Layered tone and air); closed hat chokes a streamed open hat (Metallic); engine switch while a voice rings (PitchSweep) |
+| `StreamedKitTests` | Streamed default kit (B2) | Mixed engines on six tracks allocate nothing over 2,000 blocks of triggers, steals, chokes and sweeps; five busy kit tracks never exceed 24 live voices (`gdsp_debug_live_voices`) and steals fade; every LFO target of every streamed engine reaches the per-sample smoothing (smoothing on vs off renders differ); Waveguide trigger-time targets (`wg_excite_time`, `wg_position`) change a new hit but not a ringing one |
+| `WaveguideStreamFidelityTests`, `StreamingVoicePoolTests`, `StreamingIntegrationTests`, `StreamedExportTests` | Streaming core (B1) and export | Waveguide fidelity; voice pool triggers, steals, chokes, sweeps and allocation; Swift bridge (registry, slot keys, setups, publishing); streamed export for every registry engine, including synth LFO bindings |
+| `Support/StreamedFidelity` | Shared test utility | Seeded streamed vs Swift render, spec cases, `checkSlotTable`, `checkHostile`, `modulatedHit` (one hit with a constant offset on a slot) |
+| `Support/StreamedSweep` | Shared test utility | `StreamedSweep.ratio` (curvature-spike click metric, smoothing on and off) and `StreamedSmoothing.difference` (smoothing-wired check) |
+| `Support/CachedTestEngine` | Shared test utility | A test-only cached engine, so the sample-cache mechanics stay covered now that the default kit streams |
 | `AudioExporterTests` | `Export/AudioExporter` | Correct sample count per tempo/steps, stem-vs-master consistency, bypass-FX option; multi-stem stems mirror at drift 0 and diverge with drift, coincident stem hits sum two voices like live playback |
 | `TimbreDriftTests` | `DSP/TimbreDrift` | Deterministic per seed, stable FNV-1a track seeds, per-key draws unaffected by added params, offsets within +/-(drift x 25%) of range and clamped, discrete / `note_hz` / unranged params untouched, drift 0 is identity, offsets scale linearly with drift |
 | `SampleCacheDriftTests` | `Sequencer/SampleCache` drifted variants | Multi-stem + drift renders distinct percussion / tonal variants (deterministic stub engines); single-stem and drift 0 fall back to plain; `invalidateDrift` adds / replaces / removes variants without re-rendering or cancelling the plain sample; `resetDrift` drops variants synchronously |

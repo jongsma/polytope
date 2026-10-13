@@ -122,7 +122,7 @@ float WaveguideVoice::processSample(float b, float damping, float scatter, float
 
 float WaveguideVoice::renderBlock(const float *live, bool pitchModulated, bool detuneModulated,
                                   float *out, int frames) GDSP_NONBLOCKING {
-    if (!hasPrev) { for (int s = 0; s < WG_SLOT_COUNT; ++s) prev[s] = live[s]; hasPrev = true; }
+    if (!hasPrev || !smooth) { for (int s = 0; s < WG_SLOT_COUNT; ++s) prev[s] = live[s]; hasPrev = true; }
     float target = targetLength(sr, live[WG_PITCH], live[WG_DETUNE], !(pitchModulated || detuneModulated));
     float peak = 0;
     float inv = frames > 0 ? 1.0f / float(frames) : 0;

@@ -22,8 +22,9 @@ int64_t gdsp_alloc_counter_end(void);
 /// returns 1.
 int32_t gdsp_debug_allocate_for_test(int32_t bytes);
 
-enum { GDSP_SYNTH_SLOTS = 32 };
-enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1 };
+enum { GDSP_SYNTH_SLOTS = 32, GDSP_AUX_SLOTS = 16 };
+enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1, GDSP_ENGINE_PITCHSWEEP = 2,
+       GDSP_ENGINE_DUALOSC = 3, GDSP_ENGINE_METALLIC = 4, GDSP_ENGINE_LAYERED = 5 };
 
 typedef struct {
     float cont[32];      /* continuous params, engine slot order */
@@ -36,6 +37,16 @@ float gdsp_slot_lower(int32_t engine, int32_t slot);
 float gdsp_slot_upper(int32_t engine, int32_t slot);
 float gdsp_slot_curve(int32_t engine, int32_t slot);
 int32_t gdsp_engine_is_tonal(int32_t engine);
+
+/* 1 when the slot may take an LFO; 0 for structural slots (read at trigger
+   from the base params only) and for out-of-range engine / slot. */
+int32_t gdsp_slot_is_target(int32_t engine, int32_t slot);
+
+/* Off the audio thread. Fills aux[GDSP_AUX_SLOTS] with the engine's
+   whole-buffer constants for these base params and seed (pink peaks,
+   filter end states). Returns 1, or 0 for an unknown engine. */
+int32_t gdsp_prepare(int32_t engine, const GDSPParams *params, uint32_t seed, int32_t sampleRate,
+                     float *aux);
 
 /* Off the audio thread. Renders one whole hit with base params (no LFO,
    seed 0x5EED) and returns the calibration gain 1/peak (pre-saturation). */
@@ -63,8 +74,10 @@ typedef struct {
     GDSPParams base;                /* single / stem A */
     GDSPParams drifted;             /* stem B (== base when no drift) */
     float noteHz[21];
-    float gain[21];                 /* calibration per note; percussion uses [0] */
+    float gain[21];                 /* calibration per note; percussion: all equal */
     float gainDrifted[21];
+    float aux[16];                  /* gdsp_prepare(base) */
+    float auxDrifted[16];           /* gdsp_prepare(drifted) */
 } GDSPTrackSetup;
 
 typedef struct {
@@ -95,9 +108,15 @@ void gdsp_reset(GDSPHandle *h);
 
 /* Audio thread. synthOffsets: per-track rows of GDSP_SYNTH_SLOTS doubles,
    track t at synthOffsets + t * offsetStride (may be NULL = no modulation).
+   offsetEngines: GDSP_MAX_TRACKS entries, the GDSP_ENGINE_* each track's
+   row was resolved for (ruling J). A row applies only to triggers and
+   voices of that engine; any other voice of the track (an old engine still
+   ringing after a switch, or triggers before the new setup is published)
+   renders unmodulated. NULL tags every row NONE (no modulation).
    ramps: GDSP_MAX_TRACKS entries (may be NULL). */
 void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t eventCount,
                  const double *synthOffsets, int32_t offsetStride,
+                 const int32_t *offsetEngines,
                  const GDSPMixRamp *ramps, int32_t frames) GDSP_NONBLOCKING;
 /* Track output of the last gdsp_render (NULL for an out-of-range track). */
 const float *gdsp_track_output(const GDSPHandle *h, int32_t track, int32_t channel) GDSP_NONBLOCKING;
@@ -106,6 +125,17 @@ int32_t gdsp_active_voices(const GDSPHandle *h) GDSP_NONBLOCKING;
 /* Test-only probes. Voice slot 0..31; track is -1 for an inactive slot. */
 float gdsp_debug_voice_length(const GDSPHandle *h, int32_t voiceSlot);
 int32_t gdsp_debug_voice_track(const GDSPHandle *h, int32_t voiceSlot);
+/* Test-only. Active voices that are not fading out (at most
+   GDSP_LIVE_VOICES); gdsp_active_voices also counts fading ones. */
+int32_t gdsp_debug_live_voices(const GDSPHandle *h);
+
+/* Test-only. 0 turns off the per-sample param ramp of voices triggered
+   afterwards (the click-test mutant); 1 restores it. Per handle. */
+void gdsp_debug_set_smoothing(GDSPHandle *h, int32_t on);
+/* Test-only. `count` bipolar draws of noise stream `stream` of `seed`. */
+void gdsp_debug_rng(uint32_t seed, int32_t stream, int32_t count, float *out);
+/* Test-only. The normalise divisor of `count` pink samples of a stream. */
+float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count);
 
 #if defined(__cplusplus)
 }

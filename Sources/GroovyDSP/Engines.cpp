@@ -1,35 +1,60 @@
 #include "GroovyDSP.h"
-#include "Waveguide.h"
+#include "Voices.h"
 #include <memory>
 
 namespace {
-using Slot = gdsp::SlotInfo;
-const Slot *slot(int32_t e, int32_t s) {
-    if (e == GDSP_ENGINE_WAVEGUIDE && s >= 0 && s < gdsp::WG_SLOT_COUNT) return &gdsp::kWaveguideSlots[s];
-    return nullptr;
+const gdsp::SlotInfo *slot(int32_t e, int32_t s) {
+    auto info = gdsp::engineInfo(e);
+    return info && s >= 0 && s < info->slotCount ? &info->slots[s] : nullptr;
+}
+
+/// Sanitised copy of the params plus prepared aux; false for unknown engines.
+bool prepared(int32_t e, const GDSPParams *p, uint32_t seed, float sr, float *cont, float *aux) {
+    auto info = gdsp::engineInfo(e);
+    if (!info || !p) { return false; }
+    gdsp::sanitizeParams(*info, p->cont, cont);
+    return gdsp::voicePrepare(e, cont, p->disc, seed, sr, aux);
 }
 }
 
-extern "C" int32_t gdsp_slot_count(int32_t e) { return e == GDSP_ENGINE_WAVEGUIDE ? gdsp::WG_SLOT_COUNT : 0; }
+extern "C" int32_t gdsp_slot_count(int32_t e) { auto i = gdsp::engineInfo(e); return i ? i->slotCount : 0; }
 extern "C" const char *gdsp_slot_key(int32_t e, int32_t s) { auto p = slot(e, s); return p ? p->key : ""; }
 extern "C" float gdsp_slot_lower(int32_t e, int32_t s) { auto p = slot(e, s); return p ? p->lo : 0; }
 extern "C" float gdsp_slot_upper(int32_t e, int32_t s) { auto p = slot(e, s); return p ? p->hi : 0; }
 extern "C" float gdsp_slot_curve(int32_t e, int32_t s) { auto p = slot(e, s); return p ? p->curve : 1; }
-extern "C" int32_t gdsp_engine_is_tonal(int32_t e) { return e == GDSP_ENGINE_WAVEGUIDE ? 1 : 0; }
+extern "C" int32_t gdsp_slot_is_target(int32_t e, int32_t s) { auto p = slot(e, s); return p && p->target ? 1 : 0; }
+extern "C" int32_t gdsp_engine_is_tonal(int32_t e) { auto i = gdsp::engineInfo(e); return i && i->tonal ? 1 : 0; }
+
+extern "C" int32_t gdsp_prepare(int32_t e, const GDSPParams *p, uint32_t seed, int32_t sr, float *aux) {
+    if (!aux) { return 0; }
+    float cont[GDSP_SYNTH_SLOTS];
+    return prepared(e, p, seed, float(sr), cont, aux) ? 1 : 0;
+}
+
+namespace {
+/// Live params of an unmodulated hit: the base, with the note pitch.
+void baseLive(const gdsp::EngineInfo &info, const float *cont, float noteHz, float *live) {
+    for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { live[s] = cont[s]; }
+    if (info.pitchSlot >= 0) { live[info.pitchSlot] = noteHz; }
+}
+}
 
 extern "C" float gdsp_calibrate_seeded(int32_t e, const GDSPParams *p, float noteHz, int32_t sr,
                                        uint32_t seed) {
-    if (e != GDSP_ENGINE_WAVEGUIDE || !p) return 1;
-    auto v = std::make_unique<gdsp::WaveguideVoice>();
-    v->trigger(p->cont, p->disc[0], noteHz, 1.0f, seed, float(sr));
-    int frames = gdsp_engine_is_tonal(e) ? sr : sr / 2;
+    float cont[GDSP_SYNTH_SLOTS], aux[GDSP_AUX_SLOTS], live[GDSP_SYNTH_SLOTS];
+    if (!prepared(e, p, seed, float(sr), cont, aux)) { return 1; }
+    auto info = gdsp::engineInfo(e);
+    auto v = std::make_unique<gdsp::VoiceSet>();
+    gdsp::VoiceInit in;
+    in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = noteHz; in.gain = 1.0f;
+    in.sr = float(sr); in.seed = seed; in.hitLength = gdsp::hitLength(*info, float(sr));
+    gdsp::voiceTrigger(*v, e, in);
+    int frames = in.hitLength;
     auto buf = std::make_unique<float[]>(size_t(frames));
-    float live[gdsp::WG_SLOT_COUNT];
-    for (int s = 0; s < gdsp::WG_SLOT_COUNT; ++s) live[s] = p->cont[s];
-    live[gdsp::WG_PITCH] = noteHz;
-    v->renderPreSaturation(live, buf.get(), frames);
+    baseLive(*info, cont, noteHz, live);
+    gdsp::voicePreSaturation(*v, e, live, buf.get(), frames);
     float peak = 0;
-    for (int i = 0; i < frames; ++i) peak = std::fmax(peak, std::fabs(buf[i]));
+    for (int i = 0; i < frames; ++i) { peak = std::fmax(peak, std::fabs(buf[i])); }
     return peak > 0.0001f ? 1.0f / peak : 1.0f;
 }
 
@@ -39,17 +64,30 @@ extern "C" float gdsp_calibrate(int32_t e, const GDSPParams *p, float noteHz, in
 
 extern "C" int32_t gdsp_render_hit(int32_t e, const GDSPParams *p, float noteHz, float gain,
                                    uint32_t seed, int32_t sr, float *out, int32_t frames) {
-    if (e != GDSP_ENGINE_WAVEGUIDE || !p || !out) return 0;
-    auto v = std::make_unique<gdsp::WaveguideVoice>();
-    v->trigger(p->cont, p->disc[0], noteHz, gain, seed, float(sr));
-    float live[gdsp::WG_SLOT_COUNT];
-    for (int s = 0; s < gdsp::WG_SLOT_COUNT; ++s) live[s] = p->cont[s];
-    live[gdsp::WG_PITCH] = noteHz;
+    float cont[GDSP_SYNTH_SLOTS], aux[GDSP_AUX_SLOTS], live[GDSP_SYNTH_SLOTS];
+    if (!out || !prepared(e, p, seed, float(sr), cont, aux)) { return 0; }
+    auto info = gdsp::engineInfo(e);
+    auto v = std::make_unique<gdsp::VoiceSet>();
+    gdsp::VoiceInit in;
+    in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = noteHz; in.gain = gain;
+    in.sr = float(sr); in.seed = seed; in.hitLength = gdsp::hitLength(*info, float(sr));
+    gdsp::voiceTrigger(*v, e, in);
+    baseLive(*info, cont, noteHz, live);
     int done = 0;
     while (done < frames) {
         int n = frames - done < 512 ? frames - done : 512;
-        v->renderBlock(live, false, false, out + done, n);
+        gdsp::voiceRender(*v, e, live, false, out + done, n);
         done += n;
     }
     return 1;
+}
+
+extern "C" void gdsp_debug_rng(uint32_t seed, int32_t stream, int32_t count, float *out) {
+    if (!out) { return; }
+    gdsp::Rng r = gdsp::streamRng(seed, stream);
+    for (int i = 0; i < count; ++i) { out[i] = r.bipolar(); }
+}
+
+extern "C" float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count) {
+    return gdsp::pinkPeak(seed, stream, count);
 }

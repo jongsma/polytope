@@ -1,5 +1,6 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct PitchSweepDrum: SynthEngine {
     let name = "PitchSweepDrum"
@@ -34,7 +35,14 @@ struct PitchSweepDrum: SynthEngine {
         "asym": 0...1, "tone_fold": 0...1, "hp_freq": 10...80
     ]
 
+    var streamKind: Int32 { Int32(GDSP_ENGINE_PITCHSWEEP) }
+
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -51,28 +59,19 @@ struct PitchSweepDrum: SynthEngine {
         let toneFold = Float(params["tone_fold"] ?? 0.0)
         let hpFreq = Float(params["hp_freq"] ?? 28)
 
-        // Pitch sweep frequency curve — vectorized
-        // freq[i] = clamp(bodyFreq * 2^pitchDrop * exp(-i/(sr*pitchTime)) + bodyFreq, 10, 1200)
+        // Pitch sweep frequency curve, scalar: the body and sub phase
+        // accumulators integrate every ulp of freq, so it is built with a
+        // per-sample Float(i) * tStep ramp and libm exp (the C++ stream
+        // mirrors this form; Accelerate's ramp and vvexpf vary by CPU/OS).
+        // freq[i] = clamp(exp(-t / pitchTime) * bodyFreq * 2^pitchDrop + bodyFreq, 10, 1200)
         var freq = [Float](repeating: 0, count: n)
-        // Build time array: t[i] = i / sr
-        var tStart: Float = 0
-        var tStep: Float = 1.0 / sr
-        vDSP_vramp(&tStart, &tStep, &freq, 1, vDSP_Length(n))
-        // exponent argument: -t / pitchTime  =>  freq *= -1/pitchTime
-        var negInvPitchTime = -1.0 / pitchTime
-        vDSP_vsmul(freq, 1, &negInvPitchTime, &freq, 1, vDSP_Length(n))
-        // exp(-t / pitchTime) in-place via vvexpf
-        var count = Int32(n)
-        vvexpf(&freq, freq, &count)
-        // scale by bodyFreq * 2^pitchDrop
-        var sweepAmp = bodyFreq * pow(2, pitchDrop)
-        vDSP_vsmul(freq, 1, &sweepAmp, &freq, 1, vDSP_Length(n))
-        // add bodyFreq offset
-        var bodyFreqScalar = bodyFreq
-        vDSP_vsadd(freq, 1, &bodyFreqScalar, &freq, 1, vDSP_Length(n))
-        // clamp to [10, 1200]
-        var lo: Float = 10, hi: Float = 1200
-        vDSP_vclip(freq, 1, &lo, &hi, &freq, 1, vDSP_Length(n))
+        let tStep: Float = 1.0 / sr
+        let negInvPitchTime = -1.0 / pitchTime
+        let sweepAmp = bodyFreq * pow(2, pitchDrop)
+        for i in 0..<n {
+            let t = Float(i) * tStep
+            freq[i] = min(max(exp(t * negInvPitchTime) * sweepAmp + bodyFreq, 10), 1200)
+        }
 
         // Body oscillator with phase accumulation — must stay scalar
         var bodyEnv = [Float](repeating: 0, count: n)
@@ -96,8 +95,9 @@ struct PitchSweepDrum: SynthEngine {
 
         // Membrane texture: short KS burst
         let wgN = min(n, Int(sr * 0.06))
+        var memRng = VoiceRng.stream(seed, 1)
         var wg = karplusStrong(frequency: bodyFreq * 1.7, sampleCount: wgN,
-                                sampleRate: sampleRate, feedback: 0.88, brightness: 0.7)
+                                sampleRate: sampleRate, feedback: 0.88, brightness: 0.7, rng: &memRng)
         var wgEnv = [Float](repeating: 0, count: n)
         expDecayEnvelope(into: &wgEnv, count: n, decay: 0.035, sampleRate: sampleRate)
         // Pad to full length
@@ -131,7 +131,8 @@ struct PitchSweepDrum: SynthEngine {
 
         // click[i] += pink[i] * 0.35  =>  vDSP_vsma (y = a*x + b)
         var pinkBuf = [Float](repeating: 0, count: clN)
-        pinkNoise(into: &pinkBuf, count: clN)
+        var clickRng = VoiceRng.stream(seed, 0)
+        pinkNoise(into: &pinkBuf, count: clN, rng: &clickRng)
         var pinkScale: Float = 0.35
         // vDSP_vsma: click = pink * 0.35 + click
         vDSP_vsma(pinkBuf, 1, &pinkScale, click, 1, &click, 1, vDSP_Length(clN))
@@ -180,8 +181,7 @@ struct PitchSweepDrum: SynthEngine {
         }
 
         // Highpass + fade-out + normalize + saturation
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
 
         // Fade out the last 50ms to avoid a click when the buffer ends while
         // the body envelope is still non-zero. 50ms is long enough to sound
@@ -199,5 +199,30 @@ struct PitchSweepDrum: SynthEngine {
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 
         return sig
+    }
+
+    /// BiquadFilter.highpass coefficients (Float, verbatim) run with Double
+    /// state. Near z = 1 (hp_freq 10 Hz) a Float recursion's rounding noise
+    /// reaches about -60 dB of the signal and depends on the exact input
+    /// bits, so a Float reference cannot be matched by the C++ stream to
+    /// -60 dB. Both sides use this form (C++ HighpassD in PitchSweepDrum.h).
+    private func highpassDouble(_ x: inout [Float], count: Int, cutoff: Float, sampleRate sr: Float) {
+        let w0 = 2 * Float.pi * min(cutoff, sr * Const.nyquistSafety) / sr
+        let alpha = sin(w0) / (2 * Const.butterworthQ)
+        let cosw0 = cos(w0)
+        let a0 = 1 + alpha
+        let b0 = Double(((1 + cosw0) / 2) / a0)
+        let b1 = Double((-(1 + cosw0)) / a0)
+        let b2 = Double(((1 + cosw0) / 2) / a0)
+        let a1 = Double((-2 * cosw0) / a0)
+        let a2 = Double((1 - alpha) / a0)
+        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
+        for i in 0..<count {
+            let x0 = Double(x[i])
+            let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+            x2 = x1; x1 = x0
+            y2 = y1; y1 = y0
+            x[i] = Float(y0)
+        }
     }
 }

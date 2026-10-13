@@ -54,15 +54,16 @@ struct StreamingVoicePoolTests {
         init() { h = gdsp_create(44100) }
         deinit { gdsp_destroy(h) }
         func render(_ events: [GDSPEvent], frames: Int = 512,
-                    offsets: [Double]? = nil, track: Int32 = 0) -> (l: [Float], r: [Float]) {
+                    offsets: [Double]? = nil, track: Int32 = 0,
+                    tags: [Int32] = gdspRowTags(Int32(GDSP_ENGINE_WAVEGUIDE))) -> (l: [Float], r: [Float]) {
             events.withUnsafeBufferPointer { ev in
                 if var o = offsets {
                     o.withUnsafeMutableBufferPointer { ob in
                         gdsp_render(h, ev.baseAddress, Int32(ev.count), ob.baseAddress,
-                                    Int32(GDSP_SYNTH_SLOTS), nil, Int32(frames))
+                                    Int32(GDSP_SYNTH_SLOTS), tags, nil, Int32(frames))
                     }
                 } else {
-                    gdsp_render(h, ev.baseAddress, Int32(ev.count), nil, 0, nil, Int32(frames))
+                    gdsp_render(h, ev.baseAddress, Int32(ev.count), nil, 0, nil, nil, Int32(frames))
                 }
             }
             let l = Array(UnsafeBufferPointer(start: gdsp_track_output(h, track, 0), count: frames))
@@ -100,7 +101,7 @@ struct StreamingVoicePoolTests {
         var offline = [Float](repeating: 0, count: 44100)
         offline.withUnsafeMutableBufferPointer { b in
             _ = gdsp_render_hit(Int32(GDSP_ENGINE_WAVEGUIDE), &p, Self.noteHz(s, 9), Self.gain(s, 9),
-                                0x5EED, 44100, b.baseAddress!, 44100)
+                                StreamedEngines.calibrationSeed, 44100, b.baseAddress!, 44100)
         }
         // A voice that runs to its 1 s maximum length gets the pool's
         // 64-sample end fade; apply it to the offline reference too.
@@ -221,7 +222,7 @@ struct StreamingVoicePoolTests {
         var ramps = [GDSPMixRamp](repeating: GDSPMixRamp(), count: 6)
         ramps[0] = GDSPMixRamp(active: 1, gain0: 0, gain1: 1, pan0: 0, pan1: -1, spread0: 0, spread1: 0)
         let refNext = a.render([]).l
-        gdsp_render(b.h, nil, 0, nil, 0, &ramps, 512)
+        gdsp_render(b.h, nil, 0, nil, 0, nil, &ramps, 512)
         let l = UnsafeBufferPointer(start: gdsp_track_output(b.h, 0, 0), count: 512)
         let r = UnsafeBufferPointer(start: gdsp_track_output(b.h, 0, 1), count: 512)
         for f in 0..<512 {
@@ -242,6 +243,7 @@ struct StreamingVoicePoolTests {
         let both = [Self.trigger(), Self.choke()]
         let chk = [Self.choke()]
         let none: [GDSPEvent] = []
+        let tags = gdspRowTags(Int32(GDSP_ENGINE_WAVEGUIDE))
         gdsp_alloc_counter_begin()
         for b in 0..<2000 {
             for slot in 0..<12 { offsets[slot] = sin(Double(b) * 0.05) }
@@ -249,7 +251,7 @@ struct StreamingVoicePoolTests {
             ev.withUnsafeBufferPointer { e in
                 offsets.withUnsafeBufferPointer { o in
                     gdsp_render(pool.h, e.baseAddress, Int32(e.count), o.baseAddress,
-                                Int32(GDSP_SYNTH_SLOTS), nil, 128)
+                                Int32(GDSP_SYNTH_SLOTS), tags, nil, 128)
                 }
             }
         }
@@ -426,7 +428,7 @@ struct StreamingVoicePoolTests {
         var offline = [Float](repeating: 0, count: 44100)
         offline.withUnsafeMutableBufferPointer { b in
             _ = gdsp_render_hit(Int32(GDSP_ENGINE_WAVEGUIDE), &base, Self.noteHz(s, 9), Self.gain(s, 9),
-                                0x5EED, 44100, b.baseAddress!, 44100)
+                                StreamedEngines.calibrationSeed, 44100, b.baseAddress!, 44100)
         }
         // Without the fade the cut would click: the hit is still loud.
         #expect((offline[(44100 - 64)...].map { abs($0) }.max() ?? 0) > 1e-3)

@@ -7,6 +7,12 @@ import GroovyDSP
 /// the audio thread (setup building calibrates whole hits).
 enum StreamedEngines {
 
+    /// Seed of every streamed trigger and every calibration / prepare.
+    /// Equal to the C++ `kTriggerSeed` (VoicePool.cpp) and the default
+    /// `VoiceInit.seed` (DSPCore.h); the seeded Swift renders the fidelity
+    /// tests compare against use the same value.
+    static let calibrationSeed: UInt32 = 0x5EED
+
     /// Note name -> index into `GDSPTrackSetup.noteHz` / `gain`
     /// (`Const.bassNoteNames` order). Read by the render callback for
     /// tonal steps (ruling 4); warmed in `SequencerEngine.initBridge` so
@@ -47,13 +53,34 @@ enum StreamedEngines {
     /// when the track is unknown, its engine is not streamed or lacks the
     /// key. Shared by the live engine (`resolveSynthSlots`) and export.
     static func synthSlot(for target: LFOTarget, in pattern: SequencerPattern) -> Int {
+        synthResolution(for: target, in: pattern).slot
+    }
+
+    /// The slot (as `synthSlot`) and the GroovyDSP engine id it indexes
+    /// into; (-1, NONE) when it does not resolve. The engine id tags the
+    /// track's offset row for the voice pool (B2 ruling J).
+    static func synthResolution(for target: LFOTarget,
+                                in pattern: SequencerPattern) -> (slot: Int, engine: Int32) {
+        let none = (slot: -1, engine: Int32(GDSP_ENGINE_NONE))
         guard target.kind == .synth, let key = target.param,
               target.trackIndex >= 0, target.trackIndex < Const.tracks.count,
               let idx = pattern.trackIndex(for: Const.tracks[target.trackIndex]),
               let keys = slotKeys(for: pattern.tracks[idx].engine),
               let slot = keys.firstIndex(of: key),
-              slot < ModOffsetTable.synthSlotCount else { return -1 }
-        return slot
+              slot < ModOffsetTable.synthSlotCount,
+              gdsp_slot_is_target(pattern.tracks[idx].engine.streamKind, Int32(slot)) != 0 else { return none }
+        return (slot, pattern.tracks[idx].engine.streamKind)
+    }
+
+    /// Resolve `target`'s `synthSlot` and `synthEngine` against `pattern`
+    /// (`synthResolution`). Returns true when either changed.
+    @discardableResult
+    static func resolve(_ target: inout LFOTarget, in pattern: SequencerPattern) -> Bool {
+        let r = synthResolution(for: target, in: pattern)
+        guard r.slot != target.synthSlot || r.engine != target.synthEngine else { return false }
+        target.synthSlot = r.slot
+        target.synthEngine = r.engine
+        return true
     }
 
     /// Knob / menu title for a param key: the part after the stage prefix,
@@ -66,9 +93,39 @@ enum StreamedEngines {
         return key.uppercased()
     }
 
+    /// A streamed engine: Swift name, C++ id, discrete params in
+    /// `GDSPParams.disc` order. `SynthEngine.streamKind` constants must
+    /// match (pinned by a test; plan ruling 5).
+    struct Entry: Sendable {
+        let name: String
+        let kind: Int32
+        let discreteKeys: [String]
+    }
+
+    static let registry: [Entry] = [
+        Entry(name: "Waveguide", kind: Int32(GDSP_ENGINE_WAVEGUIDE), discreteKeys: ["wg_excite"]),
+        Entry(name: "PitchSweepDrum", kind: Int32(GDSP_ENGINE_PITCHSWEEP), discreteKeys: []),
+        Entry(name: "DualOscNoise", kind: Int32(GDSP_ENGINE_DUALOSC), discreteKeys: []),
+        Entry(name: "MetallicPartials", kind: Int32(GDSP_ENGINE_METALLIC), discreteKeys: ["tone_partials"]),
+        Entry(name: "LayeredTransient", kind: Int32(GDSP_ENGINE_LAYERED), discreteKeys: []),
+    ]
+
+    static func entry(kind: Int32) -> Entry? { registry.first { $0.kind == kind } }
+
+    /// Slot keys that may take an LFO: `slotKeys` minus structural slots.
+    static func targetKeys(for engine: any SynthEngine) -> [String]? {
+        guard let keys = slotKeys(for: engine) else { return nil }
+        let kind = engine.streamKind
+        return keys.enumerated().filter { gdsp_slot_is_target(kind, Int32($0.offset)) != 0 }.map(\.element)
+    }
+
+    static func isTarget(_ key: String, engine: any SynthEngine) -> Bool {
+        targetKeys(for: engine)?.contains(key) ?? false
+    }
+
     /// Discrete params in `GDSPParams.disc` order.
     private static func discreteKeys(for kind: Int32) -> [String] {
-        kind == Int32(GDSP_ENGINE_WAVEGUIDE) ? ["wg_excite"] : []
+        entry(kind: kind)?.discreteKeys ?? []
     }
 
     /// Clamped, finite value for `key`: the user value, else the engine
@@ -134,24 +191,35 @@ enum StreamedEngines {
             for i in 0..<min(f.count, hz.count) { f[i] = hz[i] }
         }
 
-        var base = s.base
-        withUnsafeMutableBytes(of: &s.gain) { raw in
-            let g = raw.bindMemory(to: Float.self)
-            for i in 0..<min(g.count, hz.count) {
-                g[i] = gdsp_calibrate(kind, &base, hz[i], Int32(Const.sampleRate))
+        let tonal = gdsp_engine_is_tonal(kind) != 0
+        let sr = Int32(Const.sampleRate)
+        /// Tonal: one calibration per note. Percussion: one calibration
+        /// for every note slot (spec "Calibration by kind").
+        func gains(_ p: GDSPParams) -> [Float] {
+            var q = p
+            if tonal { return hz.map { gdsp_calibrate(kind, &q, $0, sr) } }
+            return [Float](repeating: gdsp_calibrate(kind, &q, 0, sr), count: hz.count)
+        }
+        func aux(_ p: GDSPParams) -> [Float] {
+            var q = p
+            var a = [Float](repeating: 1, count: Int(GDSP_AUX_SLOTS))
+            _ = gdsp_prepare(kind, &q, calibrationSeed, sr, &a)
+            return a
+        }
+        let g = gains(s.base)
+        let a = aux(s.base)
+        let gd = drift > 0 ? gains(s.drifted) : g
+        let ad = drift > 0 ? aux(s.drifted) : a
+        func fill<T>(_ tuple: inout T, _ values: [Float]) {
+            withUnsafeMutableBytes(of: &tuple) { raw in
+                let f = raw.bindMemory(to: Float.self)
+                for i in 0..<min(f.count, values.count) { f[i] = values[i] }
             }
         }
-        if drift > 0 {
-            var drifted = s.drifted
-            withUnsafeMutableBytes(of: &s.gainDrifted) { raw in
-                let g = raw.bindMemory(to: Float.self)
-                for i in 0..<min(g.count, hz.count) {
-                    g[i] = gdsp_calibrate(kind, &drifted, hz[i], Int32(Const.sampleRate))
-                }
-            }
-        } else {
-            s.gainDrifted = s.gain
-        }
+        fill(&s.gain, g)
+        fill(&s.gainDrifted, gd)
+        fill(&s.aux, a)
+        fill(&s.auxDrifted, ad)
         return s
     }
 }

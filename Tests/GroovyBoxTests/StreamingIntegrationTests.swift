@@ -36,22 +36,9 @@ struct StreamingIntegrationTests {
                       _ events: (StreamingVoices) -> Void = { _ in }) -> [Float] {
         voices.beginBlock()
         events(voices)
-        voices.render(frames: frames, synthOffsets: nil, offsetStride: 0,
+        voices.render(frames: frames, synthOffsets: nil, offsetStride: 0, offsetEngines: nil,
                       ramps: [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count))
         return Array(UnsafeBufferPointer(start: voices.output(track: track, channel: 0), count: frames))
-    }
-
-    @Test("Waveguide is streamed, other engines are not")
-    func streamKinds() {
-        #expect(WaveguideEngine().streamKind == Int32(GDSP_ENGINE_WAVEGUIDE))
-        #expect(PitchSweepDrum().streamKind == 0)
-        #expect(StreamedEngines.slotKeys(for: WaveguideEngine())?.count == 12)
-        #expect(StreamedEngines.slotKeys(for: WaveguideEngine()) == WaveguideStreamFidelityTests.keys)
-        #expect(StreamedEngines.slotKeys(for: FM2OpEngine()) == nil)
-        // Every other shipped engine stays on the cache path.
-        for engine in SynthEngines.all where engine.name != "Waveguide" {
-            #expect(engine.streamKind == 0, "\(engine.name)")
-        }
     }
 
     @Test("unknown note falls back to C2")
@@ -112,6 +99,7 @@ struct StreamingIntegrationTests {
         let t = try #require(Const.tracks.firstIndex(of: "bass"))
         var tracks = SequencerPattern().tracks
         tracks[t] = Self.waveguideTrack()
+        tracks[0].engine = CachedTestEngine()
         cache.renderAll(tracks: tracks, userParams: [:])
         cache.waitUntilIdle()
 
@@ -159,8 +147,8 @@ struct StreamingIntegrationTests {
         #expect(ringing == 1)
 
         // Switch to a percussion engine.
-        track.engine = PitchSweepDrum()
-        cache.invalidate(track: track, userParams: PitchSweepDrum().defaultParams, resetDrift: true)
+        track.engine = CachedTestEngine()
+        cache.invalidate(track: track, userParams: CachedTestEngine().defaultParams, resetDrift: true)
         cache.waitUntilIdle()
         #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_NONE))
         #expect(cache.hitSample(for: "kick") != nil)
@@ -191,8 +179,8 @@ struct StreamingIntegrationTests {
             let cache = SampleCache()
             cache.streaming = streaming
             var cached = Self.waveguideTrack("kick")
-            cached.engine = PitchSweepDrum()
-            cache.invalidate(track: cached, userParams: PitchSweepDrum().defaultParams, resetDrift: true)
+            cached.engine = CachedTestEngine()
+            cache.invalidate(track: cached, userParams: CachedTestEngine().defaultParams, resetDrift: true)
             cache.renderAll(tracks: [Self.waveguideTrack("kick")], userParams: ["kick": Self.sineBurst])
             cache.waitUntilIdle()
             #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_WAVEGUIDE))
@@ -210,7 +198,7 @@ struct StreamingIntegrationTests {
             cache.streaming = streaming
             cache.invalidate(track: Self.waveguideTrack("kick"), userParams: Self.sineBurst)
             var cached = Self.waveguideTrack("kick")
-            cached.engine = PitchSweepDrum()
+            cached.engine = CachedTestEngine()
             cache.renderAll(tracks: [cached], userParams: [:])
             cache.waitUntilIdle()
             #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_NONE))
@@ -294,5 +282,40 @@ struct StreamingIntegrationTests {
         for _ in 0..<4 { #expect(Self.block(voices, track: 2).allSatisfy { $0 == 0 }) }
         voices.clearTrack(2)
         #expect(voices.lastSetups[2].engine == Int32(GDSP_ENGINE_NONE))
+    }
+
+    @Test("every engine's streamKind matches the registry")
+    func streamKindMatchesRegistry() {
+        for e in SynthEngines.all {
+            let expected = StreamedEngines.registry.first { $0.name == e.name }?.kind ?? 0
+            #expect(e.streamKind == expected, "\(e.name)")
+        }
+        let kinds = StreamedEngines.registry.map(\.kind)
+        #expect(Set(kinds).count == kinds.count)
+        for entry in StreamedEngines.registry {
+            #expect(gdsp_slot_count(entry.kind) > 0, "\(entry.name) has a C++ table entry")
+        }
+    }
+
+    @Test("targetKeys drops structural slots; isTarget agrees")
+    func targetKeys() {
+        let wg = WaveguideEngine()
+        #expect(StreamedEngines.slotKeys(for: wg)?.count == 12)
+        #expect(StreamedEngines.slotKeys(for: wg) == WaveguideStreamFidelityTests.keys)
+        #expect(StreamedEngines.targetKeys(for: wg) == StreamedEngines.slotKeys(for: wg))
+        #expect(StreamedEngines.isTarget("wg_pitch", engine: wg))
+        #expect(!StreamedEngines.isTarget("wg_excite", engine: wg))
+        #expect(StreamedEngines.targetKeys(for: FM2OpEngine()) == nil)
+    }
+
+    @Test("setup fills aux for base and drifted params")
+    func setupAux() {
+        let s = StreamedEngines.setup(engine: WaveguideEngine(),
+                                      params: WaveguideEngine().defaultParams,
+                                      drift: 0, trackName: "bass")
+        let aux = withUnsafeBytes(of: s.aux) { Array($0.bindMemory(to: Float.self)) }
+        let auxD = withUnsafeBytes(of: s.auxDrifted) { Array($0.bindMemory(to: Float.self)) }
+        #expect(aux == [Float](repeating: 1, count: 16))   // Waveguide has no aux constants
+        #expect(aux == auxD)
     }
 }

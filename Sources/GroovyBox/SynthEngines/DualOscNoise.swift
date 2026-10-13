@@ -1,5 +1,6 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct DualOscNoise: SynthEngine {
     let name = "DualOscNoise"
@@ -38,7 +39,14 @@ struct DualOscNoise: SynthEngine {
         "drive": 0.5...5, "fold_amt": 0...0.8
     ]
 
+    var streamKind: Int32 { Int32(GDSP_ENGINE_DUALOSC) }
+
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -94,7 +102,8 @@ struct DualOscNoise: SynthEngine {
 
         // Wire noise -- bandpass centered on wireTone with controlled width
         var wireNoise = [Float](repeating: 0, count: n)
-        pinkNoise(into: &wireNoise, count: n)
+        var wireRng = VoiceRng.stream(seed, 0)
+        pinkNoise(into: &wireNoise, count: n, rng: &wireRng)
         var bp = BiquadFilter.bandpass(center: wireTone, bandwidth: wireTone * 0.8, sampleRate: sr)
         wireNoise = bp.process(wireNoise)
 

@@ -85,13 +85,21 @@ struct SoundEditor: View {
     /// True when the track's current engine renders through the C++ voice
     /// pool, so its continuous knobs can take an LFO.
     private var isStreamed: Bool {
+        guard let e = pendingEngine else { return false }
+        return StreamedEngines.slotKeys(for: e) != nil
+    }
+
+    /// The track's engine in the pending pattern (nil when the sequencer
+    /// engine is absent or the track unknown).
+    private var pendingEngine: (any SynthEngine)? {
         guard engine != nil,
-              let i = patternView.pending.trackIndex(for: track) else { return false }
-        return StreamedEngines.slotKeys(for: patternView.pending.tracks[i].engine) != nil
+              let i = patternView.pending.trackIndex(for: track) else { return nil }
+        return patternView.pending.tracks[i].engine
     }
 
     @ViewBuilder
     private func soundKnob(key: String) -> some View {
+        let target = pendingEngine.map { StreamedEngines.isTarget(key, engine: $0) } ?? false
         let knob = KnobView(
             label: StreamedEngines.displayTitle(for: key),
             value: Binding(
@@ -107,9 +115,9 @@ struct SoundEditor: View {
             color: trackColor,
             curve: curveForParam(key),
             help: patternView.engineParamHelp(track: track, key: key),
-            modulationLookup: isStreamed ? engine?.modulationLookup(trackIndex: trackIndex, synthParam: key) : nil
+            modulationLookup: target ? engine?.modulationLookup(trackIndex: trackIndex, synthParam: key) : nil
         )
-        if isStreamed, let engine {
+        if target, let engine {
             knob.assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .synth, param: key), engine: engine)
         } else {
             knob

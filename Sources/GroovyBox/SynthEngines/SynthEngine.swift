@@ -27,6 +27,11 @@ protocol SynthEngine: Sendable {
     var streamKind: Int32 { get }
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
+
+    /// Seeded render: the fidelity reference for streamed ports. Noise
+    /// stream k of `seed` matches the C++ voice's stream k. Engines without
+    /// noise, or not yet ported, ignore the seed.
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float]
 }
 
 extension SynthEngine {
@@ -35,6 +40,10 @@ extension SynthEngine {
     var isTonal: Bool { false }
     var group: String? { nil }
     var streamKind: Int32 { 0 }
+
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params)
+    }
 
     /// Clamp `params` into this engine's `paramRanges`. Preset and sound
     /// files are shared between users and their synth params are decoded

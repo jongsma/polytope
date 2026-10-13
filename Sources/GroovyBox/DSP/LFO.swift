@@ -68,14 +68,20 @@ enum LFODivision: String, CaseIterable, Codable, Sendable {
 /// every other kind). `synthSlot` is its index in the track engine's
 /// GroovyDSP slot order, resolved on the main thread by
 /// `SequencerEngine.resolveSynthSlots()`; -1 means unresolved or the
-/// engine lacks the key (the binding is kept but inactive). The slot is
-/// transient: it is not persisted and not part of equality, so a binding
-/// keeps its identity across engine switches.
+/// engine lacks the key (the binding is kept but inactive). `synthEngine`
+/// is the GroovyDSP engine id (`GDSP_ENGINE_*`) the slot was resolved
+/// for, 0 (NONE) while unresolved: the LFO pass tags the track's offset
+/// row with it, and the voice pool applies the row only to voices of that
+/// engine (B2 ruling J), so a slot index never lands on another engine's
+/// slot during an engine switch. Both are transient: not persisted and
+/// not part of equality, so a binding keeps its identity across engine
+/// switches. Set them together (`StreamedEngines.resolve`).
 struct LFOTarget: Codable, Sendable, Equatable, Hashable {
     var trackIndex: Int
     var kind: ModTarget
     var param: String?
     var synthSlot: Int = -1
+    var synthEngine: Int32 = 0
 
     init(trackIndex: Int, kind: ModTarget, param: String? = nil) {
         self.trackIndex = trackIndex
@@ -110,6 +116,7 @@ struct LFOTarget: Codable, Sendable, Equatable, Hashable {
         kind = newKind
         param = newKind == .synth ? newParam : nil
         synthSlot = -1
+        synthEngine = 0
     }
 
     /// Label for an LFO binding row. Synth targets read

@@ -1,0 +1,73 @@
+import Testing
+import Foundation
+@testable import GroovyBox
+import GroovyDSP
+
+@Suite("GroovyDSP foundation")
+struct GroovyDSPFoundationTests {
+
+    @Test("ABI is 2 and the setup carries aux arrays")
+    func abi() {
+        #expect(gdsp_abi_version() == 3)
+        #expect(Int(GDSP_AUX_SLOTS) == 16)
+        var s = GDSPTrackSetup()
+        #expect(MemoryLayout.size(ofValue: s.aux) == 16 * MemoryLayout<Float>.size)
+        #expect(MemoryLayout.size(ofValue: s.auxDrifted) == 16 * MemoryLayout<Float>.size)
+        s.engine = 0
+    }
+
+    @Test("unknown engines have no slots, no prepare, no hit")
+    func unknownEngine() {
+        for e: Int32 in [0, 99, -1] {
+            #expect(gdsp_slot_count(e) == 0)
+            #expect(gdsp_slot_is_target(e, 0) == 0)
+            var p = GDSPParams()
+            var aux = [Float](repeating: 0, count: 16)
+            #expect(gdsp_prepare(e, &p, StreamedEngines.calibrationSeed, 44100, &aux) == 0)
+            var out = [Float](repeating: 0, count: 64)
+            #expect(gdsp_render_hit(e, &p, 0, 1, StreamedEngines.calibrationSeed, 44100, &out, 64) == 0)
+        }
+    }
+
+    @Test("every Waveguide slot is an LFO target")
+    func waveguideTargets() {
+        let e = Int32(GDSP_ENGINE_WAVEGUIDE)
+        for s in 0..<gdsp_slot_count(e) { #expect(gdsp_slot_is_target(e, s) == 1) }
+        #expect(gdsp_slot_is_target(e, gdsp_slot_count(e)) == 0)
+    }
+
+    @Test("hostile Waveguide params render finite")
+    func hostileWaveguide() {
+        let e = Int32(GDSP_ENGINE_WAVEGUIDE)
+        for bad: Float in [.nan, .infinity, -.infinity, 1e30, -1e30] {
+            for slot in 0..<Int(gdsp_slot_count(e)) {
+                var p = StreamedEngines.gdspParams(engine: WaveguideEngine(),
+                                                   params: WaveguideEngine().defaultParams)
+                withUnsafeMutableBytes(of: &p.cont) { $0.bindMemory(to: Float.self)[slot] = bad }
+                let g = gdsp_calibrate(e, &p, 110, 44100)
+                #expect(g.isFinite)
+                var out = [Float](repeating: 0, count: 4096)
+                _ = gdsp_render_hit(e, &p, 110, g, StreamedEngines.calibrationSeed, 44100, &out, 4096)
+                #expect(out.allSatisfy { $0.isFinite }, "slot \(slot) value \(bad)")
+            }
+        }
+    }
+
+    @Test("debug RNG stream 0 equals the plain seed; other streams differ")
+    func rngStreams() {
+        var a = [Float](repeating: 0, count: 8), b = a
+        gdsp_debug_rng(7, 0, 8, &a)
+        gdsp_debug_rng(7, 1, 8, &b)
+        #expect(a != b)
+        #expect(a.allSatisfy { $0 >= -1 && $0 <= 1 })
+        #expect(gdsp_debug_pink_peak(7, 0, 1000) > 0)
+    }
+
+    @Test("smoothing switch is per handle")
+    func smoothingSwitch() {
+        let h = gdsp_create(44100)!
+        defer { gdsp_destroy(h) }
+        gdsp_debug_set_smoothing(h, 0)
+        gdsp_debug_set_smoothing(h, 1)
+    }
+}

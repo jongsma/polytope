@@ -47,7 +47,8 @@ let package = Package(
                 // never in release builds. See AllocCounter.cpp.
                 .define("GDSP_ALLOC_COUNTER", .when(configuration: .debug)),
                 .unsafeFlags(["-fno-exceptions", "-fno-rtti",
-                              "-Wfunction-effects", "-Werror=function-effects"]),
+                              "-Wfunction-effects", "-Werror=function-effects",
+                              "-ffp-contract=off"]),
             ]
         ),
         .executableTarget(

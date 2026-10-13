@@ -5,26 +5,48 @@ import AVFoundation
 import GroovyDSP
 
 /// CPU benchmark of the whole `sequencerRender` callback with streamed
-/// Waveguide voices. Disabled unless `GROOVY_BENCH=1`; meant for release:
+/// voices, once per streamed engine (every track runs that engine). Disabled unless `GROOVY_BENCH=1`; meant for release:
 ///
 ///     GROOVY_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter StreamingBenchmark
-@Suite("Streaming benchmark")
+@Suite("Streaming benchmark", .serialized)
 struct StreamingBenchmarkTests {
 
     static let frames = 512
     static let warmupBlocks = 2_000
     static let timedBlocks = 20_000
 
-    @Test("Whole callback, 6 Waveguide tracks, 24 streamed voices")
-    func wholeCallbackCPU() {
+    @Test("Whole callback, 6 tracks of one engine, 24 streamed voices",
+          arguments: ["Waveguide", "PitchSweepDrum", "DualOscNoise", "MetallicPartials", "MetallicPartials heavy",
+                      "LayeredTransient"])
+    func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        // The real callback runs on a real-time audio thread. Time it at
+        // user-interactive QoS so a background-priority test thread's
+        // preemption does not show up as a callback max.
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        defer { pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0) }
 
+        // "MetallicPartials heavy": long decay (hits ring the full 0.5 s)
+        // and 10 partials, at 200 BPM. At 140 BPM a track holds only 4-5
+        // hits and the hihat chokes the open hat every step, so the pool
+        // bottoms out at 19 live voices; at 200 BPM it stays at 24.
+        let heavy = name == "MetallicPartials heavy"
+        let engineName = heavy ? "MetallicPartials" : name
+        let engine = try #require(SynthEngines.all.first { $0.name == engineName })
+        var userParams: [String: [String: Double]] = [:]
+        if heavy {
+            var p = engine.defaultParams
+            p["decay"] = 0.3
+            p["tone_partials"] = 10
+            for t in Const.tracks { userParams[t] = p }
+        }
+        let keys = try #require(StreamedEngines.targetKeys(for: engine))
         let tc = Const.tracks.count
         let frameCount = Self.frames
         var pattern = SequencerPattern()
-        pattern.bpm = 140
+        pattern.bpm = heavy ? 200 : 140
         for t in 0..<tc {
-            pattern.tracks[t].engine = WaveguideEngine()
+            pattern.tracks[t].engine = engine
             pattern.tracks[t].gain = 1.0
             // Every step on, so each track re-triggers constantly and the
             // 24-voice pool stays full (oldest voices are stolen).
@@ -37,7 +59,7 @@ struct StreamingBenchmarkTests {
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         let cache = SampleCache()
         cache.streaming = streaming
-        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.renderAll(tracks: pattern.tracks, userParams: userParams)
         cache.waitUntilIdle()
 
         let fs = VoicePool.fadeSamples
@@ -78,11 +100,14 @@ struct StreamingBenchmarkTests {
             trackReverbs[t].updateParams(fx.reverbParams)
         }
 
-        // Synth LFOs on 2 tracks (brightness on bass, damping on clap).
+        // Synth LFOs on 2 tracks: Waveguide keeps B1's brightness on bass
+        // and damping on clap; percussion binds its first two LFO targets.
+        let lfoKeys = name == "Waveguide" ? ["wg_brightness", "wg_damping"] : Array(keys.prefix(2))
         let lfos = (0..<4).map { _ in LFO() }
-        for (i, (track, key)) in [(5, "wg_brightness"), (4, "wg_damping")].enumerated() {
+        for (i, (track, key)) in zip([5, 4], lfoKeys).enumerated() {
             var target = LFOTarget(trackIndex: track, kind: .synth, param: key)
-            target.synthSlot = StreamedEngines.synthSlot(for: target, in: pattern)
+            StreamedEngines.resolve(&target, in: pattern)
+            #expect(target.synthSlot >= 0, "\(name): \(key) resolves")
             lfos[i].enabled = true
             lfos[i].shape = .sine
             lfos[i].rateHz = 3
@@ -114,9 +139,15 @@ struct StreamingBenchmarkTests {
         durations.reserveCapacity(Self.timedBlocks)
         var peak: Float = 0
         var minVoices = Int32.max
+        var minLive = Int32.max
+        // Thread CPU time per block: wall time minus preemption by other
+        // threads, which shows up in the wall-clock max of every engine.
+        var cpuDurations = [Double]()
+        cpuDurations.reserveCapacity(Self.timedBlocks)
 
         for block in 0..<(Self.warmupBlocks + Self.timedBlocks) {
             let t0 = DispatchTime.now().uptimeNanoseconds
+            let c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             sequencerRender(
                 buffer: abl, frameCount: frameCount,
                 position: &position, pattern: &pattern,
@@ -131,11 +162,14 @@ struct StreamingBenchmarkTests {
                 panBufL: &panBufL, panBufR: &panBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
                 fadeRamp: fadeRamp, meterState: meterState)
+            let c1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             let t1 = DispatchTime.now().uptimeNanoseconds
             if block >= Self.warmupBlocks {
                 durations.append(Double(t1 - t0) / 1e6)
+                cpuDurations.append(Double(c1 - c0) / 1e6)
                 for i in 0..<frameCount { peak = max(peak, abs(left[i])) }
                 minVoices = min(minVoices, gdsp_active_voices(streaming.handle))
+                minLive = min(minLive, gdsp_debug_live_voices(streaming.handle))
             }
         }
 
@@ -144,9 +178,16 @@ struct StreamingBenchmarkTests {
         let mean = durations.reduce(0, +) / Double(durations.count)
         let p99 = sorted[Int(Double(sorted.count) * 0.99)]
         let maxMs = sorted.last ?? 0
+        let cpuSorted = cpuDurations.sorted()
+        let cpuMean = cpuDurations.reduce(0, +) / Double(cpuDurations.count)
+        let cpuP99 = cpuSorted[Int(Double(cpuSorted.count) * 0.99)]
+        let cpuMax = cpuSorted.last ?? 0
         func pct(_ ms: Double) -> String { String(format: "%.2f%%", ms / budgetMs * 100) }
-        print(String(format: "BENCH budget %.3f ms | mean %.4f ms (%@) | p99 %.4f ms (%@) | max %.4f ms (%@) | min active voices %d | peak %.3f",
-                     budgetMs, mean, pct(mean), p99, pct(p99), maxMs, pct(maxMs), minVoices, peak))
+        print(String(format: "BENCH %@ budget %.3f ms | mean %.4f ms (%@) | p99 %.4f ms (%@) | max %.4f ms (%@) | min active voices %d | min live %d | peak %.3f",
+                     name, budgetMs, mean, pct(mean), p99, pct(p99), maxMs, pct(maxMs), minVoices, minLive, peak))
+        print(String(format: "BENCH %@ thread CPU | mean %@ | p99 %@ | max %@",
+                     name, pct(cpuMean), pct(cpuP99), pct(cpuMax)))
         #expect(peak > 0.001, "benchmark must be producing audio")
+        #expect(cpuMax / budgetMs < 0.25, "\(name): whole-callback CPU max \(pct(cpuMax)) of the budget")
     }
 }

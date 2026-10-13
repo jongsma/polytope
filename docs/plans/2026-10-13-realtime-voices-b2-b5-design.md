@@ -1,7 +1,7 @@
 # Real-time voices B2-B5: the remaining 13 engines -- design
 
 Date: 2026-10-13
-Status: approved for planning
+Status: B2 implemented (branch `feat/realtime-voices-b2`)
 Source: B1 shipped Waveguide on the C++ render core (`docs/plans/2026-10-12-realtime-voices-b1-design.md`). User decision 2026-10-13: port every remaining engine before other work, in four batches.
 Builds on:
 - `docs/plans/2026-10-12-realtime-voices-b1-design.md`: the C API, voice pool, calibration, synth LFO targets, streamed export and their rulings. Everything there still holds unless this spec says otherwise.
@@ -143,3 +143,168 @@ At each merge: `SYNTH_ENGINES.md` (per engine: streamed, targets), `TODO.md` (ba
 - **Draw order.** If a Swift engine interleaves draws for two sources in one loop, splitting them into streams changes its Swift reference output once. That is acceptable (seeded test renders only); production sound is unchanged.
 - **Voice size.** A large per-voice array (Scanned masses, Modal modes, pulse buffers) times 32 slots grows the handle. Kept under 4 MB; recorded in the plan.
 - **CPU of the partial and mode banks.** MetallicPartials, Modal and FM4Op are the likely heaviest. The per-batch benchmark gates them.
+
+## B2 results
+
+Implemented on branch `feat/realtime-voices-b2`. Plan: `docs/plans/2026-10-13-realtime-voices-b2-plan.md`.
+
+### Rulings made while planning
+
+1. **`VoiceSet` instead of a tagged union.** Each of the 32 voice slots holds one voice struct per engine, and the slot's `engine` field picks one. This avoids union active-member rules and placement new on the audio thread. Memory is 32 x the sum of the voice sizes (Waveguide dominates, about 34 KB), kept under 4 MB by a `static_assert`.
+2. **Structural params.** A param whose only effect is the layout of the hit (LayeredTransient `body_layers`, `body_spread`, `air_start`) is read from the base params at trigger and is **not an LFO target** (`SlotInfo.target = false`). A param with a structural part and a live part (MetallicPartials `decay` sets the hit length n and the envelopes; DualOscNoise `body_decay` sets the body cut and its envelope; LayeredTransient `air_decay` sets the air length and its envelopes; PitchSweepDrum `body_freq` sets the membrane pitch and the body sweep) takes the structural part from the base params at trigger and modulates only the live part. This narrows the spec's "every continuous param reads its live value each block".
+3. **Whole-buffer steps found in the B2 engines** (the spec's "no hidden look-ahead" rule):
+   - The Swift `pinkNoise` normalises each pink buffer by its own peak.
+   - LayeredTransient runs its tone band-pass twice over one buffer with the filter state carried from pass 1 into pass 2.
+   - PitchSweepDrum fades the last 50 ms of the buffer.
+
+   **Resolution.** A per-engine `prepare(cont, disc, seed, sr, aux)` runs off the audio thread for each published setup, with seed `0x5EED` and the base params. It writes up to 16 floats (pink peaks, the band-pass end state) into `GDSPTrackSetup.aux` / `auxDrifted`. Percussion hit length is fixed at `int(sr) / 2` (22050), which is the cache's render length. These changes bump the ABI to 2.
+4. **Numeric mirroring.**
+   - Where Swift accumulates in `Float`, C++ accumulates in `float` with the same expression order.
+   - Where Swift uses an absolute-time formula with a modulatable frequency, C++ uses a `double` phase accumulator.
+   - Where the frequency is a constant, C++ uses Swift's float formula verbatim.
+   - Modulatable envelopes use a `double` recurrence (`DecayEnv`). Constant envelopes use Swift's float formula.
+   - C++ uses Swift's `Float.pi` (`0x40490FDA`, rounded toward zero), not `float(M_PI)`.
+   - C++ compiles with `-ffp-contract=off`, so `a * b + c` is not fused (Swift never fuses).
+5. **`streamKind` stays a per-engine constant** (audio-thread safe, like B1's `fallbackNoteIndex`). A test pins every engine's constant to the registry. The spec's "derived from the registry" is satisfied by that test, not by a runtime lookup.
+6. **Click-test mutant switch.** It is a per-handle debug switch, `gdsp_debug_set_smoothing(h, 0)`, which turns off the per-sample param ramp. Each sweep test measures shipped and mutant output in the same run, so it proves its own bound. Rule for k per slot:
+   - If mutant / shipped >= 2: k = sqrt(shipped x mutant), and the test also asserts mutant >= k.
+   - Otherwise: k = 2.5 x shipped, a sanity bound, and the slot is listed as not provable.
+7. **Cache-mechanics tests move to a test-only cached engine** (Task 3) before the default kit streams, so cache-path coverage stays alive while kick, snare, hats and clap move to the stream.
+8. **`LayeredTransient.renderForTesting(seed:)` keeps its signature** and routes to the `VoiceRng`-seeded render (spec B2 row). `SplitMix64` and `TimbreDrift` are unchanged (spec section 1).
+9. **The unseeded production `render` of the four engines** draws a random `UInt32` seed through `VoiceRng`: statistically the same noise. After this batch they no longer feed playback.
+10. **Parameter sanitising also happens in C++.** At trigger, on the per-block base refresh, and in `calibrate` / `render_hit`, each continuous param is clamped to its slot range, and NaN becomes the slot's lower bound. Before, only the Swift `gdspParams` did this; the spec's hostile-param rule now holds at the C boundary too.
+
+### Rulings made during implementation
+
+- **A. Shared test helpers.** The slot-table and hostile-param checks live once in `StreamedFidelity` (`checkSlotTable`, `checkHostile`), not copied per engine test file.
+- **B. Scalar time ramps.** Swift engine renders use scalar per-sample time ramps and scalar libm transcendentals wherever the result feeds a float accumulator or a fidelity-critical path, and C++ mirrors the scalar form. This replaced a fragile copy of `vDSP_vramp`'s lane layout in PitchSweepDrum.
+- **C. Double-state high-pass.** A double-state, Swift-exact output high-pass (`HighpassD`) is allowed for low cutoffs, because float recursion noise near z = 1 depends on the exact input bits.
+- **D. Mirrorable oracle.** The Swift PitchSweepDrum high-pass moved to the same double-state form, so the oracle can be mirrored. Worst PitchSweepDrum fidelity is now -106 dB.
+- **E. Latched body fade.** DualOscNoise fades its body over the last 64 samples before the structural body cut. The fade latches only once `body_decay` has been modulated in the hit, so unmodulated hits stay bit-identical.
+- **F. Generalised cut fade.** The same latched fade applies to every structural hard cut: the MetallicPartials hit end (n) and the LayeredTransient air end. It is one shared primitive, `CutFade` in `DSPCore.h`.
+- **G. Tone cut fade.** The same fade also applies to LayeredTransient's fixed 60 ms tone cut. Under a `tone_decay` LFO the tone measured 61% of its level at the cut (sweep ratio 540 without the fade, 9.9 with it).
+
+- **H. Trigger-time targets take the offset at trigger.** `SlotInfo` has an `atTrigger` flag, set only for Waveguide `wg_excite_time` and `wg_position`. `gdsp_render` passes each trigger event's track offset row to `handleTrigger`. A flagged target slot's trigger value becomes `modulated(base, offset)`, while the voice keeps the base value. These knobs now modulate per hit, sampled at trigger, not within a hit. The structural parts of plan ruling 2 stay base-only: PitchSweep `body_freq`, Metallic `decay`, DualOsc `body_decay` and Layered `air_decay`. The calibration gain still comes from the base params, so a modulated excite time or position can move a hit's level slightly, as a knob change does before it is republished.
+
+- **J. Offset rows are tagged with their engine.** Found in the final whole-branch review. `setEngine` re-resolves `.synth` bindings to the new engine's slot order at once, but the new setup is published only after calibration, and the pool applied `row[s]` to whatever engine a voice ran. So until the publish, new triggers of the old engine took offsets indexed for the new one, and old-engine voices still ringing after the publish took the new engine's slot indices (a `drive` binding is DualOsc slot 12 but PitchSweep slot 8, so switching DualOsc to PitchSweep modulated the ringing snare's `wire_ring`). The fix: `LFOTarget` stores the resolved engine id (`synthEngine`) next to `synthSlot` (`StreamedEngines.resolve` sets both); `accumulateLFOs` tags each track's synth row in `ModOffsetTable` with it (a row fed by two engines in one block, possible only while an engine switch's re-resolved bindings are half picked up, gets a tag that matches no engine); `gdsp_render` takes a new `offsetEngines` argument (GDSP_MAX_TRACKS entries; NULL means no modulation). `handleTrigger` uses the row only when its tag equals `cur.engine`, `renderVoice` only when it equals `v.engine`. Export resolves and tags the same way. ABI 3. Tests: `StreamedKitTests` (ringing voice after the publish, trigger before it) and `PipelineTests` (an engine switch through `sequencerRender`); each failed against the untagged path.
+
+The cut fades (E, F, G) change modulated hits only, and only slightly: at most the last 1.5 ms before a cut.
+
+### Fidelity (worst RMS error against the seeded Swift render, all spec cases)
+
+| Engine | Worst case | RMS error | Peak error |
+|---|---|---|---|
+| PitchSweepDrum | random 1 | -106.2 dB | < 1e-6 dB |
+| DualOscNoise | head_ring min | -73.4 dB | <= 1.2e-4 dB |
+| MetallicPartials | base_freq min | -109.5 dB | <= 1e-6 dB |
+| LayeredTransient | drive max | -86.1 dB | <= 4e-5 dB |
+
+Every engine meets the spec bound (-60 dB, peak within 0.1 dB); no per-engine looser bound was needed.
+
+### Click sweeps (plan ruling 6)
+
+Each slot gets a 4 Hz full-depth sine for 3 s. The spike ratio is measured after `cut` samples of each hit, with smoothing on (shipped) and off (mutant). A slot is provable if mutant / shipped >= 2; then k = sqrt(shipped x mutant), and the test also asserts mutant >= k. Otherwise k = 2.5 x shipped, a sanity bound only.
+
+Provable: PitchSweepDrum 7/12, DualOscNoise 3/14, MetallicPartials 0/6, LayeredTransient 5/10.
+
+Most unprovable slots fall into two groups:
+- Frequency and decay-rate steps are slope changes, which the curvature metric does not see.
+- MetallicPartials and the DualOscNoise wire mix in noise that is always on, and that noise hides the steps.
+
+Each slot's routing is proved separately: `StreamedKitTests` renders the same stepped offset with smoothing on and off, and requires the two renders to differ for every target slot.
+
+PitchSweepDrum (defaults):
+
+| slot | cut | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|
+| body_freq | 4096 | 11.933 | 43.412 | 3.64 | yes | 22.76 |
+| pitch_drop | 4096 | 11.922 | 23.329 | 1.96 | no | 29.80 |
+| pitch_time | 4096 | 11.738 | 40.466 | 3.45 | yes | 21.79 |
+| body_decay | 4096 | 22.529 | 23.042 | 1.02 | no | 56.32 |
+| click_tone | 256 | 23.202 | 23.163 | 1.00 | no | 58.01 |
+| click_decay | 256 | 23.210 | 23.224 | 1.00 | no | 58.02 |
+| click_level | 256 | 23.189 | 23.186 | 1.00 | no | 57.97 |
+| sub_level | 4096 | 10.736 | 1649.870 | 153.68 | yes | 133.09 |
+| drive | 4096 | 153.917 | 5634.773 | 36.61 | yes | 931.28 |
+| asym | 4096 | 83.791 | 2349.193 | 28.04 | yes | 443.67 |
+| tone_fold | 4096 | 161.561 | 4884.265 | 30.23 | yes | 888.32 |
+| hp_freq | 4096 | 0.705 | 13.292 | 18.84 | yes | 3.06 |
+
+DualOscNoise (head and body slots isolated by params; wire slots, drive and fold_amt at defaults):
+
+| slot | params | cut | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|---|
+| head_freq | head iso | 1024 | 47.794 | 41.531 | 0.87 | no | 119.49 |
+| head_freq2 | head iso | 1024 | 48.037 | 50.729 | 1.06 | no | 120.09 |
+| coupling | head iso | 1024 | 34.714 | 322.207 | 9.28 | yes | 105.76 |
+| head_decay | head iso | 1024 | 21.442 | 21.102 | 0.98 | no | 53.61 |
+| head_ring | head iso | 1024 | 22.298 | 26.579 | 1.19 | no | 55.75 |
+| wire_decay | defaults | 256 | 6.141 | 6.632 | 1.08 | no | 15.35 |
+| head_wire | defaults | 256 | 6.622 | 11.874 | 1.79 | no | 16.56 |
+| wire_tone | defaults | 256 | 6.953 | 9.911 | 1.43 | no | 17.38 |
+| wire_ring | defaults | 256 | 6.184 | 6.497 | 1.05 | no | 15.46 |
+| body_level | body iso | 1024 | 9.316 | 413.186 | 44.35 | yes | 62.04 |
+| body_freq | body iso | 1024 | 10.159 | 8.350 | 0.82 | no | 25.40 |
+| body_decay | body iso | 1024 | 10.430 | 10.115 | 0.97 | no | 26.08 |
+| drive | defaults | 256 | 6.025 | 26.357 | 4.37 | yes | 12.60 |
+| fold_amt | defaults | 256 | 5.901 | 7.242 | 1.23 | no | 14.75 |
+
+MetallicPartials (long decay: decay 0.3; tonal iso: decay 0.3, noise_color 1, base_freq 1500, plate_shimmer 0, tone_partials 3, inharmonicity 0):
+
+| slot | params | cut | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|---|
+| decay | long decay | 256 | 6.211 | 6.211 | 1.00 | no | 15.53 |
+| base_freq | tonal iso | 256 | 5.991 | 8.788 | 1.47 | no | 14.98 |
+| inharmonicity | tonal iso | 256 | 7.429 | 7.116 | 0.96 | no | 18.57 |
+| plate_shimmer | tonal iso | 256 | 18.019 | 16.283 | 0.90 | no | 45.05 |
+| noise_color | long decay | 256 | 5.617 | 5.758 | 1.03 | no | 14.04 |
+| drive | long decay | 256 | 6.745 | 6.745 | 1.00 | no | 16.86 |
+
+LayeredTransient (parameter sets in `LayeredStreamTests.sweepCases`):
+
+| slot | params | cut | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|---|
+| smack_level | fold body | 64 | 34.121 | 239.380 | 7.02 | yes | 90.38 |
+| body_level | smack only | 256 | 21.655 | 1946.998 | 89.91 | yes | 205.33 |
+| tone_freq | tone + air | 256 | 6.906 | 6.361 | 0.92 | no | 17.27 |
+| tone_decay | tone short | 256 | 9.865 | 15.211 | 1.54 | no | 24.66 |
+| tone_level | air only | 256 | 7.950 | 552.086 | 69.45 | yes | 66.25 |
+| air_decay | air only | 256 | 5.786 | 5.785 | 1.00 | no | 14.46 |
+| air_color | air only | 256 | 13.832 | 11.225 | 0.81 | no | 34.58 |
+| air_level | air only | 256 | 16.252 | 255.194 | 15.70 | yes | 64.40 |
+| drive | smack only | 64 | 14.666 | 134.217 | 9.15 | yes | 44.37 |
+| fold_amt | tone + air | 256 | 6.455 | 6.363 | 0.99 | no | 16.14 |
+
+### CPU (release, whole callback)
+
+Setup: 6 tracks of one engine with every step on, FX on (filter on 2 tracks, FDN reverb on 2), and 2 synth LFOs on the first two target keys (Waveguide: brightness and damping). Budget: 11.61 ms per 512-frame block, 20,000 timed blocks, Apple Silicon. The cases run one after another at user-interactive QoS.
+
+"MetallicPartials heavy" is a worst-case hat: `decay` 0.3 (every hit rings its full 0.5 s), `tone_partials` 10, and 200 BPM. At 140 BPM the pool bottomed out at 19 live voices, because a track holds only 4-5 hits and the hihat chokes the open hat every step. At 200 BPM the pool steals every step and keeps 23-24 live voices; the minimum is sampled at block ends.
+
+The gate is the maximum of thread CPU time per block. That is wall time minus preemption by other threads, which had added a near-constant 1.5-3 ms spike to the wall-clock max of every engine in noisy runs (up to 40% for one heavy-hat block whose p99 was 12.9%). Wall-clock numbers are recorded too.
+
+| Engine | mean | p99 | max (wall) | max (thread CPU) | min live voices |
+|---|---|---|---|---|---|
+| Waveguide | 5.06% | 6.06% | 7.64% | 7.64% | 23 |
+| PitchSweepDrum | 5.70% | 6.77% | 8.09% | 8.08% | 20 |
+| DualOscNoise | 7.26% | 8.94% | 13.19% | 13.14% | 20 |
+| MetallicPartials | 5.28% | 6.30% | 8.12% | 8.12% | 13 |
+| MetallicPartials heavy | 10.01% | 11.96% | 14.76% | 14.73% | 23 |
+| LayeredTransient | 6.08% | 7.74% | 10.89% | 10.78% | 20 |
+
+Gate (max < 25%): every case passes. The default hats are short, so the plain MetallicPartials case does not keep the pool full; the heavy case does.
+
+MetallicPartials optimisation: the 16-sample coefficient update now recomputes only what changed since the last update (partial increments when base_freq or inharmonicity changed, envelopes when decay changed, filters when base_freq changed). The same inputs give the same coefficients, so output is bit-identical and fidelity is unchanged (-109.5 dB). Heavy-case wall mean went from 10.65-10.72% to 9.92-10.14%. The per-sample partial sines dominate what is left.
+
+### Size and build
+
+- `sizeof(GDSPHandle)` is 1,522,792 bytes (1.45 MB), and `sizeof(VoiceSet)` is 40,456 bytes. Both stay under the 4 MB `static_assert`.
+- The Release Xcode build succeeds, and the shipped binary has no `alloc_counter` symbols.
+- ABI 2, then ABI 3 with ruling J (`gdsp_render` gained `offsetEngines`).
+
+### Known gaps found in B2 (TODO.md)
+
+- Fixed in this batch (ruling H): Waveguide's `wg_excite_time` and `wg_position` LFO bindings had no effect, because the trigger read the base params without the track's offset.
+- Fixed in this batch (ruling J): after a streamed-to-streamed engine switch, LFO offsets landed on the other engine's slots.
+- Open: every streamed hit, stem B on drifted multi-stem tracks included, uses seed 0x5EED, so the A and B stems share identical noise.
+- Click-sweep provability is limited by the curvature metric (see above).

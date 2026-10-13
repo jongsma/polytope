@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import GroovyBox
+import GroovyDSP
 
 @Suite("Synth LFO targets")
 struct SynthTargetTests {
@@ -31,6 +32,7 @@ struct SynthTargetTests {
         let a = LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp")
         var b = a
         b.synthSlot = 10
+        b.synthEngine = Int32(GDSP_ENGINE_WAVEGUIDE)
         #expect(a == b)
         #expect(a.hashValue == b.hashValue)
         #expect(a != LFOTarget(trackIndex: 1, kind: .synth, param: "wg_mix"))
@@ -46,7 +48,7 @@ struct SynthTargetTests {
     @Test("synth offsets accumulate into the synth region only")
     func table() {
         let t = ModOffsetTable(trackCount: 6)
-        t.addSynth(0.25, track: 2, slot: 3)
+        t.addSynth(0.25, track: 2, slot: 3, engine: Int32(GDSP_ENGINE_WAVEGUIDE))
         #expect(t.synthOffset(track: 2, slot: 3) == 0.25)
         #expect(!t.modulation(track: 2).hasAnyOffset, "FX view does not see synth slots")
     }
@@ -55,14 +57,14 @@ struct SynthTargetTests {
     func synthBaseLayout() {
         let t = ModOffsetTable(trackCount: 6)
         #expect(t.stride == ModTarget.count + ModOffsetTable.synthSlotCount)
-        t.addSynth(0.5, track: 4, slot: 31)
+        t.addSynth(0.5, track: 4, slot: 31, engine: Int32(GDSP_ENGINE_WAVEGUIDE))
         t.add(0.75, track: 4, target: .panSpread)
         let base = t.synthBase()
         #expect(base[4 * t.stride + 31] == 0.5)
         #expect(t.offset(track: 4, target: .panSpread) == 0.75)
         #expect(t.synthOffset(track: 4, slot: 0) == 0)
-        t.addSynth(1, track: 6, slot: 0)
-        t.addSynth(1, track: 0, slot: 32)
+        t.addSynth(1, track: 6, slot: 0, engine: Int32(GDSP_ENGINE_WAVEGUIDE))
+        t.addSynth(1, track: 0, slot: 32, engine: Int32(GDSP_ENGINE_WAVEGUIDE))
         #expect(t.synthOffset(track: 6, slot: 0) == 0)
         #expect(t.synthOffset(track: 0, slot: 32) == 0)
     }
@@ -74,9 +76,12 @@ struct SynthTargetTests {
         let lfo = LFO(enabled: true, rateHz: 1, shape: .square)
         var target = LFOTarget(trackIndex: 1, kind: .synth, param: "wg_damping")
         target.synthSlot = 3
+        target.synthEngine = Int32(GDSP_ENGINE_WAVEGUIDE)
         lfo.bindings = [LFOBinding(target: target, depth: 0.5)]
         accumulateLFOs(lfos: [lfo], table: t, frameCount: 512, bpm: 120)
         #expect(t.synthOffset(track: 1, slot: 3) == -0.5)
+        #expect(t.synthEngine(track: 1) == Int32(GDSP_ENGINE_WAVEGUIDE), "row tagged (ruling J)")
+        #expect(t.synthEngine(track: 0) == Int32(GDSP_ENGINE_NONE))
     }
 
     @Test("an unresolved synth binding writes nothing")
@@ -93,7 +98,7 @@ struct SynthTargetTests {
     @Test("monitor publishes synth slots")
     func monitor() {
         let t = ModOffsetTable(trackCount: Const.tracks.count)
-        t.addSynth(-0.3, track: 2, slot: 5)
+        t.addSynth(-0.3, track: 2, slot: 5, engine: Int32(GDSP_ENGINE_WAVEGUIDE))
         let m = ModulationMonitorState()
         m.publish(from: t)
         #expect(m.read(trackIndex: 2, synthSlot: 5) == -0.3)
@@ -110,9 +115,12 @@ struct SynthTargetTests {
         engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), depth: 0.5)]
         engine.resolveSynthSlots()
         #expect(engine.lfos[0].bindings[0].target.synthSlot == 10)
+        #expect(engine.lfos[0].bindings[0].target.synthEngine == Int32(GDSP_ENGINE_WAVEGUIDE))
     }
 
-    @Test("sound preset engine change deactivates a binding to a missing key")
+    // PitchSweepDrum is streamed too (B2), so this covers "a streamed
+    // engine that lacks the key"; the non-streamed path is covered below.
+    @Test("sound preset engine change deactivates a binding to a key the streamed engine lacks")
     @MainActor
     func soundPresetEngineChangeDeactivatesBinding() {
         let engine = SequencerEngine()
@@ -125,6 +133,7 @@ struct SynthTargetTests {
         #expect(engine.applySound(sound, to: name))
         #expect(engine.lfos[0].bindings.count == 1)
         #expect(engine.lfos[0].bindings[0].target.synthSlot == -1)
+        #expect(engine.lfos[0].bindings[0].target.synthEngine == Int32(GDSP_ENGINE_NONE))
 
         // No audio effect: the inactive binding writes nothing.
         engine.lfos[0].enabled = true
@@ -143,10 +152,51 @@ struct SynthTargetTests {
         engine.modAssign.commit(target: LFOTarget(trackIndex: 2, kind: .synth, param: "wg_brightness"),
                                        on: engine)
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == 2)
+        // PitchSweepDrum is streamed (B2) but lacks wg_brightness.
         engine.setEngine(track: name, engine: PitchSweepDrum())
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == -1)
         engine.setEngine(track: name, engine: WaveguideEngine())
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == 2)
+        #expect(engine.lfos[1].bindings.first?.target.synthEngine == Int32(GDSP_ENGINE_WAVEGUIDE))
+        // A non-streamed engine resolves nothing.
+        engine.setEngine(track: name, engine: FM2OpEngine())
+        #expect(engine.lfos[1].bindings.first?.target.synthSlot == -1)
+        #expect(engine.lfos[1].bindings.first?.target.synthEngine == Int32(GDSP_ENGINE_NONE))
+    }
+
+    @Test("sound preset change to a non-streamed engine deactivates the binding")
+    @MainActor
+    func soundPresetNonStreamedDeactivatesBinding() {
+        let engine = SequencerEngine()
+        let name = Const.tracks[1]
+        engine.patternView.setEngine(track: name, engine: WaveguideEngine())
+        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), depth: 0.5)]
+        engine.resolveSynthSlots()
+        #expect(engine.lfos[0].bindings[0].target.synthSlot == 10)
+        let fm = FM2OpEngine()
+        #expect(fm.streamKind == Int32(GDSP_ENGINE_NONE), "FM2Op must stay a non-streamed engine for this case")
+        let sound = SoundPreset(name: "fm", engineName: fm.name, synthParams: fm.defaultParams,
+                                fx: TrackFXUIState())
+        #expect(engine.applySound(sound, to: name))
+        #expect(engine.lfos[0].bindings.count == 1)
+        #expect(engine.lfos[0].bindings[0].target.synthSlot == -1)
+        engine.lfos[0].enabled = true
+        let t = ModOffsetTable(trackCount: Const.tracks.count)
+        accumulateLFOs(lfos: engine.lfos, table: t, frameCount: 512, bpm: 120)
+        for s in 0..<ModOffsetTable.synthSlotCount { #expect(t.synthOffset(track: 1, slot: s) == 0) }
+        #expect(t.synthEngine(track: 1) == Int32(GDSP_ENGINE_NONE))
+    }
+
+    @Test("a row fed by two engines in one block is tagged mixed (ruling J)")
+    func mixedTag() {
+        let t = ModOffsetTable(trackCount: 6)
+        t.addSynth(0.1, track: 3, slot: 0, engine: Int32(GDSP_ENGINE_DUALOSC))
+        t.addSynth(0.1, track: 3, slot: 1, engine: Int32(GDSP_ENGINE_DUALOSC))
+        #expect(t.synthEngine(track: 3) == Int32(GDSP_ENGINE_DUALOSC))
+        t.addSynth(0.1, track: 3, slot: 2, engine: Int32(GDSP_ENGINE_PITCHSWEEP))
+        #expect(t.synthEngine(track: 3) == ModOffsetTable.mixedEngine)
+        t.zero()
+        #expect(t.synthEngine(track: 3) == Int32(GDSP_ENGINE_NONE))
     }
 
     @Test("monitor lookup matches synth bindings by key")

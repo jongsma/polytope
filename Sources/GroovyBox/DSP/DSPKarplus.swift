@@ -1,19 +1,29 @@
 import Foundation
 
 func karplusStrong(
+    frequency: Float, sampleCount: Int, sampleRate: Int,
+    feedback: Float = 0.99, brightness: Float = 0.75, loopDrive: Float = 0
+) -> [Float] {
+    var rng = VoiceRng(seed: UInt64.random(in: 0...UInt64.max))
+    return karplusStrong(frequency: frequency, sampleCount: sampleCount, sampleRate: sampleRate,
+                         feedback: feedback, brightness: brightness, loopDrive: loopDrive, rng: &rng)
+}
+
+func karplusStrong(
     frequency: Float,
     sampleCount: Int,
     sampleRate: Int,
     feedback: Float = 0.99,
     brightness: Float = 0.75,
-    loopDrive: Float = 0
+    loopDrive: Float = 0,
+    rng: inout VoiceRng
 ) -> [Float] {
     let freq = max(frequency, 10)
     let sr = Float(sampleRate)
 
     if freq < 80 {
         return additiveBass(frequency: freq, sampleCount: sampleCount, sampleRate: sampleRate,
-                           feedback: feedback)
+                           feedback: feedback, rng: &rng)
     }
 
     let delay = max(2, Int(sr / freq))
@@ -22,7 +32,7 @@ func karplusStrong(
     var delayLine = [Float](repeating: 0, count: delay)
     let burstLen = min(delay, maxRender, Const.karplusBurstMaxLen)
     for i in 0..<burstLen {
-        delayLine[i % delay] = Float.random(in: -1...1) * exp(-Float(i) / Float(burstLen) * Const.karplusBurstDecayRate)
+        delayLine[i % delay] = rng.bipolar() * exp(-Float(i) / Float(burstLen) * Const.karplusBurstDecayRate)
     }
 
     var output = [Float](repeating: 0, count: sampleCount)
@@ -72,7 +82,8 @@ private func additiveBass(
     frequency: Float,
     sampleCount: Int,
     sampleRate: Int,
-    feedback: Float
+    feedback: Float,
+    rng: inout VoiceRng
 ) -> [Float] {
     let sr = Float(sampleRate)
     var output = [Float](repeating: 0, count: sampleCount)
@@ -88,7 +99,7 @@ private func additiveBass(
 
     for i in 0..<sampleCount { output[i] *= feedback }
 
-    let noise = pinkNoise(sampleCount: sampleCount)
+    let noise = pinkNoise(sampleCount: sampleCount, rng: &rng)
     for i in 0..<sampleCount { output[i] += noise[i] * 0.04 }
 
     return output

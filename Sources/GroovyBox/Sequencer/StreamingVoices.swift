@@ -124,8 +124,10 @@ final class StreamingVoices: @unchecked Sendable {
 
     /// Render one block of every streamed voice. `ramps` is this block's
     /// mix modulation per track (copied into the preallocated C buffer).
+    /// `offsetEngines` (GDSP_MAX_TRACKS entries, or nil = no modulation)
+    /// tags each offset row with the engine its slots index (ruling J).
     func render(frames: Int, synthOffsets: UnsafePointer<Double>?, offsetStride: Int,
-                ramps mixRamps: [TrackMixRamp]) {
+                offsetEngines: UnsafePointer<Int32>?, ramps mixRamps: [TrackMixRamp]) {
         var count = 0
 
         // Deferred triggers that fall inside this block go first; the rest
@@ -174,7 +176,7 @@ final class StreamingVoices: @unchecked Sendable {
         }
 
         gdsp_render(handle, blockEvents, Int32(count), synthOffsets, Int32(clamping: offsetStride),
-                    ramps, Int32(clamping: frames))
+                    offsetEngines, ramps, Int32(clamping: frames))
     }
 
     /// Track output of the last `render` (`channel` 0 = L, 1 = R). Valid

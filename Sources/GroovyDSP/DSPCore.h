@@ -1,4 +1,5 @@
 #pragma once
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include "GroovyDSP.h"
@@ -31,8 +32,150 @@ struct Rng {
     }
 };
 
+/// Range, knob curve and LFO-target flag of one continuous slot. A slot
+/// with target = false is structural: read from the base params at
+/// trigger only, never modulated (plan ruling 2). A target slot with
+/// atTrigger = true is read only at trigger, so the voice takes it with the
+/// track's LFO offset applied at that moment: it modulates per hit, not
+/// within a hit (B2 ruling H; Waveguide wg_excite_time and wg_position).
+struct SlotInfo {
+    const char *key; float lo; float hi; float curve; bool target = true; bool atTrigger = false;
+};
+
+/// Swift's Float.pi, which is rounded toward zero (0x40490FDA). Ports use
+/// it wherever the Swift engine writes Float.pi (plan ruling 4).
+inline constexpr float kSwiftPi = std::bit_cast<float>(0x40490FDAu);
+
+/// Independent noise stream k of a voice seed. Stream 0 equals Rng(seed).
+inline Rng streamRng(uint32_t seed, int k) GDSP_NONBLOCKING {
+    return Rng(uint64_t(seed) ^ (uint64_t(k) * 0x9E3779B97F4A7C15ull));
+}
+
+/// Paul Kellet pink filter with the Swift pinkNoise coefficients and
+/// summation order. Unnormalised: callers divide by pinkPeak.
+struct Pink {
+    float b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    float next(float white) GDSP_NONBLOCKING {
+        b0 = 0.99886f * b0 + white * 0.0555179f;
+        b1 = 0.99332f * b1 + white * 0.0750759f;
+        b2 = 0.96900f * b2 + white * 0.1538520f;
+        b3 = 0.86650f * b3 + white * 0.3104856f;
+        b4 = 0.55000f * b4 + white * 0.5329522f;
+        b5 = -0.7616f * b5 - white * 0.0168980f;
+        float out = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362f;
+        b6 = white * 0.115926f;
+        return out;
+    }
+};
+
+/// The divisor Swift's normalize() applies to `count` pink samples of
+/// stream k: the peak magnitude, or 1 when it is <= 0.0001.
+inline float pinkPeak(uint32_t seed, int k, int count) GDSP_NONBLOCKING {
+    Rng r = streamRng(seed, k);
+    Pink p;
+    float peak = 0;
+    for (int i = 0; i < count; ++i) { peak = std::fmax(peak, std::fabs(p.next(r.bipolar()))); }
+    return peak > 0.0001f ? peak : 1.0f;
+}
+
+/// exp(-t / decay) as a double recurrence. Unmodulated it matches Swift's
+/// expDecayEnvelope within float rounding; set() between samples changes
+/// the rate without a jump in level.
+struct DecayEnv {
+    double value = 1, mul = 1;
+    void set(float decay, float sr) GDSP_NONBLOCKING {
+        float rate = -1.0f / (sr * std::fmax(decay, 0.0001f));
+        mul = std::exp(double(rate));
+    }
+    float next() GDSP_NONBLOCKING { float v = float(value); value *= mul; return v; }
+};
+
+/// Swift's expDecayEnvelope value at sample i, verbatim (constant decays).
+inline float expEnvAt(int i, float decay, float sr) GDSP_NONBLOCKING {
+    float rate = -1.0f / (sr * std::fmax(decay, 0.0001f));
+    return std::exp(float(i) * rate);
+}
+
+/// Per-sample linear ramp of every slot from last block's live value to
+/// this block's (B1's ramp; tick() first, then read cur). Unmodulated, step
+/// is exactly 0, so cur stays bit-equal to the base value.
+struct Smoother {
+    float prev[GDSP_SYNTH_SLOTS] = {};
+    float step[GDSP_SYNTH_SLOTS] = {};
+    float cur[GDSP_SYNTH_SLOTS] = {};
+    int count = 0;
+    bool has = false;
+    bool enabled = true;
+    void begin(const float *live, int n, int frames) GDSP_NONBLOCKING {
+        count = n;
+        if (!has || !enabled) { for (int s = 0; s < n; ++s) { prev[s] = live[s]; } has = true; }
+        float inv = frames > 0 ? 1.0f / float(frames) : 0.0f;
+        for (int s = 0; s < n; ++s) { step[s] = (live[s] - prev[s]) * inv; cur[s] = prev[s]; }
+    }
+    void tick() GDSP_NONBLOCKING { for (int s = 0; s < count; ++s) { cur[s] += step[s]; } }
+    void end(const float *live) GDSP_NONBLOCKING { for (int s = 0; s < count; ++s) { prev[s] = live[s]; } }
+};
+
+/// Rulings E/F/G: a latched linear fade into a structural cut at n
+/// (stage-local samples), shared by DualOscNoise (body cut),
+/// MetallicPartials (hit length n) and LayeredTransient (tone and air cuts). latch() is called once, when the stage's live decay first
+/// leaves its trigger value; the stage then fades to 0 over the last kSpan
+/// samples before n, or from 1 over the samples left when the latch sets
+/// inside that window. Unlatched, gain() is never applied, so unmodulated
+/// hits stay bit-identical to the Swift render.
+struct CutFade {
+    static constexpr int kSpan = 64;
+    bool on = false;
+    int start = 0, span = 1;
+    void latch(int jNow, int n) GDSP_NONBLOCKING {
+        on = true;
+        int s = n - (n < kSpan ? n : kSpan);
+        start = jNow > s ? jNow : s;
+        span = n - start < 1 ? 1 : n - start;
+    }
+    float gain(int j, int n) const GDSP_NONBLOCKING { return float(n - j) / float(span); }
+    /// x faded at stage sample j; x unchanged (bit-exact) while unlatched or
+    /// before the fade window.
+    float apply(float x, int j, int n) const GDSP_NONBLOCKING {
+        return (on && j >= start) ? x * gain(j, n) : x;
+    }
+};
+
+/// Everything a voice needs at trigger.
+struct VoiceInit {
+    const float *cont = nullptr;     // sanitised base params, slot order
+    const int32_t *disc = nullptr;   // discrete params
+    const float *aux = nullptr;      // GDSP_AUX_SLOTS from prepare
+    float noteHz = 0, gain = 1, sr = 44100;
+    uint32_t seed = 0x5EED;
+    int32_t hitLength = 22050;       // samples: sr/2 percussion, sr tonal
+    bool smooth = true;              // false only for the click-test mutant
+};
+
+/// Per-sample port of Swift asymmetricSaturation(drive:, asymmetry:).
+inline float saturateAsym(float s, float drive, float asym) GDSP_NONBLOCKING {
+    float d = std::fmax(drive, 0.01f);
+    float hardness = std::fmin(std::fmax((d - 1.5f) / 3.0f, 0.0f), 0.7f);
+    float x = s >= 0 ? s * d * (1 + asym) : s * d * (1 - asym);
+    float soft = std::tanh(x);
+    float hard = std::fmax(-1.0f, std::fmin(1.0f, x));
+    float y = soft * (1.0f - hardness) + hard * hardness;
+    float denom = std::tanh(d) * (1.0f - hardness) + std::fmin(d, 1.0f) * hardness + 0.0001f;
+    return y / denom;
+}
+
+/// Per-sample port of Swift waveFold(_:drive:).
+inline float waveFold(float s, float drive) GDSP_NONBLOCKING {
+    float v = s * drive;
+    v = v < -2.0f ? -2.0f : (v > 2.0f ? 2.0f : v);
+    if (std::fabs(v) > 1.0f) { v = v > 0 ? 2.0f - v : -2.0f - v; }
+    return v;
+}
+
 /// Direct-form-I biquad with the coefficient formulas of the Swift
 /// BiquadFilter. Coefficient updates keep state (no clicks on sweeps).
+/// Uses float(M_PI), not kSwiftPi: with kSwiftPi the B1 Waveguide sine-burst
+/// fidelity measured slightly worse (B2 Task 1, plan step 11).
 struct Biquad {
     float b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
     float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -47,6 +190,18 @@ struct Biquad {
         b0 = ((1.0f + cosw0) / 2.0f) / a0;
         b1 = (-(1.0f + cosw0)) / a0;
         b2 = ((1.0f + cosw0) / 2.0f) / a0;
+        a1 = (-2.0f * cosw0) / a0;
+        a2 = (1.0f - alpha) / a0;
+    }
+
+    void setLowpass(float cutoff, float sr, float q = 0.707f) GDSP_NONBLOCKING {
+        float w0 = 2.0f * float(M_PI) * std::fmin(cutoff, sr * 0.49f) / sr;
+        float alpha = std::sin(w0) / (2.0f * q);
+        float cosw0 = std::cos(w0);
+        float a0 = 1.0f + alpha;
+        b0 = ((1.0f - cosw0) / 2.0f) / a0;
+        b1 = (1.0f - cosw0) / a0;
+        b2 = ((1.0f - cosw0) / 2.0f) / a0;
         a1 = (-2.0f * cosw0) / a0;
         a2 = (1.0f - alpha) / a0;
     }

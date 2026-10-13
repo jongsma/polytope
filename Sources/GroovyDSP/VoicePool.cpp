@@ -1,7 +1,7 @@
 #include "VoicePool.h"
 #include <cstring>
 
-// Streaming voice pool: up to 24 live Waveguide voices (32 slots so stolen
+// Streaming voice pool: up to 24 live voices (32 slots so stolen
 // voices can fade out), rendered block by block on the audio thread with
 // live, LFO-modulated params. See the Task 3 pool rules in the
 // realtime-voices plan.
@@ -12,12 +12,8 @@ constexpr int32_t kStealFade = 88;            // 2 ms
 constexpr int32_t kChokeFade = 180;
 constexpr float kSilence = 0.0000316f;        // -90 dBFS
 constexpr int32_t kSilentRunEnd = 2205;       // 50 ms
-constexpr int32_t kMaxLengthTonal = 44100;
-constexpr int32_t kMaxLengthPercussion = 22050;
 constexpr int32_t kEndFade = 64;              // == Const.trimFadeLength
-constexpr uint32_t kTriggerSeed = 0x5EED;     // == calibration seed
-
-bool isTonal(int32_t engine) GDSP_NONBLOCKING { return engine == GDSP_ENGINE_WAVEGUIDE; }
+constexpr uint32_t kTriggerSeed = 0x5EED;
 
 /// Seqlock reader. Never loops: a torn read keeps the previous `cur`
 /// and is retried next block.
@@ -60,17 +56,44 @@ int pickSlot(GDSPHandle *h) GDSP_NONBLOCKING {
     return oldestFading >= 0 ? oldestFading : 0;
 }
 
-void handleTrigger(GDSPHandle *h, const GDSPEvent &e, int32_t frames) GDSP_NONBLOCKING {
+/// row: the event track's synth offsets (may be null); rowEngine: the
+/// engine its slots were resolved for (ruling J). The row applies only
+/// when rowEngine is the engine this trigger plays, else it is ignored.
+/// Trigger-time target
+/// slots (SlotInfo::atTrigger, B2 ruling H) take their offset here; every
+/// other slot, structural parts included (plan ruling 2), starts from base.
+void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t rowEngine,
+                   int32_t frames) GDSP_NONBLOCKING {
     const GDSPTrackSetup &cur = h->tracks[e.track].cur;
-    if (cur.engine != GDSP_ENGINE_WAVEGUIDE) { return; }   // NONE (or unknown) ignores triggers
+    const gdsp::EngineInfo *info = gdsp::engineInfo(cur.engine);
+    if (!info) { return; }                     // NONE / unknown ignores triggers
+    if (rowEngine != cur.engine) { row = nullptr; }
     const GDSPParams &params = e.stemB ? cur.drifted : cur.base;
     int ni = e.noteIndex < 0 ? 0 : (e.noteIndex >= GDSP_NOTE_COUNT ? GDSP_NOTE_COUNT - 1 : e.noteIndex);
-    float noteHz = e.noteIndex >= 0 ? cur.noteHz[ni] : params.cont[gdsp::WG_PITCH];
+    float cont[GDSP_SYNTH_SLOTS];
+    gdsp::sanitizeParams(*info, params.cont, cont);
+    float noteHz = e.noteIndex >= 0 ? cur.noteHz[ni]
+                                    : (info->pitchSlot >= 0 ? cont[info->pitchSlot] : 0.0f);
     float gain = e.stemB ? cur.gainDrifted[ni] : cur.gain[ni];
+    // The voice keeps the base values (v.params); only its trigger sees the
+    // offset on trigger-time slots.
+    float trig[GDSP_SYNTH_SLOTS];
+    for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) {
+        trig[s] = cont[s];
+        if (!row || s >= info->slotCount) { continue; }
+        const gdsp::SlotInfo &si = info->slots[s];
+        if (si.target && si.atTrigger && row[s] != 0) {
+            trig[s] = gdsp::modulated(cont[s], row[s], si.lo, si.hi, si.curve);
+        }
+    }
 
     int i = pickSlot(h);
     auto &v = h->slots[i];
-    h->voices[i].trigger(params.cont, params.disc[0], noteHz, gain, kTriggerSeed, h->sampleRate);
+    gdsp::VoiceInit in;
+    in.cont = trig; in.disc = params.disc; in.aux = e.stemB ? cur.auxDrifted : cur.aux;
+    in.noteHz = noteHz; in.gain = gain; in.sr = h->sampleRate; in.seed = kTriggerSeed;
+    in.hitLength = gdsp::hitLength(*info, h->sampleRate); in.smooth = h->smoothing;
+    gdsp::voiceTrigger(h->voices[i], cur.engine, in);
     v.active = true;
     v.fading = false;
     v.fadeLen = v.fadeLeft = 0;
@@ -81,40 +104,48 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, int32_t frames) GDSP_NONBL
     v.silentRun = 0;
     v.samplesPlayed = 0;
     v.fractionalLength = false;
-    v.maxLength = isTonal(cur.engine) ? kMaxLengthTonal : kMaxLengthPercussion;
+    v.maxLength = in.hitLength;
     v.startOffset = e.offset < 0 ? 0 : (e.offset >= frames ? frames - 1 : e.offset);
     v.panRole = e.panRole < 0 ? -1 : (e.panRole > 0 ? 1 : 0);
     v.pan = e.pan;
     v.velocity = e.velocity;
     v.trackGain = e.gain;
-    for (int s = 0; s < gdsp::WG_SLOT_COUNT; ++s) { v.params[s] = params.cont[s]; }
+    v.notePitch = noteHz;
+    for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { v.params[s] = cont[s]; }
 }
 
-void renderVoice(GDSPHandle *h, int i, const double *row, const GDSPMixRamp *ramp,
+/// row / rowEngine as in handleTrigger: a voice of another engine than
+/// the row was resolved for (still ringing after a switch) renders
+/// unmodulated.
+void renderVoice(GDSPHandle *h, int i, const double *row, int32_t rowEngine, const GDSPMixRamp *ramp,
                  int32_t frames) GDSP_NONBLOCKING {
     auto &v = h->slots[i];
-    auto &w = h->voices[i];
     const GDSPTrackSetup &cur = h->tracks[v.track].cur;
+    const gdsp::EngineInfo *info = gdsp::engineInfo(v.engine);
+    if (!info) { v.active = false; return; }
+    if (rowEngine != v.engine) { row = nullptr; }
     if (cur.engine == v.engine) {
-        const float *p = v.stemB ? cur.drifted.cont : cur.base.cont;
-        for (int s = 0; s < gdsp::WG_SLOT_COUNT; ++s) { v.params[s] = p[s]; }
+        gdsp::sanitizeParams(*info, v.stemB ? cur.drifted.cont : cur.base.cont, v.params);
     }
 
-    float live[gdsp::WG_SLOT_COUNT];
-    for (int s = 0; s < gdsp::WG_SLOT_COUNT; ++s) {
-        const auto &info = gdsp::kWaveguideSlots[s];
-        live[s] = gdsp::modulated(v.params[s], row ? row[s] : 0.0, info.lo, info.hi, info.curve);
+    float live[GDSP_SYNTH_SLOTS];
+    for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) {
+        if (s >= info->slotCount) { live[s] = 0; continue; }
+        const auto &si = info->slots[s];
+        double off = row && si.target ? row[s] : 0.0;
+        live[s] = gdsp::modulated(v.params[s], off, si.lo, si.hi, si.curve);
     }
-    const auto &pi = gdsp::kWaveguideSlots[gdsp::WG_PITCH];
-    live[gdsp::WG_PITCH] = gdsp::modulated(w.basePitch, row ? row[gdsp::WG_PITCH] : 0.0,
-                                           pi.lo, pi.hi, pi.curve);
-    // Latched per voice: once pitch or detune has been modulated, the voice
-    // keeps the fractional length until it ends. An LFO passing exactly 0
-    // for a block would otherwise snap the target to the truncated integer
-    // length and back (a pitch blip).
-    if (row && (row[gdsp::WG_PITCH] != 0 || row[gdsp::WG_DETUNE] != 0)) { v.fractionalLength = true; }
-    bool pitchModulated = v.fractionalLength;
-    bool detuneModulated = v.fractionalLength;
+    if (info->pitchSlot >= 0) {
+        const auto &pi = info->slots[info->pitchSlot];
+        live[info->pitchSlot] = gdsp::modulated(v.notePitch, row ? row[info->pitchSlot] : 0.0,
+                                                pi.lo, pi.hi, pi.curve);
+        // Latched per voice: once pitch or detune has been modulated, the
+        // voice keeps the fractional length until it ends (B1). An LFO
+        // passing exactly 0 for a block would otherwise snap the target to
+        // the truncated integer length and back (a pitch blip).
+        bool detune = info->detuneSlot >= 0 && row && row[info->detuneSlot] != 0;
+        if (row && (row[info->pitchSlot] != 0 || detune)) { v.fractionalLength = true; }
+    }
 
     float *tmp = h->tmp;
     for (int f = 0; f < frames; ++f) { tmp[f] = 0; }
@@ -122,7 +153,7 @@ void renderVoice(GDSPHandle *h, int i, const double *row, const GDSPMixRamp *ram
     v.startOffset = 0;
     int n = frames - start;
     if (n > v.maxLength - v.samplesPlayed) { n = v.maxLength - v.samplesPlayed; }
-    float peak = n > 0 ? w.renderBlock(live, pitchModulated, detuneModulated, tmp + start, n) : 0;
+    float peak = n > 0 ? gdsp::voiceRender(h->voices[i], v.engine, live, v.fractionalLength, tmp + start, n) : 0;
     if (n > 0) {
         // Sample-aligned end fade over the last kEndFade samples before
         // maxLength, like the cache's trimSilence fade: no click at the cut.
@@ -213,6 +244,7 @@ extern "C" void gdsp_reset(GDSPHandle *h) {
 
 extern "C" void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t eventCount,
                             const double *synthOffsets, int32_t offsetStride,
+                            const int32_t *offsetEngines,
                             const GDSPMixRamp *ramps, int32_t frames) GDSP_NONBLOCKING {
     if (!h) { return; }
     if (frames < 0) { frames = 0; }
@@ -240,7 +272,9 @@ extern "C" void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t even
                 if (v.active && v.track == e.track) { startFade(v, kChokeFade); }
             }
         } else if (e.type == GDSP_EVENT_TRIGGER) {
-            handleTrigger(h, e, frames);
+            const double *row = synthOffsets ? synthOffsets + ptrdiff_t(e.track) * offsetStride : nullptr;
+            int32_t rowEngine = offsetEngines ? offsetEngines[e.track] : int32_t(GDSP_ENGINE_NONE);
+            handleTrigger(h, e, row, rowEngine, frames);
         }
     }
 
@@ -248,7 +282,8 @@ extern "C" void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t even
         if (!h->slots[i].active) { continue; }
         int track = h->slots[i].track;
         const double *row = synthOffsets ? synthOffsets + ptrdiff_t(track) * offsetStride : nullptr;
-        renderVoice(h, i, row, ramps ? &ramps[track] : nullptr, frames);
+        int32_t rowEngine = offsetEngines ? offsetEngines[track] : int32_t(GDSP_ENGINE_NONE);
+        renderVoice(h, i, row, rowEngine, ramps ? &ramps[track] : nullptr, frames);
     }
 }
 
@@ -267,10 +302,21 @@ extern "C" int32_t gdsp_active_voices(const GDSPHandle *h) GDSP_NONBLOCKING {
 
 extern "C" float gdsp_debug_voice_length(const GDSPHandle *h, int32_t voiceSlot) {
     if (!h || voiceSlot < 0 || voiceSlot >= GDSP_VOICE_SLOTS) { return 0; }
-    return h->voices[voiceSlot].length;
+    return h->voices[voiceSlot].wg.length;
 }
 
 extern "C" int32_t gdsp_debug_voice_track(const GDSPHandle *h, int32_t voiceSlot) {
     if (!h || voiceSlot < 0 || voiceSlot >= GDSP_VOICE_SLOTS) { return -1; }
     return h->slots[voiceSlot].active ? h->slots[voiceSlot].track : -1;
+}
+
+extern "C" int32_t gdsp_debug_live_voices(const GDSPHandle *h) {
+    if (!h) { return 0; }
+    int32_t n = 0;
+    for (const auto &v : h->slots) { n += (v.active && !v.fading) ? 1 : 0; }
+    return n;
+}
+
+extern "C" void gdsp_debug_set_smoothing(GDSPHandle *h, int32_t on) {
+    if (h) { h->smoothing = on != 0; }
 }

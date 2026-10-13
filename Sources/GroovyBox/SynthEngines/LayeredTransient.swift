@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 struct LayeredTransient: SynthEngine {
     let name = "LayeredTransient"
@@ -25,7 +26,7 @@ struct LayeredTransient: SynthEngine {
         "air_decay": "Room tail decay (s)",
         "air_color": "Noise color (0=dark pink, 1=bright white)",
         "air_level": "Room tail level (0-1)",
-        "drive": "Saturation drive (0.5-4)",
+        "drive": "Saturation drive (0.5-6)",
         "fold_amt": "Wave-folding amount (0-0.8)"
     ]
 
@@ -37,35 +38,30 @@ struct LayeredTransient: SynthEngine {
         "drive": 0.5...6, "fold_amt": 0...0.8
     ]
 
+    var streamKind: Int32 { Int32(GDSP_ENGINE_LAYERED) }
+
+    /// Production render: a random voice seed (plan ruling 9). Once the clap
+    /// streams, this no longer feeds playback.
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        var rng = SystemRandomNumberGenerator()
-        return renderInternal(
-            sampleCount: sampleCount,
-            sampleRate: sampleRate,
-            params: params,
-            using: &rng)
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
     }
 
-    /// Test-only entry point that drives all noise via a seeded
-    /// `SplitMix64`, making the output bit-exact reproducible from the
-    /// seed. Production code continues to call `render(...)` which uses
-    /// the system RNG.
+    /// Test-only seeded entry point, kept for its signature (plan ruling 8):
+    /// routes to the `VoiceRng`-seeded render with the low 32 bits of `seed`,
+    /// so the output is bit-exact reproducible from the seed.
     func renderForTesting(
         sampleCount: Int, sampleRate: Int,
         params: [String: Double], seed: UInt64
     ) -> [Float] {
-        var rng = SplitMix64(seed: seed)
-        return renderInternal(
-            sampleCount: sampleCount,
-            sampleRate: sampleRate,
-            params: params,
-            using: &rng)
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32(truncatingIfNeeded: seed))
     }
 
-    private func renderInternal<G: RandomNumberGenerator>(
-        sampleCount: Int, sampleRate: Int,
-        params: [String: Double], using rng: inout G
-    ) -> [Float] {
+    /// Seeded render: the fidelity reference for the streamed C++ voice.
+    /// Noise streams: 0 smack white; 1 + 2L / 2 + 2L layer L pink / white;
+    /// 17 tone pink; 18 air white; 19 air pink.
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -89,7 +85,8 @@ struct LayeredTransient: SynthEngine {
         // Strong initial transient: white noise burst + click sine
         if smackLevel > 0.001 {
             let smackN = min(Int(sr * 0.005), n)
-            var smack = whiteNoise(sampleCount: smackN, using: &rng)
+            var smackRng = VoiceRng.stream(seed, 0)
+            var smack = whiteNoise(sampleCount: smackN, rng: &smackRng)
             // Wide bandpass to let energy through
             var smackBP = BiquadFilter.bandpass(center: 2000, bandwidth: 3000, sampleRate: sr)
             smackBP.processInPlace(&smack, count: smackN)
@@ -132,9 +129,11 @@ struct LayeredTransient: SynthEngine {
                 if layerN <= 0 { break }
 
                 var pinkBuf = [Float](repeating: 0, count: layerN)
-                pinkNoise(into: &pinkBuf, count: layerN, using: &rng)
+                var lp = VoiceRng.stream(seed, 1 + 2 * layer)
+                var lw = VoiceRng.stream(seed, 2 + 2 * layer)
+                pinkNoise(into: &pinkBuf, count: layerN, rng: &lp)
                 var whiteBuf = [Float](repeating: 0, count: layerN)
-                whiteNoise(into: &whiteBuf, count: layerN, using: &rng)
+                whiteNoise(into: &whiteBuf, count: layerN, rng: &lw)
 
                 // layerSig[i] = pink[i] * 0.7 + white[i] * 0.3
                 // Use vsma: layerSig = pink * 0.7 + 0.0 first, then vsma white * 0.3
@@ -172,7 +171,8 @@ struct LayeredTransient: SynthEngine {
             let toneN = min(Int(sr * 0.06), n)
             if toneN > 0 {
                 var toneNoise = [Float](repeating: 0, count: toneN)
-                pinkNoise(into: &toneNoise, count: toneN, using: &rng)
+                var tr = VoiceRng.stream(seed, 17)
+                pinkNoise(into: &toneNoise, count: toneN, rng: &tr)
                 let toneBW = toneFreq * 1.2
                 var toneBP = BiquadFilter.bandpass(center: toneFreq, bandwidth: toneBW, sampleRate: sr)
                 toneBP.processInPlace(&toneNoise, count: toneN)
@@ -204,9 +204,11 @@ struct LayeredTransient: SynthEngine {
                 // Blend white and pink noise based on air_color
                 // 0 = dark (all pink), 1 = bright (all white)
                 var whiteBuf = [Float](repeating: 0, count: airN)
-                whiteNoise(into: &whiteBuf, count: airN, using: &rng)
+                var aw = VoiceRng.stream(seed, 18)
+                var ap = VoiceRng.stream(seed, 19)
+                whiteNoise(into: &whiteBuf, count: airN, rng: &aw)
                 var pinkBuf = [Float](repeating: 0, count: airN)
-                pinkNoise(into: &pinkBuf, count: airN, using: &rng)
+                pinkNoise(into: &pinkBuf, count: airN, rng: &ap)
 
                 // airNoise[i] = white[i] * airColor + pink[i] * (1 - airColor)
                 var airNoise = [Float](repeating: 0, count: airN)

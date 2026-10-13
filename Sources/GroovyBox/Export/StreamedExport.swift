@@ -96,7 +96,8 @@ enum StreamedExport {
                 next += 1
             }
             voices.render(frames: frames, synthOffsets: table.synthBase(),
-                          offsetStride: table.stride, ramps: ramps)
+                          offsetStride: table.stride, offsetEngines: table.synthEngines(),
+                          ramps: ramps)
 
             let count = min(frames, totalSamples - blockStart)
             for idx in streamed {
@@ -175,8 +176,7 @@ enum StreamedExport {
             lfo.phaseOffset = config.phaseOffset ?? 0
             var bindings = config.bindings
             for i in bindings.indices where bindings[i].target.kind == .synth {
-                bindings[i].target.synthSlot = StreamedEngines.synthSlot(for: bindings[i].target,
-                                                                         in: pattern)
+                StreamedEngines.resolve(&bindings[i].target, in: pattern)
             }
             lfo.bindings = bindings
             return lfo

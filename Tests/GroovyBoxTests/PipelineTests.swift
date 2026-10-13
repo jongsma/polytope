@@ -54,6 +54,7 @@ struct PipelineTests {
     @Test("Pipeline produces non-silent output for active pattern")
     func nonSilentOutput() {
         var pattern = SequencerPattern()
+        pattern.tracks[0].engine = CachedTestEngine()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[0].gain = 1.0
         pattern.tracks[0].velocities[0] = 1.0
@@ -82,7 +83,7 @@ struct PipelineTests {
         var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
 
         let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
+        cache.renderAll(tracks: pattern.tracks, userParams: ["kick": CachedTestEngine().defaultParams])
 
         let meterState = MeterState()
         var lfos = (0..<4).map { _ in LFO() }
@@ -241,6 +242,7 @@ struct PipelineTests {
     func voicePoolNoExhaustion() {
         // Simulate 100 blocks with swing groove -- voices must not accumulate
         var pattern = SequencerPattern()
+        pattern.tracks[0].engine = CachedTestEngine()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[0].steps[2] = true
         pattern.tracks[0].steps[4] = true
@@ -271,7 +273,7 @@ struct PipelineTests {
 
         let cache = SampleCache()
         cache.renderAll(tracks: pattern.tracks,
-                        userParams: ["kick": PitchSweepDrum().defaultParams])
+                        userParams: ["kick": CachedTestEngine().defaultParams])
 
         let meterState = MeterState()
         let modMonitor = ModulationMonitorState()
@@ -312,6 +314,7 @@ struct PipelineTests {
         // This test verifies the dynamics chain is wired in and processing audio
         // by checking that a bypassed chain produces higher peaks than an active one.
         var pattern = SequencerPattern()
+        pattern.tracks[0].engine = CachedTestEngine()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[0].gain = 5.0
 
@@ -321,7 +324,7 @@ struct PipelineTests {
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
 
         let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
+        cache.renderAll(tracks: pattern.tracks, userParams: ["kick": CachedTestEngine().defaultParams])
 
         func runBlocks(chain: MasterBusChain, blocks: Int) -> Float {
             var position = SequencerPosition()
@@ -406,13 +409,14 @@ struct PipelineTests {
     /// deterministic across caches).
     private static func kickCache(_ pattern: SequencerPattern) -> SampleCache {
         let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: ["kick": PitchSweepDrum().defaultParams])
+        cache.renderAll(tracks: pattern.tracks, userParams: ["kick": CachedTestEngine().defaultParams])
         cache.waitUntilIdle()
         return cache
     }
 
     private static func kickPattern() -> SequencerPattern {
         var pattern = SequencerPattern()
+        pattern.tracks[0].engine = CachedTestEngine()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[0].gain = 1.0
         pattern.tracks[0].velocities[0] = 1.0
@@ -565,13 +569,16 @@ struct PipelineTests {
     /// Renders `blocks` blocks of `pattern` and returns the master left
     /// channel. `afterBlock` runs after each block (block index, pattern,
     /// voice pool) so a test can change the pattern mid-run.
-    private static func renderMaster(
+    /// Frames per block in `renderMaster`.
+    static let renderMasterBlockFrames = 1024
+
+    static func renderMaster(
         pattern initial: SequencerPattern, cache: SampleCache, streaming: StreamingVoices?,
-        blocks: Int, bpm: Double = 120,
+        blocks: Int, bpm: Double = 120, lfos: [LFO] = (0..<4).map { _ in LFO() },
         afterBlock: (Int, inout SequencerPattern, VoicePool) -> Void = { _, _, _ in }
     ) -> [Float] {
         var pattern = initial
-        let frameCount = 1024
+        let frameCount = renderMasterBlockFrames
         let tc = Const.tracks.count
         let fs = VoicePool.fadeSamples
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
@@ -595,7 +602,6 @@ struct PipelineTests {
         var masterBufR = [Float](repeating: 0, count: frameCount)
         var trackDelays = (0..<tc).map { _ in DelayProcessor() }
         var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
-        let lfos = (0..<4).map { _ in LFO() }
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
         let chain = MasterBusChain()
@@ -632,23 +638,116 @@ struct PipelineTests {
         return out
     }
 
-    @Test("A Waveguide track is audible through the stream (gdsp_render wired)")
-    func waveguideTrackIsAudibleThroughStream() {
-        let pattern = Self.waveguideKickPattern()
+    /// Every streamed engine, by name (the registry).
+    static let streamedNames = StreamedEngines.registry.map(\.name)
+
+    static func engine(named name: String) -> any SynthEngine {
+        SynthEngines.all.first { $0.name == name }!
+    }
+
+    /// The kick pattern with `name`'s engine on track 0, and its cache
+    /// publishing a streamed setup.
+    private static func streamedKick(_ name: String) -> (SequencerPattern, SampleCache, StreamingVoices) {
+        var pattern = kickPattern()
+        pattern.tracks[0].engine = engine(named: name)
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         let cache = SampleCache()
         cache.streaming = streaming
         cache.renderAll(tracks: pattern.tracks, userParams: [:])
         cache.waitUntilIdle()
-        #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_WAVEGUIDE))
+        return (pattern, cache, streaming)
+    }
+
+    @Test("A streamed track is audible through the stream (gdsp_render wired)",
+          arguments: streamedNames)
+    func streamedTrackIsAudibleThroughStream(name: String) {
+        let (pattern, cache, streaming) = Self.streamedKick(name)
+        let e = Self.engine(named: name)
+        #expect(streaming.lastSetups[0].engine == e.streamKind)
         #expect(cache.tonalHitSample(for: "kick", note: "C2") == nil)
+        #expect(cache.hitSample(for: "kick") == nil)
 
         let streamed = Self.renderMaster(pattern: pattern, cache: cache, streaming: streaming, blocks: 1)
         let peak = streamed.map { abs($0) }.max() ?? 0
-        #expect(peak > 0.001, "streamed Waveguide must be audible, peak \(peak)")
+        #expect(peak > 0.001, "streamed \(name) must be audible, peak \(peak)")
 
         let none = Self.renderMaster(pattern: pattern, cache: cache, streaming: nil, blocks: 1)
-        #expect(none.allSatisfy { $0 == 0 }, "without the stream the Waveguide track is silent")
+        #expect(none.allSatisfy { $0 == 0 }, "without the stream the \(name) track is silent")
+    }
+
+    /// Ruling J through `sequencerRender`: a DualOscNoise hit on track 0,
+    /// then after block 0 the track switches to PitchSweepDrum (setup
+    /// published, binding re-resolved as `setEngine` does). With `bound`,
+    /// LFO 0 drives a PitchSweep-only key whose slot index is a live
+    /// DualOsc target; the ringing DualOsc hit must not hear it.
+    private static func engineSwitchRender(key: String?) -> [Float] {
+        let (pattern, cache, streaming) = streamedKick("DualOscNoise")
+        let lfos = (0..<4).map { _ in LFO() }
+        if let key {
+            var target = LFOTarget(trackIndex: 0, kind: .synth, param: key)
+            StreamedEngines.resolve(&target, in: pattern)    // DualOsc lacks it: inactive
+            lfos[0].enabled = true
+            lfos[0].shape = .square
+            lfos[0].rateHz = 0.01
+            lfos[0].bindings = [LFOBinding(target: target, depth: 1)]
+        }
+        return renderMaster(pattern: pattern, cache: cache, streaming: streaming,
+                            blocks: 12, lfos: lfos) { block, pattern, _ in
+            guard block == 0 else { return }
+            let ps = PitchSweepDrum()
+            pattern.tracks[0].engine = ps
+            streaming.publish(track: 0, setup: StreamedEngines.setup(engine: ps, params: ps.defaultParams,
+                                                                     drift: 0, trackName: "kick"))
+            var bindings = lfos[0].bindings
+            for i in bindings.indices { StreamedEngines.resolve(&bindings[i].target, in: pattern) }
+            lfos[0].bindings = bindings
+        }
+    }
+
+    @Test("Engine switch: LFO offsets for the new engine skip the ringing old voice (ruling J)")
+    func engineSwitchKeepsOffsetsOffOldVoice() throws {
+        let (key, slot) = try #require(StreamedKitTests.crossSlot())
+        let plain = Self.engineSwitchRender(key: nil)
+        #expect(Self.energy(plain) > 0.01, "the DualOsc hit is audible")
+        // The binding does resolve for PitchSweep after the switch.
+        var probe = SequencerPattern()
+        probe.tracks[0].engine = PitchSweepDrum()
+        var t = LFOTarget(trackIndex: 0, kind: .synth, param: key)
+        StreamedEngines.resolve(&t, in: probe)
+        #expect(t.synthSlot == slot && t.synthEngine == Int32(GDSP_ENGINE_PITCHSWEEP))
+        let bound = Self.engineSwitchRender(key: key)
+        #expect(bound == plain, "PitchSweep \(key) offsets must not modulate the ringing DualOsc hit")
+    }
+
+    @Test("A synth binding changes a streamed track's output", arguments: streamedNames)
+    func synthBindingChangesStreamedOutput(name: String) throws {
+        // A 3 Hz full-depth sine on the engine's first LFO target.
+        let e = Self.engine(named: name)
+        let key = try #require(StreamedEngines.targetKeys(for: e)?.first)
+        func run(bound: Bool) -> [Float] {
+            let (pattern, cache, streaming) = Self.streamedKick(name)
+            let lfos = (0..<4).map { _ in LFO() }
+            if bound {
+                var target = LFOTarget(trackIndex: 0, kind: .synth, param: key)
+                StreamedEngines.resolve(&target, in: pattern)
+                #expect(target.synthSlot >= 0, "\(name): \(key) resolves to a slot")
+                lfos[0].enabled = true
+                lfos[0].shape = .sine
+                lfos[0].rateHz = 3
+                lfos[0].bindings = [LFOBinding(target: target, depth: 1)]
+            }
+            return Self.renderMaster(pattern: pattern, cache: cache, streaming: streaming,
+                                     blocks: 10, lfos: lfos)
+        }
+        let plain = run(bound: false), plainAgain = run(bound: false), bound = run(bound: true)
+        #expect(Self.energy(plain) > 0.01, "\(name) must be audible")
+        #expect(plain == plainAgain, "\(name): streamed renders are deterministic")
+        // The baseline is bit-exact, so any difference is the binding. A
+        // small floor: LayeredTransient's first target, smack_level, only
+        // acts in the first ms of the hit, where the sine is near 0
+        // (measured 0.0015).
+        let change = Self.relativeDifference(bound, plain)
+        #expect(change > 1e-4, "\(name): binding \(key) changed the output by \(change)")
     }
 
     @Test("A grooved streamed trigger lands where the cached one would")
@@ -707,8 +806,8 @@ struct PipelineTests {
             if block == 0 {
                 #expect(gdsp_active_voices(streaming.handle) == 1)
                 #expect(pool.activeCount == 0)
-                p.tracks[0].engine = PitchSweepDrum()
-                cache.invalidate(track: p.tracks[0], userParams: PitchSweepDrum().defaultParams,
+                p.tracks[0].engine = CachedTestEngine()
+                cache.invalidate(track: p.tracks[0], userParams: CachedTestEngine().defaultParams,
                                  resetDrift: true)
                 cache.waitUntilIdle()
             }

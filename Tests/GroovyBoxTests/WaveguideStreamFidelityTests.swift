@@ -138,8 +138,8 @@ struct WaveguideStreamFidelityTests {
         let ref = Self.reference(p, hz: 110)
         // Per-seed normalised render: peak pinned for any seed.
         let normPeakDB = abs(20 * log10(Self.peak(Self.streamedNormalised(p, hz: 110, seed: 12345)) / Self.peak(ref)))
-        // Shipped path: calibration seed 0x5EED through gdsp_calibrate.
-        let shippedPeakDB = abs(20 * log10(Self.peak(Self.streamed(p, hz: 110, seed: 0x5EED)) / Self.peak(ref)))
+        // Shipped path: calibration seed (StreamedEngines.calibrationSeed) through gdsp_calibrate.
+        let shippedPeakDB = abs(20 * log10(Self.peak(Self.streamed(p, hz: 110, seed: StreamedEngines.calibrationSeed)) / Self.peak(ref)))
         // Typical 0.05-0.6 dB; the unseeded Swift ensemble has a tail past 1 dB
         // in late low-energy windows. A real decay or level bug is several dB.
         #expect(envDB <= 1.5, "ensemble env \(envDB)")
@@ -154,7 +154,7 @@ struct WaveguideStreamFidelityTests {
         p["wg_mix"] = 0   // output is the dry exciter
         p["wg_hp"] = 10
         p["wg_excite_time"] = 0.1   // longest exciter: most degrees of freedom
-        for s in [UInt32(1), 0x5EED, 1000] {
+        for s in [UInt32(1), StreamedEngines.calibrationSeed, 1000] {
             let a = Self.streamed(p, hz: 110, frames: 4400, seed: s)
             let b = Self.streamed(p, hz: 110, frames: 4400, seed: s + 1)
             var ea: Float = 0, eb: Float = 0

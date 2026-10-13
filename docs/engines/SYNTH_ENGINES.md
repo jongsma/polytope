@@ -4,6 +4,16 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 ---
 
+## Streamed engines
+
+Waveguide (B1) and the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient) are rendered live by the C++ core (`Sources/GroovyDSP/`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
+
+- **Seed and noise streams.** Every streamed trigger and every calibration uses seed `0x5EED` (`StreamedEngines.calibrationSeed`, C++ `kTriggerSeed`), so hits are identical, like the old cache. Each noise source draws from its own numbered stream of that seed (`streamRng(seed, k)` in C++, `VoiceRng.stream(seed, k)` in Swift, bit-identical), so the Swift reference and the C++ voice see the same noise.
+- **`prepare` and aux.** A few steps of the Swift engines look at a whole buffer: `pinkNoise` normalises each pink buffer by its own peak, and LayeredTransient runs its tone band-pass twice over one buffer. A per-engine `prepare` computes those constants off the audio thread for each published setup (base and drifted params), into the 16-float `aux` array of the track setup: pink peaks, and the band-pass end state of the clap's first tone pass.
+- **Hit length and calibration.** Percussion hits are `sr / 2` samples long, the cache's render length. Percussion calibrates once per track (one gain for every note slot), tonal engines once per note. The gain is fixed per voice, applied where Swift normalises, before saturation.
+- **Structural params.** A param that only sets the layout of a hit is read from the base params at trigger and is not an LFO target (no green ring in assign mode). A param with a structural and a live part takes the structural part at trigger and modulates only the live part. Each engine below lists its own.
+- **Latched cut fades.** Where a structural cut stops a stage whose live decay an LFO can lengthen (DualOscNoise body, MetallicPartials hit end, LayeredTransient tone and air), the voice fades that stage into the cut over its last 64 samples (`CutFade`, `DSPCore.h`). The fade latches only once that decay has been modulated in the hit, so unmodulated hits stay bit-identical to the Swift render; modulated hits change slightly (they lose at most 1.5 ms before the cut, instead of clicking).
+
 ## Percussion Engines
 
 These engines produce unpitched sounds and do not respond to per-step pitch.
@@ -36,6 +46,8 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | tone_fold | 0-1 | 0.0 | Wave-folding amount |
 | hp_freq | 10-80 | 28 | High-pass filter cutoff |
 
+**Streamed (C++, B2):** every continuous param is an LFO target. `body_freq` is split: the membrane (Karplus-Strong) pitch comes from the base value at trigger, and the live value drives the body sweep. The click and membrane pink peaks come from `prepare`. The output high-pass runs with double state on both sides (Swift and C++), because a float recursion near z = 1 at low `hp_freq` makes input-dependent noise.
+
 ---
 
 ### Snare -- Dual Oscillator Noise
@@ -66,6 +78,8 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | drive | 0.5-5 | 1.6 | Saturation drive |
 | fold_amt | 0-0.8 | 0.2 | Wave-folding amount |
 
+**Streamed (C++, B2):** every continuous param is an LFO target. `body_decay` is split: the body cut (`4 x body_decay`) comes from the base value at trigger, and the live value drives the body envelope. Once `body_decay` is modulated, the body fades into its cut (latched cut fade). The wire pink peak comes from `prepare`.
+
 ---
 
 ### HiHat / Open Hat -- Metallic Partials
@@ -89,6 +103,8 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | plate_mode | 0-1 | 0.08 | Plate resonance amount |
 | noise_color | 0-1 | 0.72 | Pink noise brightness |
 | drive | 0.5-4 | 1.6 | Saturation drive |
+
+**Streamed (C++, B2):** every continuous param is an LFO target; `tone_partials` (the partial count) is a menu and is read at trigger. `decay` is split: the hit length comes from the base value at trigger, and the live value drives the partial, plate, tonal and noise envelopes. Once `decay` is modulated, the tonal + noise sum fades into the hit end (latched cut fade). The pink peak comes from `prepare`. A closed hat chokes a ringing streamed open hat over 180 samples.
 
 ---
 
@@ -117,8 +133,10 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | air_decay | 0.03-0.35 | 0.09 | Room tail decay |
 | air_color | 0-1 | 0.6 | Noise color (0=dark pink, 1=bright white) |
 | air_level | 0-1 | 0.3 | Room tail level |
-| drive | 0.5-4 | 2.0 | Saturation drive |
+| drive | 0.5-6 | 2.0 | Saturation drive |
 | fold_amt | 0-0.8 | 0.1 | Wave-folding amount |
+
+**Streamed (C++, B2):** every continuous param is an LFO target except the structural `body_layers`, `body_spread` and `air_start`, which set the layout of the clap and are read at trigger only (no green ring in assign mode; an old binding to them is inactive). `air_decay` is split: the air length comes from the base value at trigger, and the live value drives the air and ring envelopes. The tone stops at a fixed 60 ms. Once `tone_decay` or `air_decay` is modulated, that stage fades into its cut (latched cut fade). `prepare` supplies the pink peaks of each layer, the tone and the air, and the end state of the tone band-pass's first pass.
 
 ---
 
@@ -320,7 +338,7 @@ fundamental.
 5. Body resonance bandpass at pitch + wet/dry mix
 6. Saturation + highpass
 
-**Streamed:** Waveguide is the first engine rendered live by the C++ core (`Sources/GroovyDSP/`, `GroovyDSP`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool. The cache only calibrates it: one gain per note (`1 / pre-saturation peak`, taken over 44100 samples, fixed per voice so a knob drag never changes a ringing voice's level), published to the audio thread. With no LFO bound it matches the Swift `WaveguideEngine.render` (fidelity tests). Every continuous parameter is an LFO target ("Sound" section of the binding menu), so it can sweep inside a hit. Body bandpass and highpass coefficients are recomputed every 16 samples; brightness, damping, scatter, nonlin, body, drive, hp and mix are ramped per sample; pitch and detune glide the delay length by at most 0.5 samples per sample. Once a voice's pitch or detune has been modulated it keeps the exact fractional delay length until it ends (an unmodulated voice uses the cached path's truncated integer length), so an LFO passing exactly 0 does not blip the pitch. A voice that reaches its 1 s maximum length fades linearly over its last 64 samples, like the cache's trim fade. `wg_excite_time` and `wg_position` shape the exciter and are read at trigger time only, so modulating them changes each new hit, not a ringing one. Noise exciters use a seeded RNG (hashed SplitMix64); every streamed hit uses the calibration seed `0x5EED`, so hits are identical, like the old cache. Switching a track off Waveguide returns it to cached playback at the next step. See `docs/plans/2026-10-12-realtime-voices-b1-design.md`.
+**Streamed:** Waveguide is the first engine rendered live by the C++ core (`Sources/GroovyDSP/`, `GroovyDSP`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool. The cache only calibrates it: one gain per note (`1 / pre-saturation peak`, taken over 44100 samples, fixed per voice so a knob drag never changes a ringing voice's level), published to the audio thread. With no LFO bound it matches the Swift `WaveguideEngine.render` (fidelity tests). Every continuous parameter is an LFO target ("Sound" section of the binding menu), so it can sweep inside a hit. Body bandpass and highpass coefficients are recomputed every 16 samples; brightness, damping, scatter, nonlin, body, drive, hp and mix are ramped per sample; pitch and detune glide the delay length by at most 0.5 samples per sample. Once a voice's pitch or detune has been modulated it keeps the exact fractional delay length until it ends (an unmodulated voice uses the cached path's truncated integer length), so an LFO passing exactly 0 does not blip the pitch. A voice that reaches its 1 s maximum length fades linearly over its last 64 samples, like the cache's trim fade. `wg_excite_time` and `wg_position` shape the exciter and are read at trigger time only, so an LFO on them is sampled at each trigger: it changes each new hit, not a ringing one (fixed in B2, ruling H; before, the trigger ignored the LFO offset). Noise exciters use a seeded RNG (hashed SplitMix64); every streamed hit uses the calibration seed `0x5EED`, so hits are identical, like the old cache. Switching a track off Waveguide returns it to cached playback at the next step. See `docs/plans/2026-10-12-realtime-voices-b1-design.md`.
 
 **Exciter types:**
 | # | Type | Character |

@@ -229,9 +229,12 @@ func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Do
             if binding.target.kind == .synth {
                 // Slot resolved on the main thread; -1 = the track's engine
                 // lacks the key (or is not streamed): inactive, no effect.
+                // The row is tagged with the engine the slot indexes
+                // (ruling J); the voice pool applies it to that engine only.
                 if binding.target.synthSlot >= 0 {
                     table.addSynth(output * binding.depth, track: binding.target.trackIndex,
-                                   slot: binding.target.synthSlot)
+                                   slot: binding.target.synthSlot,
+                                   engine: binding.target.synthEngine)
                 }
             } else {
                 table.add(output * binding.depth, track: binding.target.trackIndex,
@@ -444,6 +447,7 @@ func sequencerRender(
         streaming.render(frames: frameCount,
                          synthOffsets: hasRows ? modTable.synthBase() : nil,
                          offsetStride: hasRows ? modTable.stride : 0,
+                         offsetEngines: hasRows ? modTable.synthEngines() : nil,
                          ramps: mixRamps)
         for t in 0..<min(pattern.tracks.count, Int(GDSP_MAX_TRACKS)) {
             let srcL = streaming.output(track: t, channel: 0)

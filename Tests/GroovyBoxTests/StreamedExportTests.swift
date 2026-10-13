@@ -9,6 +9,45 @@ struct StreamedExportTests {
     static let bassIdx = Const.tracks.firstIndex(of: "bass")!
     static let kickIdx = Const.tracks.firstIndex(of: "kick")!
 
+    /// Every streamed engine, by name (the registry).
+    static let streamedNames = StreamedEngines.registry.map(\.name)
+
+    static func engine(named name: String) -> any SynthEngine {
+        SynthEngines.all.first { $0.name == name }!
+    }
+
+    /// Waveguide uses the deterministic sine-burst exciter; the percussion
+    /// engines are seeded, so their defaults are deterministic too.
+    static func params(_ name: String) -> [String: Double] {
+        name == "Waveguide" ? StreamingIntegrationTests.sineBurst : engine(named: name).defaultParams
+    }
+
+    /// Pattern with `name`'s engine on the bass track, on every fourth
+    /// step; every other track is silent.
+    static func streamedPattern(_ name: String) -> SequencerPattern {
+        var pattern = waveguidePattern()
+        pattern.tracks[bassIdx].engine = engine(named: name)
+        return pattern
+    }
+
+    static func setups(_ name: String) -> [GDSPTrackSetup] {
+        var s = [GDSPTrackSetup](repeating: GDSPTrackSetup(), count: Int(GDSP_MAX_TRACKS))
+        s[bassIdx] = StreamedEngines.setup(engine: engine(named: name), params: params(name),
+                                           drift: 0, trackName: "bass")
+        return s
+    }
+
+    /// A 3 Hz sine on the bass track: `wg_brightness` for Waveguide (B1),
+    /// the engine's first LFO target for percussion.
+    static func synthLFO(_ name: String) -> [LFOPersistedConfig] {
+        let key = name == "Waveguide" ? "wg_brightness" : StreamedEngines.targetKeys(for: engine(named: name))!.first!
+        return [LFOPersistedConfig(
+            enabled: true, rateHz: 3, shape: .sine,
+            bindings: [LFOBinding(target: LFOTarget(trackIndex: bassIdx, kind: .synth, param: key),
+                                  depth: 1)],
+            rateMode: .free, division: .quarter, phaseOffset: 0)]
+    }
+
     /// Pattern with a sine-burst Waveguide bass (deterministic exciter)
     /// on every fourth step; every other track is silent.
     static func waveguidePattern() -> SequencerPattern {
@@ -67,12 +106,12 @@ struct StreamedExportTests {
         max(b.left.map(abs).max() ?? 0, b.right.map(abs).max() ?? 0)
     }
 
-    @Test("streamed track exports audio")
-    func streamedTrackExportsAudio() {
-        let pattern = Self.waveguidePattern()
+    @Test("streamed track exports audio", arguments: streamedNames)
+    func streamedTrackExportsAudio(name: String) {
+        let pattern = Self.streamedPattern(name)
         let cache = Self.cache(for: pattern)
         let out = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
-                                    setups: Self.setups())
+                                    setups: Self.setups(name))
         let samplesPerStep = Int(round(Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0))
         #expect(out.left.count == samplesPerStep * 16)
         #expect(out.right.count == out.left.count)
@@ -80,47 +119,47 @@ struct StreamedExportTests {
 
         let dry = AudioExporter.render(pattern: pattern, sampleCache: cache,
                                        trackIndices: [Self.bassIdx], steps: 16, repetitions: 1,
-                                       setups: Self.setups())
+                                       setups: Self.setups(name))
         #expect(dry.left.count == out.left.count)
         #expect(Self.peak(dry) > 0.01)
 
         let stems = AudioExporter.renderStems(pattern: pattern, sampleCache: cache,
                                               trackIndices: [Self.bassIdx], steps: 16,
-                                              repetitions: 1, setups: Self.setups())
+                                              repetitions: 1, setups: Self.setups(name))
         #expect(stems.count == 1)
         #expect(Self.peak(stems[0]) > 0.01)
     }
 
-    @Test("synth LFO binding changes the exported streamed audio")
-    func synthBindingChangesExport() {
-        let pattern = Self.waveguidePattern()
+    @Test("synth LFO binding changes the exported streamed audio", arguments: streamedNames)
+    func synthBindingChangesExport(name: String) {
+        let pattern = Self.streamedPattern(name)
         let cache = Self.cache(for: pattern)
         let plain = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
-                                      setups: Self.setups())
+                                      setups: Self.setups(name))
         let plainAgain = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
-                                           setups: Self.setups())
+                                           setups: Self.setups(name))
         // Deterministic baseline, so a difference below is the binding.
         #expect(plain.left == plainAgain.left)
 
         let modulated = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
-                                          setups: Self.setups(), lfoConfigs: Self.brightnessLFO())
+                                          setups: Self.setups(name), lfoConfigs: Self.synthLFO(name))
         #expect(Self.peak(modulated) > 0.01)
         var diff: Float = 0
         for i in plain.left.indices { diff = max(diff, abs(plain.left[i] - modulated.left[i])) }
-        #expect(diff > 0.001)
+        #expect(diff > 0.001, "\(name): binding changed the export by \(diff)")
 
         // A disabled LFO leaves the export as it was.
-        var off = Self.brightnessLFO()
+        var off = Self.synthLFO(name)
         off[0].enabled = false
         let disabled = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
-                                         setups: Self.setups(), lfoConfigs: off)
+                                         setups: Self.setups(name), lfoConfigs: off)
         #expect(disabled.left == plain.left)
     }
 
     @Test("non-streamed tracks export exactly as before")
     func nonStreamedTracksUnchanged() {
         var pattern = Self.waveguidePattern()
-        pattern.tracks[Self.kickIdx].engine = PitchSweepDrum()
+        pattern.tracks[Self.kickIdx].engine = CachedTestEngine()
         pattern.tracks[Self.kickIdx].steps[0] = true
         pattern.tracks[Self.kickIdx].velocities[0] = 0.8
         let cache = Self.cache(for: pattern)
