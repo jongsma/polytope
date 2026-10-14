@@ -8,16 +8,33 @@ struct ModulationLookup {
     let offset: Double
 
     /// True if any LFO binding currently targets this (track, kind),
-    /// regardless of LFO enabled state or binding depth. Drives the
+    /// regardless of LFO enabled state or binding amount. Drives the
     /// "bound but inactive" static affordance.
     let bound: Bool
 
-    /// Maximum swing in normalized space: sum of `abs(depth)` over the
-    /// bindings targeting this (track, kind) on ENABLED LFOs. LFO
-    /// output is bipolar (-1...1) times depth, so the modulated value
-    /// can sit anywhere in `base +/- range`. Drives the faint range
-    /// band behind the live halo arc; 0 = no band.
-    var range: Double = 0
+    /// How far the enabled bound LFOs can move the knob below and above
+    /// its position, in normalised space (see `LFOPolarity`). Drives
+    /// the faint range band behind the live halo arc; 0 / 0 = no band.
+    var reachDown: Double = 0
+    var reachUp: Double = 0
+
+    /// Sum the reach of every binding `matching` on enabled LFOs.
+    /// `bound` is true for any match, enabled or not.
+    static func reach(lfos: [LFO], matching: (LFOBinding) -> Bool)
+        -> (down: Double, up: Double, bound: Bool) {
+        var down = 0.0, up = 0.0, bound = false
+        for lfo in lfos {
+            for b in lfo.bindings where matching(b) {
+                bound = true
+                guard lfo.enabled else { continue }
+                switch lfo.polarity {
+                case .bipolar: down += abs(b.amount); up += abs(b.amount)
+                case .unipolar: if b.amount >= 0 { up += b.amount } else { down -= b.amount }
+                }
+            }
+        }
+        return (down, up, bound)
+    }
 }
 
 /// Lock-free per-(track, target) modulation snapshot (tracks x all `ModTarget`s) for the UI.

@@ -35,6 +35,7 @@
 		14DC1354F64FF5882159C255 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDDD286C59966D3D9ECCB03 /* Constants.swift */; };
 		16069AF447C6F217EDA8E95D /* TrackFXSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81AED2CC0A4394603001E0FB /* TrackFXSections.swift */; };
 		164B2111728478BA193A19C6 /* PhaseDistEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A667C0E57E7502D513C0D5 /* PhaseDistEngine.swift */; };
+		1810BCD0F6ADF257FC10D367 /* AssignAmountDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40D828CD9A86BB8CC2C76BE /* AssignAmountDrag.swift */; };
 		19DCE11F54AFE331F0C6C99E /* Typography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6375E997552DD1E485D2D13A /* Typography.swift */; };
 		19F4BA014FAA43E648CC6D12 /* WindowAccessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86DDC88BB53EAB77558A80C0 /* WindowAccessor.swift */; };
 		1D50A47117FC67DE715D2A98 /* PulsarEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B17A8710C6DC8650952BCCE /* PulsarEngine.swift */; };
@@ -347,6 +348,7 @@
 		B0C71694F936133C0320AAE1 /* MIDIExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MIDIExporter.swift; sourceTree = "<group>"; };
 		B1D5D2C470862C36B12A7399 /* ModTargetMenuModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModTargetMenuModel.swift; sourceTree = "<group>"; };
 		B1DA55DCC8B2CAA109A35303 /* FibonacciControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FibonacciControls.swift; sourceTree = "<group>"; };
+		B40D828CD9A86BB8CC2C76BE /* AssignAmountDrag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignAmountDrag.swift; sourceTree = "<group>"; };
 		B625D3074AC47FB6E53B51D9 /* HumanisedName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanisedName.swift; sourceTree = "<group>"; };
 		B6CA8D2AD9BB732B717AF694 /* SequencerPattern.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerPattern.swift; sourceTree = "<group>"; };
 		B7C13918F256995AFD8718B2 /* GroovyBoxApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroovyBoxApp.swift; sourceTree = "<group>"; };
@@ -422,6 +424,7 @@
 		23338FDD6AC56FE28E2B9F68 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				B40D828CD9A86BB8CC2C76BE /* AssignAmountDrag.swift */,
 				4FDDD286C59966D3D9ECCB03 /* Constants.swift */,
 				873FB26C10BB005DF7294039 /* GroovyPreset.swift */,
 				DC164BEA04B096ED47278ABC /* KnobDragSensitivity.swift */,
@@ -867,6 +870,7 @@
 				BAAB35D51EDC5227A38D7ABC /* AksakControls.swift in Sources */,
 				CA2C98E0B25873BA55B456A4 /* AksakGenerator.swift in Sources */,
 				04E315D94CA30DACF12C181D /* AnalogSections.swift in Sources */,
+				1810BCD0F6ADF257FC10D367 /* AssignAmountDrag.swift in Sources */,
 				0A61302C4648C4BB757C2670 /* AssignFocus.swift in Sources */,
 				B1233E1623D741FC899FB0FF /* AssignableTargetModifier.swift in Sources */,
 				E836E26C01CC2905BBC2F057 /* AssignmentBanner.swift in Sources */,

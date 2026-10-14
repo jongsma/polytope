@@ -127,7 +127,7 @@ struct SessionPersistenceTests {
         engine.lfos[0].rateHz = 4.5
         engine.lfos[0].shape = .saw
         engine.lfos[0].bindings = [
-            LFOBinding(target: LFOTarget(trackIndex: 1, kind: .filterFreq), depth: 0.8)
+            LFOBinding(target: LFOTarget(trackIndex: 1, kind: .filterFreq), amount: 0.8)
         ]
 
         try SessionPersistence.save(patternView: engine.patternView, engine: engine, to: dir)
@@ -140,7 +140,7 @@ struct SessionPersistenceTests {
         #expect(loaded.lfos?[0].bindings.count == 1)
         #expect(loaded.lfos?[0].bindings[0].target.trackIndex == 1)
         #expect(loaded.lfos?[0].bindings[0].target.kind == .filterFreq)
-        #expect(loaded.lfos?[0].bindings[0].depth == 0.8)
+        #expect(loaded.lfos?[0].bindings[0].amount == 0.8)
     }
 
     @Test("Sync-mode LFO config round-trips through save/load")

@@ -39,13 +39,13 @@ struct StreamedExportTests {
 
     /// A 3 Hz sine on the bass track: `wg_brightness` for Waveguide (B1),
     /// the engine's first LFO target for percussion.
-    static func synthLFO(_ name: String) -> [LFOPersistedConfig] {
+    static func synthLFO(_ name: String, polarity: LFOPolarity? = nil) -> [LFOPersistedConfig] {
         let key = name == "Waveguide" ? "wg_brightness" : StreamedEngines.targetKeys(for: engine(named: name))!.first!
         return [LFOPersistedConfig(
             enabled: true, rateHz: 3, shape: .sine,
             bindings: [LFOBinding(target: LFOTarget(trackIndex: bassIdx, kind: .synth, param: key),
-                                  depth: 1)],
-            rateMode: .free, division: .quarter, phaseOffset: 0)]
+                                  amount: 1)],
+            rateMode: .free, division: .quarter, phaseOffset: 0, polarity: polarity)]
     }
 
     /// Pattern with a sine-burst Waveguide bass (deterministic exciter)
@@ -77,7 +77,7 @@ struct StreamedExportTests {
             enabled: true, rateHz: 3, shape: .sine,
             bindings: [LFOBinding(target: LFOTarget(trackIndex: bassIdx, kind: .synth,
                                                     param: "wg_brightness"),
-                                  depth: 1)],
+                                  amount: 1)],
             rateMode: .free, division: .quarter, phaseOffset: 0)]
     }
 
@@ -128,6 +128,25 @@ struct StreamedExportTests {
                                               repetitions: 1, setups: Self.setups(name))
         #expect(stems.count == 1)
         #expect(Self.peak(stems[0]) > 0.01)
+    }
+
+    @Test("synth LFO polarity changes the exported streamed audio", arguments: streamedNames)
+    func synthPolarityChangesExport(name: String) {
+        let pattern = Self.streamedPattern(name)
+        let cache = Self.cache(for: pattern)
+        let bi = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+                                   setups: Self.setups(name),
+                                   lfoConfigs: Self.synthLFO(name, polarity: .bipolar))
+        let uni = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+                                    setups: Self.setups(name),
+                                    lfoConfigs: Self.synthLFO(name, polarity: .unipolar))
+        var diff: Float = 0, ref: Float = 0
+        for i in bi.left.indices {
+            diff += (bi.left[i] - uni.left[i]) * (bi.left[i] - uni.left[i])
+            ref += bi.left[i] * bi.left[i]
+        }
+        let rel = (diff / max(ref, 1e-12)).squareRoot()
+        #expect(rel > 0.05, "\(name): polarity changed the export by \(rel)")
     }
 
     @Test("synth LFO binding changes the exported streamed audio", arguments: streamedNames)

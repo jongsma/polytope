@@ -112,31 +112,45 @@ struct KnobView: View {
         })
     }
 
+    /// Band of the knob's reachable modulation, clamped to 0...1, or nil
+    /// when nothing can move it.
+    static func bandBounds(base: Double, reachDown: Double, reachUp: Double) -> (lo: Double, hi: Double)? {
+        guard reachDown > 0 || reachUp > 0 else { return nil }
+        return (max(0, min(1, base - reachDown)), max(0, min(1, base + reachUp)))
+    }
+
     /// Outer halo arc shown when `modulationLookup` returns a `bound`
     /// result. Sits 4pt outside the 28pt-radius `knobDisc`. Trim
     /// reflects the modulated normalized value (base + offset, clamped
-    /// to 0...1). Opacity is 0.40 when offset is exactly zero (static
-    /// "this is modulated" affordance) and 0.85 when active. Hit
+    /// to 0...1). Opacity is 0.40 when the binding has no reach (static
+    /// "this is modulated" affordance) and 0.85 when it has reach
+    /// (see `haloOpacity`). Hit
     /// testing is disabled so taps pass through to the disc and to
     /// any outer modifiers (e.g. slice-D `assignableTarget`). A faint
-    /// band underneath spans `base +/- lookup.range` (the reachable
-    /// swing of all enabled bound LFOs); no band when range is 0.
+    /// band underneath spans the reach below and above the knob
+    /// (see `ModulationLookup.reach`); no band when there is no reach.
+    /// Halo opacity: 0.85 when a bound LFO can move the knob (any reach),
+    /// 0.40 for the bound-but-inactive look (amount 0, LFO disabled).
+    /// Based on reach, not the live offset, so a unipolar LFO resting
+    /// at 0 does not dim the halo each cycle.
+    static func haloOpacity(_ lookup: ModulationLookup) -> Double {
+        (lookup.reachDown + lookup.reachUp) > 0 ? 0.85 : 0.40
+    }
+
     @ViewBuilder
     private func haloArc(lookup: ModulationLookup) -> some View {
         let modNorm = max(0, min(1, normalizedValue + lookup.offset))
         let trimEnd = 0.15 + modNorm * 0.7
-        // Epsilon instead of `== 0` so a bipolar LFO crossing zero
-        // doesn't strobe the static-affordance opacity each frame.
-        let opacity = abs(lookup.offset) < 1e-9 ? 0.40 : 0.85
+        // Dim state follows reach, not the live offset: a unipolar
+        // LFO's trough contributes exactly 0 and would strobe the halo.
+        let opacity = Self.haloOpacity(lookup)
         // Range band: the full swing the bound LFOs can reach
-        // (base +/- sum of enabled depths), drawn faint and thin under
+        // (reach below and above), drawn faint and thin under
         // the live arc so the user sees how far the knob is modulated.
-        let bandStart = 0.15 + max(0, min(1, normalizedValue - lookup.range)) * 0.7
-        let bandEnd = 0.15 + max(0, min(1, normalizedValue + lookup.range)) * 0.7
         ZStack {
-            if lookup.range > 0 {
+            if let b = Self.bandBounds(base: normalizedValue, reachDown: lookup.reachDown, reachUp: lookup.reachUp) {
                 Circle()
-                    .trim(from: bandStart, to: bandEnd)
+                    .trim(from: 0.15 + b.lo * 0.7, to: 0.15 + b.hi * 0.7)
                     .stroke(theme.accent.opacity(0.18), lineWidth: 3)
                     .rotationEffect(.degrees(90))
                     .frame(width: 72, height: 72)

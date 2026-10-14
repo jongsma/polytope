@@ -33,7 +33,7 @@ struct ModulationAssignStateTests {
         #expect(state.assigningLFO == nil)
         #expect(engine.lfos[0].bindings.count == 1)
         #expect(engine.lfos[0].bindings[0].target == target)
-        #expect(engine.lfos[0].bindings[0].depth == 0.5)
+        #expect(engine.lfos[0].bindings[0].amount == LFOBinding.defaultAmount)
     }
 
     @Test("commit no-op when not in assign-mode")
@@ -52,7 +52,7 @@ struct ModulationAssignStateTests {
         let engine = SequencerEngine()
         for _ in 0..<4 {
             engine.lfos[0].bindings.append(
-                LFOBinding(target: LFOTarget(trackIndex: 0, kind: .filterFreq), depth: 0.5)
+                LFOBinding(target: LFOTarget(trackIndex: 0, kind: .filterFreq), amount: 0.5)
             )
         }
         state.begin(forLFOIndex: 0)
@@ -136,7 +136,7 @@ struct ModulationAssignStateTests {
         let engine = SequencerEngine()
         for _ in 0..<4 {
             engine.lfos[0].bindings.append(
-                LFOBinding(target: LFOTarget(trackIndex: 0, kind: .filterFreq), depth: 0.5)
+                LFOBinding(target: LFOTarget(trackIndex: 0, kind: .filterFreq), amount: 0.5)
             )
         }
         state.begin(forLFOIndex: 0)
@@ -212,7 +212,7 @@ struct ModulationAssignStateTests {
         let state = ModulationAssignState()
         let engine = SequencerEngine()
         let target = LFOTarget(trackIndex: 1, kind: .dlMix)
-        engine.lfos[2].bindings = [LFOBinding(target: target, depth: 0.5)]
+        engine.lfos[2].bindings = [LFOBinding(target: target, amount: 0.5)]
         #expect(!state.isBoundToAssigning(target, on: engine), "idle: never bound")
         state.begin(forLFOIndex: 2)
         #expect(state.isBoundToAssigning(target, on: engine))
@@ -227,11 +227,71 @@ struct ModulationAssignStateTests {
         let state = ModulationAssignState()
         let engine = SequencerEngine()
         let target = LFOTarget(trackIndex: 0, kind: .filterFreq)
-        engine.lfos[0].bindings = [LFOBinding(target: target, depth: 0.3)]
+        engine.lfos[0].bindings = [LFOBinding(target: target, amount: 0.3)]
         state.begin(forLFOIndex: 0)
         state.commit(target: target, on: engine)
         #expect(engine.lfos[0].bindings.count == 1)
-        #expect(engine.lfos[0].bindings[0].depth == 0.3, "existing depth untouched")
+        #expect(engine.lfos[0].bindings[0].amount == 0.3, "existing amount untouched")
         #expect(state.assigningLFO == nil)
+    }
+
+    @Test("a drag on an unbound target binds it with the dragged amount")
+    @MainActor
+    func dragBinds() {
+        let engine = SequencerEngine()
+        let t = LFOTarget(trackIndex: 0, kind: .filterFreq)
+        engine.modAssign.begin(forLFOIndex: 0)
+        #expect(engine.modAssign.setAmount(0.4, target: t, on: engine))
+        #expect(engine.lfos[0].bindings.count == 1 && engine.lfos[0].bindings[0].amount == 0.4)
+        #expect(engine.modAssign.setAmount(-0.2, target: t, on: engine))
+        #expect(engine.lfos[0].bindings.count == 1 && engine.lfos[0].bindings[0].amount == -0.2)
+        engine.modAssign.finishDrag()
+        #expect(!engine.modAssign.isAssigning)
+    }
+
+    @Test("a drag edits an existing binding instead of stacking a second one")
+    @MainActor
+    func dragEdits() {
+        let engine = SequencerEngine()
+        let t = LFOTarget(trackIndex: 0, kind: .filterFreq)
+        engine.lfos[0].bindings = [LFOBinding(target: t, amount: 0.1)]
+        engine.modAssign.begin(forLFOIndex: 0)
+        #expect(engine.modAssign.amount(for: t, on: engine) == 0.1)
+        _ = engine.modAssign.setAmount(0.6, target: t, on: engine)
+        #expect(engine.lfos[0].bindings.count == 1 && engine.lfos[0].bindings[0].amount == 0.6)
+    }
+
+    @Test("dragging to exactly 0 keeps the binding, inactive but bound")
+    @MainActor
+    func dragToZero() {
+        let engine = SequencerEngine()
+        let t = LFOTarget(trackIndex: 0, kind: .filterFreq)
+        engine.modAssign.begin(forLFOIndex: 0)
+        _ = engine.modAssign.setAmount(0, target: t, on: engine)
+        #expect(engine.lfos[0].bindings.count == 1)
+        let r = ModulationLookup.reach(lfos: engine.lfos) { $0.target == t }
+        #expect(r.bound && r.down == 0 && r.up == 0)
+    }
+
+    @Test("a drag on an unbound target at the 4-binding cap binds nothing")
+    @MainActor
+    func dragAtCap() {
+        let engine = SequencerEngine()
+        engine.lfos[0].bindings = (0..<4).map { LFOBinding(target: LFOTarget(trackIndex: $0, kind: .gain)) }
+        engine.modAssign.begin(forLFOIndex: 0)
+        let t = LFOTarget(trackIndex: 0, kind: .filterFreq)
+        #expect(!engine.modAssign.setAmount(0.5, target: t, on: engine))
+        #expect(engine.lfos[0].bindings.count == 4)
+    }
+
+    @Test("a drag-bind on filterFreq turns filterOn true when off, like a click")
+    @MainActor
+    func dragBindEnablesFilter() {
+        let engine = SequencerEngine()
+        let name = Const.tracks[2]
+        #expect(engine.patternView.trackFX(name).filterOn == false)
+        engine.modAssign.begin(forLFOIndex: 0)
+        #expect(engine.modAssign.setAmount(0.3, target: LFOTarget(trackIndex: 2, kind: .filterFreq), on: engine))
+        #expect(engine.patternView.trackFX(name).filterOn == true)
     }
 }

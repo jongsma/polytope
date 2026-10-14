@@ -70,24 +70,18 @@ extension PatternView {
 extension SequencerEngine {
     /// `ModulationLookup` closure for KnobView halos: live per-block
     /// offset from `modMonitor` plus a bound flag (any LFO binding on
-    /// the target, regardless of depth -- drives the static affordance)
-    /// and the swing range (sum of `abs(depth)` over enabled LFOs --
-    /// drives the range band).
+    /// the target, regardless of amount -- drives the static affordance)
+    /// and the reach below / above (see `ModulationLookup.reach`) that
+    /// drives the range band.
     func modulationLookup(trackIndex: Int, kind: ModTarget) -> () -> ModulationLookup? {
         return {
             let target = LFOTarget(trackIndex: trackIndex, kind: kind)
-            var bound = false
-            var range = 0.0
-            for lfo in self.lfos {
-                for binding in lfo.bindings where binding.target == target {
-                    bound = true
-                    if lfo.enabled { range += abs(binding.depth) }
-                }
-            }
+            let r = ModulationLookup.reach(lfos: self.lfos) { $0.target == target }
             return ModulationLookup(
                 offset: self.modMonitor.read(trackIndex: trackIndex, kind: kind),
-                bound: bound,
-                range: range
+                bound: r.bound,
+                reachDown: r.down,
+                reachUp: r.up
             )
         }
     }
@@ -98,22 +92,18 @@ extension SequencerEngine {
     /// engine (0 when the engine lacks the key).
     func modulationLookup(trackIndex: Int, synthParam key: String) -> () -> ModulationLookup? {
         return {
-            var bound = false
-            var range = 0.0
             var slot = -1
-            for lfo in self.lfos {
-                for binding in lfo.bindings
-                where binding.target.kind == .synth && binding.target.trackIndex == trackIndex
-                    && binding.target.param == key {
-                    bound = true
-                    slot = binding.target.synthSlot
-                    if lfo.enabled { range += abs(binding.depth) }
-                }
+            let r = ModulationLookup.reach(lfos: self.lfos) { binding in
+                let hit = binding.target.kind == .synth && binding.target.trackIndex == trackIndex
+                    && binding.target.param == key
+                if hit { slot = binding.target.synthSlot }
+                return hit
             }
             return ModulationLookup(
                 offset: self.modMonitor.read(trackIndex: trackIndex, synthSlot: slot),
-                bound: bound,
-                range: range
+                bound: r.bound,
+                reachDown: r.down,
+                reachUp: r.up
             )
         }
     }

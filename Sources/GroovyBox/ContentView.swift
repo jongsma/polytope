@@ -150,9 +150,10 @@ struct ContentView: View {
             if let window { WeakWindowRef.main.window = window }
         })
         // "+ Add binding" in the LFO Routing window enters assign-mode,
-        // but the targets (FILTER / CRUSH knobs) live here. Open the
-        // editor (EditorPanel / FXPanel switch to the FX track view
-        // themselves) and bring this window in front of the LFO window.
+        // but the targets (Sound and FX knobs) live here. Open the editor
+        // (EditorPanel keeps its tab, leaving only the pitch / algorithm
+        // views; FXPanel leaves its MASTER view) and bring this window in
+        // front of the LFO window.
         // `initial: true` so a main window opened by "+ Add binding"
         // (after the user closed it) reacts to the already-set state.
         .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in

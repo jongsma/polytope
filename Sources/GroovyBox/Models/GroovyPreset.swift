@@ -15,6 +15,7 @@ struct LFOPersistedConfig: Codable, Sendable {
     var rateMode: LFORateMode?
     var division: LFODivision?
     var phaseOffset: Double?
+    var polarity: LFOPolarity?
 }
 
 extension LFOPersistedConfig {
@@ -35,6 +36,7 @@ extension LFOPersistedConfig {
         rateMode = try c.decodeIfPresent(LFORateMode.self, forKey: .rateMode)
         division = try c.decodeIfPresent(LFODivision.self, forKey: .division)
         phaseOffset = try c.decodeIfPresent(Double.self, forKey: .phaseOffset)
+        polarity = try c.decodeIfPresent(LFOPolarity.self, forKey: .polarity)
     }
 
     private static let log = Logger(subsystem: "com.tonefreak.groovybox", category: "Presets")

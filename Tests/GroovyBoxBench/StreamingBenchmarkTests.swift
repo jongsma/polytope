@@ -111,7 +111,7 @@ struct StreamingBenchmarkTests {
             lfos[i].enabled = true
             lfos[i].shape = .sine
             lfos[i].rateHz = 3
-            lfos[i].bindings = [LFOBinding(target: target, depth: 0.5)]
+            lfos[i].bindings = [LFOBinding(target: target, amount: 0.5)]
         }
 
         let modTable = ModOffsetTable(trackCount: tc)

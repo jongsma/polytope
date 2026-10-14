@@ -43,9 +43,9 @@ struct ModOffsetTableTests {
         let t = ModOffsetTable(trackCount: 6)
         // Square at phase 0 outputs -1 for the first half cycle.
         let lfo = LFO(enabled: true, rateHz: 1, shape: .square)
-        lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: 2, kind: .dlFeedback), depth: 0.5)]
+        lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: 2, kind: .dlFeedback), amount: 0.5)]
         let off = LFO(enabled: false, rateHz: 1, shape: .square)
-        off.bindings = [LFOBinding(target: LFOTarget(trackIndex: 2, kind: .dlFeedback), depth: 0.5)]
+        off.bindings = [LFOBinding(target: LFOTarget(trackIndex: 2, kind: .dlFeedback), amount: 0.5)]
         accumulateLFOs(lfos: [lfo, off], table: t, frameCount: 512, bpm: 120)
         #expect(t.offset(track: 2, target: .dlFeedback) == -0.5)
         accumulateLFOs(lfos: [lfo, off], table: t, frameCount: 512, bpm: 120)

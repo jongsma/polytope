@@ -104,7 +104,7 @@ struct ApplySoundTests {
         pv.setGain(track: "snare", gain: 0.7)
         pv.setPan(track: "snare", pan: -0.4)
         pv.setMuted(track: "snare", muted: true)
-        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: idx, kind: .filterFreq), depth: 0.3)]
+        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: idx, kind: .filterFreq), amount: 0.3)]
         let before = pv.pending.tracks[idx]
 
         let other = try #require(SynthEngines.all.first { $0.name != before.engine.name })

@@ -720,7 +720,8 @@ final class SequencerEngine: @unchecked Sendable {
                 bindings: lfo.bindings,
                 rateMode: lfo.rateMode,
                 division: lfo.division,
-                phaseOffset: lfo.phaseOffset
+                phaseOffset: lfo.phaseOffset,
+                polarity: lfo.polarity
             )
         }
     }

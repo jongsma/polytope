@@ -123,6 +123,8 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
 
 The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1.0 with the iPad work).
 
+- [ ] Edit an LFO binding's amount outside assign mode (for example a modifier-drag on a bound knob). Out of scope of the amount and polarity design; revisit if assign mode proves clumsy.
+
 - [ ] Undo (Cmd+Z) for pattern edits -- a stray click can now convert a generated track to Manual, losing its generator settings.
 - [ ] Transform section for Manual rows, starting with Invert (flip every step).
 - [ ] Show steps beyond 16 in the grid (32/64-step patterns are edited blind today; fills and shift already cover the full length).
@@ -187,6 +189,8 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 ## Done (post-v0.6)
 
 v0.7 work landing incrementally. Most-recent first.
+
+- [x] **LFO amount and polarity** (user feedback 2026-10-13) -- assign mode keeps the open editor tab instead of jumping to FX. A binding's knob position is where modulation starts: signed per-binding amount (default +0.15) set by dragging on the knob in assign mode, a bipolar / unipolar switch per LFO, a one-sided range band, and a signed amount slider with BI / UNI in the LFO window. See `docs/plans/2026-10-13-lfo-amount-polarity-design.md`.
 
 - [x] **Dynamic Type support** -- new `Font.mono(_:Font.TextStyle, weight:)` overload maps the project's 11 raw font sizes onto Apple's 11 semantic text styles. All 89 numeric `.mono(N)` call sites migrated; deprecated overload deleted. `@ScaledMetric` applied to FXPanel pulldownPill, EditorPanel pulldownLabel, TrackRow pill width, and TrackIdentityPopover frame + name field. Step grid, knob circles, meter bars stay fixed-pitch per spec. Visual default-size UI grows ~30-45% (e.g. 11 pt knob labels render at 16 pt). Users tighten via System Settings -> Display -> Text Size. Spec: `docs/plans/2026-05-04-dynamic-type-design.md`. (2026-05-04)
 - [x] **Tooltips coverage** -- ~220 tooltips across toolbar, FX/Dynamics panels, rhythm-mode pickers, every engine knob, track pill, and palette swatches. New `.tooltip(_:)` modifier (`Theme/Tooltip.swift`) wraps `.help(...)` and honours a `Preferences.tooltipsEnabled` toggle (Accessibility tab). Engine knobs read their help text from a new `SynthEngine.paramHelp` dict mined from `docs/engines/SYNTH_ENGINES.md`. `CONTRIBUTING.md` codifies a mandatory tooltip rule for all interactive controls + a `paramHelp` rule for new engine params. Spec: `docs/plans/2026-05-03-tooltips-design.md`. (2026-05-03)

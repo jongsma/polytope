@@ -37,27 +37,51 @@ final class ModulationAssignState: @unchecked Sendable {
         return engine.lfos[i].bindings.contains { $0.target == target }
     }
 
-    /// Append a new binding to the assigning LFO with default depth
-    /// 0.5 and exit assign-mode. No-op when not in assign-mode or when
-    /// the LFO is already at the 4-binding cap.
+    /// Append a new binding to the assigning LFO with default amount
+    /// 0.15 and exit assign-mode. Binds nothing when not in assign-mode,
+    /// when the target is already bound, or at the 4-binding cap.
     @MainActor func commit(target: LFOTarget, on engine: SequencerEngine) {
-        guard let i = assigningLFO, i < engine.lfos.count else { return }
-        // Clicking a knob this LFO already drives (it carries the "LFO n"
-        // tag) must not stack a second binding on the same target.
-        if engine.lfos[i].bindings.contains(where: { $0.target == target }) {
-            assigningLFO = nil
-            return
+        guard assigningLFO != nil else { return }
+        // `bind` refuses a knob this LFO already drives (it carries the
+        // "LFO n" tag), so a click never stacks a second binding.
+        _ = bind(target, amount: LFOBinding.defaultAmount, on: engine)
+        assigningLFO = nil
+    }
+
+    /// The assigning LFO's amount on `target`, or nil when unbound.
+    @MainActor func amount(for target: LFOTarget, on engine: SequencerEngine) -> Double? {
+        guard let i = assigningLFO, i < engine.lfos.count else { return nil }
+        return engine.lfos[i].bindings.first { $0.target == target }?.amount
+    }
+
+    /// Drag in assign mode: binds `target` on first use (if under the
+    /// cap) and sets its amount. Stays in assign mode until
+    /// `finishDrag()`. Returns false when nothing could be bound.
+    @MainActor func setAmount(_ amount: Double, target: LFOTarget, on engine: SequencerEngine) -> Bool {
+        guard let i = assigningLFO, i < engine.lfos.count else { return false }
+        if let j = engine.lfos[i].bindings.firstIndex(where: { $0.target == target }) {
+            engine.lfos[i].bindings[j].amount = amount
+            return true
         }
-        guard engine.lfos[i].bindings.count < 4 else {
-            assigningLFO = nil
-            return
-        }
-        engine.lfos[i].bindings.append(
-            LFOBinding(target: target, depth: 0.5)
-        )
+        guard bind(target, amount: amount, on: engine) else { return false }
+        return true
+    }
+
+    /// End of an assign-mode drag: leaves assign mode, like a click.
+    @MainActor func finishDrag() { assigningLFO = nil }
+
+    /// Append a new binding of `target` with `amount` to the assigning
+    /// LFO, resolve synth slots and switch the target's section on.
+    /// Returns false when not assigning, already bound, or at the
+    /// 4-binding cap. Does not change `assigningLFO`.
+    @MainActor private func bind(_ target: LFOTarget, amount: Double, on engine: SequencerEngine) -> Bool {
+        guard let i = assigningLFO, i < engine.lfos.count,
+              !engine.lfos[i].bindings.contains(where: { $0.target == target }),
+              engine.lfos[i].bindings.count < 4 else { return false }
+        engine.lfos[i].bindings.append(LFOBinding(target: target, amount: amount))
         engine.resolveSynthSlots()
         enableTargetSection(target, on: engine)
-        assigningLFO = nil
+        return true
     }
 
     /// Binding to a knob whose section is bypassed would be silent, so

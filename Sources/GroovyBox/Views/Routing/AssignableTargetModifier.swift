@@ -6,8 +6,9 @@ enum AssignRing { case knob, rect }
 
 /// View modifier marking an FX knob as a click-to-bind target during
 /// assign-mode. When `engine.modAssign.assigningLFO != nil`, the
-/// wrapped view renders a green ring overlay and intercepts taps to
-/// commit the binding. When idle, the modifier is transparent --
+/// wrapped view renders a green ring overlay, intercepts taps to
+/// commit the binding, and turns a vertical drag into the binding's
+/// amount (up is positive). When idle, the modifier is transparent --
 /// existing knob drag/click behaviour is unchanged.
 struct AssignableTargetModifier: ViewModifier {
     @Bindable var engine: SequencerEngine
@@ -16,6 +17,17 @@ struct AssignableTargetModifier: ViewModifier {
     /// (e.g. FXPanel's MASTER view, where these knobs edit the master bus).
     var enabled: Bool = true
     var ring: AssignRing = .knob
+
+    /// Amount at the start of an assign-mode drag (0 for an unbound
+    /// target); nil when no drag is in progress.
+    @State private var dragStart: Double?
+    /// Amount last set by the drag, shown next to the "LFO n" tag;
+    /// nil when not dragging or when the drag could not bind (cap).
+    @State private var dragAmount: Double?
+    /// True when the target had no binding from the assigning LFO at
+    /// drag start; a tiny drag then counts as a click (default amount).
+    @State private var dragWasUnbound = false
+    @State private var dragMaxTravel: Double = 0
 
     func body(content: Content) -> some View {
         let active = enabled && engine.modAssign.isAssigning
@@ -41,14 +53,22 @@ struct AssignableTargetModifier: ViewModifier {
             .overlay(alignment: .topTrailing) {
                 if active, let i = engine.modAssign.assigningLFO,
                    engine.modAssign.isBoundToAssigning(target, on: engine) {
-                    Text("LFO \(i + 1)")
-                        .font(.mono(.caption2, weight: .bold))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(Color.green))
-                        .offset(x: 6, y: -6)
-                        .allowsHitTesting(false)
+                    HStack(spacing: 3) {
+                        Text("LFO \(i + 1)")
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.green))
+                        if let a = dragAmount {
+                            Text(String(format: "%+.2f", a))
+                                .foregroundStyle(Color.green)
+                                .monospacedDigit()
+                        }
+                    }
+                    .font(.mono(.caption2, weight: .bold))
+                    .fixedSize()
+                    .offset(x: 6, y: -6)
+                    .allowsHitTesting(false)
                 }
             }
             .overlay {
@@ -68,6 +88,53 @@ struct AssignableTargetModifier: ViewModifier {
                     }
                     .buttonStyle(.plain)
                     .focusEffectDisabled()
+                    // A drag binds the knob (on first move, from 0) or
+                    // edits its existing amount, without moving the knob
+                    // underneath. Release leaves assign mode, as a click does.
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 2)
+                            .onChanged { drag in
+                                if dragStart == nil {
+                                    let current = engine.modAssign.amount(for: target, on: engine)
+                                    dragWasUnbound = current == nil
+                                    dragStart = current ?? 0
+                                }
+                                dragMaxTravel = max(dragMaxTravel, abs(drag.translation.height))
+                                let a = AssignAmountDrag.amount(
+                                    start: dragStart ?? 0,
+                                    translationY: drag.translation.height,
+                                    sensitivity: Preferences.shared.knobDragSensitivity.multiplier)
+                                if engine.modAssign.setAmount(a, target: target, on: engine) {
+                                    dragAmount = a
+                                }
+                            }
+                            .onEnded { drag in
+                                if let start = dragStart {
+                                    let a = AssignAmountDrag.finalAmount(
+                                        start: start,
+                                        translationY: drag.translation.height,
+                                        wasUnbound: dragWasUnbound,
+                                        maxTravel: max(dragMaxTravel, abs(drag.translation.height)),
+                                        sensitivity: Preferences.shared.knobDragSensitivity.multiplier)
+                                    _ = engine.modAssign.setAmount(a, target: target, on: engine)
+                                }
+                                dragStart = nil
+                                dragWasUnbound = false
+                                dragMaxTravel = 0
+                                dragAmount = nil
+                                engine.modAssign.finishDrag()
+                            }
+                    )
+                }
+            }
+            // A drag cancelled without `onEnded` (e.g. assign mode exited
+            // from elsewhere) must not leak its start into the next drag.
+            .onChange(of: active) { _, isActive in
+                if !isActive {
+                    dragStart = nil
+                    dragMaxTravel = 0
+                    dragAmount = nil
+                    dragWasUnbound = false
                 }
             }
     }

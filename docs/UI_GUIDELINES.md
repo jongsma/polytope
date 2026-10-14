@@ -456,7 +456,7 @@ Exception -- LFO assign-mode: while `engine.modAssign.assigningLFO != nil`, FILT
 
 **Modulation halo:**
 
-A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt) at base + live LFO offset when any LFO binds it. Underneath, a faint band (`theme.accent` at 0.18, 3 pt) spans base +/- `ModulationLookup.range` -- the sum of `abs(depth)` over bindings on *enabled* LFOs -- so the reachable swing is visible at a glance; no band when the range is 0.
+A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt) at base + live LFO offset when any LFO binds it. Underneath, a faint band (`theme.accent` at 0.18, 3 pt) spans base - `ModulationLookup.reachDown` to base + `ModulationLookup.reachUp` (clamped to the knob), summed over bindings on *enabled* LFOs. A bipolar binding adds `abs(amount)` to both sides; a unipolar one adds `amount` to the up side when positive, or `abs(amount)` to the down side when negative -- so a unipolar LFO draws a one-sided band. The reachable swing is visible at a glance; no band when both reaches are 0. The halo dims to 0.40 opacity when the total reach is 0 (amount 0, or the LFO disabled) and is 0.85 otherwise; it keys on reach, not the live offset, so a unipolar LFO resting at 0 does not strobe it.
 
 **Assign ring (click-to-bind):**
 
@@ -474,6 +474,14 @@ A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt
 - Navigation controls stay live: track selection, SOUND / FX tabs, editor close, FX section pills, type chips and the transport.
 - An off DELAY / REVERB section shows a green "Turn on to map" hint while assigning in TRACK view.
 - A target the assigning LFO already drives carries a green "LFO n" tag (black text). Clicking it ends assign-mode without adding a duplicate binding.
+- Assign mode keeps the open editor tab (SOUND or FX) instead of switching to FX.
+
+**Assign-mode amount drag:**
+
+- A click on an unbound target binds at `LFOBinding.defaultAmount` (+0.15) and leaves assign mode.
+- A vertical drag sets a signed amount: up is positive, `200 * Preferences.knobDragSensitivity.multiplier` points per 1.0, clamped to -1...+1. On an unbound target the drag binds on its first movement; on a bound target it edits the existing binding from its current amount. A jittery click (an unbound target whose maximum vertical travel during the drag stayed under 4 pt) counts as a click; an out-and-back drag does not.
+- The range band follows the drag, and a signed readout ("+0.32") sits next to the "LFO n" tag. Releasing leaves assign mode.
+- The LFO window mirrors this: a signed amount slider (-1...1) with a centre mark; double-clicking the signed readout (not the slider, which tracks its own mouse) resets it to +0.15 when double-click reset is enabled, and a segmented BI / UNI `Picker` next to the shape picker. Polarity is per LFO.
 
 ### Other panel layouts
 

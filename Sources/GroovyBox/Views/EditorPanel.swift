@@ -3,6 +3,13 @@ import SwiftUI
 enum EditorTab: String, CaseIterable {
     case sound = "SOUND"
     case fx = "FX"
+
+    /// The tab shown when LFO assign mode starts. Sound and FX both hold
+    /// targets, so the open tab stays; the pitch editor and the
+    /// rhythm-algorithm view hold none, so they give way to Sound.
+    static func onAssignStart(current: EditorTab, showingPitch: Bool, showingAlgorithm: Bool) -> EditorTab {
+        showingPitch || showingAlgorithm ? .sound : current
+    }
 }
 
 struct EditorPanel: View {
@@ -257,12 +264,14 @@ struct EditorPanel: View {
         }
         .background(theme.mantle)
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        // LFO assign-mode targets are FX knobs: show the FX tab.
+        // Assign mode keeps the open tab (Sound and FX both hold targets)
+        // and only leaves the pitch / algorithm views, which hold none.
         // `initial: true` covers the panel being created by the same
         // assign-mode transition (ContentView opens the editor).
         .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in
             guard new != nil else { return }
-            activeTab = .fx
+            activeTab = EditorTab.onAssignStart(current: activeTab, showingPitch: showPitch,
+                                                showingAlgorithm: showAlgorithm)
             showPitch = false
             showAlgorithm = false
         }

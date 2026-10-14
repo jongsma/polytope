@@ -27,6 +27,16 @@ struct LFODetailView: View {
                     .labelsHidden()
                     .frame(width: 110)
 
+                    Picker("Polarity", selection: $lfo.polarity) {
+                        ForEach(LFOPolarity.allCases, id: \.self) { p in
+                            Text(p.displayName).tag(p)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 90)
+                    .tooltip("Bipolar swings both ways around the knob; unipolar moves from the knob by each amount")
+
                     Toggle("Sync", isOn: Binding(
                         get: { lfo.rateMode == .sync },
                         set: { lfo.rateMode = $0 ? .sync : .free }
@@ -215,20 +225,35 @@ struct LFODetailView: View {
                 Slider(value: Binding<Double>(
                     get: {
                         guard index < lfo.bindings.count else { return 0 }
-                        return lfo.bindings[index].depth
+                        return lfo.bindings[index].amount
                     },
                     set: { newValue in
                         guard index < lfo.bindings.count else { return }
-                        lfo.bindings[index].depth = newValue
+                        lfo.bindings[index].amount = newValue
                     }
-                ), in: 0...1)
+                ), in: -1...1)
                     .frame(width: 140)
+                    .background {
+                        // Centre mark: zero amount (behind the thumb).
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.4))
+                            .frame(width: 1, height: 8)
+                            .allowsHitTesting(false)
+                    }
+                    .tooltip("LFO amount: negative goes below the knob (unipolar) or flips the swing (bipolar)")
 
-                Text(String(format: "%.2f", lfo.bindings[index].depth))
+                Text(String(format: "%+.2f", lfo.bindings[index].amount))
                     .font(.mono(.footnote))
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                     .frame(width: 36, alignment: .trailing)
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        guard Preferences.shared.doubleClickResetEnabled,
+                              index < lfo.bindings.count else { return }
+                        lfo.bindings[index].amount = LFOBinding.defaultAmount
+                    }
+                    .tooltip("Double-click to reset to \(String(format: "%+.2f", LFOBinding.defaultAmount))")
 
                 Button {
                     guard index < lfo.bindings.count else { return }

@@ -56,13 +56,13 @@ struct LFOTests {
     func bindingCodable() throws {
         let original = LFOBinding(
             target: LFOTarget(trackIndex: 2, kind: .filterRes),
-            depth: 0.75
+            amount: 0.75
         )
         let data = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(LFOBinding.self, from: data)
         #expect(decoded.target.trackIndex == 2)
         #expect(decoded.target.kind == .filterRes)
-        #expect(decoded.depth == 0.75)
+        #expect(decoded.amount == 0.75)
         #expect(decoded.id == original.id)
     }
 
@@ -76,11 +76,11 @@ struct LFOTests {
         #expect(abs(total - 0.35) < 0.0001)
     }
 
-    @Test("Depth zero contributes no offset")
-    func depthZeroNoOffset() {
+    @Test("Amount zero contributes no offset")
+    func amountZeroNoOffset() {
         let lfoOutput: Double = 0.7
-        let depth: Double = 0
-        #expect(lfoOutput * depth == 0)
+        let amount: Double = 0
+        #expect(LFOPolarity.bipolar.contribution(output: lfoOutput, amount: amount) == 0)
     }
 
     @Test("LFO has an empty bindings array by default")

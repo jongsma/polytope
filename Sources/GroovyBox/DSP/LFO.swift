@@ -138,15 +138,66 @@ struct LFOTarget: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// Whether an LFO swings both ways around the knob (bipolar) or only
+/// from the knob towards `amount` (unipolar). Per LFO (spec decision).
+enum LFOPolarity: String, CaseIterable, Codable, Sendable {
+    case bipolar, unipolar
+
+    var displayName: String { self == .bipolar ? "BI" : "UNI" }
+
+    /// Offset in normalised knob space for LFO output `output` (-1...1)
+    /// and a signed binding `amount`. Bipolar: knob -|a| ... knob +|a|.
+    /// Unipolar: knob ... knob + a (a < 0 goes down from the knob).
+    func contribution(output: Double, amount: Double) -> Double {
+        switch self {
+        case .bipolar: return output * amount
+        case .unipolar: return (output + 1) / 2 * amount
+        }
+    }
+}
+
 /// One slot in an LFO's destination list. Lists are dynamic (not
 /// 4 fixed slots); bindings are appended and removed by index.
-/// `Equatable` is id-inclusive: two bindings with same target/depth
-/// but distinct ids compare unequal. Use `target == other.target` for
-/// content-only checks.
+/// `Equatable` is id-inclusive: two bindings with the same target and
+/// amount but distinct ids compare unequal. Use `target == other.target`
+/// for content-only checks.
 struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
+    /// Amount of a new binding: a modest swing, not the whole range.
+    static let defaultAmount = 0.15
+
     var id: UUID = UUID()
     var target: LFOTarget
-    var depth: Double = 0.5    // 0...1 unipolar; bipolar deferred to a later slice
+    /// Signed reach in normalised knob space, -1...+1. See `LFOPolarity`.
+    var amount: Double = LFOBinding.defaultAmount {
+        didSet { amount = min(1, max(-1, amount)) }
+    }
+
+    init(id: UUID = UUID(), target: LFOTarget, amount: Double = LFOBinding.defaultAmount) {
+        self.id = id
+        self.target = target
+        self.amount = min(1, max(-1, amount))
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, target, amount, depth }
+
+    /// Tolerant decode: `amount`, else the pre-2026-10-13 `depth`, else
+    /// the default. A missing `id` gets a fresh one.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        target = try c.decode(LFOTarget.self, forKey: .target)
+        let a = try c.decodeIfPresent(Double.self, forKey: .amount)
+            ?? c.decodeIfPresent(Double.self, forKey: .depth)
+            ?? LFOBinding.defaultAmount
+        amount = min(1, max(-1, a.isFinite ? a : LFOBinding.defaultAmount))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(target, forKey: .target)
+        try c.encode(amount, forKey: .amount)
+    }
 }
 
 /// Low-Frequency Oscillator. Free-running, block-rate evaluated.
@@ -186,6 +237,10 @@ final class LFO: @unchecked Sendable {
     /// without mutating the running `phase`, so edits don't snap the
     /// underlying counter.
     var phaseOffset: Double = 0
+
+    /// Bipolar (both ways around the knob) or unipolar (knob towards
+    /// each binding's amount). Read by the audio thread like `shape`.
+    var polarity: LFOPolarity = .bipolar
 
     /// Audio-thread-mutated. Observation deliberately suppressed.
     @ObservationIgnored

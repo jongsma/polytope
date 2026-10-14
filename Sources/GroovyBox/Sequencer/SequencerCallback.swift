@@ -223,21 +223,22 @@ func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Do
     let sr = Double(Const.sampleRate)
     for i in 0..<lfos.count {
         let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: bpm))
+        let polarity = lfos[i].polarity
         guard lfos[i].enabled else { continue }
         for binding in lfos[i].bindings {
-            guard binding.depth != 0 else { continue }
+            guard binding.amount != 0 else { continue }
             if binding.target.kind == .synth {
                 // Slot resolved on the main thread; -1 = the track's engine
                 // lacks the key (or is not streamed): inactive, no effect.
                 // The row is tagged with the engine the slot indexes
                 // (ruling J); the voice pool applies it to that engine only.
                 if binding.target.synthSlot >= 0 {
-                    table.addSynth(output * binding.depth, track: binding.target.trackIndex,
+                    table.addSynth(polarity.contribution(output: output, amount: binding.amount), track: binding.target.trackIndex,
                                    slot: binding.target.synthSlot,
                                    engine: binding.target.synthEngine)
                 }
             } else {
-                table.add(output * binding.depth, track: binding.target.trackIndex,
+                table.add(polarity.contribution(output: output, amount: binding.amount), track: binding.target.trackIndex,
                           target: binding.target.kind)
             }
         }

@@ -62,6 +62,7 @@ enum SessionPersistence {
             engine.lfos[i].rateMode = config.rateMode ?? .free
             engine.lfos[i].division = config.division ?? .quarter
             engine.lfos[i].phaseOffset = config.phaseOffset ?? 0
+            engine.lfos[i].polarity = config.polarity ?? .bipolar
         }
     }
 

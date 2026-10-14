@@ -146,7 +146,7 @@ struct ModTargetTests {
     @Test("every target round-trips through LFOBinding Codable")
     func allTargetsRoundTrip() throws {
         for t in ModTarget.allCases {
-            let b = LFOBinding(target: LFOTarget(trackIndex: 3, kind: t), depth: 0.7)
+            let b = LFOBinding(target: LFOTarget(trackIndex: 3, kind: t), amount: 0.7)
             let back = try JSONDecoder().decode(LFOBinding.self, from: JSONEncoder().encode(b))
             #expect(back.target == b.target)
         }

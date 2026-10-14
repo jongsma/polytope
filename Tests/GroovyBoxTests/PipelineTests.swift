@@ -427,11 +427,14 @@ struct PipelineTests {
     /// `sequencerRender` and returns track 0's post-FX output (after delay
     /// and reverb), L then R per block. When `binding` is set, LFO 0
     /// (square, slow, phase 0, so its output stays -1 for the whole render)
-    /// drives that target at depth 1.
+    /// drives that target at `amount` with `polarity`.
     private static func renderTrackZero(binding: ModTarget?,
                                         fx: TrackFXUIState = TrackFXUIState(),
                                         cache: SampleCache,
-                                        blocks: Int = 24) -> [Float] {
+                                        blocks: Int = 24,
+                                        amount: Double = 1,
+                                        polarity: LFOPolarity = .bipolar,
+                                        phaseOffset: Double = 0) -> [Float] {
         var pattern = kickPattern()
         let frameCount = 1024
         let tc = Const.tracks.count
@@ -464,9 +467,11 @@ struct PipelineTests {
         let lfos = (0..<4).map { _ in LFO() }
         lfos[0].enabled = true
         lfos[0].shape = .square
+        lfos[0].polarity = polarity
+        lfos[0].phaseOffset = phaseOffset
         lfos[0].rateHz = 0.05   // half-cycle = 10 s: output stays -1
         if let binding {
-            lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 0, kind: binding), depth: 1)]
+            lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 0, kind: binding), amount: amount)]
         }
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
@@ -525,6 +530,28 @@ struct PipelineTests {
         #expect(Self.energy(unbound) > 0.01, "kick must be audible")
         #expect(Self.energy(bound) < 0.9 * Self.energy(unbound),
                 "gain at -1 must lower the level: bound=\(Self.energy(bound)) unbound=\(Self.energy(unbound))")
+    }
+
+    @Test("Unipolar gain binding at LFO -1 leaves the level at the knob")
+    func unipolarGainStaysAtKnob() {
+        let cache = Self.kickCache(Self.kickPattern())
+        let unbound = Self.renderTrackZero(binding: nil, cache: cache)
+        let uni = Self.renderTrackZero(binding: .gain, cache: cache, amount: 1, polarity: .unipolar)
+        let bi = Self.renderTrackZero(binding: .gain, cache: cache, amount: 1, polarity: .bipolar)
+        #expect(Self.relativeDifference(uni, unbound) < 1e-9, "unipolar at -1 adds nothing")
+        #expect(Self.energy(bi) < 0.9 * Self.energy(unbound), "bipolar at -1 lowers the level")
+    }
+
+    @Test("Unipolar gain binding at negative amount with LFO at +1 does not exceed the knob level")
+    func unipolarNegativeGainBelowKnob() {
+        let cache = Self.kickCache(Self.kickPattern())
+        let unbound = Self.renderTrackZero(binding: nil, cache: cache)
+        // phaseOffset 0.5 holds the square LFO at +1 for the whole render.
+        let neg = Self.renderTrackZero(binding: .gain, cache: cache, amount: -1,
+                                       polarity: .unipolar, phaseOffset: 0.5)
+        #expect(Self.energy(unbound) > 0.01, "kick must be audible")
+        #expect(Self.energy(neg) <= Self.energy(unbound), "negative unipolar must not exceed the knob level")
+        #expect(Self.energy(neg) < 0.9 * Self.energy(unbound), "and should actually lower it")
     }
 
     @Test("dlMix binding changes the output (delay applyModulation wired)")
@@ -689,7 +716,7 @@ struct PipelineTests {
             lfos[0].enabled = true
             lfos[0].shape = .square
             lfos[0].rateHz = 0.01
-            lfos[0].bindings = [LFOBinding(target: target, depth: 1)]
+            lfos[0].bindings = [LFOBinding(target: target, amount: 1)]
         }
         return renderMaster(pattern: pattern, cache: cache, streaming: streaming,
                             blocks: 12, lfos: lfos) { block, pattern, _ in
@@ -734,7 +761,7 @@ struct PipelineTests {
                 lfos[0].enabled = true
                 lfos[0].shape = .sine
                 lfos[0].rateHz = 3
-                lfos[0].bindings = [LFOBinding(target: target, depth: 1)]
+                lfos[0].bindings = [LFOBinding(target: target, amount: 1)]
             }
             return Self.renderMaster(pattern: pattern, cache: cache, streaming: streaming,
                                      blocks: 10, lfos: lfos)

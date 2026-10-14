@@ -174,6 +174,7 @@ enum StreamedExport {
             lfo.rateMode = config.rateMode ?? .free
             lfo.division = config.division ?? .quarter
             lfo.phaseOffset = config.phaseOffset ?? 0
+            lfo.polarity = config.polarity ?? .bipolar
             var bindings = config.bindings
             for i in bindings.indices where bindings[i].target.kind == .synth {
                 StreamedEngines.resolve(&bindings[i].target, in: pattern)

@@ -77,7 +77,7 @@ struct SynthTargetTests {
         var target = LFOTarget(trackIndex: 1, kind: .synth, param: "wg_damping")
         target.synthSlot = 3
         target.synthEngine = Int32(GDSP_ENGINE_WAVEGUIDE)
-        lfo.bindings = [LFOBinding(target: target, depth: 0.5)]
+        lfo.bindings = [LFOBinding(target: target, amount: 0.5)]
         accumulateLFOs(lfos: [lfo], table: t, frameCount: 512, bpm: 120)
         #expect(t.synthOffset(track: 1, slot: 3) == -0.5)
         #expect(t.synthEngine(track: 1) == Int32(GDSP_ENGINE_WAVEGUIDE), "row tagged (ruling J)")
@@ -89,7 +89,7 @@ struct SynthTargetTests {
     func unresolvedIsSilent() {
         let t = ModOffsetTable(trackCount: 6)
         let lfo = LFO(enabled: true, rateHz: 1, shape: .square)
-        lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "nope"), depth: 0.5)]
+        lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "nope"), amount: 0.5)]
         accumulateLFOs(lfos: [lfo], table: t, frameCount: 512, bpm: 120)
         for s in 0..<ModOffsetTable.synthSlotCount { #expect(t.synthOffset(track: 1, slot: s) == 0) }
         #expect(!t.modulation(track: 1).hasAnyOffset)
@@ -112,7 +112,7 @@ struct SynthTargetTests {
         let engine = SequencerEngine()
         let name = Const.tracks[1]
         engine.patternView.setEngine(track: name, engine: WaveguideEngine())
-        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), depth: 0.5)]
+        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), amount: 0.5)]
         engine.resolveSynthSlots()
         #expect(engine.lfos[0].bindings[0].target.synthSlot == 10)
         #expect(engine.lfos[0].bindings[0].target.synthEngine == Int32(GDSP_ENGINE_WAVEGUIDE))
@@ -126,7 +126,7 @@ struct SynthTargetTests {
         let engine = SequencerEngine()
         let name = Const.tracks[1]
         engine.patternView.setEngine(track: name, engine: WaveguideEngine())
-        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), depth: 0.5)]
+        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), amount: 0.5)]
         engine.resolveSynthSlots()
         let sound = SoundPreset(name: "kick", engineName: PitchSweepDrum().name,
                                 synthParams: PitchSweepDrum().defaultParams, fx: TrackFXUIState())
@@ -170,7 +170,7 @@ struct SynthTargetTests {
         let engine = SequencerEngine()
         let name = Const.tracks[1]
         engine.patternView.setEngine(track: name, engine: WaveguideEngine())
-        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), depth: 0.5)]
+        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), amount: 0.5)]
         engine.resolveSynthSlots()
         #expect(engine.lfos[0].bindings[0].target.synthSlot == 10)
         let fm = FM2OpEngine()
@@ -205,11 +205,11 @@ struct SynthTargetTests {
         let engine = SequencerEngine()
         engine.setEngine(track: Const.tracks[1], engine: WaveguideEngine())
         engine.lfos[0].enabled = true
-        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), depth: 0.4)]
+        engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), amount: 0.4)]
         engine.resolveSynthSlots()
         let hit = engine.modulationLookup(trackIndex: 1, synthParam: "wg_hp")()
         #expect(hit?.bound == true)
-        #expect(hit?.range == 0.4)
+        #expect(hit?.reachDown == 0.4 && hit?.reachUp == 0.4)
         let miss = engine.modulationLookup(trackIndex: 1, synthParam: "wg_mix")()
         #expect(miss?.bound == false)
     }
