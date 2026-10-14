@@ -1,10 +1,12 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 struct KarplusStrongEngine: SynthEngine {
     let name = "KarplusStrong"
     let subtitle = "Plucked string"
     let isTonal = true
+    var streamKind: Int32 { Int32(GDSP_ENGINE_KARPLUS) }
 
     let defaultParams: [String: Double] = [
         "note_hz": 65.41, "pitch_bend": 1.8, "bend_time": 0.038,
@@ -37,6 +39,11 @@ struct KarplusStrongEngine: SynthEngine {
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -54,33 +61,23 @@ struct KarplusStrongEngine: SynthEngine {
         let asym = Float(params["asym"] ?? 0.35)
         let lpCutoff = Float(params["lp_cutoff"] ?? 1400)
 
-        // Pitch bend frequency curve (vectorized)
-        // freq[i] = clamp(noteHz + noteHz*2^(pitchBend/12) * exp(-i/(sr*bendTime)), 20, 800)
+        // Pitch bend curve, scalar (B2 ruling B): the Float phase
+        // accumulators below integrate any ulp difference in freq, and the
+        // C++ voice computes this expression per sample.
         var freq = [Float](repeating: 0, count: n)
-        // Build time array: freq[i] = i / sr
-        var tStart: Float = 0
-        var tStep: Float = 1.0 / sr
-        vDSP_vramp(&tStart, &tStep, &freq, 1, vDSP_Length(n))
-        // exponent arg: -t / bendTime
-        var negInvBendTime = -1.0 / bendTime
-        vDSP_vsmul(freq, 1, &negInvBendTime, &freq, 1, vDSP_Length(n))
-        // exp in-place via vvexpf
-        var nInt = Int32(n)
-        vvexpf(&freq, freq, &nInt)
-        // scale by bendBase = noteHz * 2^(pitchBend/12)
-        var bendBase = noteHz * pow(2.0, pitchBend / 12.0)
-        vDSP_vsmul(freq, 1, &bendBase, &freq, 1, vDSP_Length(n))
-        // add noteHz offset
-        var noteHzScalar = noteHz
-        vDSP_vsadd(freq, 1, &noteHzScalar, &freq, 1, vDSP_Length(n))
-        // clamp to [20, 800]
-        var lo: Float = 20, hi: Float = 800
-        vDSP_vclip(freq, 1, &lo, &hi, &freq, 1, vDSP_Length(n))
+        let negInvBendTime = -1.0 / bendTime
+        let bendBase = noteHz * pow(2.0, pitchBend / 12.0)
+        let step = 1.0 / sr
+        for i in 0..<n {
+            let t = Float(i) * step
+            freq[i] = min(max(exp(t * negInvBendTime) * bendBase + noteHz, 20), 800)
+        }
 
         // Karplus-Strong body
+        var ksRng = VoiceRng.stream(seed, 0)
         var ks = karplusStrong(frequency: noteHz, sampleCount: n, sampleRate: sampleRate,
                                feedback: ksFeedback, brightness: ksBrightness,
-                               loopDrive: ksLoopDrive)
+                               loopDrive: ksLoopDrive, rng: &ksRng)
         var bodyEnv = [Float](repeating: 0, count: n)
         expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
         // ks[i] *= bodyEnv[i]  (separate arrays -- no aliasing)
@@ -122,8 +119,7 @@ struct KarplusStrongEngine: SynthEngine {
         // Process
         var lp = BiquadFilter.lowpass(cutoff: lpCutoff, sampleRate: sr)
         lp.processInPlace(&sig, count: n)
-        var hp = BiquadFilter.highpass(cutoff: 22, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: 22, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: asym)
 

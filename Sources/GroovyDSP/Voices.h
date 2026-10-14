@@ -5,6 +5,8 @@
 #include "DualOscNoise.h"
 #include "MetallicPartials.h"
 #include "LayeredTransient.h"
+#include "KarplusStrong.h"
+#include "Modal.h"
 
 namespace gdsp {
 
@@ -16,6 +18,8 @@ struct VoiceSet {
     DualOscVoice dn;
     MetallicVoice mp;
     LayeredVoice lt;
+    KarplusVoice ks;
+    ModalVoice md;
 };
 
 void voiceTrigger(VoiceSet &v, int32_t engine, const VoiceInit &in) GDSP_NONBLOCKING;

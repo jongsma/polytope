@@ -24,7 +24,8 @@ int32_t gdsp_debug_allocate_for_test(int32_t bytes);
 
 enum { GDSP_SYNTH_SLOTS = 32, GDSP_AUX_SLOTS = 16 };
 enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1, GDSP_ENGINE_PITCHSWEEP = 2,
-       GDSP_ENGINE_DUALOSC = 3, GDSP_ENGINE_METALLIC = 4, GDSP_ENGINE_LAYERED = 5 };
+       GDSP_ENGINE_DUALOSC = 3, GDSP_ENGINE_METALLIC = 4, GDSP_ENGINE_LAYERED = 5,
+       GDSP_ENGINE_KARPLUS = 6, GDSP_ENGINE_MODAL = 7 };
 
 typedef struct {
     float cont[32];      /* continuous params, engine slot order */
@@ -53,12 +54,16 @@ int32_t gdsp_prepare(int32_t engine, const GDSPParams *params, uint32_t seed, in
 float gdsp_calibrate(int32_t engine, const GDSPParams *params, float noteHz, int32_t sampleRate);
 
 /* As gdsp_calibrate but with an explicit exciter seed (tests, per-seed
-   normalisation). gdsp_calibrate is this with seed 0x5EED. */
+   normalisation). gdsp_calibrate is this with seed 0x5EED.
+   noteHz <= 0 (or NaN) uses the engine's pitch knob from params, for
+   engines that have one. */
 float gdsp_calibrate_seeded(int32_t engine, const GDSPParams *params, float noteHz, int32_t sampleRate,
                             uint32_t seed);
 
 /* Off the audio thread. Renders one whole hit into out[frames] with a
-   given gain and seed. Returns 1 on success, 0 for an unknown engine. */
+   given gain and seed. Returns 1 on success, 0 for an unknown engine.
+   noteHz <= 0 (or NaN) uses the engine's pitch knob from params, for
+   engines that have one. */
 int32_t gdsp_render_hit(int32_t engine, const GDSPParams *params, float noteHz, float gain,
                         uint32_t seed, int32_t sampleRate, float *out, int32_t frames);
 
@@ -122,7 +127,9 @@ void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t eventCount,
 const float *gdsp_track_output(const GDSPHandle *h, int32_t track, int32_t channel) GDSP_NONBLOCKING;
 int32_t gdsp_active_voices(const GDSPHandle *h) GDSP_NONBLOCKING;
 
-/* Test-only probes. Voice slot 0..31; track is -1 for an inactive slot. */
+/* Test-only probes. Voice slot 0..31; track is -1 for an inactive slot.
+   Delay length of a Waveguide or KarplusStrong voice (0 for a KarplusStrong
+   voice in additive mode and for other engines). */
 float gdsp_debug_voice_length(const GDSPHandle *h, int32_t voiceSlot);
 int32_t gdsp_debug_voice_track(const GDSPHandle *h, int32_t voiceSlot);
 /* Test-only. Active voices that are not fading out (at most

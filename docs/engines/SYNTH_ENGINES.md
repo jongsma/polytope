@@ -6,13 +6,14 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 ## Streamed engines
 
-Waveguide (B1) and the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient) are rendered live by the C++ core (`Sources/GroovyDSP/`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
+Waveguide (B1), the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient) and the tonal KarplusStrong (the default bass) and Modal (B3) are rendered live by the C++ core (`Sources/GroovyDSP/`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
 
 - **Seed and noise streams.** Every streamed trigger and every calibration uses seed `0x5EED` (`StreamedEngines.calibrationSeed`, C++ `kTriggerSeed`), so hits are identical, like the old cache. Each noise source draws from its own numbered stream of that seed (`streamRng(seed, k)` in C++, `VoiceRng.stream(seed, k)` in Swift, bit-identical), so the Swift reference and the C++ voice see the same noise.
 - **`prepare` and aux.** A few steps of the Swift engines look at a whole buffer: `pinkNoise` normalises each pink buffer by its own peak, and LayeredTransient runs its tone band-pass twice over one buffer. A per-engine `prepare` computes those constants off the audio thread for each published setup (base and drifted params), into the 16-float `aux` array of the track setup: pink peaks, and the band-pass end state of the clap's first tone pass.
 - **Hit length and calibration.** Percussion hits are `sr / 2` samples long, the cache's render length. Percussion calibrates once per track (one gain for every note slot), tonal engines once per note. The gain is fixed per voice, applied where Swift normalises, before saturation.
 - **Structural params.** A param that only sets the layout of a hit is read from the base params at trigger and is not an LFO target (no green ring in assign mode). A param with a structural and a live part takes the structural part at trigger and modulates only the live part. Each engine below lists its own.
-- **Latched cut fades.** Where a structural cut stops a stage whose live decay an LFO can lengthen (DualOscNoise body, MetallicPartials hit end, LayeredTransient tone and air), the voice fades that stage into the cut over its last 64 samples (`CutFade`, `DSPCore.h`). The fade latches only once that decay has been modulated in the hit, so unmodulated hits stay bit-identical to the Swift render; modulated hits change slightly (they lose at most 1.5 ms before the cut, instead of clicking).
+- **Pitch slot.** Tonal streamed engines have a pitch slot (Waveguide `wg_pitch`, KarplusStrong `note_hz`, Modal `body_freq`). On every track the step's note replaces it (each track has per-step notes); the knob value is used only when no note is sent (tests, `noteHz <= 0`, `noteIndex < 0`). An LFO on the pitch slot swings around the step's note.
+- **Latched cut fades.** Where a structural cut stops a stage whose live decay an LFO can lengthen (DualOscNoise body, MetallicPartials hit end, LayeredTransient tone and air, Modal body and strike), the voice fades that stage into the cut over its last 64 samples (`CutFade`, `DSPCore.h`). The fade latches only once that decay has been modulated in the hit, so unmodulated hits stay bit-identical to the Swift render; modulated hits change slightly (they lose at most 1.5 ms before the cut, instead of clicking).
 
 ## Percussion Engines
 
@@ -200,6 +201,8 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | asym | 0-0.8 | 0.2 | Asymmetric distortion |
 | lp_cutoff | 200-8000 | 2000 | Lowpass filter cutoff |
 
+**Streamed (C++, B3):** every continuous param is an LFO target. `note_hz` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. The algorithm is chosen once at trigger from the trigger pitch and kept for the hit: KS delay loop at 80 Hz and above (notes E2-B3), additive below (C1-D2). A `note_hz` LFO then moves the delay length (integer until modulated, then a latched fractional length slewed by at most 0.5 samples per sample) or the additive sine frequency (a `double` phase accumulator); it never switches the algorithm mid-note. `ks_brightness` and `ks_loop_drive` act only in the KS loop. `prepare` supplies the pink peak of noise stream 0 over the 1 s hit (`aux[0]`). The fixed 22 Hz output high-pass runs with double state on both sides (`HighpassD` in `DSPCore.h`, Swift `highpassDouble`).
+
 ---
 
 ### Modal -- Struck Object Resonance
@@ -225,6 +228,8 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | body_inharm | 0-0.1 | 0.02 | Inharmonicity factor |
 | drive | 0.5-11 | 1.5 | Saturation drive |
 | hp_freq | 20-800 | 40 | Highpass cutoff |
+
+**Streamed (C++, B3):** every continuous param is an LFO target except the structural `body_modes` (the mode count, read at trigger; no green ring in assign mode). `body_freq` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. `body_decay` is split: the body length (`5 x body_decay`) comes from the base value at trigger, and the live value drives the mode envelopes. The strike stops at a fixed 30 ms. Once `body_decay` or `strike_decay` is modulated, that stage fades into its cut (latched cut fade). The strike stage always runs and is added while the live `strike_level` is above 0.001, so an LFO can raise a strike from a base of 0. Mode sines use a `double` phase accumulator (bit-exact with the Swift `sin(Float(i) * w)` while the pitch is constant). The output high-pass runs with double state on both sides. Known gap: notes C1 and D1 (any track) (below the 40 Hz `body_freq` range) jump to at least 40 Hz once a `body_freq` LFO is non-zero.
 
 ---
 

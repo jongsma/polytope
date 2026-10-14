@@ -17,7 +17,7 @@ struct StreamingBenchmarkTests {
 
     @Test("Whole callback, 6 tracks of one engine, 24 streamed voices",
           arguments: ["Waveguide", "PitchSweepDrum", "DualOscNoise", "MetallicPartials", "MetallicPartials heavy",
-                      "LayeredTransient"])
+                      "LayeredTransient", "KarplusStrong", "Modal", "Modal heavy"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at
@@ -30,14 +30,22 @@ struct StreamingBenchmarkTests {
         // and 10 partials, at 200 BPM. At 140 BPM a track holds only 4-5
         // hits and the hihat chokes the open hat every step, so the pool
         // bottoms out at 19 live voices; at 200 BPM it stays at 24.
-        let heavy = name == "MetallicPartials heavy"
-        let engineName = heavy ? "MetallicPartials" : name
+        // "Modal heavy": 8 body modes, body_decay 1.0 and strike_decay 0.2,
+        // at 200 BPM, so every hit rings its full 1 s and the pool stays full.
+        let heavy = name.hasSuffix(" heavy")
+        let engineName = heavy ? String(name.dropLast(" heavy".count)) : name
         let engine = try #require(SynthEngines.all.first { $0.name == engineName })
         var userParams: [String: [String: Double]] = [:]
         if heavy {
             var p = engine.defaultParams
-            p["decay"] = 0.3
-            p["tone_partials"] = 10
+            if engineName == "MetallicPartials" {
+                p["decay"] = 0.3
+                p["tone_partials"] = 10
+            } else {
+                p["body_modes"] = 8
+                p["body_decay"] = 1.0
+                p["strike_decay"] = 0.2
+            }
             for t in Const.tracks { userParams[t] = p }
         }
         let keys = try #require(StreamedEngines.targetKeys(for: engine))

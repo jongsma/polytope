@@ -44,6 +44,9 @@ extern "C" float gdsp_calibrate_seeded(int32_t e, const GDSPParams *p, float not
     float cont[GDSP_SYNTH_SLOTS], aux[GDSP_AUX_SLOTS], live[GDSP_SYNTH_SLOTS];
     if (!prepared(e, p, seed, float(sr), cont, aux)) { return 1; }
     auto info = gdsp::engineInfo(e);
+    // B3 ruling 2: no note means the voice's own pitch knob, as for a
+    // percussion-track trigger in the pool.
+    if (!(noteHz > 0) && info->pitchSlot >= 0) { noteHz = cont[info->pitchSlot]; }
     auto v = std::make_unique<gdsp::VoiceSet>();
     gdsp::VoiceInit in;
     in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = noteHz; in.gain = 1.0f;
@@ -67,6 +70,9 @@ extern "C" int32_t gdsp_render_hit(int32_t e, const GDSPParams *p, float noteHz,
     float cont[GDSP_SYNTH_SLOTS], aux[GDSP_AUX_SLOTS], live[GDSP_SYNTH_SLOTS];
     if (!out || !prepared(e, p, seed, float(sr), cont, aux)) { return 0; }
     auto info = gdsp::engineInfo(e);
+    // B3 ruling 2: no note means the voice's own pitch knob, as for a
+    // percussion-track trigger in the pool.
+    if (!(noteHz > 0) && info->pitchSlot >= 0) { noteHz = cont[info->pitchSlot]; }
     auto v = std::make_unique<gdsp::VoiceSet>();
     gdsp::VoiceInit in;
     in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = noteHz; in.gain = gain;

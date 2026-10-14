@@ -702,6 +702,35 @@ struct PipelineTests {
         #expect(none.allSatisfy { $0 == 0 }, "without the stream the \(name) track is silent")
     }
 
+    @Test("Default bass streams per-step notes on both KarplusStrong paths")
+    func defaultBassStreamsNotes() throws {
+        var pattern = SequencerPattern()
+        let b = try #require(pattern.trackIndex(for: "bass"))
+        #expect(pattern.tracks[b].engine.name == "KarplusStrong")
+        for t in pattern.tracks.indices where t != b {
+            pattern.tracks[t].steps = pattern.tracks[t].steps.map { _ in false }
+        }
+        pattern.tracks[b].gain = 1.0
+        for (step, note) in [(0, "C1"), (8, "A3")] {      // additive, then KS loop
+            pattern.tracks[b].steps[step] = true
+            pattern.tracks[b].velocities[step] = 1.0
+            pattern.tracks[b].notes[step] = note
+        }
+        let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+        let cache = SampleCache()
+        cache.streaming = streaming
+        cache.renderAll(tracks: pattern.tracks, userParams: [:])
+        cache.waitUntilIdle()
+        #expect(streaming.lastSetups[b].engine == Int32(GDSP_ENGINE_KARPLUS))
+        #expect(cache.tonalHitSample(for: "bass", note: "C1") == nil)
+
+        // 120 BPM: a step is 5512.5 samples; step 8 starts at 44100.
+        let out = Self.renderMaster(pattern: pattern, cache: cache, streaming: streaming, blocks: 64)
+        let first = Array(out[0..<20_000]), second = Array(out[44_100..<64_100])
+        #expect(Self.energy(first) > 0.01, "C1 (additive) audible")
+        #expect(Self.energy(second) > 0.01, "A3 (KS loop) audible")
+    }
+
     /// Ruling J through `sequencerRender`: a DualOscNoise hit on track 0,
     /// then after block 0 the track switches to PitchSweepDrum (setup
     /// published, binding re-resolved as `setEngine` does). With `bound`,

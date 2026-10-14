@@ -52,6 +52,56 @@ struct StreamedKitTests {
         }
     }
 
+    @Test("tonal and percussion engines mixed on six tracks: no allocation over 2,000 blocks")
+    func noAllocationMixedTonal() {
+        let h = gdsp_create(44100)!
+        defer { gdsp_destroy(h) }
+        let engines: [any SynthEngine] = [PitchSweepDrum(), DualOscNoise(), MetallicPartials(),
+                                          KarplusStrongEngine(), ModalEngine(), WaveguideEngine()]
+        for (t, e) in engines.enumerated() {
+            var s = StreamedEngines.setup(engine: e, params: e.defaultParams, drift: 0.3,
+                                          trackName: Const.tracks[t])
+            gdsp_publish_track(h, Int32(t), &s)
+        }
+        var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)
+        let tags = engines.map(\.streamKind)
+        var ev = [GDSPEvent](repeating: GDSPEvent(), count: 16)
+        gdsp_alloc_counter_begin()
+        for b in 0..<2_000 {
+            var n = 0
+            for t in 0..<6 where (b + t) % 3 == 0 {
+                // Tonal tracks cycle notes 0 / 10 / 20: both KarplusStrong paths.
+                ev[n] = GDSPEvent(type: Int32(GDSP_EVENT_TRIGGER), track: Int32(t), offset: Int32((b * 37) % 512),
+                                  noteIndex: t >= 3 ? Int32((b / 3 % 3) * 10) : -1, velocity: 1, gain: 1, pan: 0,
+                                  panRole: Int32(b % 3 - 1), stemB: Int32(b % 2))
+                n += 1
+            }
+            for t in 0..<6 { for s in 0..<Int(GDSP_SYNTH_SLOTS) {
+                offsets[t * Int(GDSP_SYNTH_SLOTS) + s] = sin(Double(b) * 0.3 + Double(s))
+            } }
+            ev.withUnsafeBufferPointer { evp in
+                offsets.withUnsafeMutableBufferPointer { ob in
+                    tags.withUnsafeBufferPointer { tp in
+                        gdsp_render(h, evp.baseAddress, Int32(n), ob.baseAddress, Int32(GDSP_SYNTH_SLOTS),
+                                    tp.baseAddress, nil, 512)
+                    }
+                }
+            }
+        }
+        #expect(gdsp_alloc_counter_end() == 0)
+        for t in 0..<6 {
+            let out = UnsafeBufferPointer(start: gdsp_track_output(h, Int32(t), 0), count: 512)
+            #expect(out.allSatisfy { $0.isFinite })
+        }
+    }
+
+    @Test("every default kit engine streams")
+    func defaultKitStreams() {
+        for (track, e) in SynthEngines.defaultEngines {
+            #expect(e.streamKind != Int32(GDSP_ENGINE_NONE), "\(track): \(e.name)")
+        }
+    }
+
     @Test("five busy kit tracks never exceed 24 live voices")
     func voiceCap() {
         // The four percussion engines plus a second LayeredTransient (the
@@ -98,13 +148,20 @@ struct StreamedKitTests {
     /// pins that they render identically, so a change is noticed.
     static let unsmoothedByDesign: Set<String> = ["wg_detune", "wg_excite_time", "wg_position"]
 
+    /// Trigger note per engine for the smoothing check (default: 7 for tonal
+    /// engines, none for percussion). KarplusStrong plays note 7 (C2,
+    /// 65.4 Hz) as the additive bass, where ks_brightness and ks_loop_drive
+    /// do nothing (B3 ruling 3), so it triggers note 10 (F2, KS loop).
+    static let smoothingNote: [String: Int32] = ["KarplusStrong": 10]
+
     @Test("every LFO target of every streamed engine is smoothed",
           arguments: StreamedEngines.registry.map(\.name))
     func smoothingIsWired(name: String) throws {
         let e = try #require(SynthEngines.all.first { $0.name == name })
         let keys = try #require(StreamedEngines.slotKeys(for: e))
         for (slot, key) in keys.enumerated() where StreamedEngines.isTarget(key, engine: e) {
-            let d = StreamedSmoothing.difference(e, slot: slot, note: e.isTonal ? 7 : -1)
+            let d = StreamedSmoothing.difference(e, slot: slot,
+                                                 note: Self.smoothingNote[name] ?? (e.isTonal ? 7 : -1))
             #expect(d.before == 0, "\(name) \(key): renders differ before the first step")
             if Self.unsmoothedByDesign.contains(key) {
                 #expect(d.after == 0, "\(name) \(key): now reaches the smoothing switch; update the list")

@@ -33,6 +33,7 @@
 		124169A9024B539FD25E39FD /* MasterAnalogUIState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81EF258C4E54051AB50CB3E /* MasterAnalogUIState.swift */; };
 		12CAEB1613D62B5AD9EDB515 /* TransportToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67F355DA80AE5752E105F15D /* TransportToolbar.swift */; };
 		14DC1354F64FF5882159C255 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FDDD286C59966D3D9ECCB03 /* Constants.swift */; };
+		15B19BF8013A317387461A9A /* KarplusStrong.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = 29EB5AE9FD3A92E8A6B9565A /* KarplusStrong.h */; };
 		16069AF447C6F217EDA8E95D /* TrackFXSections.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81AED2CC0A4394603001E0FB /* TrackFXSections.swift */; };
 		164B2111728478BA193A19C6 /* PhaseDistEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A667C0E57E7502D513C0D5 /* PhaseDistEngine.swift */; };
 		1810BCD0F6ADF257FC10D367 /* AssignAmountDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40D828CD9A86BB8CC2C76BE /* AssignAmountDrag.swift */; };
@@ -45,6 +46,7 @@
 		246F5DE741B3461EF5160DD1 /* GolombGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4366747D5005CBC94650E8CC /* GolombGenerator.swift */; };
 		264BE95691DBD486C70DDBE2 /* ExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70CC605BD7376E77610324B0 /* ExportView.swift */; };
 		2751906E502FDBE6C8E4455A /* FXControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 280EB50167C398CDDD43BB91 /* FXControls.swift */; };
+		28A8BE6E90E607C8118A5A21 /* KarplusStrong.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CB88374953D12454C8B6F7B7 /* KarplusStrong.cpp */; };
 		2A3893F3C57990F892231BDE /* GroovyBoxApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C13918F256995AFD8718B2 /* GroovyBoxApp.swift */; };
 		2FE384A1257B44E19030F067 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 141FB6D18823E19073C61597 /* libc++.tbd */; };
 		30136B5FCA7F75F8ED5767A6 /* EuclideanDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81EBFFF0D7F0095837CFEFF1 /* EuclideanDelay.swift */; };
@@ -53,6 +55,7 @@
 		34A55CDE57F432EC5EAD5F88 /* SoundLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3137407A9C2ADC22187AE280 /* SoundLibrary.swift */; };
 		34DB320FFCAB7F64CEC5F225 /* DiffusionReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC5C49873D1B46AA88E0EAF2 /* DiffusionReverb.swift */; };
 		3607305D6B22A3532AF03DCA /* TrackPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C210EB244DE87AE9553EDA1 /* TrackPalette.swift */; };
+		37E0181F330DB01EF75B0F75 /* Modal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11178AE80D0D5B5EFAAAD29B /* Modal.cpp */; };
 		394F557DD8AF3FDDECAC4245 /* BlockRamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B27F3F226EA70AA42309FFB /* BlockRamp.swift */; };
 		3AF5E4DF13856D782B53BD82 /* ReverbEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5958D82BE1E8F7C19F74E117 /* ReverbEffect.swift */; };
 		3B12F2DBB4A754ADE471D363 /* SequencerPattern.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6CA8D2AD9BB732B717AF694 /* SequencerPattern.swift */; };
@@ -133,6 +136,7 @@
 		B1233E1623D741FC899FB0FF /* AssignableTargetModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A7F4EA713BC0259B537445 /* AssignableTargetModifier.swift */; };
 		B78A51ACAC13E4063F27FAD2 /* ReverbPrimes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D0196830DA48CA5360B23AE /* ReverbPrimes.swift */; };
 		BAAB35D51EDC5227A38D7ABC /* AksakControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92216754D12CB097962496B9 /* AksakControls.swift */; };
+		BACF5B140AFE2A3C3D0DDE38 /* Modal.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = 7F6A731321E933BB2E61D817 /* Modal.h */; };
 		BB35138A7BCEE0C3ADA6B51B /* BusCompressor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 914E67BA773CE97C9911BCFB /* BusCompressor.swift */; };
 		BD6A5BA9178D4A9933DA8F74 /* DrunkGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7583CFCCDB6F7203F9D114AE /* DrunkGenerator.swift */; };
 		C28E5FC65AABFB61AC13107E /* MIDIExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0C71694F936133C0320AAE1 /* MIDIExporter.swift */; };
@@ -211,8 +215,10 @@
 				DCF01C6D731E72E5D87E3428 /* DualOscNoise.h in CopyFiles */,
 				067B0591A63680FA170D48B5 /* EngineTable.h in CopyFiles */,
 				578A34F5CC788D24800D9BD7 /* GroovyDSP.h in CopyFiles */,
+				15B19BF8013A317387461A9A /* KarplusStrong.h in CopyFiles */,
 				80C04DDB973A259480263931 /* LayeredTransient.h in CopyFiles */,
 				934914E1F3E6C59A2B86D1A7 /* MetallicPartials.h in CopyFiles */,
+				BACF5B140AFE2A3C3D0DDE38 /* Modal.h in CopyFiles */,
 				FBB5D3ECC910D416AAD20ADC /* PitchSweepDrum.h in CopyFiles */,
 				3D42C96260C7614A81B0E310 /* VoicePool.h in CopyFiles */,
 				E58AAED9CD49E9B9B8C0FFDC /* Voices.h in CopyFiles */,
@@ -231,6 +237,7 @@
 		08DB09F3DC9CFF01153AFD0C /* PolyrhythmGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyrhythmGenerator.swift; sourceTree = "<group>"; };
 		0B17A8710C6DC8650952BCCE /* PulsarEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulsarEngine.swift; sourceTree = "<group>"; };
 		0EDD58365C8CAF96F6C4EDDC /* Voices.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Voices.cpp; sourceTree = "<group>"; };
+		11178AE80D0D5B5EFAAAD29B /* Modal.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Modal.cpp; sourceTree = "<group>"; };
 		13AABC00445C0B4A78226090 /* Waveguide.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Waveguide.h; sourceTree = "<group>"; };
 		141FB6D18823E19073C61597 /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
 		15A4BDF76A7C326BEEA30E13 /* LayeredTransient.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LayeredTransient.h; sourceTree = "<group>"; };
@@ -251,6 +258,7 @@
 		268CF1874C63D4A020247C9B /* GroovyDSP.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GroovyDSP.h; sourceTree = "<group>"; };
 		27E11DE9F209FDB3EEAF016C /* ModalReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModalReverb.swift; sourceTree = "<group>"; };
 		280EB50167C398CDDD43BB91 /* FXControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXControls.swift; sourceTree = "<group>"; };
+		29EB5AE9FD3A92E8A6B9565A /* KarplusStrong.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KarplusStrong.h; sourceTree = "<group>"; };
 		2A829CDFFD4DA9E3F7FA2CF3 /* DelaySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelaySection.swift; sourceTree = "<group>"; };
 		2A871B796071AA70BCED7DBE /* BusLimiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusLimiter.swift; sourceTree = "<group>"; };
 		2B27F3F226EA70AA42309FFB /* BlockRamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockRamp.swift; sourceTree = "<group>"; };
@@ -303,6 +311,7 @@
 		7703AA0324D0109F7EE5A0AA /* SpringReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpringReverb.swift; sourceTree = "<group>"; };
 		773B482F8023E0A5254BAF90 /* PlateReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlateReverb.swift; sourceTree = "<group>"; };
 		7EC64711B159AE9CDD042482 /* EditorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanel.swift; sourceTree = "<group>"; };
+		7F6A731321E933BB2E61D817 /* Modal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Modal.h; sourceTree = "<group>"; };
 		7FF47A6B8FAA7C0F688C1BC5 /* PitchSweepDrum.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PitchSweepDrum.swift; sourceTree = "<group>"; };
 		812957F444DF0BF37F05D6FC /* ModulationAssignState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModulationAssignState.swift; sourceTree = "<group>"; };
 		81AED2CC0A4394603001E0FB /* TrackFXSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackFXSections.swift; sourceTree = "<group>"; };
@@ -366,6 +375,7 @@
 		C861BACF39A509A466316673 /* MetallicPartials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetallicPartials.swift; sourceTree = "<group>"; };
 		C9C05D0561C68BEF5368B7B7 /* ConsoleBusAccumulation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleBusAccumulation.swift; sourceTree = "<group>"; };
 		CB549B6E71A2AF8D4AA42F97 /* MasterStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterStrip.swift; sourceTree = "<group>"; };
+		CB88374953D12454C8B6F7B7 /* KarplusStrong.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = KarplusStrong.cpp; sourceTree = "<group>"; };
 		CE0D873FA83BD7E9CD1E2C14 /* VerticalFader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerticalFader.swift; sourceTree = "<group>"; };
 		CE4452BBF1CB74350E3D94A1 /* ParamCurve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParamCurve.swift; sourceTree = "<group>"; };
 		CF3F855BC5F66BF1E53D4F22 /* AllocCounter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = AllocCounter.cpp; sourceTree = "<group>"; };
@@ -517,10 +527,14 @@
 				DB2DB417D5CF0BB1869CE57B /* EngineTable.cpp */,
 				700C3943583BB61EB0E0C15C /* EngineTable.h */,
 				AA2D7195A8A7E5B545B99B72 /* GroovyDSP.cpp */,
+				CB88374953D12454C8B6F7B7 /* KarplusStrong.cpp */,
+				29EB5AE9FD3A92E8A6B9565A /* KarplusStrong.h */,
 				2509D978B52BA24DB9B088CC /* LayeredTransient.cpp */,
 				15A4BDF76A7C326BEEA30E13 /* LayeredTransient.h */,
 				A222B4C69B3E22A053B1C474 /* MetallicPartials.cpp */,
 				0035E61EF0FAF321BFBDF5EC /* MetallicPartials.h */,
+				11178AE80D0D5B5EFAAAD29B /* Modal.cpp */,
+				7F6A731321E933BB2E61D817 /* Modal.h */,
 				5A975F73111653B6D2A071E2 /* PitchSweepDrum.cpp */,
 				E7FD22637461DA099621AA03 /* PitchSweepDrum.h */,
 				D96BD52D1E7EA8697AFECE7E /* VoicePool.cpp */,
@@ -854,8 +868,10 @@
 				EDA0AD453628D4B2BBBB48BA /* EngineTable.cpp in Sources */,
 				965FC1B4E4321A2F17D53245 /* Engines.cpp in Sources */,
 				EE48B429000E37FEE7F9B029 /* GroovyDSP.cpp in Sources */,
+				28A8BE6E90E607C8118A5A21 /* KarplusStrong.cpp in Sources */,
 				0BB64DCE036383A07004B4BE /* LayeredTransient.cpp in Sources */,
 				6DFCA106D14905F48217D77B /* MetallicPartials.cpp in Sources */,
+				37E0181F330DB01EF75B0F75 /* Modal.cpp in Sources */,
 				75F00D964C009496CD8E9CA9 /* PitchSweepDrum.cpp in Sources */,
 				46DE61FE02CCCAFC2F76DED7 /* VoicePool.cpp in Sources */,
 				D22FD2CEAC9675A1DAEE8308 /* Voices.cpp in Sources */,

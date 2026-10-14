@@ -1,7 +1,7 @@
 # Real-time voices B2-B5: the remaining 13 engines -- design
 
 Date: 2026-10-13
-Status: B2 implemented (branch `feat/realtime-voices-b2`)
+Status: B2 implemented; B3 implemented (branch `feat/realtime-voices-b3`)
 Source: B1 shipped Waveguide on the C++ render core (`docs/plans/2026-10-12-realtime-voices-b1-design.md`). User decision 2026-10-13: port every remaining engine before other work, in four batches.
 Builds on:
 - `docs/plans/2026-10-12-realtime-voices-b1-design.md`: the C API, voice pool, calibration, synth LFO targets, streamed export and their rulings. Everything there still holds unless this spec says otherwise.
@@ -308,3 +308,113 @@ MetallicPartials optimisation: the 16-sample coefficient update now recomputes o
 - Fixed in this batch (ruling J): after a streamed-to-streamed engine switch, LFO offsets landed on the other engine's slots.
 - Open: every streamed hit, stem B on drifted multi-stem tracks included, uses seed 0x5EED, so the A and B stems share identical noise.
 - Click-sweep provability is limited by the curvature metric (see above).
+
+## B3 results
+
+Implemented on branch `feat/realtime-voices-b3`. Plan: `docs/plans/2026-10-14-realtime-voices-b3-plan.md`. KarplusStrong (the default bass) and Modal stream through the C++ core, so the whole default kit now streams. Engine ids: `GDSP_ENGINE_KARPLUS = 6`, `GDSP_ENGINE_MODAL = 7`. The ABI stays 3.
+
+### Rulings made while planning
+
+1. **Pitch slots.** KarplusStrong `note_hz` (slot 0) and Modal `body_freq` (slot 0) are the engines' `EngineInfo.pitchSlot`, as `wg_pitch` is for Waveguide. On every track the step's note replaces the slot (the sequencer sends the note for every tonal engine); the knob value is the pitch only when no note is sent. Neither engine has a detune slot (`detuneSlot = -1`).
+2. **`noteHz <= 0` means "the voice's own pitch knob"** in `gdsp_calibrate`, `gdsp_calibrate_seeded` and `gdsp_render_hit`, for engines with a pitch slot. The pool already does this for percussion-track triggers (`noteIndex < 0`). This lets the shared fidelity harness pass no note for the knob-pitch cases. No struct changes; the ABI stays 3.
+3. **KarplusStrong picks its algorithm at trigger.** The Swift `karplusStrong` renders a KS delay loop for pitches >= 80 Hz and an additive bass below. The C++ voice decides once, from the trigger pitch, and keeps that algorithm for the hit: the structural part of `note_hz` (B2 ruling 2). A `note_hz` LFO then moves the delay length (KS mode: B1 rules, integer length until modulated, then a latched fractional length slewed by at most 0.5 samples per sample) or the additive sine frequency (a `double` phase accumulator, B2 ruling 4). Notes C1-D2 (32.7-73.4 Hz, on any track) play additive; E2-B3 (82.4-246.9 Hz) play KS.
+4. **Shared double-state high-pass.** Both engines end in a low-cutoff high-pass (KarplusStrong a fixed 22 Hz, Modal `hp_freq` down to 20 Hz). B2 rulings C and D showed that a float recursion this close to z = 1 cannot be matched to -60 dB, so both sides use the double-state form: `HighpassD` moves from `PitchSweepDrum.h` to `DSPCore.h`, and Swift's `highpassDouble` moves from `PitchSweepDrum` to `DSPFilters.swift`. PitchSweepDrum output is unchanged bit for bit. The Swift KarplusStrong and Modal references switch to it (seeded test renders only; after this batch neither feeds playback).
+5. **KarplusStrong's pitch curve is scalar in Swift** (B2 ruling B): `freq[i] = clip(exp(Float(i) * (1 / sr) * (-1 / bendTime)) * bendBase + noteHz, 20, 800)` replaces the `vDSP_vramp` / `vvexpf` chain, because the Float phase accumulators of the harmonics and sub integrate any ulp difference. C++ computes the same expression per sample from the live (smoothed) values, as PitchSweepDrum does.
+6. **Modal `body_modes` is structural.** It is a slot with `target = false`, read at trigger (`Int` truncation, clamped 2...8), like LayeredTransient `body_layers`. `body_decay` has a structural part (the body length `min(Int(sr * body_decay * 5), n)`) and a live part (the mode envelopes); the cut gets a `CutFade` latched once `body_decay` is modulated (B2 ruling F). The fixed 30 ms strike cut gets a `CutFade` latched once `strike_decay` is modulated (B2 ruling G).
+7. **Modal strike gate.** Swift skips the strike when `strike_level <= 0.001`. The C++ voice always runs the strike stage (its noise stream and band-pass state advance every strike sample) and adds it only while the live level is above 0.001. Unmodulated output is identical; an LFO can raise a strike from a base of 0.
+8. **Modal mode sines are bit-exact.** Swift computes `sin(Float(i) * w)` with a float `w`. The C++ voice accumulates `w` in a `double` (no wrap) and takes `sinf(float(acc))`. While `w` is constant, `acc` is exactly `i * w` (a 24-bit mantissa times `i < 2^16` fits in 53 bits), and `float(acc)` equals Swift's correctly rounded float product. Under modulation the accumulator keeps the phase continuous (B2 ruling 4).
+9. **Noise streams and aux.** KarplusStrong: stream 0 is the KS burst (KS mode) or the additive pink (additive mode); `aux[0]` is the pink peak of stream 0 over the whole 1 s hit. Modal: stream 0 is the strike's white noise; no aux.
+10. **Biquad pi.** The C++ `Biquad` uses `float(M_PI)` and Swift `BiquadFilter` uses `Float.pi` (B2 note in `DSPCore.h`). This is expected to stay below the bound. If a fidelity case misses because of it (bisect first), add a last parameter `float pi = float(M_PI)` to `Biquad::setLowpass` and `setBandpass`, pass `kSwiftPi` from the B3 voice that needs it, and record the ruling with before and after numbers.
+11. **Known gap: Modal bass notes below 40 Hz.** `body_freq`'s range starts at 40 Hz, but the notes C1 (32.7 Hz) and D1 (36.7 Hz) are lower. Unmodulated they play at the note pitch. Once a `body_freq` LFO is non-zero, `modulated()` clamps the base into the range first, so those two notes jump up to at least 40 Hz. Recorded in TODO.md; not fixed in this batch (it would change the knob range).
+
+### Rulings made during implementation
+
+- **K. KarplusStrong `fractionalLength` test offset.** The test uses an offset of -0.1 (a target of about 52 Hz, length 848.08) instead of -1. At -1 the pitch clamps to 20 Hz, whose target length (2205) is an integer, and the 0.5 samples/sample slew moves exactly 256 per 512-frame block, so a block-end probe never sees a fraction. 52 Hz is still below 80 Hz, so the test still proves that a KS-mode hit keeps its loop below the additive threshold.
+- **L. Shared smoothing test triggers KarplusStrong on note 10.** `StreamedKitTests.smoothingIsWired` triggers KarplusStrong on note 10 (F2, KS loop) instead of the tonal default note 7 (C2, additive), because `ks_brightness` and `ks_loop_drive` are inert in the additive branch (ruling 3). The additive path is covered by fidelity tests.
+- **M. KarplusStrong sweeps worse with smoothing on are a metric artifact.** `ks_brightness` (m/s 0.33) and `note_hz` (0.87) read higher shipped than mutant. The task review found the worst spikes on the same sample with smoothing on and off, at positions set by the string period, not at coefficient-update or block edges. Both slots are listed as not provable; `smoothingWired` proves their wiring. Updating the loop low-pass every sample instead of every 16 lowered `ks_brightness` shipped from 469 to 267, still above the mutant, so it was not kept.
+- **N. Modal sweep cases use per-slot params and cuts** (as LayeredTransient's do). Strike slots use cut 64 (the strike ends at 1322 samples, so cut 2048 sees nothing) and are not provable: the strike is band-passed noise. `body_decay`, `body_spread`, `body_inharm` and `drive` prove with the sparse `low pair` set (body_modes 2, body_freq 60, strike_level 0); `hp_freq` proves only with `long modes` (body_modes 8, body_decay 0.6). At defaults, the saturated 220 Hz body's own hard-clip corners dominate the metric.
+
+Ruling 10 (Biquad pi) was not needed: neither engine came near the bound.
+
+### Fidelity (worst RMS error against the seeded Swift render, all spec cases)
+
+| Engine | Worst case | RMS error | Peak error |
+|---|---|---|---|
+| KarplusStrong | lp_cutoff min | -100.3 dB | within the 0.1 dB bound |
+| Modal | strike_decay max | -132.1 dB | within the 0.1 dB bound |
+
+KarplusStrong per group: defaults -117.0 dB, min/max per key -100.3 dB (lp_cutoff min), random points -107.6 dB, bass notes 0 / 10 / 20 -114.3 dB (C1, additive), extreme loop (feedback 1.01, drive 0, 500 Hz) -114.3 dB. The additive path's `double` phase accumulator measured about -114 dB.
+
+Modal per group: spec cases -132.05 dB (strike_decay max), mode counts 2...8 -137.84 dB, bass notes C1 / F2 / B3 -136.28 dB (C1, below the knob range), strike_level 0 -143.08 dB. Ruling 8 was checked directly: 48 mode frequencies x 44100 samples, `sin(Float(i) * w)` against `sinf(float(acc))`, 0 mismatches. The rest of the residual (max sample difference about 5e-7) comes from the `DecayEnv` double recurrence against Swift's per-sample `expf` and vDSP against scalar sums.
+
+Every engine meets the spec bound; no per-engine looser bound was needed.
+
+### Click sweeps (plan ruling 6)
+
+Provable: KarplusStrong 2/13, Modal 6/9.
+
+KarplusStrong (note 10, KS loop, cut 4096, defaults):
+
+| slot | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|
+| note_hz | 188.94 | 164.79 | 0.87 | no | 472.4 |
+| pitch_bend | 69.38 | 89.23 | 1.29 | no | 173.4 |
+| bend_time | 86.88 | 114.20 | 1.31 | no | 217.2 |
+| ks_feedback | 66.82 | 65.75 | 0.98 | no | 167.1 |
+| ks_brightness | 468.87 | 154.08 | 0.33 | no | 1172.2 |
+| ks_loop_drive | 209.64 | 238.22 | 1.14 | no | 524.1 |
+| sub_level | 104.84 | 107.23 | 1.02 | no | 262.1 |
+| sub_decay | 79.11 | 79.15 | 1.00 | no | 197.8 |
+| body_decay | 57.42 | 56.91 | 0.99 | no | 143.6 |
+| harmonics | 66.90 | 66.90 | 1.00 | no | 167.2 |
+| drive | 518.39 | 5560.96 | 10.73 | yes | 1697.9 |
+| asym | 132.74 | 1431.10 | 10.78 | yes | 435.9 |
+| lp_cutoff | 1023.83 | 1023.86 | 1.00 | no | 2559.6 |
+
+The noise-excited string hides most steps, and pitch and decay steps are slope changes the metric does not see (as in B2).
+
+Modal (parameter sets in `ModalStreamTests.sweepCases`; ruling N):
+
+| slot | params | cut | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|---|
+| body_freq | defaults | 2048 | 8.677 | 114.559 | 13.20 | yes | 31.53 |
+| strike_freq | defaults | 64 | 11.152 | 10.814 | 0.97 | no | 27.88 |
+| strike_decay | defaults | 64 | 9.326 | 9.326 | 1.00 | no | 23.32 |
+| strike_level | defaults | 64 | 9.358 | 11.100 | 1.19 | no | 23.40 |
+| body_decay | low pair | 2048 | 1.726 | 4.763 | 2.76 | yes | 2.87 |
+| body_spread | low pair | 2048 | 3.049 | 22.089 | 7.24 | yes | 8.21 |
+| body_inharm | low pair | 2048 | 1.576 | 4.104 | 2.60 | yes | 2.54 |
+| drive | low pair | 2048 | 335.412 | 5408.895 | 16.13 | yes | 1346.93 |
+| hp_freq | long modes | 2048 | 7.407 | 17.953 | 2.42 | yes | 11.53 |
+
+`body_decay` and `body_inharm` have thin margins (about 1.6x on each side of k); the renders are seeded, so they are stable.
+
+### CPU (release, whole callback)
+
+Same setup as B2: 6 tracks of one engine with every step on, FX on (filter on 2 tracks, FDN reverb on 2), 2 synth LFOs on the first two target keys (for both engines the pitch slot plus one more, so the modulated pitch path runs), 20,000 timed blocks, Apple Silicon, user-interactive QoS. "Modal heavy" is `body_modes` 8, `body_decay` 1.0 and `strike_decay` 0.2 at 200 BPM, so every hit rings its full 1 s and the pool stays full. All cases were measured in one run (2026-10-14); the B1 and B2 rows are re-measurements for comparison.
+
+| Engine | mean | p99 | max (wall) | max (thread CPU) | min live voices |
+|---|---|---|---|---|---|
+| Waveguide | 4.95% | 5.72% | 9.93% | 9.64% | 23 |
+| PitchSweepDrum | 5.64% | 6.61% | 7.96% | 7.96% | 20 |
+| DualOscNoise | 7.12% | 8.30% | 12.72% | 10.46% | 20 |
+| MetallicPartials | 5.24% | 6.06% | 7.30% | 7.12% | 13 |
+| MetallicPartials heavy | 9.87% | 11.69% | 18.25% | 14.07% | 23 |
+| LayeredTransient | 5.93% | 7.07% | 12.69% | 9.27% | 20 |
+| KarplusStrong | 7.63% | 8.85% | 10.81% | 10.81% | 23 |
+| Modal | 4.76% | 5.48% | 11.91% | 6.27% | 23 |
+| Modal heavy | 7.18% | 8.45% | 10.67% | 10.67% | 23 |
+
+Gate (max thread CPU < 25%): every case passes, so no B3 voice was optimised. Modal's per-mode `sinf` (up to 8 per sample) costs less than MetallicPartials heavy's 10 partials.
+
+### Size and build
+
+- `sizeof(GDSPHandle)` is 2,097,000 bytes (2.00 MB), and `sizeof(VoiceSet)` is 58,400 bytes (`KarplusVoice` 17,080 bytes, most of it the 16 KB delay line; `ModalVoice` 848 bytes). Both stay under the 4 MB `static_assert`.
+- The Release Xcode build (`-scheme GroovyBox`) succeeds, and the shipped binary has no `alloc_counter` symbols.
+- ABI 3, unchanged.
+
+### Known gaps found in B3 (TODO.md)
+
+- Open (ruling 11): Modal notes C1 and D1 (any track) jump to at least 40 Hz once a `body_freq` LFO is non-zero.
+- Open: `ks_brightness` and `note_hz` cannot be bounded by the click sweep (ruling M); ear-check a brightness LFO on the bass.
+- CPU headroom, not needed for the gate: Modal's strike envelope is reset every 16 samples without a change guard, and KarplusStrong recomputes `pow(2, bend / 12)` and `tanh(bias)` every sample, though their inputs change only when smoothed knobs move.

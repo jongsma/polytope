@@ -200,29 +200,4 @@ struct PitchSweepDrum: SynthEngine {
 
         return sig
     }
-
-    /// BiquadFilter.highpass coefficients (Float, verbatim) run with Double
-    /// state. Near z = 1 (hp_freq 10 Hz) a Float recursion's rounding noise
-    /// reaches about -60 dB of the signal and depends on the exact input
-    /// bits, so a Float reference cannot be matched by the C++ stream to
-    /// -60 dB. Both sides use this form (C++ HighpassD in PitchSweepDrum.h).
-    private func highpassDouble(_ x: inout [Float], count: Int, cutoff: Float, sampleRate sr: Float) {
-        let w0 = 2 * Float.pi * min(cutoff, sr * Const.nyquistSafety) / sr
-        let alpha = sin(w0) / (2 * Const.butterworthQ)
-        let cosw0 = cos(w0)
-        let a0 = 1 + alpha
-        let b0 = Double(((1 + cosw0) / 2) / a0)
-        let b1 = Double((-(1 + cosw0)) / a0)
-        let b2 = Double(((1 + cosw0) / 2) / a0)
-        let a1 = Double((-2 * cosw0) / a0)
-        let a2 = Double((1 - alpha) / a0)
-        var x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0
-        for i in 0..<count {
-            let x0 = Double(x[i])
-            let y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
-            x2 = x1; x1 = x0
-            y2 = y1; y1 = y0
-            x[i] = Float(y0)
-        }
-    }
 }

@@ -70,4 +70,20 @@ struct GroovyDSPFoundationTests {
         gdsp_debug_set_smoothing(h, 0)
         gdsp_debug_set_smoothing(h, 1)
     }
+
+    @Test("noteHz 0 renders at the voice's own pitch knob (B3 ruling 2)")
+    func noteHzZeroUsesPitchKnob() {
+        let e = WaveguideEngine()
+        let kind = Int32(GDSP_ENGINE_WAVEGUIDE)
+        var p = StreamedEngines.gdspParams(engine: e, params: e.defaultParams)
+        let pitch = Float(e.defaultParams["wg_pitch"]!)
+        let g0 = gdsp_calibrate(kind, &p, 0, 44100)
+        let gp = gdsp_calibrate(kind, &p, pitch, 44100)
+        #expect(g0 == gp)
+        var a = [Float](repeating: 0, count: 44100)
+        var b = [Float](repeating: 0, count: 44100)
+        _ = gdsp_render_hit(kind, &p, 0, gp, 0x5EED, 44100, &a, 44100)
+        _ = gdsp_render_hit(kind, &p, pitch, gp, 0x5EED, 44100, &b, 44100)
+        #expect(a == b)
+    }
 }

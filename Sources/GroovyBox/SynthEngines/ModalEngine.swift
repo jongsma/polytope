@@ -1,10 +1,12 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct ModalEngine: SynthEngine {
     let name = "Modal"
     let subtitle = "Struck resonance"
     let isTonal = true
+    var streamKind: Int32 { Int32(GDSP_ENGINE_MODAL) }
 
     let defaultParams: [String: Double] = [
         "strike_freq": 440, "strike_decay": 0.008, "strike_level": 0.7,
@@ -34,6 +36,11 @@ struct ModalEngine: SynthEngine {
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -54,7 +61,8 @@ struct ModalEngine: SynthEngine {
         // Strike -- short noise burst filtered at strike frequency
         let strikeN = min(Int(sr * 0.03), n)
         if strikeLevel > 0.001 {
-            var strike = whiteNoise(sampleCount: strikeN)
+            var strikeRng = VoiceRng.stream(seed, 0)
+            var strike = whiteNoise(sampleCount: strikeN, rng: &strikeRng)
             var bp = BiquadFilter.bandpass(center: strikeFreq, bandwidth: strikeFreq * 0.8, sampleRate: sr)
             bp.processInPlace(&strike, count: strikeN)
             var strikeEnv = [Float](repeating: 0, count: strikeN)
@@ -112,8 +120,7 @@ struct ModalEngine: SynthEngine {
         }
 
         // Output chain
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 

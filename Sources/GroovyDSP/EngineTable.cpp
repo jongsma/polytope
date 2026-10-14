@@ -4,6 +4,8 @@
 #include "DualOscNoise.h"
 #include "MetallicPartials.h"
 #include "LayeredTransient.h"
+#include "KarplusStrong.h"
+#include "Modal.h"
 
 namespace gdsp {
 
@@ -14,6 +16,8 @@ constexpr EngineInfo kEngines[] = {
     {GDSP_ENGINE_DUALOSC, kDualOscSlots, DN_SLOT_COUNT, false, -1, -1},
     {GDSP_ENGINE_METALLIC, kMetallicSlots, MP_SLOT_COUNT, false, -1, -1},
     {GDSP_ENGINE_LAYERED, kLayeredSlots, LT_SLOT_COUNT, false, -1, -1},
+    {GDSP_ENGINE_KARPLUS, kKarplusSlots, KS_SLOT_COUNT, true, KS_NOTE, -1},
+    {GDSP_ENGINE_MODAL, kModalSlots, MD_SLOT_COUNT, true, MD_BODY_FREQ, -1},
 };
 }
 

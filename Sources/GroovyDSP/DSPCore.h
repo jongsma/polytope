@@ -227,6 +227,50 @@ struct Biquad {
     }
 };
 
+/// The output high-pass. Coefficients are Swift BiquadFilter.highpass
+/// verbatim (float, Swift's Float.pi); state and arithmetic are double, an
+/// accepted exception to plan ruling 4 (B2 ruling C). Swift references use
+/// the same double-state form (`highpassDouble` in DSPFilters.swift).
+///
+/// Why: at hp_freq 10 Hz the poles sit within ~1e-3 of z = 1, so a float
+/// direct-form recursion amplifies its own rounding noise, and which noise
+/// it makes depends on the exact input bits. Measured at 44.1 kHz with
+/// defaults and hp_freq 10 (B2 Task 4), when Swift still used the float
+/// BiquadFilter:
+///   - The Swift float HP vs a double HP of the same input: -62.7 dB, and
+///     -59.5 dB once the sweep ramp became scalar. This is the float
+///     reference's own noise floor, and it moves with the input bits.
+///   - A float mirror fed the C++ pre-HP signal (-95 dB, later -123 dB,
+///     from Swift's): -56.4 dB, later -58.1 dB, from the reference. The two
+///     float filters make independent noise draws, and the errors add.
+///   - A double C++ filter against the float reference: -62.7 dB, later
+///     -59.5 dB. Only the reference's draw remains.
+/// With double on both sides there is no draw left: hp_freq min measures
+/// below -100 dB.
+struct HighpassD {
+    double b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+    double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    void reset() GDSP_NONBLOCKING { x1 = x2 = y1 = y2 = 0; }
+    void set(float cutoff, float sr) GDSP_NONBLOCKING {
+        float w0 = 2.0f * kSwiftPi * std::fmin(cutoff, sr * 0.49f) / sr;
+        float alpha = std::sin(w0) / (2.0f * 0.707f);
+        float cosw0 = std::cos(w0);
+        float a0 = 1.0f + alpha;
+        b0 = ((1.0f + cosw0) / 2.0f) / a0;
+        b1 = (-(1.0f + cosw0)) / a0;
+        b2 = ((1.0f + cosw0) / 2.0f) / a0;
+        a1 = (-2.0f * cosw0) / a0;
+        a2 = (1.0f - alpha) / a0;
+    }
+    float process(float in) GDSP_NONBLOCKING {
+        double x0 = in;
+        double y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x0;
+        y2 = y1; y1 = y0;
+        return float(y0);
+    }
+};
+
 /// Per-sample port of the Swift asymmetricSaturation(drive:, asymmetry: 0).
 inline float saturate(float s, float drive) GDSP_NONBLOCKING {
     float d = std::fmax(drive, 0.01f);

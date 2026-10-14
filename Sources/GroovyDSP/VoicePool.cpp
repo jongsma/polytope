@@ -302,7 +302,11 @@ extern "C" int32_t gdsp_active_voices(const GDSPHandle *h) GDSP_NONBLOCKING {
 
 extern "C" float gdsp_debug_voice_length(const GDSPHandle *h, int32_t voiceSlot) {
     if (!h || voiceSlot < 0 || voiceSlot >= GDSP_VOICE_SLOTS) { return 0; }
-    return h->voices[voiceSlot].wg.length;
+    switch (h->slots[voiceSlot].engine) {
+    case GDSP_ENGINE_KARPLUS: return h->voices[voiceSlot].ks.length;
+    case GDSP_ENGINE_WAVEGUIDE: return h->voices[voiceSlot].wg.length;
+    default: return 0;
+    }
 }
 
 extern "C" int32_t gdsp_debug_voice_track(const GDSPHandle *h, int32_t voiceSlot) {
