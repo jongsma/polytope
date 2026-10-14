@@ -17,7 +17,8 @@ struct StreamingBenchmarkTests {
 
     @Test("Whole callback, 6 tracks of one engine, 24 streamed voices",
           arguments: ["Waveguide", "PitchSweepDrum", "DualOscNoise", "MetallicPartials", "MetallicPartials heavy",
-                      "LayeredTransient", "KarplusStrong", "Modal", "Modal heavy"])
+                      "LayeredTransient", "KarplusStrong", "Modal", "Modal heavy",
+                      "FM2Op", "FM4Op", "FM4Op heavy", "PhaseDist"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at
@@ -32,19 +33,29 @@ struct StreamingBenchmarkTests {
         // bottoms out at 19 live voices; at 200 BPM it stays at 24.
         // "Modal heavy": 8 body modes, body_decay 1.0 and strike_decay 0.2,
         // at 200 BPM, so every hit rings its full 1 s and the pool stays full.
+        // "FM4Op heavy": every op rings the full 1 s hit (decay 2) on the
+        // costliest wave (alt sine) with feedback 0.5, at 200 BPM.
         let heavy = name.hasSuffix(" heavy")
         let engineName = heavy ? String(name.dropLast(" heavy".count)) : name
         let engine = try #require(SynthEngines.all.first { $0.name == engineName })
         var userParams: [String: [String: Double]] = [:]
         if heavy {
             var p = engine.defaultParams
-            if engineName == "MetallicPartials" {
+            switch engineName {
+            case "MetallicPartials":
                 p["decay"] = 0.3
                 p["tone_partials"] = 10
-            } else {
+            case "Modal":
                 p["body_modes"] = 8
                 p["body_decay"] = 1.0
                 p["strike_decay"] = 0.2
+            case "FM4Op":
+                for op in 1...4 {
+                    p["op\(op)_decay"] = 2.0
+                    p["op\(op)_wave"] = 5
+                    p["op\(op)_feedback"] = 0.5
+                }
+            default: break
             }
             for t in Const.tracks { userParams[t] = p }
         }

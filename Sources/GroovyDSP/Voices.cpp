@@ -14,6 +14,9 @@ void voiceTrigger(VoiceSet &v, int32_t engine, const VoiceInit &in) GDSP_NONBLOC
     case GDSP_ENGINE_LAYERED: v.lt.trigger(in); break;
     case GDSP_ENGINE_KARPLUS: v.ks.trigger(in); break;
     case GDSP_ENGINE_MODAL: v.md.trigger(in); break;
+    case GDSP_ENGINE_FM2: v.f2.trigger(in); break;
+    case GDSP_ENGINE_FM4: v.f4.trigger(in); break;
+    case GDSP_ENGINE_PHASEDIST: v.pd.trigger(in); break;
     default: break;
     }
 }
@@ -28,6 +31,9 @@ float voiceRender(VoiceSet &v, int32_t engine, const float *live, bool fractiona
     case GDSP_ENGINE_LAYERED: return v.lt.render(live, out, frames, false);
     case GDSP_ENGINE_KARPLUS: return v.ks.render(live, fractional, out, frames, false);
     case GDSP_ENGINE_MODAL: return v.md.render(live, out, frames, false);
+    case GDSP_ENGINE_FM2: return v.f2.render(live, out, frames, false);
+    case GDSP_ENGINE_FM4: return v.f4.render(live, out, frames, false);
+    case GDSP_ENGINE_PHASEDIST: return v.pd.render(live, out, frames, false);
     default:
         for (int i = 0; i < frames; ++i) { out[i] = 0; }
         return 0;
@@ -44,6 +50,9 @@ void voicePreSaturation(VoiceSet &v, int32_t engine, const float *live, float *o
     case GDSP_ENGINE_LAYERED: v.lt.render(live, out, frames, true); break;
     case GDSP_ENGINE_KARPLUS: v.ks.render(live, false, out, frames, true); break;
     case GDSP_ENGINE_MODAL: v.md.render(live, out, frames, true); break;
+    case GDSP_ENGINE_FM2: v.f2.render(live, out, frames, true); break;
+    case GDSP_ENGINE_FM4: v.f4.render(live, out, frames, true); break;
+    case GDSP_ENGINE_PHASEDIST: v.pd.render(live, out, frames, true); break;
     default: for (int i = 0; i < frames; ++i) { out[i] = 0; } break;
     }
 }
@@ -59,6 +68,9 @@ bool voicePrepare(int32_t engine, const float *cont, const int32_t *disc, uint32
     case GDSP_ENGINE_LAYERED: LayeredVoice::prepare(cont, disc, seed, sr, aux); return true;
     case GDSP_ENGINE_KARPLUS: KarplusVoice::prepare(cont, disc, seed, sr, aux); return true;
     case GDSP_ENGINE_MODAL: return true;   // no whole-buffer constants
+    case GDSP_ENGINE_FM2: return true;   // no whole-buffer constants
+    case GDSP_ENGINE_FM4: return true;   // no whole-buffer constants
+    case GDSP_ENGINE_PHASEDIST: return true;   // no whole-buffer constants
     default: return false;
     }
 }

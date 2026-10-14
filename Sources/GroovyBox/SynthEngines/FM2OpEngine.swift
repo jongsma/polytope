@@ -1,11 +1,13 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct FM2OpEngine: SynthEngine {
     let name = "FM2Op"
     let subtitle = "2-op FM synth"
     let isTonal = true
     let group: String? = "FM"
+    var streamKind: Int32 { Int32(GDSP_ENGINE_FM2) }
 
     let defaultParams: [String: Double] = [
         "fm_algo": 1, "fm_pitch": 220, "fm_attack": 0.003, "fm_drive": 1.5, "fm_hp": 30,
@@ -65,18 +67,13 @@ struct FM2OpEngine: SynthEngine {
         let op2Feedback = Float(params["op2_feedback"] ?? 0)
 
         var op1EnvDecay = [Float](repeating: 0, count: n)
-        expDecayEnvelope(into: &op1EnvDecay, count: n, decay: op1Decay, sampleRate: sampleRate)
+        expDecayEnvelopeScalar(into: &op1EnvDecay, count: n, decay: op1Decay, sampleRate: sampleRate)
         var op2EnvDecay = [Float](repeating: 0, count: n)
-        expDecayEnvelope(into: &op2EnvDecay, count: n, decay: op2Decay, sampleRate: sampleRate)
+        expDecayEnvelopeScalar(into: &op2EnvDecay, count: n, decay: op2Decay, sampleRate: sampleRate)
 
-        // Build attack ramp [0, 1/sr/attack, 2/sr/attack, ...] clamped to 1.0 using vDSP
-        var attackRamp = [Float](repeating: 0, count: n)
-        var rampStart: Float = 0
-        var rampStep: Float = 1.0 / (sr * attack)
-        vDSP_vramp(&rampStart, &rampStep, &attackRamp, 1, vDSP_Length(n))
-        var clipLo: Float = 0, clipHi: Float = 1
+        // Scalar attack ramp (B4 ruling 3): the C++ AttackRamp matches it bit for bit.
         var attackEnvArray = [Float](repeating: 0, count: n)
-        vDSP_vclip(&attackRamp, 1, &clipLo, &clipHi, &attackEnvArray, 1, vDSP_Length(n))
+        attackRampScalar(into: &attackEnvArray, count: n, attack: attack, sampleRate: sr)
 
         // env1 = attackEnvArray * op1EnvDecay  (vDSP_vmul)
         var env1Array = [Float](repeating: 0, count: n)
@@ -132,8 +129,7 @@ struct FM2OpEngine: SynthEngine {
         }
 
         // Output chain
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 

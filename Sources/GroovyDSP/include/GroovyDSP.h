@@ -22,14 +22,16 @@ int64_t gdsp_alloc_counter_end(void);
 /// returns 1.
 int32_t gdsp_debug_allocate_for_test(int32_t bytes);
 
-enum { GDSP_SYNTH_SLOTS = 32, GDSP_AUX_SLOTS = 16 };
+enum { GDSP_SYNTH_SLOTS = 32, GDSP_AUX_SLOTS = 16, GDSP_DISC_SLOTS = 8 };
 enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1, GDSP_ENGINE_PITCHSWEEP = 2,
        GDSP_ENGINE_DUALOSC = 3, GDSP_ENGINE_METALLIC = 4, GDSP_ENGINE_LAYERED = 5,
-       GDSP_ENGINE_KARPLUS = 6, GDSP_ENGINE_MODAL = 7 };
+       GDSP_ENGINE_KARPLUS = 6, GDSP_ENGINE_MODAL = 7, GDSP_ENGINE_FM2 = 8,
+       GDSP_ENGINE_FM4 = 9, GDSP_ENGINE_PHASEDIST = 10 };
 
 typedef struct {
     float cont[32];      /* continuous params, engine slot order */
-    int32_t disc[4];     /* discrete params (Waveguide: disc[0] = excite) */
+    int32_t disc[GDSP_DISC_SLOTS]; /* discrete params, registry discreteKeys order
+                            (Waveguide: disc[0] = excite); GDSP_DISC_SLOTS */
 } GDSPParams;
 
 int32_t gdsp_slot_count(int32_t engine);

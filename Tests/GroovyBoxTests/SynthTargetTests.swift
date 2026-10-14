@@ -159,7 +159,7 @@ struct SynthTargetTests {
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == 2)
         #expect(engine.lfos[1].bindings.first?.target.synthEngine == Int32(GDSP_ENGINE_WAVEGUIDE))
         // A non-streamed engine resolves nothing.
-        engine.setEngine(track: name, engine: FM2OpEngine())
+        engine.setEngine(track: name, engine: CachedTestEngine(tonal: true))
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == -1)
         #expect(engine.lfos[1].bindings.first?.target.synthEngine == Int32(GDSP_ENGINE_NONE))
     }
@@ -173,9 +173,11 @@ struct SynthTargetTests {
         engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), amount: 0.5)]
         engine.resolveSynthSlots()
         #expect(engine.lfos[0].bindings[0].target.synthSlot == 10)
-        let fm = FM2OpEngine()
-        #expect(fm.streamKind == Int32(GDSP_ENGINE_NONE), "FM2Op must stay a non-streamed engine for this case")
-        let sound = SoundPreset(name: "fm", engineName: fm.name, synthParams: fm.defaultParams,
+        // applySound looks the engine up by name in SynthEngines.all, so this
+        // needs a registered engine that is not streamed (FM2Op streams since B4).
+        let fm = VosimEngine()
+        #expect(fm.streamKind == Int32(GDSP_ENGINE_NONE), "VOSIM must stay a non-streamed engine for this case")
+        let sound = SoundPreset(name: "vosim", engineName: fm.name, synthParams: fm.defaultParams,
                                 fx: TrackFXUIState())
         #expect(engine.applySound(sound, to: name))
         #expect(engine.lfos[0].bindings.count == 1)

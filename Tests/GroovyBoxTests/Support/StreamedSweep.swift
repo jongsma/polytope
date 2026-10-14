@@ -59,9 +59,10 @@ enum StreamedSmoothing {
     static let block = 32
 
     /// Max |shipped - mutant| before the first step (must be 0) and after it.
-    static func difference(_ e: any SynthEngine, slot: Int, note: Int32 = -1) -> (before: Float, after: Float) {
-        let on = render(e, slot: slot, note: note, smooth: true)
-        let off = render(e, slot: slot, note: note, smooth: false)
+    static func difference(_ e: any SynthEngine, slot: Int, note: Int32 = -1,
+                           params: [String: Double]? = nil) -> (before: Float, after: Float) {
+        let on = render(e, slot: slot, note: note, smooth: true, params: params)
+        let off = render(e, slot: slot, note: note, smooth: false, params: params)
         var before: Float = 0, after: Float = 0
         for i in on.indices {
             let d = abs(on[i] - off[i])
@@ -70,11 +71,12 @@ enum StreamedSmoothing {
         return (before, after)
     }
 
-    static func render(_ e: any SynthEngine, slot: Int, note: Int32, smooth: Bool) -> [Float] {
+    static func render(_ e: any SynthEngine, slot: Int, note: Int32, smooth: Bool,
+                       params: [String: Double]? = nil) -> [Float] {
         let h = gdsp_create(44100)!
         defer { gdsp_destroy(h) }
         gdsp_debug_set_smoothing(h, smooth ? 1 : 0)
-        var s = StreamedEngines.setup(engine: e, params: e.defaultParams, drift: 0, trackName: "kick")
+        var s = StreamedEngines.setup(engine: e, params: params ?? e.defaultParams, drift: 0, trackName: "kick")
         gdsp_publish_track(h, 0, &s)
         var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)
         let tags = gdspRowTags(e.streamKind)

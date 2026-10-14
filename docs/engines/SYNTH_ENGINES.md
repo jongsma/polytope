@@ -6,13 +6,13 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 ## Streamed engines
 
-Waveguide (B1), the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient) and the tonal KarplusStrong (the default bass) and Modal (B3) are rendered live by the C++ core (`Sources/GroovyDSP/`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
+Waveguide (B1), the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient), the tonal KarplusStrong (the default bass) and Modal (B3), and FM2Op, FM4Op and PhaseDist (B4) are rendered live by the C++ core (`Sources/GroovyDSP/`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
 
 - **Seed and noise streams.** Every streamed trigger and every calibration uses seed `0x5EED` (`StreamedEngines.calibrationSeed`, C++ `kTriggerSeed`), so hits are identical, like the old cache. Each noise source draws from its own numbered stream of that seed (`streamRng(seed, k)` in C++, `VoiceRng.stream(seed, k)` in Swift, bit-identical), so the Swift reference and the C++ voice see the same noise.
 - **`prepare` and aux.** A few steps of the Swift engines look at a whole buffer: `pinkNoise` normalises each pink buffer by its own peak, and LayeredTransient runs its tone band-pass twice over one buffer. A per-engine `prepare` computes those constants off the audio thread for each published setup (base and drifted params), into the 16-float `aux` array of the track setup: pink peaks, and the band-pass end state of the clap's first tone pass.
 - **Hit length and calibration.** Percussion hits are `sr / 2` samples long, the cache's render length. Percussion calibrates once per track (one gain for every note slot), tonal engines once per note. The gain is fixed per voice, applied where Swift normalises, before saturation.
 - **Structural params.** A param that only sets the layout of a hit is read from the base params at trigger and is not an LFO target (no green ring in assign mode). A param with a structural and a live part takes the structural part at trigger and modulates only the live part. Each engine below lists its own.
-- **Pitch slot.** Tonal streamed engines have a pitch slot (Waveguide `wg_pitch`, KarplusStrong `note_hz`, Modal `body_freq`). On every track the step's note replaces it (each track has per-step notes); the knob value is used only when no note is sent (tests, `noteHz <= 0`, `noteIndex < 0`). An LFO on the pitch slot swings around the step's note.
+- **Pitch slot.** Tonal streamed engines have a pitch slot (Waveguide `wg_pitch`, KarplusStrong `note_hz`, Modal `body_freq`, FM2Op / FM4Op `fm_pitch`, PhaseDist `pd_pitch`). On every track the step's note replaces it (each track has per-step notes); the knob value is used only when no note is sent (tests, `noteHz <= 0`, `noteIndex < 0`). An LFO on the pitch slot swings around the step's note.
 - **Latched cut fades.** Where a structural cut stops a stage whose live decay an LFO can lengthen (DualOscNoise body, MetallicPartials hit end, LayeredTransient tone and air, Modal body and strike), the voice fades that stage into the cut over its last 64 samples (`CutFade`, `DSPCore.h`). The fade latches only once that decay has been modulated in the hit, so unmodulated hits stay bit-identical to the Swift render; modulated hits change slightly (they lose at most 1.5 ms before the cut, instead of clicking).
 
 ## Percussion Engines
@@ -271,6 +271,8 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | op2_decay | 0.01-2 | 0.2 | Op2 amplitude decay |
 | op2_feedback | 0-1 | 0 | Op2 self-feedback |
 
+**Streamed (C++, B4):** every continuous param is an LFO target. `fm_pitch` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. `fm_algo`, `op1_wave` and `op2_wave` are held per hit (a ringing hit keeps its algorithm and waves; out-of-range values clamp to the nearest valid one). Operator decays are exact decays (`ExactDecay`, bit-exact until a decay LFO moves, then a latched envelope with no level jump). An `fm_attack` LFO acts only during the attack ramp (`AttackRamp`) and never re-attacks. Op2 feedback at full depth (algorithms 2 and 4) is chaotic, so the operator loop mirrors the Swift float phase arithmetic sample for sample. Known gap: notes C1 and D1 (below the 40 Hz `fm_pitch` range) jump to at least 40 Hz once an `fm_pitch` LFO is non-zero.
+
 ---
 
 ### FM4Op -- 4-Operator FM Synthesis
@@ -328,6 +330,8 @@ Default patch: algo 1 linear chain, cascading decays (Op4 dies fastest at
 at 0.5 s) plus Op4 self-feedback at 0.5. Sound: punchy "Solid Bass" /
 "Lately Bass" archetype -- metallic attack click decaying into a clean
 fundamental.
+
+**Streamed (C++, B4):** every continuous param is an LFO target. `fm_pitch` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. `fm_algo` and the four wave menus are held per hit (a ringing hit keeps its algorithm and waves; out-of-range values clamp to the nearest valid one). Operator decays are exact decays (`ExactDecay`, bit-exact until a decay LFO moves, then a latched envelope with no level jump). An `op{n}_attack` LFO acts only during that operator's attack ramp (`AttackRamp`) and never re-attacks. Operator feedback at full depth is chaotic, so the operator loop mirrors the Swift float phase arithmetic sample for sample. Known gap: notes C1 and D1 (below the 40 Hz `fm_pitch` range) jump to at least 40 Hz once an `fm_pitch` LFO is non-zero.
 
 ---
 
@@ -536,6 +540,8 @@ fundamental.
 | pd_drive | 0.5-11 | 1.5 | Output saturation |
 | pd_hp | 20-400 | 30 | Highpass cutoff |
 | pd_res_freq | 0.5-8 | 2.0 | Resonance multiplier (waveforms 5-7) |
+
+**Streamed (C++, B4):** every continuous param is an LFO target (no structural params). `pd_pitch` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. The wave menus (`pd_wave1`, `pd_wave2`) are held per hit; a hit already ringing keeps its waves, and out-of-range values clamp to the nearest valid wave. The body and distortion envelopes are exact decays (`ExactDecay`): bit-exact with the Swift render until a decay LFO moves, then a latched envelope changes rate without a level jump. Staircase (wave 9) and Fractal (wave 8) step through shapes as the distortion amount moves, so a `pd_dist1` / `pd_dist2` / `pd_dist_decay` LFO on those waves steps audibly. The output high-pass runs with double state on both sides; the brightness low-pass is a float biquad on both.
 
 ---
 

@@ -1,7 +1,7 @@
 # Real-time voices B2-B5: the remaining 13 engines -- design
 
 Date: 2026-10-13
-Status: B2 implemented; B3 implemented (branch `feat/realtime-voices-b3`)
+Status: B2 implemented; B3 implemented (branch `feat/realtime-voices-b3`); B4 implemented (branch `feat/realtime-voices-b4`)
 Source: B1 shipped Waveguide on the C++ render core (`docs/plans/2026-10-12-realtime-voices-b1-design.md`). User decision 2026-10-13: port every remaining engine before other work, in four batches.
 Builds on:
 - `docs/plans/2026-10-12-realtime-voices-b1-design.md`: the C API, voice pool, calibration, synth LFO targets, streamed export and their rulings. Everything there still holds unless this spec says otherwise.
@@ -418,3 +418,117 @@ Gate (max thread CPU < 25%): every case passes, so no B3 voice was optimised. Mo
 - Open (ruling 11): Modal notes C1 and D1 (any track) jump to at least 40 Hz once a `body_freq` LFO is non-zero.
 - Open: `ks_brightness` and `note_hz` cannot be bounded by the click sweep (ruling M); ear-check a brightness LFO on the bass.
 - CPU headroom, not needed for the gate: Modal's strike envelope is reset every 16 samples without a change guard, and KarplusStrong recomputes `pow(2, bend / 12)` and `tanh(bias)` every sample, though their inputs change only when smoothed knobs move.
+
+## B4 results
+
+Implemented on branch `feat/realtime-voices-b4`. Plan: `docs/plans/2026-10-14-realtime-voices-b4-plan.md`. FM2Op, FM4Op and PhaseDist stream through the C++ core. Engine ids: `GDSP_ENGINE_FM2 = 8`, `GDSP_ENGINE_FM4 = 9`, `GDSP_ENGINE_PHASEDIST = 10`. The ABI is 4 (the discrete params grew from 4 to 8).
+
+### Rulings made while planning
+
+1. **Pitch slots.** FM2Op and FM4Op `fm_pitch` (slot 0) and PhaseDist `pd_pitch` (slot 0) are the engines' `EngineInfo.pitchSlot`. As in B3, the step's note replaces the slot on every track; the knob is the pitch only when no note is sent. No detune slot (`detuneSlot = -1`): `pd_detune` is an ordinary target, since no delay line latches a length.
+2. **Bit-exact operator loop.** FM self-feedback at full depth adds up to 2 pi radians of the previous sample to the phase, which is chaotic: an ulp of difference between `vvexpf` (Swift `expDecayEnvelope`) and a C++ envelope would grow until the outputs decorrelate. So the Swift references of all three engines build their decay envelopes with `expDecayEnvelopeScalar` (`exp(Float(i) * rate)` per sample, libm `expf`) and their FM attack ramps with `attackRampScalar` (`min(max(Float(i) * step, 0), 1)`), instead of `vDSP_vramp` / `vvexpf` / `vDSP_vclip` (B2 ruling B). C++ `ExactDecay` returns `expf(float(i) * rate0)` verbatim while the live decay equals its trigger value; the first time it differs (checked at each 16-sample coefficient update) it latches a `DecayEnv` started at the current level, so the rate changes and the level does not jump. With identical envelopes, identical float phase arithmetic (ruling 7), the same libm `sinf` / `cosf` / `tanhf` / `powf` and `-ffp-contract=off`, the operator loop is bit-exact unmodulated; what remains is the gain (Swift divides by the peak, C++ multiplies by `1 / peak`) and the saturation. PhaseDist uses the same helpers, because its Staircase and Fractal waves quantise the distortion amount.
+3. **Attack ramp under modulation.** C++ `AttackRamp` keeps a `double` accumulator of `1 / (sr * attack)`. While the step is constant the accumulator holds `i * step` exactly, so `float(acc)` equals Swift's correctly rounded `Float(i) * step` (the B3 ruling 8 argument). A live step changes the slope without a jump. Once the ramp reaches 1 it stays there: an attack LFO acts only during the ramp and never re-attacks.
+4. **Discrete capacity.** FM4Op has five menu params and `GDSPParams.disc` held four, so `disc` grows to 8 (`GDSP_DISC_SLOTS = 8`), which changes `GDSPParams` and `GDSPTrackSetup`: ABI 4. A test pins every registry entry's `discreteKeys.count` to the capacity. Each voice clamps its discrete params at trigger (FM2Op algo 1-4, waves 0-3; FM4Op algo 1-8, waves 0-7; PhaseDist waves 0-9), so an out-of-range preset value renders as the nearest valid one, as Swift's `max(lo, min(hi, Int(...)))` does.
+5. **Discrete order** is the registry's `discreteKeys` order: FM2Op `fm_algo, op1_wave, op2_wave`; FM4Op `fm_algo, op1_wave, op2_wave, op3_wave, op4_wave`; PhaseDist `pd_wave1, pd_wave2`.
+6. **Output filters.** `fm_hp` and `pd_hp` go down to 20 Hz, so both sides use the double-state high-pass (B3 ruling 4): the Swift references call `highpassDouble`, the voices use `HighpassD`. PhaseDist's brightness low-pass (cutoff >= 200 Hz) stays a float `Biquad` on both sides. The B3 ruling 10 fallback (a `pi` parameter on `Biquad::setLowpass`) was not needed.
+7. **Phase arithmetic mirrors Swift in float** (B2 ruling 4), same expression order, increments computed per sample from the smoothed live values, so a pitch or ratio LFO moves the frequency without a phase jump: FM2Op `phase += (twoPi * (pitch * ratio)) / sr`; FM4Op `phase += ((twoPi * pitch) * ratio) / sr`; PhaseDist `phase1 += pitch / sr; phase1 -= Float(Int(phase1))`, and `phase2` with `pitch * (1 + detune)`.
+8. **No structural params, no look-ahead.** Every continuous param of the three engines is an LFO target. The only whole-buffer step is `normalize`, replaced by calibration. PhaseDist's 3 ms attack ramp has a constant length (132 samples).
+9. **No noise, no aux.** The engines keep only `render(sampleCount:sampleRate:params:)`; the protocol's seeded `render(..., seed:)` forwards to it and is the fidelity reference. `voicePrepare` returns true without writing aux.
+10. **Known gap: FM notes below 40 Hz.** `fm_pitch` starts at 40 Hz; notes C1 (32.7 Hz) and D1 (36.7 Hz) play at the note pitch unmodulated, but jump to at least 40 Hz once an `fm_pitch` LFO is non-zero (`modulated()` clamps the base first), as Modal's `body_freq` does (B3 ruling 11). `pd_pitch` starts at 20 Hz and covers every note. Recorded in TODO.md (`renderVoice` pitch slot, `Sources/GroovyDSP/VoicePool.cpp`).
+11. **Inherent steps.** PhaseDist Staircase (wave 9) and Fractal (wave 8) step through shapes as the distortion amount moves; a `pd_dist1` / `pd_dist2` / `pd_dist_decay` LFO on those waves steps audibly, as the Swift envelope already does within a hit. That is the engine's sound, not a smoothing fault. The click sweeps run at the default waves. FM operators above Nyquist (pitch x ratio up to 32 kHz) alias as in Swift.
+
+### Rulings made during implementation
+
+- **O. `relRMSdB` returns -infinity for exactly-zero error.** FM2Op `op1_level` min (serial algorithm, op1 silent) renders exact zeros on both sides; the harness clamped both error and reference to 1e-30 and reported 0 dB. Identical silent signals are a perfect match; the bound is unchanged (`StreamedFidelity`).
+- **P. Tests that used FM2Op as a non-streamed engine moved.** `SynthTargetTests` and `StreamingIntegrationTests` use `CachedTestEngine`; `SynthTargetTests.soundPresetNonStreamedDeactivatesBinding` and `ModTargetMenuModelTests` use `VosimEngine` (it must be a registered engine). **B5 must revisit these when VOSIM streams.**
+- **Q. `StreamedKitTests.smoothingParams` hook.** Slots inert at the defaults get per-engine params for the smoothing-wired check: FM2Op `op2_feedback` with `fm_algo` 2 (feedback applies only in algorithms 2 and 4), PhaseDist `pd_res_freq` with `pd_wave1` 5.
+- **R. Per-slot sweep param sets.** As Modal's `low pair` and Metallic's `long decay`: where the defaults sit on a high curvature floor, a slot names the param set that proves it (FM4Op `additive`, `spread`, `longAttack`, `fb3`, `op4Only`, `op1Fb`; PhaseDist `pureLow`, `lines55`, `wave1 = 5`).
+- **S. Slots left on the 2.5 x shipped fallback (sanity bound only; wiring proven by `smoothingIsWired`).** FM2Op: `fm_attack`, `fm_drive` (k 16158), `fm_hp`, `op1_decay`, `op2_decay`, `op2_feedback` (m/s 1.98; k 553). FM4Op: `op1_decay` (1.34), `op4_decay` (1.66), `op4_attack` (1.57). PhaseDist: `pd_dist_decay` (1.00), `pd_detune` (0.81), `pd_hp` (1.28). FM2Op `fm_drive` and `op2_feedback` bounds cannot fail in practice.
+- **T. Thin margins.** FM4Op `op2_decay` proves at m/s 2.39 (k 1.83 against shipped 1.185 and mutant 2.83) and PhaseDist `pd_body_decay` at 2.25 (k 0.72 against 0.478 and 1.074). The renders are seeded, so they are stable; noted in the `sweepCases` doc comments.
+- **U. PhaseDist float `Biquad` passed** without the ruling 10 fallback: worst brightness case -130.2 dB.
+- **V. Decays are continuous in the unsmoothed mutant** because the latched `DecayEnv` changes rate, not level, so decay-slot click sweeps are weak by construction (as in B2 and B3).
+
+### Fidelity (worst RMS error against the seeded Swift render, all spec cases)
+
+| Engine | Worst case | RMS error | Peak error |
+|---|---|---|---|
+| FM2Op | `op1_wave` = 2 | -147.6 dB | 5.2e-7 dB |
+| FM4Op | `op1_wave` = 2 | -150.6 dB | 0.0 dB |
+| PhaseDist | `pd_hp` max | -129.9 dB | 0.0 dB |
+
+FM2Op: spec cases -147.6 to -152.2 dB, bass notes C1 / F2 / B3 -147.8 dB (worst C1 -147.75), full feedback (`op2_feedback` 1, `op2_level` 1) algorithms 1-4 -147.8 dB (algo 2 worst). FM4Op: bass notes 0 / 10 / 20 -151.0 dB, full feedback in algorithms 1-8 -150.6 dB (algo 8), all ops wave 0-7 -150.7 dB (wave 2); `op4_wave` reaches the voice. PhaseDist: defaults -139.0 dB, bass notes -136.0 dB (C1, worst) to -138.7 dB (F2), every wave at full distortion -131.8 dB (Fractal) to -139.1 dB, group worst: envelopes -136.5, line 1 -135.5, line 2 -133.5, ring -137.6, low-pass -130.2, high-pass -129.9. The residual is the gain and saturation stage (ruling 2). Every engine meets the spec bound with about 70 dB or more of margin; no per-engine looser bound was needed.
+
+### Click sweeps (plan ruling 6)
+
+Provable (at the recorded parameter sets): FM2Op 5/11, FM4Op 20/23, PhaseDist 9/12. Full tables with shipped / mutant / k are in the `sweepCases` doc comments (`FM2StreamTests`, `FM4StreamTests`, `PhaseDistStreamTests`); the FM2Op and PhaseDist tables follow.
+
+FM2Op (cut 2048, defaults):
+
+| slot | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|
+| fm_pitch | 5.160 | 175.412 | 33.99 | yes | 30.09 |
+| fm_attack | 4.911 | 4.911 | 1.00 | no | 12.28 |
+| fm_drive | 6463.320 | 7138.224 | 1.10 | no | 16158.30 |
+| fm_hp | 5.677 | 8.408 | 1.48 | no | 14.19 |
+| op1_freq | 4.851 | 16.812 | 3.47 | yes | 9.03 |
+| op1_level | 4.913 | 440.191 | 89.60 | yes | 46.50 |
+| op1_decay | 4.779 | 4.797 | 1.00 | no | 11.95 |
+| op2_freq | 4.227 | 128.321 | 30.36 | yes | 23.29 |
+| op2_level | 8.183 | 543.508 | 66.42 | yes | 66.69 |
+| op2_decay | 6.535 | 7.039 | 1.08 | no | 16.34 |
+| op2_feedback | 221.235 | 437.549 | 1.98 | no | 553.09 |
+
+PhaseDist (cut 2048):
+
+| slot | params | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|
+| pd_pitch | pureLow | 7.457 | 109.610 | 14.70 | yes | 28.59 |
+| pd_dist1 | defaults | 30.300 | 538.582 | 17.77 | yes | 127.75 |
+| pd_dist_decay | defaults | 21.855 | 21.820 | 1.00 | no | 54.64 |
+| pd_dist2 | defaults | 14.683 | 87.951 | 5.99 | yes | 35.94 |
+| pd_detune | defaults | 24.820 | 20.206 | 0.81 | no | 62.05 |
+| pd_line2_level | defaults | 18.358 | 112.757 | 6.14 | yes | 45.50 |
+| pd_ring | defaults | 13.848 | 243.870 | 17.61 | yes | 58.11 |
+| pd_body_decay | lines55 | 0.478 | 1.074 | 2.25 | yes | 0.72 |
+| pd_brightness | defaults | 19.577 | 411.873 | 21.04 | yes | 89.80 |
+| pd_drive | pureLow | 135.682 | 4102.251 | 30.23 | yes | 746.06 |
+| pd_hp | defaults | 16.574 | 21.280 | 1.28 | no | 41.44 |
+| pd_res_freq | wave1 = 5 | 18.120 | 1016.792 | 56.11 | yes | 135.74 |
+
+FM4Op (23 slots, per-slot sets): not provable are `op1_decay` (m/s 1.34, k 6.11), `op4_decay` (1.66, k 7.03) and `op4_attack` (1.57, k 41.17); `op2_decay` proves thinly (ruling T).
+
+### CPU (release, whole callback)
+
+Same setup as B2 and B3: 6 tracks of one engine with every step on, FX on, 2 synth LFOs on the first two target keys, 20,000 timed blocks, Apple Silicon, user-interactive QoS, percent of the 11.61 ms budget. "FM4Op heavy" sets every op to decay 2.0, wave 5 (alt sine, the costliest: two `sinf` and an `fmodf`) and feedback 0.5, at 200 BPM, so every hit rings its full 1 s. All cases were measured in one run (2026-10-14); the B1-B3 rows are re-measurements.
+
+| Engine | mean | p99 | max (wall) | max (thread CPU) | min live voices |
+|---|---|---|---|---|---|
+| Waveguide | 4.95% | 5.71% | 7.09% | 7.08% | 23 |
+| PitchSweepDrum | 5.63% | 6.58% | 7.54% | 7.54% | 20 |
+| DualOscNoise | 7.14% | 8.35% | 13.20% | 11.37% | 20 |
+| MetallicPartials | 5.23% | 6.04% | 7.29% | 7.29% | 13 |
+| MetallicPartials heavy | 9.86% | 11.68% | 13.31% | 13.26% | 23 |
+| LayeredTransient | 5.92% | 7.05% | 8.38% | 8.38% | 20 |
+| KarplusStrong | 7.62% | 8.85% | 11.20% | 10.43% | 23 |
+| Modal | 4.76% | 5.48% | 6.75% | 6.55% | 23 |
+| Modal heavy | 7.17% | 8.46% | 17.39% | 9.54% | 23 |
+| FM2Op | 5.48% | 6.33% | 7.19% | 7.19% | 23 |
+| FM4Op | 11.86% | 14.15% | 17.85% | 16.44% | 23 |
+| FM4Op heavy | 17.44% | 20.41% | 60.84% | 39.41% | 23 |
+| PhaseDist | 9.77% | 11.43% | 13.74% | 13.74% | 23 |
+
+Gate (max thread CPU < 25%): every case passed except "FM4Op heavy" in that one full run (39.41% thread CPU, wall max 60.84%; the cause is unexplained. Thread CPU excludes preemption by definition, so it is not preemption; a possible efficiency-core migration, frequency or cache event). Two reruns of the full benchmark passed with 24.65% and 23.88% max thread CPU (28.77% / 24.88% wall), essentially no margin against the 25% gate (mean 17.44% and p99 20.41% are stable). No voice was optimised; candidates are listed in TODO.md (per-operator phase increment only when pitch or ratio changed; skip `ExactDecay`'s `expf` once the envelope is below -120 dB).
+
+### Size and build
+
+- `sizeof(GDSPHandle)` is 2,162,696 bytes (2.06 MB), and `sizeof(VoiceSet)` is 60,440 bytes (`FM2Voice` 592 bytes, `FM4Voice` 832 bytes, `PhaseDistVoice` 616 bytes). Both stay under the 4 MB `static_assert`.
+- The Release Xcode build (`-scheme GroovyBox`) succeeds, and the shipped binary has no `alloc_counter` symbols.
+- ABI 4.
+
+### Known gaps found in B4 (TODO.md)
+
+- Open (ruling 10): FM notes C1 and D1 (any track) jump to at least 40 Hz once an `fm_pitch` LFO is non-zero.
+- Open: slots the click sweep cannot bound (ruling S) and the thin-margin slots (ruling T); ear-check LFOs on them.
+- Open: FM4Op heavy has little CPU headroom against the 25% gate (24-25% in reruns, one 39% outlier).
+- Open: FM4Voice and FM2Voice (and PhaseDist) repeat the same output stage; a shared helper is a possible refactor.
+- B5: the `VosimEngine` test fixtures (ruling P).

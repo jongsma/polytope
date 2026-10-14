@@ -305,7 +305,7 @@ struct StreamingIntegrationTests {
         #expect(StreamedEngines.targetKeys(for: wg) == StreamedEngines.slotKeys(for: wg))
         #expect(StreamedEngines.isTarget("wg_pitch", engine: wg))
         #expect(!StreamedEngines.isTarget("wg_excite", engine: wg))
-        #expect(StreamedEngines.targetKeys(for: FM2OpEngine()) == nil)
+        #expect(StreamedEngines.targetKeys(for: CachedTestEngine(tonal: true)) == nil)
     }
 
     @Test("setup fills aux for base and drifted params")

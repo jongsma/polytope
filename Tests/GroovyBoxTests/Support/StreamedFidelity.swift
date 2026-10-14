@@ -35,6 +35,9 @@ enum StreamedFidelity {
         for i in 0..<min(ref.count, got.count) {
             let d = Double(ref[i] - got[i]); e += d * d; r += Double(ref[i]) * Double(ref[i])
         }
+        // Identical signals (including two silent ones, e.g. FM2Op serial
+        // with op1_level 0) have no error at all.
+        if e == 0 { return -.infinity }
         return Float(10 * log10(max(e, 1e-30) / max(r, 1e-30)))
     }
 
@@ -102,6 +105,34 @@ enum StreamedFidelity {
                 var out = [Float](repeating: 0, count: n)
                 _ = gdsp_render_hit(kind, &p, 0, g, seed, Int32(sr), &out, Int32(n))
                 #expect(g.isFinite && out.allSatisfy { $0.isFinite }, "\(engine.name) slot \(slot) \(bad)")
+            }
+        }
+    }
+
+    /// Out-of-range discrete params render finite, and exactly as the
+    /// nearest valid value (B4 ruling 4: the voice clamps at trigger).
+    /// StreamedEngines.value clamps before packing, so this defends the C
+    /// API against callers passing out-of-range values.
+    static func checkHostileDiscrete(_ engine: any SynthEngine, kind: Int32) {
+        let keys = StreamedEngines.entry(kind: kind)?.discreteKeys ?? []
+        let n = hitLength(engine)
+        func render(_ p: inout GDSPParams) -> [Float] {
+            let g = gdsp_calibrate(kind, &p, 0, Int32(sr))
+            var out = [Float](repeating: 0, count: n)
+            _ = gdsp_render_hit(kind, &p, 0, g, seed, Int32(sr), &out, Int32(n))
+            return out
+        }
+        for (k, key) in keys.enumerated() {
+            let r = engine.paramRanges[key]!
+            let lo = Int32(r.lowerBound), hi = Int32(r.upperBound)
+            for (bad, edge) in [(Int32.min, lo), (lo - 1, lo), (hi + 1, hi), (Int32.max, hi)] {
+                var p = StreamedEngines.gdspParams(engine: engine, params: engine.defaultParams)
+                var q = p
+                withUnsafeMutableBytes(of: &p.disc) { $0.bindMemory(to: Int32.self)[k] = bad }
+                withUnsafeMutableBytes(of: &q.disc) { $0.bindMemory(to: Int32.self)[k] = edge }
+                let a = render(&p), b = render(&q)
+                #expect(a.allSatisfy { $0.isFinite }, "\(engine.name) \(key)=\(bad)")
+                #expect(a == b, "\(engine.name) \(key)=\(bad) renders as \(edge)")
             }
         }
     }

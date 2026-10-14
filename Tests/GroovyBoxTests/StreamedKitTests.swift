@@ -52,6 +52,53 @@ struct StreamedKitTests {
         }
     }
 
+    @Test("FM and phase-distortion engines mixed on six tracks: no allocation over 2,000 blocks")
+    func noAllocationMixedB4() {
+        let h = gdsp_create(44100)!
+        defer { gdsp_destroy(h) }
+        var fm4 = FM4OpEngine().defaultParams
+        for op in 1...4 { fm4["op\(op)_feedback"] = 1 }
+        let tracks: [(any SynthEngine, [String: Double])] = [
+            (FM2OpEngine(), FM2OpEngine().defaultParams), (FM4OpEngine(), fm4),
+            (PhaseDistEngine(), PhaseDistEngine().defaultParams),
+            (KarplusStrongEngine(), KarplusStrongEngine().defaultParams),
+            (ModalEngine(), ModalEngine().defaultParams), (PitchSweepDrum(), PitchSweepDrum().defaultParams),
+        ]
+        for (t, (e, p)) in tracks.enumerated() {
+            var s = StreamedEngines.setup(engine: e, params: p, drift: 0.3, trackName: Const.tracks[t])
+            gdsp_publish_track(h, Int32(t), &s)
+        }
+        var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)
+        let tags = tracks.map(\.0.streamKind)
+        var ev = [GDSPEvent](repeating: GDSPEvent(), count: 16)
+        gdsp_alloc_counter_begin()
+        for b in 0..<2_000 {
+            var n = 0
+            for t in 0..<6 where (b + t) % 3 == 0 {
+                ev[n] = GDSPEvent(type: Int32(GDSP_EVENT_TRIGGER), track: Int32(t), offset: Int32((b * 37) % 512),
+                                  noteIndex: t < 5 ? Int32((b / 3 % 3) * 10) : -1, velocity: 1, gain: 1, pan: 0,
+                                  panRole: Int32(b % 3 - 1), stemB: Int32(b % 2))
+                n += 1
+            }
+            for t in 0..<6 { for s in 0..<Int(GDSP_SYNTH_SLOTS) {
+                offsets[t * Int(GDSP_SYNTH_SLOTS) + s] = sin(Double(b) * 0.3 + Double(s))
+            } }
+            ev.withUnsafeBufferPointer { evp in
+                offsets.withUnsafeMutableBufferPointer { ob in
+                    tags.withUnsafeBufferPointer { tp in
+                        gdsp_render(h, evp.baseAddress, Int32(n), ob.baseAddress, Int32(GDSP_SYNTH_SLOTS),
+                                    tp.baseAddress, nil, 512)
+                    }
+                }
+            }
+        }
+        #expect(gdsp_alloc_counter_end() == 0)
+        for t in 0..<6 {
+            let out = UnsafeBufferPointer(start: gdsp_track_output(h, Int32(t), 0), count: 512)
+            #expect(out.allSatisfy { $0.isFinite })
+        }
+    }
+
     @Test("tonal and percussion engines mixed on six tracks: no allocation over 2,000 blocks")
     func noAllocationMixedTonal() {
         let h = gdsp_create(44100)!
@@ -154,6 +201,15 @@ struct StreamedKitTests {
     /// do nothing (B3 ruling 3), so it triggers note 10 (F2, KS loop).
     static let smoothingNote: [String: Int32] = ["KarplusStrong": 10]
 
+    /// Params per engine and key for the smoothing check (default: the
+    /// engine's defaults). FM2Op op2_feedback acts only in the feedback
+    /// algorithms (2 and 4); PhaseDist pd_res_freq only in the Resonance
+    /// waves (5-7).
+    static let smoothingParams: [String: [String: [String: Double]]] = [
+        "FM2Op": ["op2_feedback": FM2OpEngine().defaultParams.merging(["fm_algo": 2]) { _, n in n }],
+        "PhaseDist": ["pd_res_freq": PhaseDistEngine().defaultParams.merging(["pd_wave1": 5]) { _, n in n }],
+    ]
+
     @Test("every LFO target of every streamed engine is smoothed",
           arguments: StreamedEngines.registry.map(\.name))
     func smoothingIsWired(name: String) throws {
@@ -161,7 +217,8 @@ struct StreamedKitTests {
         let keys = try #require(StreamedEngines.slotKeys(for: e))
         for (slot, key) in keys.enumerated() where StreamedEngines.isTarget(key, engine: e) {
             let d = StreamedSmoothing.difference(e, slot: slot,
-                                                 note: Self.smoothingNote[name] ?? (e.isTonal ? 7 : -1))
+                                                 note: Self.smoothingNote[name] ?? (e.isTonal ? 7 : -1),
+                                                 params: Self.smoothingParams[name]?[key])
             #expect(d.before == 0, "\(name) \(key): renders differ before the first step")
             if Self.unsmoothedByDesign.contains(key) {
                 #expect(d.after == 0, "\(name) \(key): now reaches the smoothing switch; update the list")

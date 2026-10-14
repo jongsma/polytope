@@ -7,6 +7,8 @@
 #include "LayeredTransient.h"
 #include "KarplusStrong.h"
 #include "Modal.h"
+#include "FM.h"
+#include "PhaseDist.h"
 
 namespace gdsp {
 
@@ -20,6 +22,9 @@ struct VoiceSet {
     LayeredVoice lt;
     KarplusVoice ks;
     ModalVoice md;
+    FM2Voice f2;
+    FM4Voice f4;
+    PhaseDistVoice pd;
 };
 
 void voiceTrigger(VoiceSet &v, int32_t engine, const VoiceInit &in) GDSP_NONBLOCKING;

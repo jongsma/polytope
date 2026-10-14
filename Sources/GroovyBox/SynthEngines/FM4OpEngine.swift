@@ -1,11 +1,13 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct FM4OpEngine: SynthEngine {
     let name = "FM4Op"
     let subtitle = "4-op FM synth"
     let isTonal = true
     let group: String? = "FM"
+    var streamKind: Int32 { Int32(GDSP_ENGINE_FM4) }
 
     let defaultParams: [String: Double] = [
         "fm_algo": 1, "fm_pitch": 110, "fm_drive": 2.0, "fm_hp": 30,
@@ -190,8 +192,7 @@ struct FM4OpEngine: SynthEngine {
         }
 
         // Output stage (CLAUDE.md invariant: normalise before saturation)
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 
@@ -228,28 +229,16 @@ struct FM4OpEngine: SynthEngine {
         }
     }
 
-    /// Build a per-op AD envelope: attack ramp clamped to [0,1] times exp decay.
-    /// Same vDSP pattern FM2Op uses, just per-op.
+    /// Build a per-op AD envelope: attack ramp clamped to [0,1] times exp
+    /// decay, both scalar so the C++ voice matches bit for bit (B4 rulings 2, 3).
     private func buildEnv(attack: Float, decay: Float, n: Int,
                            sr: Float, sampleRate: Int) -> [Float] {
         var decayEnv = [Float](repeating: 0, count: n)
-        expDecayEnvelope(into: &decayEnv, count: n, decay: decay, sampleRate: sampleRate)
-
-        var attackRamp = [Float](repeating: 0, count: n)
-        var rampStart: Float = 0
-        var rampStep: Float = 1.0 / (sr * attack)
-        vDSP_vramp(&rampStart, &rampStep, &attackRamp, 1, vDSP_Length(n))
-
-        var clipLo: Float = 0, clipHi: Float = 1
+        expDecayEnvelopeScalar(into: &decayEnv, count: n, decay: decay, sampleRate: sampleRate)
         var attackEnv = [Float](repeating: 0, count: n)
-        vDSP_vclip(&attackRamp, 1, &clipLo, &clipHi, &attackEnv, 1, vDSP_Length(n))
-
+        attackRampScalar(into: &attackEnv, count: n, attack: attack, sampleRate: sr)
         var env = [Float](repeating: 0, count: n)
-        decayEnv.withUnsafeBufferPointer { pd in
-            attackEnv.withUnsafeBufferPointer { pa in
-                vDSP_vmul(pa.baseAddress!, 1, pd.baseAddress!, 1, &env, 1, vDSP_Length(n))
-            }
-        }
+        for i in 0..<n { env[i] = attackEnv[i] * decayEnv[i] }
         return env
     }
 }

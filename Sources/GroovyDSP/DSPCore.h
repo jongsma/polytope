@@ -297,4 +297,53 @@ inline float modulated(float base, double offset, float lo, float hi, float curv
     return float(lo + shaped * span);
 }
 
+/// Discrete param clamped to [lo, hi] at trigger (B4 ruling 4), like
+/// Swift's max(lo, min(hi, Int(...))).
+inline int clampDisc(int32_t v, int lo, int hi) GDSP_NONBLOCKING {
+    return v < lo ? lo : (v > hi ? hi : int(v));
+}
+
+/// Swift's scalar envelope exp(Float(i) * rate) (expDecayEnvelopeScalar),
+/// verbatim while the live decay equals its trigger value, so FM feedback
+/// loops stay bit-exact (B4 ruling 2). set() runs at each coefficient
+/// update; the first time the live decay differs it latches a DecayEnv
+/// started at the current level, so the rate changes and the level does
+/// not jump. Call next(i) once per sample.
+struct ExactDecay {
+    float decay0 = 1, rate0 = 0;
+    bool latched = false;
+    DecayEnv env;
+    void trigger(float decay, float sr) GDSP_NONBLOCKING {
+        decay0 = decay;
+        rate0 = -1.0f / (sr * std::fmax(decay, 0.0001f));
+        latched = false;
+        env = DecayEnv{};
+    }
+    void set(int i, float decay, float sr) GDSP_NONBLOCKING {
+        if (!latched && decay != decay0) {
+            latched = true;
+            env.value = double(std::exp(float(i) * rate0));
+        }
+        if (latched) { env.set(decay, sr); }
+    }
+    float next(int i) GDSP_NONBLOCKING { return latched ? env.next() : std::exp(float(i) * rate0); }
+};
+
+/// Swift's scalar attack ramp min(max(Float(i) * step, 0), 1) with
+/// step = 1 / (sr * attack) (attackRampScalar; B4 ruling 3). While the
+/// step is constant the double accumulator holds i * step exactly, so
+/// float(acc) is Swift's correctly rounded product. A live step changes
+/// the slope without a jump; once at 1 the ramp stays there (no re-attack).
+struct AttackRamp {
+    double acc = 0;
+    bool done = false;
+    float next(float attack, float sr) GDSP_NONBLOCKING {
+        if (done) { return 1.0f; }
+        float v = float(acc);
+        if (v >= 1.0f) { done = true; return 1.0f; }
+        acc += double(1.0f / (sr * std::fmax(attack, 0.0001f)));
+        return v;
+    }
+};
+
 } // namespace gdsp

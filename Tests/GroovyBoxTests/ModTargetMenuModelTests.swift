@@ -56,7 +56,7 @@ struct ModTargetMenuModelTests {
 
     @Test("Sound section is one disabled entry for a non-streamed engine")
     func soundSectionComingSoon() {
-        let engine = FM2OpEngine()
+        let engine = VosimEngine()
         let menu = ModTargetMenuModel.SoundMenu(engineName: engine.name, params: nil)
         let sound = ModTargetMenuModel.sections(for: TrackFXUIState(), sound: menu)
             .first { $0.title == "Sound" }

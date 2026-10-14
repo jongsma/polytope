@@ -1,9 +1,11 @@
 import Foundation
+import GroovyDSP
 
 struct PhaseDistEngine: SynthEngine {
     let name = "PhaseDist"
     let subtitle = "CZ-style phase dist"
     let isTonal = true
+    var streamKind: Int32 { Int32(GDSP_ENGINE_PHASEDIST) }
 
     let defaultParams: [String: Double] = [
         "pd_pitch": 220, "pd_wave1": 0, "pd_dist1": 0.5, "pd_dist_decay": 0.3,
@@ -63,9 +65,9 @@ struct PhaseDistEngine: SynthEngine {
         let resFreq = Float(params["pd_res_freq"] ?? 2.0)
 
         var bodyEnv = [Float](repeating: 0, count: n)
-        expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
+        expDecayEnvelopeScalar(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
         var distEnv = [Float](repeating: 0, count: n)
-        expDecayEnvelope(into: &distEnv, count: n, decay: distDecay, sampleRate: sampleRate)
+        expDecayEnvelopeScalar(into: &distEnv, count: n, decay: distDecay, sampleRate: sampleRate)
 
         let freq1 = pitch
         let freq2 = pitch * (1 + detune)
@@ -113,8 +115,7 @@ struct PhaseDistEngine: SynthEngine {
         lp.processInPlace(&sig, count: n)
 
         // Output chain
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         for i in 0..<n { sig[i] *= 0.5 }

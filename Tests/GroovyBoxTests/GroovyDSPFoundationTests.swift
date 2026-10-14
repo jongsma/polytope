@@ -6,9 +6,31 @@ import GroovyDSP
 @Suite("GroovyDSP foundation")
 struct GroovyDSPFoundationTests {
 
-    @Test("ABI is 2 and the setup carries aux arrays")
+    @Test("every registry entry's menu params fit GDSPParams.disc (B4 ruling 4)")
+    func discreteCapacity() {
+        #expect(Int(GDSP_DISC_SLOTS) == 8)
+        #expect(MemoryLayout.size(ofValue: GDSPParams().disc) == Int(GDSP_DISC_SLOTS) * 4)
+        for e in StreamedEngines.registry {
+            #expect(e.discreteKeys.count <= Int(GDSP_DISC_SLOTS), "\(e.name)")
+        }
+    }
+
+    @Test("scalar envelope helpers track the vDSP ones (B4 rulings 2, 3)")
+    func scalarEnvelopes() {
+        var a = [Float](repeating: 0, count: 44100), b = a
+        expDecayEnvelope(into: &a, count: 44100, decay: 0.3, sampleRate: 44100)
+        expDecayEnvelopeScalar(into: &b, count: 44100, decay: 0.3, sampleRate: 44100)
+        #expect(zip(a, b).allSatisfy { abs($0 - $1) <= 1e-6 })
+        #expect(b[100] == exp(Float(100) * (-1.0 / (Float(44100) * 0.3))))
+        var r = [Float](repeating: 0, count: 1000)
+        attackRampScalar(into: &r, count: 1000, attack: 0.003, sampleRate: 44100)
+        let step: Float = 1.0 / (Float(44100) * 0.003)
+        #expect(r[0] == 0 && r[66] == Float(66) * step && r[999] == 1)
+    }
+
+    @Test("ABI is 4 and the setup carries aux arrays")
     func abi() {
-        #expect(gdsp_abi_version() == 3)
+        #expect(gdsp_abi_version() == 4)
         #expect(Int(GDSP_AUX_SLOTS) == 16)
         var s = GDSPTrackSetup()
         #expect(MemoryLayout.size(ofValue: s.aux) == 16 * MemoryLayout<Float>.size)
