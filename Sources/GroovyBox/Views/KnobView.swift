@@ -14,6 +14,11 @@ struct KnobView: View {
     let color: Color
     /// Curve exponent: 1.0 = linear, >1 = more resolution at low end (good for decay/time params)
     var curve: Double = 1.0
+    /// Number of evenly spaced stop positions (for example 8 LFO sync
+    /// divisions), or nil for a continuous knob. With detents, an arrow
+    /// key moves exactly one stop whatever the modifier, and drags and the
+    /// double-click reset snap to the nearest stop.
+    var detents: Int? = nil
     /// Optional unit suffix for the auto-formatted value readout
     /// ("Hz", "ms", "dB", "%"). Ignored when an explicit `displayLabel`
     /// is provided.
@@ -32,6 +37,12 @@ struct KnobView: View {
     /// outer-arc halo at display refresh via `TimelineView(.animation)`;
     /// unbound knobs draw statically.
     var modulationLookup: (() -> ModulationLookup?)? = nil
+    /// Opt-in: VoiceOver announces `displayLabel` ("1/4", "1.00 Hz") as the
+    /// value instead of a percentage. Off by default so every other knob
+    /// keeps its percentage value.
+    var accessibilityUsesDisplayLabel: Bool = false
+    /// Opt-in: spoken label when it must differ from the visible `label`.
+    var accessibilityLabelOverride: String? = nil
 
     /// True when the knob must redraw at display refresh: only a target
     /// bound to at least one LFO shows a halo. Unbound knobs (and knobs
@@ -84,7 +95,7 @@ struct KnobView: View {
                     let divisor = 200 * Preferences.shared.knobDragSensitivity.multiplier
                     let delta = -drag.translation.height / divisor
                     let newNorm = min(1, max(0, (dragStartValue ?? normalizedValue) + delta))
-                    value = denormalize(newNorm)
+                    value = denormalize(Self.snapped(norm: newNorm, detents: detents))
                 }
                 .onEnded { _ in
                     dragStartValue = nil
@@ -92,7 +103,12 @@ struct KnobView: View {
         )
         .onTapGesture(count: 2) {
             guard Preferences.shared.doubleClickResetEnabled else { return }
-            value = (range.lowerBound + range.upperBound) / 2
+            let mid = (range.lowerBound + range.upperBound) / 2
+            if detents == nil {
+                value = mid
+            } else {
+                value = denormalize(Self.snapped(norm: ParamCurve.normalise(mid, range: range, curve: curve), detents: detents))
+            }
         }
         .onKeyPress(.upArrow, phases: [.down, .repeat], action: { press in
             nudge(amount: stepFor(modifiers: press.modifiers))
@@ -110,6 +126,23 @@ struct KnobView: View {
             nudge(amount: -stepFor(modifiers: press.modifiers))
             return .handled
         })
+    }
+
+    /// Normalised position after an arrow-key nudge of `amount` (signed).
+    /// With detents the nudge moves exactly one stop in its direction.
+    static func nudged(norm: Double, amount: Double, detents: Int?) -> Double {
+        guard let d = detents, d > 1 else { return min(1, max(0, norm + amount)) }
+        let stop = 1.0 / Double(d - 1)
+        let current = (norm / stop).rounded()
+        let next = current + (amount > 0 ? 1 : (amount < 0 ? -1 : 0))
+        return min(1, max(0, next * stop))
+    }
+
+    /// `norm` snapped to the nearest detent, or unchanged without detents.
+    static func snapped(norm: Double, detents: Int?) -> Double {
+        guard let d = detents, d > 1 else { return norm }
+        let stop = 1.0 / Double(d - 1)
+        return min(1, max(0, (norm / stop).rounded() * stop))
     }
 
     /// Band of the knob's reachable modulation, clamped to 0...1, or nil
@@ -223,14 +256,17 @@ struct KnobView: View {
         // dividers or sibling knobs. Plain knobs stay tight.
         .padding(.horizontal, modulationLookup != nil ? 8 : 0)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(String(format: "%.0f%%", normalizedValue * 100))
+        .accessibilityLabel(accessibilityLabelOverride ?? label)
+        .accessibilityValue(
+            accessibilityUsesDisplayLabel && displayLabel != nil
+                ? displayLabel!
+                : String(format: "%.0f%%", normalizedValue * 100))
         .accessibilityAdjustableAction { direction in
             let normStep = 1.0 / 20.0
             let norm = normalizedValue
             switch direction {
-            case .increment: value = denormalize(min(1, norm + normStep))
-            case .decrement: value = denormalize(max(0, norm - normStep))
+            case .increment: value = denormalize(Self.nudged(norm: norm, amount: normStep, detents: detents))
+            case .decrement: value = denormalize(Self.nudged(norm: norm, amount: -normStep, detents: detents))
             @unknown default: break
             }
         }
@@ -282,7 +318,6 @@ struct KnobView: View {
     /// Nudge `normalizedValue` by `amount` (signed), clamp to `0...1`,
     /// write through `denormalize` so the curve is preserved.
     private func nudge(amount: Double) {
-        let newNorm = min(1, max(0, normalizedValue + amount))
-        value = denormalize(newNorm)
+        value = denormalize(Self.nudged(norm: normalizedValue, amount: amount, detents: detents))
     }
 }

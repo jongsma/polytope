@@ -81,6 +81,8 @@ final class SequencerEngine: @unchecked Sendable {
     /// Slice-E lock-free modulation snapshot. Audio writes per block;
     /// FX-panel knobs read at display refresh via `TimelineView`.
     let modMonitor = ModulationMonitorState()
+    /// Live LFO phases and bar position for the LFO panel display.
+    let lfoMonitor = LFOMonitorState()
 
     // UI-side smoothed meter values; observed by MixerWindow.
     let meterUiState: MeterUiState
@@ -246,7 +248,8 @@ final class SequencerEngine: @unchecked Sendable {
                 masterL: &self.masterL,
                 masterR: &self.masterR,
                 fadeRamp: self.fadeRamp,
-                meterState: self.meterState
+                meterState: self.meterState,
+                lfoMonitor: self.lfoMonitor
             )
 
             if !swap {

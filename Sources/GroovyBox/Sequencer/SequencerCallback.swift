@@ -312,7 +312,8 @@ func sequencerRender(
     masterL: inout [Float],
     masterR: inout [Float],
     fadeRamp: [Float],
-    meterState: MeterState
+    meterState: MeterState,
+    lfoMonitor: LFOMonitorState? = nil
 ) {
     let ablPointer = UnsafeMutableAudioBufferListPointer(buffer)
     guard ablPointer.count >= 2 else { return }
@@ -421,6 +422,14 @@ func sequencerRender(
             }
         }
     }
+
+    // Live LFO phases (end of block: `tick` advanced the whole block in
+    // the LFO pass) and the bar position (end of pass 1), for the LFO
+    // panel display. Aligned stores only.
+    lfoMonitor?.publish(lfos: lfos,
+                        barPosition: LFOMonitorState.barPosition(step: position.step,
+                                                                 sampleInStep: position.sampleInStep,
+                                                                 stepSamples: position.stepSamples))
 
     // Mix modulation for this block (after any pattern swap in pass 1).
     computeMixRamps(pattern: pattern, table: modTable, ramps: &mixRamps)

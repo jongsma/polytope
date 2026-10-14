@@ -1,14 +1,79 @@
 import SwiftUI
 
 /// Detail panel for the selected LFO in the routing window. Hosts the
-/// per-LFO controls (toggle / shape / sync / rate or division / phase
-/// offset slider) plus the bindings list and "+ Add binding" button,
-/// which enters assign-mode via `engine.modAssign.begin(...)`.
+/// enable toggle, the live one-bar display (`LFOWaveDisplay`), the shape
+/// buttons (`LFOShapePicker`), the polarity picker, the RATE knob with its
+/// SYNC chip (a log Hz knob when free, an eight-detent note-value knob
+/// when synced) and the PHASE knob, then the bindings list and
+/// "+ Add binding" button, which enters assign-mode via
+/// `engine.modAssign.begin(...)`. Controls bind directly to the observed
+/// `LFO`, so edits redraw the display immediately.
 struct LFODetailView: View {
     let lfoIndex: Int
     @Bindable var lfo: LFO
     @Bindable var engine: SequencerEngine
     @Environment(\.openWindow) private var openWindow
+
+    /// Free: log Hz knob (0.05...20, middle 1 Hz). Sync: eight detents,
+    /// 4 bars to 1/32. Each mode keeps its own value.
+    @ViewBuilder
+    private var rateKnob: some View {
+        if lfo.rateMode == .sync {
+            KnobView(
+                label: "RATE",
+                displayLabel: lfo.division.displayName,
+                value: Binding(
+                    get: { Double(LFORateMapping.index(of: lfo.division)) },
+                    set: { lfo.division = LFORateMapping.division(atIndex: $0) }
+                ),
+                range: 0...Double(LFODivision.allCases.count - 1),
+                color: .accentColor,
+                detents: LFODivision.allCases.count,
+                help: "LFO rate as a note value (synced to the tempo)",
+                accessibilityUsesDisplayLabel: true,
+                accessibilityLabelOverride: "Rate, synced"
+            )
+        } else {
+            KnobView(
+                label: "RATE",
+                displayLabel: LFORateMapping.hzLabel(lfo.rateHz),
+                value: Binding(
+                    get: { LFORateMapping.norm(forHz: lfo.rateHz) },
+                    set: { lfo.rateHz = LFORateMapping.hz(forNorm: $0) }
+                ),
+                range: 0...1,
+                color: .accentColor,
+                help: "LFO rate in Hz (free running)",
+                accessibilityUsesDisplayLabel: true,
+                accessibilityLabelOverride: "Rate, Hz"
+            )
+        }
+    }
+
+    private var syncChip: some View {
+        let on = lfo.rateMode == .sync
+        return Button {
+            lfo.rateMode = on ? .free : .sync
+        } label: {
+            Text("SYNC")
+                .font(.mono(.caption2, weight: .bold))
+                .foregroundStyle(on ? Color.white : Color.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(on ? Color.accentColor : Color.clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(on ? Color.accentColor : Color.secondary.opacity(0.4), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .tooltip("Sync the rate to the tempo")
+        .accessibilityLabel("Sync to tempo")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
 
     var body: some View {
         ScrollView {
@@ -17,15 +82,13 @@ struct LFODetailView: View {
                     Toggle("", isOn: $lfo.enabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                    Spacer()
+                }
 
-                    Picker("Shape", selection: $lfo.shape) {
-                        ForEach(LFOShape.allCases, id: \.self) { shape in
-                            Text(shape.displayName).tag(shape)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .frame(width: 110)
+                LFOWaveDisplay(lfoIndex: lfoIndex, lfo: lfo, engine: engine)
+
+                HStack(alignment: .center, spacing: 14) {
+                    LFOShapePicker(shape: $lfo.shape)
 
                     Picker("Polarity", selection: $lfo.polarity) {
                         ForEach(LFOPolarity.allCases, id: \.self) { p in
@@ -37,52 +100,21 @@ struct LFODetailView: View {
                     .frame(width: 90)
                     .tooltip("Bipolar swings both ways around the knob; unipolar moves from the knob by each amount")
 
-                    Toggle("Sync", isOn: Binding(
-                        get: { lfo.rateMode == .sync },
-                        set: { lfo.rateMode = $0 ? .sync : .free }
-                    ))
-                    .toggleStyle(.checkbox)
-                    .font(.mono(.footnote))
-
-                    if lfo.rateMode == .sync {
-                        Picker("Division", selection: $lfo.division) {
-                            ForEach(LFODivision.allCases, id: \.self) { div in
-                                Text(div.displayName).tag(div)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .labelsHidden()
-                        .frame(width: 80)
-                    } else {
-                        HStack(spacing: 4) {
-                            TextField("", value: Binding(
-                                get: { lfo.rateHz },
-                                set: { lfo.rateHz = min(20, max(0.05, $0)) }
-                            ), format: .number.precision(.fractionLength(2)))
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 64)
-                                .multilineTextAlignment(.trailing)
-                                .monospacedDigit()
-                            Text("Hz")
-                                .font(.mono(.callout))
-                                .foregroundStyle(.secondary)
-                        }
+                    HStack(spacing: 6) {
+                        rateKnob
+                        syncChip
                     }
 
-                    Spacer()
-                }
+                    KnobView(
+                        label: "PHASE",
+                        displayLabel: String(format: "%.2f", lfo.phaseOffset),
+                        value: $lfo.phaseOffset,
+                        range: 0...1,
+                        color: .accentColor,
+                        help: "Where in its cycle the LFO starts"
+                    )
 
-                HStack(spacing: 8) {
-                    Text("Phase offset")
-                        .font(.mono(.footnote))
-                        .foregroundStyle(.secondary)
-                    Slider(value: $lfo.phaseOffset, in: 0...1)
-                        .frame(width: 200)
-                    Text(String(format: "%.2f", lfo.phaseOffset))
-                        .font(.mono(.footnote))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                        .frame(width: 36, alignment: .trailing)
+                    Spacer(minLength: 0)
                 }
 
                 Divider()

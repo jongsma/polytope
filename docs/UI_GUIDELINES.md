@@ -483,6 +483,16 @@ A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt
 - The range band follows the drag, and a signed readout ("+0.32") sits next to the "LFO n" tag. Releasing leaves assign mode.
 - The LFO window mirrors this: a signed amount slider (-1...1) with a centre mark; double-clicking the signed readout (not the slider, which tracks its own mouse) resets it to +0.15 when double-click reset is enabled, and a segmented BI / UNI `Picker` next to the shape picker. Polarity is per LFO.
 
+### LFO panel
+
+The detail panel of the LFO window (`Views/Routing/LFODetailView.swift`) establishes these conventions:
+
+- Icon shape buttons are the pattern for picking among a few waveforms or modes (`LFOShapePicker`: one button per shape, drawn as its waveform, selected state in the accent colour). Use them instead of a menu when the choices are few and have a recognisable picture.
+- A live read-only display (`LFOWaveDisplay`: the LFO output over one bar with an orange playhead) allows no gestures. All editing happens on the controls next to it.
+- Knobs that belong to no track (the LFO rate and phase) use `Color.accentColor`, since LFOs have no colour of their own.
+- `KnobView.detents` is for stepped choices (the synced rate's eight divisions). With it, drags and double-click land on a detent, arrow keys move exactly one detent, and the accessibility adjust action does the same.
+- The free rate knob maps its position logarithmically (0.05 to 20 Hz, middle 1 Hz) and shows Hz through `displayLabel`; the panel minimum width is 560 pt.
+
 ### Other panel layouts
 
 *Still to be captured during v0.7 redesign:*

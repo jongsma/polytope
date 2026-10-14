@@ -132,6 +132,9 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
 
 The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1.0 with the iPad work).
 
+- [x] LFO panel redesign (2026-10-14, branch `feat/lfo-panel-redesign`): the rate text field and shape menu are replaced by icon shape buttons, a rate knob with SYNC, a phase knob and a live one-bar display. Spec and results: `docs/plans/2026-10-14-lfo-panel-redesign-design.md`.
+- [ ] LFO bindings list redesign (deferred from the LFO panel redesign, spec decision 2).
+- [ ] Synced LFOs drift against the step grid: `stepSamples` is rounded (5512.5 -> 5513 at 120 BPM), about 0.0036 cycle per bar at 1/32 (existing audio behaviour, found in the LFO panel review).
 - [ ] Edit an LFO binding's amount outside assign mode (for example a modifier-drag on a bound knob). Out of scope of the amount and polarity design; revisit if assign mode proves clumsy.
 
 - [ ] Undo (Cmd+Z) for pattern edits -- a stray click can now convert a generated track to Manual, losing its generator settings.

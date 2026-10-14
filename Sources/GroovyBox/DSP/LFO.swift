@@ -20,6 +20,22 @@ enum LFOShape: String, CaseIterable, Codable, Sendable {
     }
 }
 
+extension LFOShape {
+    /// Bipolar output (-1...1) at `phase` in 0..<1. The one evaluator for
+    /// both the audio thread (`LFO.tick`) and the panel preview, so the
+    /// display cannot drift from the sound. `held` is the current
+    /// sample-and-hold level, used only by `.sampleHold`.
+    func output(phase: Double, held: Double) -> Double {
+        switch self {
+        case .sine:       return sin(phase * 2 * .pi)
+        case .triangle:   return 4 * abs(phase - 0.5) - 1
+        case .saw:        return 2 * phase - 1
+        case .square:     return phase < 0.5 ? -1 : 1
+        case .sampleHold: return held
+        }
+    }
+}
+
 /// LFO rate source. Free-running uses `rateHz` directly. Sync derives
 /// effective Hz from the active BPM and `division` per audio block.
 enum LFORateMode: String, Codable, Sendable {
@@ -287,12 +303,6 @@ final class LFO: @unchecked Sendable {
     }
 
     private func shapeOutput(phase: Double) -> Float {
-        switch shape {
-        case .sine:       return Float(sin(phase * 2 * .pi))
-        case .triangle:   return Float(4 * abs(phase - 0.5) - 1)
-        case .saw:        return Float(2 * phase - 1)
-        case .square:     return phase < 0.5 ? -1 : 1
-        case .sampleHold: return sampleHoldValue
-        }
+        Float(shape.output(phase: phase, held: Double(sampleHoldValue)))
     }
 }
