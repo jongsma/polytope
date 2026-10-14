@@ -46,12 +46,12 @@ struct ModTargetMenuModelTests {
         let keys = StreamedEngines.slotKeys(for: engine) ?? []
         let menu = ModTargetMenuModel.SoundMenu(
             engineName: engine.name,
-            params: keys.map { (key: $0, title: StreamedEngines.displayTitle(for: $0)) })
+            params: keys.map { (key: $0, title: StreamedEngines.fullTitle(for: $0)) })
         let sound = ModTargetMenuModel.sections(for: TrackFXUIState(), sound: menu)
             .first { $0.title == "Sound" }
         #expect(sound?.entries.count == 12)
         #expect(sound?.entries.allSatisfy { $0.target == .synth && $0.param != nil } == true)
-        #expect(sound?.entries.contains { $0.param == "wg_brightness" && $0.title == "BRIGHTNESS" } == true)
+        #expect(sound?.entries.contains { $0.param == "wg_brightness" && $0.title == "WG BRIGHTNESS" } == true)
     }
 
     @Test("Sound section is one disabled entry for a non-streamed engine")
@@ -64,5 +64,26 @@ struct ModTargetMenuModelTests {
         #expect(sound?.entries.first?.title == "Sound modulation for \(engine.name) coming soon")
         #expect(sound?.entries.first?.param == nil)
         #expect(sound?.entries.first?.isEnabled == false)
+    }
+
+    @Test("fullTitle keeps the whole key")
+    func fullTitleExamples() {
+        #expect(StreamedEngines.fullTitle(for: "smack_level") == "SMACK LEVEL")
+        #expect(StreamedEngines.fullTitle(for: "fold_amt") == "FOLD AMT")
+        #expect(StreamedEngines.fullTitle(for: "drive") == "DRIVE")
+        #expect(StreamedEngines.fullTitle(for: "op1_level") == "OP1 LEVEL")
+    }
+
+    @Test("Sound menu titles are unique for every streamed engine")
+    func soundMenuTitlesUnique() {
+        for entry in StreamedEngines.registry {
+            guard let synth = SynthEngines.all.first(where: { $0.name == entry.name }),
+                  let keys = StreamedEngines.targetKeys(for: synth) else {
+                Issue.record("no engine or keys for \(entry.name)")
+                continue
+            }
+            let titles = keys.map(StreamedEngines.fullTitle(for:))
+            #expect(Set(titles).count == titles.count, "duplicate titles in \(entry.name)")
+        }
     }
 }

@@ -51,9 +51,39 @@ struct KnobView: View {
         lookup?.bound ?? false
     }
 
+    /// Side of the custom keyboard focus ring. Unbound: the system look
+    /// around the 56pt disc (56 + 2 * 3). Bound: encloses the 72pt halo
+    /// and its glow (72 + 2 * 6).
+    static func focusRingSide(bound: Bool) -> CGFloat {
+        bound ? 84 : 62
+    }
+
+    static func focusRingCornerRadius(bound: Bool) -> CGFloat {
+        bound ? 12 : 6
+    }
+
+    /// Normalised trim ends of the halo arc: from the knob's own position
+    /// to the modulated value (either order). Equal ends at zero offset.
+    static func haloArcTrim(base: Double, offset: Double) -> (from: Double, to: Double) {
+        let b = max(0, min(1, base))
+        let m = max(0, min(1, b + offset))
+        return (0.15 + min(b, m) * 0.7, 0.15 + max(b, m) * 0.7)
+    }
+
+    /// Offset from the ring centre of trim fraction `fraction` on a circle
+    /// trimmed from 3 o'clock (clockwise on screen) and rotated 90 degrees,
+    /// as the knob's own value arc is: screen angle = fraction * 360 + 90.
+    static func haloPoint(fraction: Double, radius: Double) -> CGPoint {
+        let theta = (fraction * 360 + 90) * .pi / 180
+        return CGPoint(x: radius * cos(theta), y: radius * sin(theta))
+    }
+
     @Environment(\.theme) private var theme
     @State private var dragStartValue: Double?
     @FocusState private var isFocused: Bool
+
+    /// True when the knob currently shows a halo (a bound LFO target).
+    private var isBound: Bool { Self.needsLiveHalo(modulationLookup?()) }
 
     /// The interactive knob disc: arc rings, drag gesture, focus, and key handlers.
     /// Extracted into its own property so the type-checker can process the
@@ -86,6 +116,19 @@ struct KnobView: View {
         .frame(width: 56, height: 56)
         .focusable(true)
         .focused($isFocused)
+        .focusEffectDisabled()
+        // Own focus ring: the system one hugs the 56pt disc and a bound
+        // knob's 72pt halo pokes out of it. Overlay, so the layout box
+        // stays 56pt.
+        .overlay {
+            if isFocused {
+                RoundedRectangle(cornerRadius: Self.focusRingCornerRadius(bound: isBound))
+                    .stroke(Color(nsColor: .keyboardFocusIndicatorColor), lineWidth: 3)
+                    .frame(width: Self.focusRingSide(bound: isBound),
+                           height: Self.focusRingSide(bound: isBound))
+                    .allowsHitTesting(false)
+            }
+        }
         .gesture(
             DragGesture(minimumDistance: 2)
                 .onChanged { drag in
@@ -153,12 +196,12 @@ struct KnobView: View {
     }
 
     /// Outer halo arc shown when `modulationLookup` returns a `bound`
-    /// result. Sits 4pt outside the 28pt-radius `knobDisc`. Trim
-    /// reflects the modulated normalized value (base + offset, clamped
-    /// to 0...1). Opacity is 0.40 when the binding has no reach (static
-    /// "this is modulated" affordance) and 0.85 when it has reach
-    /// (see `haloOpacity`). Hit
-    /// testing is disabled so taps pass through to the disc and to
+    /// result. Sits 8pt outside the 28pt-radius `knobDisc`. The bright
+    /// arc runs from the knob's own position to the modulated value
+    /// (`haloArcTrim`), with a start dot at the knob position. Opacity
+    /// is 0.40 when the binding has no reach (static "this is
+    /// modulated" affordance) and 0.85 when it has reach (see
+    /// `haloOpacity`). Hit testing is disabled so taps pass through to the disc and to
     /// any outer modifiers (e.g. slice-D `assignableTarget`). A faint
     /// band underneath spans the reach below and above the knob
     /// (see `ModulationLookup.reach`); no band when there is no reach.
@@ -172,8 +215,8 @@ struct KnobView: View {
 
     @ViewBuilder
     private func haloArc(lookup: ModulationLookup) -> some View {
-        let modNorm = max(0, min(1, normalizedValue + lookup.offset))
-        let trimEnd = 0.15 + modNorm * 0.7
+        let trim = Self.haloArcTrim(base: normalizedValue, offset: lookup.offset)
+        let dot = Self.haloPoint(fraction: 0.15 + max(0, min(1, normalizedValue)) * 0.7, radius: 36)
         // Dim state follows reach, not the live offset: a unipolar
         // LFO's trough contributes exactly 0 and would strobe the halo.
         let opacity = Self.haloOpacity(lookup)
@@ -194,16 +237,21 @@ struct KnobView: View {
             // the precise position. `.shadow(...)` produces blob artifacts
             // at the trim endpoints, so we layer + blur instead.
             Circle()
-                .trim(from: 0.15, to: trimEnd)
+                .trim(from: trim.from, to: trim.to)
                 .stroke(theme.accent.opacity(opacity * 0.5), lineWidth: 5)
                 .rotationEffect(.degrees(90))
                 .frame(width: 72, height: 72)
                 .blur(radius: 3)
             Circle()
-                .trim(from: 0.15, to: trimEnd)
+                .trim(from: trim.from, to: trim.to)
                 .stroke(theme.accent.opacity(opacity), lineWidth: 2)
                 .rotationEffect(.degrees(90))
                 .frame(width: 72, height: 72)
+            // Start dot: where the arc is anchored (the knob's value).
+            Circle()
+                .fill(theme.accent.opacity(opacity))
+                .frame(width: 6, height: 6)
+                .offset(x: dot.x, y: dot.y)
         }
         .allowsHitTesting(false)
     }

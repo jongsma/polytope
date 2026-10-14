@@ -93,6 +93,12 @@ enum StreamedEngines {
         return key.uppercased()
     }
 
+    /// Full title for a param key, prefix kept ("smack_level" -> "SMACK LEVEL").
+    /// Used where no group heading disambiguates (LFO target menu and row).
+    static func fullTitle(for key: String) -> String {
+        key.replacingOccurrences(of: "_", with: " ").uppercased()
+    }
+
     /// A streamed engine: Swift name, C++ id, discrete params in
     /// `GDSPParams.disc` order. `SynthEngine.streamKind` constants must
     /// match (pinned by a test; plan ruling 5).

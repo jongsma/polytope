@@ -458,6 +458,10 @@ Exception -- LFO assign-mode: while `engine.modAssign.assigningLFO != nil`, FILT
 
 A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt) at base + live LFO offset when any LFO binds it. Underneath, a faint band (`theme.accent` at 0.18, 3 pt) spans base - `ModulationLookup.reachDown` to base + `ModulationLookup.reachUp` (clamped to the knob), summed over bindings on *enabled* LFOs. A bipolar binding adds `abs(amount)` to both sides; a unipolar one adds `amount` to the up side when positive, or `abs(amount)` to the down side when negative -- so a unipolar LFO draws a one-sided band. The reachable swing is visible at a glance; no band when both reaches are 0. The halo dims to 0.40 opacity when the total reach is 0 (amount 0, or the LFO disabled) and is 0.85 otherwise; it keys on reach, not the live offset, so a unipolar LFO resting at 0 does not strobe it.
 
+The bright halo arc is anchored at the knob: it runs from the knob's own position to the modulated value (`KnobView.haloArcTrim`), with a 6 pt start dot at the knob position (`haloPoint`). Keyboard focus draws a custom ring (system ring disabled) sized by `focusRingSide(bound:)`, so a bound knob's focus box encloses the halo and its glow.
+
+The LFO target menu and binding row use full knob names (`StreamedEngines.fullTitle`, "SMACK LEVEL"); the Sound editor keeps the short `displayTitle` under its group headings.
+
 **Assign ring (click-to-bind):**
 
 - Every modulatable knob uses `ModKnobView` (`FXControls.swift`). It reads its range and curve from `ModTarget.knob(delayType:reverbType:)`, never hard-coded in the view, so the knob, its halo and the audio path always agree. Keep each knob's label, unit, `valueScale`, `help` and `displayLabel` at the call site.

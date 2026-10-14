@@ -139,7 +139,7 @@ struct LFOTarget: Codable, Sendable, Equatable, Hashable {
     /// "<paramTitle> (Sound)", with " (inactive)" while no slot resolves.
     func rowLabel(fx: TrackFXUIState, paramTitle: String?) -> String {
         guard kind == .synth else { return kind.bindingRowLabel(in: fx) }
-        let title = paramTitle ?? param.map(StreamedEngines.displayTitle(for:)) ?? "Sound"
+        let title = paramTitle ?? param.map(StreamedEngines.fullTitle(for:)) ?? "Sound"
         return synthSlot < 0 ? "\(title) (Sound) (inactive)" : "\(title) (Sound)"
     }
 

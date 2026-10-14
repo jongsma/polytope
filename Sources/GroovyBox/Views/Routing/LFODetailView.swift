@@ -182,7 +182,7 @@ struct LFODetailView: View {
         }
         let synth = engine.patternView.pending.tracks[i].engine
         let params = StreamedEngines.targetKeys(for: synth)?.map {
-            (key: $0, title: StreamedEngines.displayTitle(for: $0))
+            (key: $0, title: StreamedEngines.fullTitle(for: $0))
         }
         return .init(engineName: synth.name, params: params)
     }
@@ -247,7 +247,7 @@ struct LFODetailView: View {
                     }
                 } label: {
                     Text(rowTarget.rowLabel(fx: engine.patternView.trackFX(trackName),
-                                            paramTitle: rowTarget.param.map(StreamedEngines.displayTitle(for:))))
+                                            paramTitle: rowTarget.param.map(StreamedEngines.fullTitle(for:))))
                         .font(.mono(.footnote))
                 }
                 .menuStyle(.borderlessButton)

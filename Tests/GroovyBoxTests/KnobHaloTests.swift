@@ -37,4 +37,39 @@ struct KnobHaloTests {
             LFOBinding(target: LFOTarget(trackIndex: 0, kind: .gain), amount: 0.5))
         #expect(KnobView.needsLiveHalo(lookup()))
     }
+
+    // MARK: halo arc anchor, start dot, focus ring
+
+    @Test("Halo trim spans base to modulated value")
+    func haloTrim() {
+        let up = KnobView.haloArcTrim(base: 0.5, offset: 0.2)
+        #expect(abs(up.from - (0.15 + 0.5 * 0.7)) < 1e-9)
+        #expect(abs(up.to - (0.15 + 0.7 * 0.7)) < 1e-9)
+        let down = KnobView.haloArcTrim(base: 0.5, offset: -0.2)
+        #expect(abs(down.from - (0.15 + 0.3 * 0.7)) < 1e-9)
+        #expect(abs(down.to - (0.15 + 0.5 * 0.7)) < 1e-9)
+        let zero = KnobView.haloArcTrim(base: 0.5, offset: 0)
+        #expect(zero.from == zero.to)
+        let hi = KnobView.haloArcTrim(base: 0.9, offset: 0.5)
+        #expect(abs(hi.to - 0.85) < 1e-9)
+        let lo = KnobView.haloArcTrim(base: 0.1, offset: -0.5)
+        #expect(abs(lo.from - 0.15) < 1e-9)
+    }
+
+    @Test("Halo point lands where the value arc does")
+    func haloPoint() {
+        let mid = KnobView.haloPoint(fraction: 0.5, radius: 36)
+        #expect(abs(mid.x) < 1e-6)
+        #expect(abs(mid.y + 36) < 1e-6)
+        let minP = KnobView.haloPoint(fraction: 0.15, radius: 36)
+        #expect(minP.x < 0 && minP.y > 0)
+        let maxP = KnobView.haloPoint(fraction: 0.85, radius: 36)
+        #expect(maxP.x > 0 && maxP.y > 0)
+    }
+
+    @Test("Focus ring grows to enclose the halo when bound")
+    func focusRingSide() {
+        #expect(KnobView.focusRingSide(bound: false) < KnobView.focusRingSide(bound: true))
+        #expect(KnobView.focusRingSide(bound: true) >= 72 + 2 * 5)
+    }
 }
