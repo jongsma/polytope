@@ -9,9 +9,19 @@ struct EngineInfo {
     const SlotInfo *slots;
     int32_t slotCount;
     bool tonal;            // calibrate 21 notes; hit length sr
-    int32_t pitchSlot;     // slot replaced by the note pitch, or -1
+    int32_t tuneSlot;      // semitone Tune slot (-12...12), converted to Hz before voices see it; -1
     int32_t detuneSlot;    // slot that also latches the fractional length, or -1
 };
+
+/// No-note pitch (ruling R3): C2, StreamedEngines.fallbackNoteIndex.
+inline constexpr float kFallbackNoteHz = 65.41f;
+inline constexpr int kFallbackNoteIndex = 7;
+
+/// Hz the voices see at the Tune slot: the note shifted by `semis`.
+/// Swift: noteHz * pow(Float(2), tune / 12).
+inline float tunedHz(float noteHz, float semis) GDSP_NONBLOCKING {
+    return noteHz * std::pow(2.0f, semis / 12.0f);
+}
 
 /// The table entry for `engine`, or nullptr (NONE / unknown / not ported).
 const EngineInfo *engineInfo(int32_t engine) GDSP_NONBLOCKING;

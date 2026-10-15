@@ -25,7 +25,7 @@ struct VoiceSlot {
     /// current setup every block while it still names this voice's engine;
     /// held when the track switches engine, so the ringing voice finishes.
     float params[GDSP_SYNTH_SLOTS] = {};
-    float notePitch = 0;           // the voice's unmodulated note pitch
+    float notePitch = 0;           // the voice's untuned note pitch (Hz)
 };
 
 /// Seqlock-published setup of one track. The main thread writes `pending`;

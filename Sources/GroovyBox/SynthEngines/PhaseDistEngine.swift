@@ -8,14 +8,14 @@ struct PhaseDistEngine: SynthEngine {
     var streamKind: Int32 { Int32(GDSP_ENGINE_PHASEDIST) }
 
     let defaultParams: [String: Double] = [
-        "pd_pitch": 220, "pd_wave1": 0, "pd_dist1": 0.5, "pd_dist_decay": 0.3,
+        "pd_tune": 0, "pd_wave1": 0, "pd_dist1": 0.5, "pd_dist_decay": 0.3,
         "pd_wave2": 3, "pd_dist2": 0.3, "pd_detune": 0.005, "pd_line2_level": 0.3,
         "pd_ring": 0, "pd_body_decay": 0.4, "pd_brightness": 0.7,
         "pd_drive": 1.5, "pd_hp": 30, "pd_res_freq": 2.0
     ]
 
     let paramHelp: [String: String] = [
-        "pd_pitch": "Base pitch (Hz)",
+        "pd_tune": "Tune in semitones around the step's note",
         "pd_wave1": "Line 1 distortion waveform (0-9)",
         "pd_dist1": "Line 1 distortion amount (0-1)",
         "pd_dist_decay": "Distortion envelope decay (s)",
@@ -32,7 +32,7 @@ struct PhaseDistEngine: SynthEngine {
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "pd_pitch": 20...4000, "pd_wave1": 0...9, "pd_dist1": 0...1, "pd_dist_decay": 0.01...2,
+        "pd_tune": -12...12, "pd_wave1": 0...9, "pd_dist1": 0...1, "pd_dist_decay": 0.01...2,
         "pd_wave2": 0...9, "pd_dist2": 0...1, "pd_detune": 0...0.05, "pd_line2_level": 0...1,
         "pd_ring": 0...1, "pd_body_decay": 0.05...2, "pd_brightness": 0...1,
         "pd_drive": 0.5...11, "pd_hp": 20...400, "pd_res_freq": 0.5...8
@@ -49,7 +49,9 @@ struct PhaseDistEngine: SynthEngine {
         let sr = Float(sampleRate)
         let n = sampleCount
 
-        let pitch = Float(params["note_hz"] ?? params["pd_pitch"] ?? 220)
+        let noteHz = Float(params["note_hz"] ?? 65.41)
+        let tune = Float(params["pd_tune"] ?? 0)
+        let pitch = noteHz * pow(Float(2), tune / 12)   // C++ gdsp::tunedHz
         let wave1 = max(0, min(9, Int(params["pd_wave1"] ?? 0)))
         let dist1 = Float(params["pd_dist1"] ?? 0.5)
         let distDecay = Float(max(params["pd_dist_decay"] ?? 0.3, 0.0001))

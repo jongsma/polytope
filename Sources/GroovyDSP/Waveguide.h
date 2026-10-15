@@ -4,7 +4,7 @@
 namespace gdsp {
 
 enum WGSlot : int {
-    WG_PITCH = 0, WG_EXCITE_TIME, WG_BRIGHTNESS, WG_DAMPING, WG_SCATTER, WG_NONLIN,
+    WG_TUNE = 0, WG_EXCITE_TIME, WG_BRIGHTNESS, WG_DAMPING, WG_SCATTER, WG_NONLIN,
     WG_DETUNE, WG_POSITION, WG_BODY, WG_DRIVE, WG_HP, WG_MIX, WG_SLOT_COUNT
 };
 
@@ -12,7 +12,7 @@ enum WGSlot : int {
 /// wg_excite_time and wg_position shape the exciter at trigger only, so
 /// they take the LFO offset at trigger (atTrigger, B2 ruling H).
 inline constexpr SlotInfo kWaveguideSlots[WG_SLOT_COUNT] = {
-    {"wg_pitch", 20, 4000, 2}, {"wg_excite_time", 0.0005f, 0.1f, 2, true, true},
+    {"wg_tune", -12, 12, 1}, {"wg_excite_time", 0.0005f, 0.1f, 2, true, true},
     {"wg_brightness", 0.05f, 1, 1}, {"wg_damping", 0.8f, 0.9999f, 1},
     {"wg_scatter", 0, 1, 1}, {"wg_nonlin", 0, 1, 1}, {"wg_detune", 0, 0.1f, 1},
     {"wg_position", 0.01f, 0.99f, 1, true, true}, {"wg_body", 0, 1, 1}, {"wg_drive", 0.5f, 11, 1},

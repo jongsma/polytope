@@ -265,7 +265,7 @@ struct StreamingVoicePoolTests {
     /// Each k is the geometric mean of the shipped ratio and a mutant's
     /// (halfWindow 32), measured on this exact deterministic render:
     ///   slot            cut   shipped  mutant   k     mutant
-    ///   0 pitch         4096  0.019    145      1.6   no length glide
+    ///   0 tune          4096  23.7     84.5     44.8  smoothing off (stepped length target)
     ///   2 brightness    8192  4.2      142      24    no per-sample ramp
     ///   3 damping       4096  13       166      47    no per-sample ramp
     ///   4 scatter       4096  7.4      239      42    no per-sample ramp
@@ -278,16 +278,23 @@ struct StreamingVoicePoolTests {
     /// at trigger (shipped == mutant, 12.0), and hp (10) reads 29.5 shipped
     /// vs 31.2 without the ramp. Those get a sanity bound of about 2.5x
     /// their shipped ratio. Numbers in the Task 3 report.
+    /// Slot 0 re-measured 2026-10-14 (Tune round): a -12...12 semitone knob
+    /// around E2. The old pitch row (0.019 / 145, k 1.6) swept the
+    /// 20...4000 Hz knob range, which drove the hit to near silence after
+    /// the cut. With the per-block length target the Tune sweep read 84.5
+    /// (the smoothing-off mutant above); the per-sample target ramp reads
+    /// 23.7.
     static let sweepCases: [(cut: Int, k: Float)] = [
-        (4096, 1.6), (4096, 30), (8192, 24), (4096, 47), (4096, 42), (4096, 35),
+        (4096, 44.8), (4096, 30), (8192, 24), (4096, 47), (4096, 42), (4096, 35),
         (4096, 84), (4096, 30), (4096, 144), (4096, 1516), (4096, 75), (4096, 208),
     ]
 
     /// One sine-burst hit every 0.25 s with a 4 Hz full-depth sine on one
     /// slot's offsets, 3 s of 512-frame blocks. Returns the output and the
     /// sample positions of the triggers.
-    static func sweep(slot: Int) -> (out: [Float], triggers: [Int]) {
+    static func sweep(slot: Int, smooth: Bool = true) -> (out: [Float], triggers: [Int]) {
         let pool = Pool()
+        gdsp_debug_set_smoothing(pool.h, smooth ? 1 : 0)
         var s = Self.setup(Self.sineBurst); gdsp_publish_track(pool.h, 0, &s)
         var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)
         var out: [Float] = []
@@ -327,6 +334,13 @@ struct StreamingVoicePoolTests {
         let c = Self.sweepCases[slot]
         let ratio = Self.sweepRatio(r.out, triggers: r.triggers, cut: c.cut)
         #expect(ratio < c.k, "slot \(slot): spike ratio \(ratio), limit \(c.k)")
+    }
+
+    @Test("a Tune sweep glides the length per sample (smoothing-off mutant fails k)")
+    func tuneSweepRampsLength() {
+        let r = Self.sweep(slot: 0, smooth: false)
+        let ratio = Self.sweepRatio(r.out, triggers: r.triggers, cut: Self.sweepCases[0].cut)
+        #expect(ratio >= Self.sweepCases[0].k, "mutant spike ratio \(ratio), limit \(Self.sweepCases[0].k)")
     }
 
     @Test("pitch glide stays within 0.5 samples per sample and settles on the fractional length")

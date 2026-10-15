@@ -21,7 +21,7 @@ struct FM2StreamTests {
     @Test("slot table matches the Swift engine")
     func slotTable() {
         StreamedFidelity.checkSlotTable(Self.engine, kind: Self.kind)
-        #expect(Self.key(0) == "fm_pitch")
+        #expect(Self.key(0) == "fm_tune")
     }
 
     @Test("streamed hit matches the Swift render",
@@ -31,8 +31,7 @@ struct FM2StreamTests {
         StreamedFidelity.check(Self.engine, name, p)
     }
 
-    /// Spec: tonal engines at notes 0, 10 and 20. Note 0 (C1, 32.7 Hz) is
-    /// below fm_pitch's range (ruling 10) and must still match.
+    /// Spec: tonal engines at notes 0, 10 and 20 (note 0 is C1, 32.7 Hz).
     @Test("bass notes match the Swift render", arguments: [0, 10, 20])
     func notes(index: Int) {
         let name = Const.bassNoteNames[index]
@@ -109,7 +108,7 @@ struct FM2StreamTests {
     ///
     /// | slot         | params  |  cut |  shipped |   mutant | m / s | provable |        k |
     /// |--------------|---------|------|----------|----------|-------|----------|----------|
-    /// | fm_pitch     | default | 2048 |    5.160 |  175.412 | 33.99 | yes      |    30.09 |
+    /// | fm_tune      | default | 2048 |    3.737 |   11.126 |  2.98 | yes      |     6.45 |
     /// | fm_attack    | default | 2048 |    4.911 |    4.911 |  1.00 | no       |    12.28 |
     /// | fm_drive     | default | 2048 | 6463.320 | 7138.224 |  1.10 | no       | 16158.30 |
     /// | fm_hp        | default | 2048 |    5.677 |    8.408 |  1.48 | no       |    14.19 |
@@ -121,11 +120,20 @@ struct FM2StreamTests {
     /// | op2_decay    | default | 2048 |    6.535 |    7.039 |  1.08 | no       |    16.34 |
     /// | op2_feedback | algo 2  | 2048 |  221.235 |  437.549 |  1.98 | no       |   553.09 |
     ///
+    /// fm_tune re-measured 2026-10-14 (Tune round): a -12...12 semitone knob
+    /// around the A3 note. The old fm_pitch row (5.160 / 175.412, k 30.09)
+    /// swept the 40...2000 Hz knob range.
+    ///
     /// fm_attack acts only during the ramp (ends by 2205 samples), so after
     /// cut 2048 it changes nothing. The decays are already continuous in the
     /// unsmoothed mutant (the latched DecayEnv changes rate, not level).
+    /// Sweep trigger note: A3, 220 Hz. Before Tune (2026-10-14) the sweeps
+    /// triggered no note and played the old fm_pitch default, 220 Hz; a
+    /// no-note trigger now plays C2 (ruling R3), so the sweeps play A3.
+    static let sweepNote: Int32 = 19
+
     static let sweepCases: [String: (cut: Int, k: Float, provable: Bool)] = [
-        "fm_pitch": (cut: 2048, k: 30.09, provable: true),
+        "fm_tune": (cut: 2048, k: 6.45, provable: true),
         "fm_attack": (cut: 2048, k: 12.28, provable: false),
         "fm_drive": (cut: 2048, k: 16158.30, provable: false),
         "fm_hp": (cut: 2048, k: 14.19, provable: false),
@@ -143,10 +151,12 @@ struct FM2StreamTests {
         let k = Self.key(slot)
         let c = Self.sweepCases[k]!
         let p = Self.params(for: k)
-        let shipped = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: c.cut, smooth: true)
+        let shipped = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: c.cut, smooth: true,
+                                          note: Self.sweepNote)
         #expect(shipped < c.k, "\(k): shipped \(shipped), k \(c.k)")
         if c.provable {
-            let mutant = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: c.cut, smooth: false)
+            let mutant = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: c.cut, smooth: false,
+                                             note: Self.sweepNote)
             #expect(mutant >= c.k, "\(k): mutant \(mutant) must fail k \(c.k)")
         }
     }

@@ -7,14 +7,14 @@ struct VosimEngine: SynthEngine {
     let isTonal = true
 
     let defaultParams: [String: Double] = [
-        "vo_pitch": 120, "vo_formant1": 800, "vo_formant2": 1200,
+        "vo_tune": 0, "vo_formant1": 800, "vo_formant2": 1200,
         "vo_f2_level": 0.4, "vo_pulses": 4, "vo_pulse_decay": 0.7,
         "vo_brightness": 0.5, "vo_body_decay": 0.25, "vo_noise": 0.05,
         "vo_drive": 1.5, "vo_hp": 40, "vo_density": 0.9
     ]
 
     let paramHelp: [String: String] = [
-        "vo_pitch": "Fundamental pitch (Hz)",
+        "vo_tune": "Tune in semitones around the step's note",
         "vo_formant1": "First formant frequency (Hz)",
         "vo_formant2": "Second formant frequency (Hz)",
         "vo_f2_level": "Second formant mix (0-1)",
@@ -29,7 +29,7 @@ struct VosimEngine: SynthEngine {
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "vo_pitch": 20...1000, "vo_formant1": 200...5000, "vo_formant2": 150...8000,
+        "vo_tune": -12...12, "vo_formant1": 200...5000, "vo_formant2": 150...8000,
         "vo_f2_level": 0...1, "vo_pulses": 1...16, "vo_pulse_decay": 0.1...1,
         "vo_brightness": 0...1, "vo_body_decay": 0.05...1, "vo_noise": 0...0.5,
         "vo_drive": 0.5...11, "vo_hp": 20...400, "vo_density": 0...1
@@ -39,7 +39,9 @@ struct VosimEngine: SynthEngine {
         let sr = Float(sampleRate)
         let n = sampleCount
 
-        let pitch = Float(params["note_hz"] ?? params["vo_pitch"] ?? 120)
+        let noteHz = Float(params["note_hz"] ?? 65.41)
+        let tune = Float(params["vo_tune"] ?? 0)
+        let pitch = noteHz * pow(Float(2), tune / 12)   // C++ gdsp::tunedHz
         let formant1 = Float(params["vo_formant1"] ?? 800)
         let formant2 = Float(params["vo_formant2"] ?? 1200)
         let f2Level = Float(params["vo_f2_level"] ?? 0.4)

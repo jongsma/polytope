@@ -57,15 +57,15 @@ float gdsp_calibrate(int32_t engine, const GDSPParams *params, float noteHz, int
 
 /* As gdsp_calibrate but with an explicit exciter seed (tests, per-seed
    normalisation). gdsp_calibrate is this with seed 0x5EED.
-   noteHz <= 0 (or NaN) uses the engine's pitch knob from params, for
-   engines that have one. */
+   noteHz <= 0 (or NaN) uses the fallback note C2 (65.41 Hz) on tonal
+   engines. The Tune slot (semitones) shifts noteHz. */
 float gdsp_calibrate_seeded(int32_t engine, const GDSPParams *params, float noteHz, int32_t sampleRate,
                             uint32_t seed);
 
 /* Off the audio thread. Renders one whole hit into out[frames] with a
    given gain and seed. Returns 1 on success, 0 for an unknown engine.
-   noteHz <= 0 (or NaN) uses the engine's pitch knob from params, for
-   engines that have one. */
+   noteHz <= 0 (or NaN) uses the fallback note C2 (65.41 Hz) on tonal
+   engines. The Tune slot (semitones) shifts noteHz. */
 int32_t gdsp_render_hit(int32_t engine, const GDSPParams *params, float noteHz, float gain,
                         uint32_t seed, int32_t sampleRate, float *out, int32_t frames);
 
@@ -91,7 +91,7 @@ typedef struct {
     int32_t type;      /* TRIGGER / CHOKE */
     int32_t track;
     int32_t offset;    /* sample offset in this block */
-    int32_t noteIndex; /* 0..20, or -1 for percussion */
+    int32_t noteIndex; /* 0..20, or -1 for no note (tonal engines play C2) */
     float velocity;
     float gain;        /* track gain at trigger */
     float pan;         /* voice pan (stems: -+panSpread) */

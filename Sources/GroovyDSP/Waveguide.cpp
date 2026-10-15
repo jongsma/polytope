@@ -123,16 +123,23 @@ float WaveguideVoice::processSample(float b, float damping, float scatter, float
 float WaveguideVoice::renderBlock(const float *live, bool pitchModulated, bool detuneModulated,
                                   float *out, int frames) GDSP_NONBLOCKING {
     if (!hasPrev || !smooth) { for (int s = 0; s < WG_SLOT_COUNT; ++s) prev[s] = live[s]; hasPrev = true; }
-    float target = targetLength(sr, live[WG_PITCH], live[WG_DETUNE], !(pitchModulated || detuneModulated));
+    const bool fractional = pitchModulated || detuneModulated;
+    float target = targetLength(sr, live[WG_TUNE], live[WG_DETUNE], !fractional);
+    // Once modulated, the length target follows the per-sample ramp of the
+    // smoothed pitch and detune, so the read speed glides instead of
+    // stepping once per block. Unmodulated, prev == live and the integer
+    // target is used unchanged (bit-exact with the Swift render).
+    const bool rampTarget = fractional && (prev[WG_TUNE] != live[WG_TUNE] || prev[WG_DETUNE] != live[WG_DETUNE]);
     float peak = 0;
     float inv = frames > 0 ? 1.0f / float(frames) : 0;
     for (int i = 0; i < frames; ++i) {
         float x = float(i + 1) * inv;
         auto ramp = [&](int s) GDSP_NONBLOCKING { return prev[s] + (live[s] - prev[s]) * x; };
         if ((i & 15) == 0) {
-            float pitchNow = prev[WG_PITCH] + (live[WG_PITCH] - prev[WG_PITCH]) * x;
+            float pitchNow = prev[WG_TUNE] + (live[WG_TUNE] - prev[WG_TUNE]) * x;
             updateFilters(pitchNow, ramp(WG_HP));
         }
+        if (rampTarget) { target = targetLength(sr, ramp(WG_TUNE), ramp(WG_DETUNE), false); }
         float d = target - length;
         length += d > 0.5f ? 0.5f : (d < -0.5f ? -0.5f : d);
         float pre = 0;
@@ -148,7 +155,7 @@ float WaveguideVoice::renderBlock(const float *live, bool pitchModulated, bool d
 
 void WaveguideVoice::renderPreSaturation(const float *live, float *out, int frames) GDSP_NONBLOCKING {
     for (int i = 0; i < frames; ++i) {
-        if ((i & 15) == 0) { updateFilters(live[WG_PITCH], live[WG_HP]); }
+        if ((i & 15) == 0) { updateFilters(live[WG_TUNE], live[WG_HP]); }
         float pre = 0;
         processSample(live[WG_BRIGHTNESS], live[WG_DAMPING], live[WG_SCATTER], live[WG_NONLIN],
                       live[WG_BODY], live[WG_MIX], pre);

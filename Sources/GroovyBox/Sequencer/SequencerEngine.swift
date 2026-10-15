@@ -610,7 +610,8 @@ final class SequencerEngine: @unchecked Sendable {
               let idx = patternView.pending.trackIndex(for: track) else { return false }
 
         patternView.setEngine(track: track, engine: synth)
-        let known = sound.synthParams.filter { synth.defaultParams[$0.key] != nil }
+        let known = ParamMigration.migrate(engineName: sound.engineName, params: sound.synthParams)
+            .filter { synth.defaultParams[$0.key] != nil }
         patternView.params[track] = synth.sanitisedParams(
             synth.defaultParams.merging(known) { _, saved in saved })
         patternView.setTrackFX(track, sound.fx)

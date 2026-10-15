@@ -88,7 +88,7 @@ float PhaseDistVoice::render(const float *live, float *out, int frames, bool pre
         float dirty = std::tanh(ringProduct * 2 + crossMod * 0.5f);
         float sig = ((clean * (1 - ring) + dirty * ring) * bodyEnv.next(i)) * att;
 
-        float pitch = c[PD_PITCH];
+        float pitch = c[PD_TUNE];
         phase1 += pitch / sr;
         phase1 -= float(int(phase1));
         phase2 += (pitch * (1 + c[PD_DETUNE])) / sr;

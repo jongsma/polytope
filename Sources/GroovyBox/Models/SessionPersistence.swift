@@ -56,7 +56,11 @@ enum SessionPersistence {
             engine.lfos[i].enabled = config.enabled
             engine.lfos[i].rateHz = config.rateHz
             engine.lfos[i].shape = config.shape
-            engine.lfos[i].bindings = config.bindings
+            // Track engines are already restored (loadPreset runs first),
+            // so old pitch keys are renamed per engine here, before the
+            // deferred resolveSynthSlots.
+            engine.lfos[i].bindings = ParamMigration.migrateBindings(
+                config.bindings, in: engine.patternView.pending)
             // Slice-C fields fall back to slice-A defaults when absent
             // (pre-slice-C presets).
             engine.lfos[i].rateMode = config.rateMode ?? .free

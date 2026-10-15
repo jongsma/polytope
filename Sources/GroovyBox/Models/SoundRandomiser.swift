@@ -11,6 +11,8 @@ enum SoundRandomiser {
     static let discreteMutateProbability = 0.15
     /// Owned by the pitch lane, never rolled.
     static let skippedKeys: Set<String> = ["note_hz"]
+    /// Tune knobs roll within this semitone span (ruling R5), linearly.
+    static let tuneRollRange: ClosedRange<Double> = -7...7
 
     static func roll<R: RandomNumberGenerator>(
         _ kind: RollKind, params: [String: Double], ranges: [String: ClosedRange<Double>],
@@ -29,6 +31,8 @@ enum SoundRandomiser {
             guard !skippedKeys.contains(key), let range = ranges[key] else { continue }
             if let labels = discrete[key], !labels.isEmpty {
                 out[key] = range.lowerBound.rounded() + Double(Int.random(in: 0..<labels.count, using: &rng))
+            } else if key.hasSuffix("_tune") {
+                out[key] = Double.random(in: tuneRollRange, using: &rng)
             } else {
                 let n = Double.random(in: 0...1, using: &rng)
                 out[key] = ParamCurve.denormalise(n, range: range, curve: ParamCurve.knobCurve(for: key))
@@ -52,6 +56,11 @@ enum SoundRandomiser {
                     if index >= current { index += 1 }
                 }
                 out[key] = Double(lower + index)
+            } else if key.hasSuffix("_tune") {
+                let span = (range.upperBound - range.lowerBound) * mutateSpan
+                let base = value.isFinite ? value : 0
+                let moved = base + Double.random(in: -span...span, using: &rng)
+                out[key] = min(tuneRollRange.upperBound, max(tuneRollRange.lowerBound, moved))
             } else {
                 let curve = ParamCurve.knobCurve(for: key)
                 let n = ParamCurve.normalise(value, range: range, curve: curve)

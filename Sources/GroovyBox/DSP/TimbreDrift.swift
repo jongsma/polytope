@@ -24,7 +24,7 @@ enum TimbreDrift {
         let amount = Double(min(drift, 1)) * maxRangeFraction
         var out = params
         for (key, range) in ranges {
-            guard key != "note_hz", !discrete.contains(key),
+            guard key != "note_hz", !key.hasSuffix("_tune"), !discrete.contains(key),
                   let value = params[key] else { continue }
             // One generator per key: adding a param to an engine never
             // shifts the draws (and so the timbre) of the others.

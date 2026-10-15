@@ -12,7 +12,7 @@ Waveguide (B1), the four default-kit percussion engines (B2: PitchSweepDrum, Dua
 - **`prepare` and aux.** A few steps of the Swift engines look at a whole buffer: `pinkNoise` normalises each pink buffer by its own peak, and LayeredTransient runs its tone band-pass twice over one buffer. A per-engine `prepare` computes those constants off the audio thread for each published setup (base and drifted params), into the 16-float `aux` array of the track setup: pink peaks, and the band-pass end state of the clap's first tone pass.
 - **Hit length and calibration.** Percussion hits are `sr / 2` samples long, the cache's render length. Percussion calibrates once per track (one gain for every note slot), tonal engines once per note. The gain is fixed per voice, applied where Swift normalises, before saturation.
 - **Structural params.** A param that only sets the layout of a hit is read from the base params at trigger and is not an LFO target (no green ring in assign mode). A param with a structural and a live part takes the structural part at trigger and modulates only the live part. Each engine below lists its own.
-- **Pitch slot.** Tonal streamed engines have a pitch slot (Waveguide `wg_pitch`, KarplusStrong `note_hz`, Modal `body_freq`, FM2Op / FM4Op `fm_pitch`, PhaseDist `pd_pitch`). On every track the step's note replaces it (each track has per-step notes); the knob value is used only when no note is sent (tests, `noteHz <= 0`, `noteIndex < 0`). An LFO on the pitch slot swings around the step's note.
+- **Tune slot.** Tonal engines have a Tune knob (semitones, -12 to +12, default 0, shown as signed "st": "+7.0 st"): Waveguide `wg_tune`, KarplusStrong `ks_tune`, Modal `body_tune`, FM2Op / FM4Op `fm_tune`, PhaseDist `pd_tune`, Vosim `vo_tune`, Pulsar `pu_tune`, Scanned `sc_tune`. The sounding pitch is the step's note times `2^(tune / 12)`. The engine table's `tuneSlot` holds semitones; the pool converts it to Hz (`gdsp::tunedHz`) before a voice sees it, so voices read Hz at the same slot index. A trigger with no note plays the fallback note C2 (65.41 Hz) for both pitch and calibrated gain. An LFO on Tune gives vibrato at small depths and sweeps at large ones, around the note (C1 and D1 included). Old `*_pitch` / `body_freq` / `note_hz` values are dropped on load (`ParamMigration`); their LFO bindings move to Tune. TimbreDrift skips the Tune keys, and the randomiser rolls Tune within -7 to +7.
 - **Latched cut fades.** Where a structural cut stops a stage whose live decay an LFO can lengthen (DualOscNoise body, MetallicPartials hit end, LayeredTransient tone and air, Modal body and strike), the voice fades that stage into the cut over its last 64 samples (`CutFade`, `DSPCore.h`). The fade latches only once that decay has been modulated in the hit, so unmodulated hits stay bit-identical to the Swift render; modulated hits change slightly (they lose at most 1.5 ms before the cut, instead of clicking).
 
 ## Percussion Engines
@@ -170,38 +170,42 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 
 ## Tonal Engines
 
-These engines respond to per-step pitch via `note_hz`. On the bass track, each step plays the note set in the pitch editor. They can be used on any track.
+These engines follow the per-step note, offset by their Tune knob. On the bass track, each step plays the note set in the pitch editor. They can be used on any track.
 
 ### KarplusStrong -- Plucked String
 
-**Technique:** Karplus-Strong delay line for notes above 80 Hz, switching to additive synthesis for sub-bass frequencies. Pitch bend on attack. Sub oscillator adds fundamental weight.
+**Technique:** Karplus-Strong delay line for notes above 80 Hz, switching to additive synthesis for sub-bass frequencies. Bend drops the whole sound (string, additive partials, harmonics and sub) from up to two octaves above the note onto the note. Sub oscillator adds fundamental weight, an octave below the note or at it.
 
 **Signal chain:**
 1. Karplus-Strong string (IIR feedback loop with brightness filter)
    - Below 80 Hz: switches to additive synthesis (avoids long delay lines)
-2. Pitch bend on attack (exponential sweep over bend_time)
+2. Bend on the whole sound: pitch(t) = note * 2^((ks_bend / 12) * exp(-t / bend_time)), applied to the string length, the additive partials, the harmonics and the sub
 3. Sub-bass sine oscillator
 4. Harmonic partials (odd harmonics)
 5. Lowpass filter at lp_cutoff
 6. Asymmetric saturation + drive
 7. Body decay envelope
 
-**Parameters (11):**
+**Parameters (14):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| pitch_bend | 1-4 | 1.8 | Pitch bend ratio on attack |
+| ks_tune | -12 to +12 st | 0 | Tune in semitones around the step's note |
+| ks_bend | 0-24 | 13 | Bend: semitones above the note at the attack |
 | bend_time | 0.01-0.1 | 0.038 | Bend duration (seconds) |
-| ks_feedback | 0.95-0.999 | 0.985 | KS loop feedback (sustain) |
-| ks_brightness | 0.3-1 | 0.72 | KS lowpass filter (tone) |
+| ks_ring | 0.05-8 | 4.0 | Ring: 60 dB decay time of the string (seconds), knob curve 2 |
+| ks_brightness | 0.3-1 | 0.72 | KS loop lowpass; on the additive voice, partial k is scaled by brightness^(k-1) |
+| ks_loop_drive | 0-1 | 0.15 | In-loop saturation (string) and additive-voice saturation |
 | sub_level | 0-0.8 | 0.42 | Sub oscillator level |
 | sub_decay | 0.1-1 | 0.45 | Sub envelope decay |
+| sub_octave | -1 OCT / NOTE | -1 OCT | Sub oscillator an octave down or at the note (discrete) |
 | body_decay | 0.1-0.8 | 0.30 | Body envelope decay |
 | harmonics | 0-0.5 | 0.18 | Odd harmonic level |
-| drive | 0.5-6 | 1.5 | Saturation drive |
-| asym | 0-0.8 | 0.2 | Asymmetric distortion |
-| lp_cutoff | 200-8000 | 2000 | Lowpass filter cutoff |
+| drive | 0.5-6 | 1.9 | Saturation drive |
+| asym | 0-0.8 | 0.35 | Asymmetric distortion |
+| lp_cutoff | 200-8000 | 1400 | Lowpass filter cutoff |
 
-**Streamed (C++, B3):** every continuous param is an LFO target. `note_hz` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. The algorithm is chosen once at trigger from the trigger pitch and kept for the hit: KS delay loop at 80 Hz and above (notes E2-B3), additive below (C1-D2). A `note_hz` LFO then moves the delay length (integer until modulated, then a latched fractional length slewed by at most 0.5 samples per sample) or the additive sine frequency (a `double` phase accumulator); it never switches the algorithm mid-note. `ks_brightness` and `ks_loop_drive` act only in the KS loop. `prepare` supplies the pink peak of noise stream 0 over the 1 s hit (`aux[0]`). The fixed 22 Hz output high-pass runs with double state on both sides (`HighpassD` in `DSPCore.h`, Swift `highpassDouble`).
+
+**Streamed (C++, B3, reworked with Tune):** every continuous param is an LFO target except `sub_octave` (discrete, read at trigger). `ks_tune` is the Tune slot (`note_hz` stays only the per-note key the Swift reference and `SampleCache` inject). The algorithm is chosen once at trigger from the trigger pitch and kept for the hit: KS delay loop at 80 Hz and above (notes E2-B3 at Tune 0; the voice choice uses the tuned trigger pitch), additive below (C1-D2). The pitch is `p(t) = note * 2^(tune/12) * 2^((bend/12) exp(-t/bend_time))`, clamped 20-4000 Hz, and moves the string length (always fractional, slewed, target recomputed per sample), the additive sine frequencies (a `double` phase accumulator), the harmonics and the sub. **Ring** sets the loop gain `10^(-3 / (ring * p))` per sample (60 dB decay in `ring` seconds) on the string, and the partial decays `exp(-6.91 t / (ring / sqrt(k)))` on the additive voice, so it is audible on every note. The in-loop drive is normalised to a maximum slope of 1, `(tanh(g x + b) - tanh(b)) / g` with `g = 1 + 4 ld`, `b = 0.25 ld`, so Ring (times the loop filter) alone decides whether the string sustains and any Loop Drive is stable; the default string no longer self-sustains. **Brightness** and **Loop Drive** act on low notes too: brightness tilts the additive partials, loop drive saturates the additive sum. The additive voice's old fixed 0.985 scale is gone. `prepare` supplies the pink peak of noise stream 0 over the 1 s hit (`aux[0]`). The fixed 22 Hz output high-pass runs with double state on both sides (`HighpassD` in `DSPCore.h`, Swift `highpassDouble`).
 
 ---
 
@@ -211,7 +215,7 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 
 **Signal chain:**
 1. Strike: white noise burst bandpass filtered at strike_freq
-2. Body: sum of N sinusoidal modes at frequencies body_freq * n^body_spread + inharm * n^2
+2. Body: sum of N sinusoidal modes at frequencies note * n^body_spread + inharm * n^2
 3. Higher modes decay faster (decay / (1 + n * 0.3)) and are quieter (1/n)
 4. Asymmetric saturation + highpass
 
@@ -221,7 +225,7 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | strike_freq | 100-12000 | 440 | Strike noise center frequency |
 | strike_decay | 0.001-0.2 | 0.008 | Strike envelope decay |
 | strike_level | 0-1 | 0.7 | Strike mix level |
-| body_freq | 40-2000 | 220 | Fundamental frequency |
+| body_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | body_decay | 0.03-1.0 | 0.15 | Body resonance decay |
 | body_modes | 2-8 | 4 | Number of resonant modes |
 | body_spread | 1.0-3.0 | 1.4 | Frequency spread exponent (1=harmonic, >1=metallic) |
@@ -229,7 +233,7 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | drive | 0.5-11 | 1.5 | Saturation drive |
 | hp_freq | 20-800 | 40 | Highpass cutoff |
 
-**Streamed (C++, B3):** every continuous param is an LFO target except the structural `body_modes` (the mode count, read at trigger; no green ring in assign mode). `body_freq` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. `body_decay` is split: the body length (`5 x body_decay`) comes from the base value at trigger, and the live value drives the mode envelopes. The strike stops at a fixed 30 ms. Once `body_decay` or `strike_decay` is modulated, that stage fades into its cut (latched cut fade). The strike stage always runs and is added while the live `strike_level` is above 0.001, so an LFO can raise a strike from a base of 0. Mode sines use a `double` phase accumulator (bit-exact with the Swift `sin(Float(i) * w)` while the pitch is constant). The output high-pass runs with double state on both sides. Known gap: notes C1 and D1 (any track) (below the 40 Hz `body_freq` range) jump to at least 40 Hz once a `body_freq` LFO is non-zero.
+**Streamed (C++, B3):** every continuous param is an LFO target except the structural `body_modes` (the mode count, read at trigger; no green ring in assign mode). `body_tune` is the Tune slot (see Tune slot above). `body_decay` is split: the body length (`5 x body_decay`) comes from the base value at trigger, and the live value drives the mode envelopes. The strike stops at a fixed 30 ms. Once `body_decay` or `strike_decay` is modulated, that stage fades into its cut (latched cut fade). The strike stage always runs and is added while the live `strike_level` is above 0.001, so an LFO can raise a strike from a base of 0. Mode sines use a `double` phase accumulator (bit-exact with the Swift `sin(Float(i) * w)` while the pitch is constant). The output high-pass runs with double state on both sides.
 
 ---
 
@@ -257,7 +261,7 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
 | fm_algo | 1-4 | 1 | Algorithm number |
-| fm_pitch | 40-2000 | 220 | Base pitch in Hz |
+| fm_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | fm_attack | 0.001-0.05 | 0.003 | Attack ramp time |
 | fm_drive | 0.5-11 | 1.5 | Output saturation drive |
 | fm_hp | 20-400 | 30 | Highpass filter cutoff |
@@ -271,7 +275,7 @@ These engines respond to per-step pitch via `note_hz`. On the bass track, each s
 | op2_decay | 0.01-2 | 0.2 | Op2 amplitude decay |
 | op2_feedback | 0-1 | 0 | Op2 self-feedback |
 
-**Streamed (C++, B4):** every continuous param is an LFO target. `fm_pitch` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. `fm_algo`, `op1_wave` and `op2_wave` are held per hit (a ringing hit keeps its algorithm and waves; out-of-range values clamp to the nearest valid one). Operator decays are exact decays (`ExactDecay`, bit-exact until a decay LFO moves, then a latched envelope with no level jump). An `fm_attack` LFO acts only during the attack ramp (`AttackRamp`) and never re-attacks. Op2 feedback at full depth (algorithms 2 and 4) is chaotic, so the operator loop mirrors the Swift float phase arithmetic sample for sample. Known gap: notes C1 and D1 (below the 40 Hz `fm_pitch` range) jump to at least 40 Hz once an `fm_pitch` LFO is non-zero.
+**Streamed (C++, B4):** every continuous param is an LFO target. `fm_tune` is the Tune slot (see Tune slot above). `fm_algo`, `op1_wave` and `op2_wave` are held per hit (a ringing hit keeps its algorithm and waves; out-of-range values clamp to the nearest valid one). Operator decays are exact decays (`ExactDecay`, bit-exact until a decay LFO moves, then a latched envelope with no level jump). An `fm_attack` LFO acts only during the attack ramp (`AttackRamp`) and never re-attacks. Op2 feedback at full depth (algorithms 2 and 4) is chaotic, so the operator loop mirrors the Swift float phase arithmetic sample for sample.
 
 ---
 
@@ -315,7 +319,7 @@ preserve character on those slots.
 | Parameter | Range | Default | Description |
 |---|---|---|---|
 | fm_algo | 1-8 | 1 | Algorithm |
-| fm_pitch | 40-2000 | 110 | Base pitch (Hz, overridden by note_hz) |
+| fm_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | fm_drive | 0.5-11 | 2.0 | Output saturation |
 | fm_hp | 20-400 | 30 | Highpass cutoff (Hz) |
 | op{1..4}_freq | 0.5-16 | 1.0 / 1.0 / 3.0 / 7.0 | Pitch ratio |
@@ -331,7 +335,7 @@ at 0.5 s) plus Op4 self-feedback at 0.5. Sound: punchy "Solid Bass" /
 "Lately Bass" archetype -- metallic attack click decaying into a clean
 fundamental.
 
-**Streamed (C++, B4):** every continuous param is an LFO target. `fm_pitch` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. `fm_algo` and the four wave menus are held per hit (a ringing hit keeps its algorithm and waves; out-of-range values clamp to the nearest valid one). Operator decays are exact decays (`ExactDecay`, bit-exact until a decay LFO moves, then a latched envelope with no level jump). An `op{n}_attack` LFO acts only during that operator's attack ramp (`AttackRamp`) and never re-attacks. Operator feedback at full depth is chaotic, so the operator loop mirrors the Swift float phase arithmetic sample for sample. Known gap: notes C1 and D1 (below the 40 Hz `fm_pitch` range) jump to at least 40 Hz once an `fm_pitch` LFO is non-zero.
+**Streamed (C++, B4):** every continuous param is an LFO target. `fm_tune` is the Tune slot (see Tune slot above). `fm_algo` and the four wave menus are held per hit (a ringing hit keeps its algorithm and waves; out-of-range values clamp to the nearest valid one). Operator decays are exact decays (`ExactDecay`, bit-exact until a decay LFO moves, then a latched envelope with no level jump). An `op{n}_attack` LFO acts only during that operator's attack ramp (`AttackRamp`) and never re-attacks. Operator feedback at full depth is chaotic, so the operator loop mirrors the Swift float phase arithmetic sample for sample.
 
 ---
 
@@ -360,7 +364,7 @@ fundamental.
 **Parameters (13):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| wg_pitch | 20-4000 | 220 | Base pitch in Hz |
+| wg_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | wg_excite | 0-3 | 0 | Exciter type |
 | wg_excite_time | 0.0005-0.1 | 0.005 | Exciter duration |
 | wg_brightness | 0.05-1 | 0.7 | Junction B lowpass (1=bright) |
@@ -391,7 +395,7 @@ fundamental.
 **Parameters (12):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| vo_pitch | 20-1000 | 120 | Fundamental pitch |
+| vo_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | vo_formant1 | 200-5000 | 800 | First formant frequency |
 | vo_formant2 | 150-8000 | 1200 | Second formant frequency |
 | vo_f2_level | 0-1 | 0.4 | Second formant mix |
@@ -428,7 +432,7 @@ fundamental.
 **Parameters (13):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| pu_pitch | 20-2000 | 150 | Fundamental frequency |
+| pu_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | pu_duty | 0.05-1 | 0.4 | Duty cycle |
 | pu_shape | 0-3 | 0 | Pulsaret window shape |
 | pu_formant | 200-8000 | 1000 | Internal oscillator frequency |
@@ -526,7 +530,7 @@ fundamental.
 **Parameters (14):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| pd_pitch | 20-4000 | 220 | Base pitch |
+| pd_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | pd_wave1 | 0-9 | 0 | Line 1 waveform |
 | pd_dist1 | 0-1 | 0.5 | Line 1 distortion |
 | pd_dist_decay | 0.01-2 | 0.3 | Distortion envelope decay |
@@ -541,7 +545,7 @@ fundamental.
 | pd_hp | 20-400 | 30 | Highpass cutoff |
 | pd_res_freq | 0.5-8 | 2.0 | Resonance multiplier (waveforms 5-7) |
 
-**Streamed (C++, B4):** every continuous param is an LFO target (no structural params). `pd_pitch` is the pitch slot: on every track the step's note replaces it, and the knob is the pitch only when no note is sent. The wave menus (`pd_wave1`, `pd_wave2`) are held per hit; a hit already ringing keeps its waves, and out-of-range values clamp to the nearest valid wave. The body and distortion envelopes are exact decays (`ExactDecay`): bit-exact with the Swift render until a decay LFO moves, then a latched envelope changes rate without a level jump. Staircase (wave 9) and Fractal (wave 8) step through shapes as the distortion amount moves, so a `pd_dist1` / `pd_dist2` / `pd_dist_decay` LFO on those waves steps audibly. The output high-pass runs with double state on both sides; the brightness low-pass is a float biquad on both.
+**Streamed (C++, B4):** every continuous param is an LFO target (no structural params). `pd_tune` is the Tune slot (see Tune slot above). The wave menus (`pd_wave1`, `pd_wave2`) are held per hit; a hit already ringing keeps its waves, and out-of-range values clamp to the nearest valid wave. The body and distortion envelopes are exact decays (`ExactDecay`): bit-exact with the Swift render until a decay LFO moves, then a latched envelope changes rate without a level jump. Staircase (wave 9) and Fractal (wave 8) step through shapes as the distortion amount moves, so a `pd_dist1` / `pd_dist2` / `pd_dist_decay` LFO on those waves steps audibly. The output high-pass runs with double state on both sides; the brightness low-pass is a float biquad on both.
 
 ---
 
@@ -570,7 +574,7 @@ fundamental.
 **Parameters (13):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| sc_pitch | 20-2000 | 150 | Base pitch |
+| sc_tune | -12 to +12 | 0 | Tune in semitones around the step's note |
 | sc_shape | 0-7 | 0 | Initial shape |
 | sc_masses | 16-128 | 32 | Number of masses |
 | sc_stiffness | 0.01-1 | 0.3 | Spring constant |

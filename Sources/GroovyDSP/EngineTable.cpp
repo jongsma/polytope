@@ -13,16 +13,16 @@ namespace gdsp {
 
 namespace {
 constexpr EngineInfo kEngines[] = {
-    {GDSP_ENGINE_WAVEGUIDE, kWaveguideSlots, WG_SLOT_COUNT, true, WG_PITCH, WG_DETUNE},
+    {GDSP_ENGINE_WAVEGUIDE, kWaveguideSlots, WG_SLOT_COUNT, true, WG_TUNE, WG_DETUNE},
     {GDSP_ENGINE_PITCHSWEEP, kPitchSweepSlots, PS_SLOT_COUNT, false, -1, -1},
     {GDSP_ENGINE_DUALOSC, kDualOscSlots, DN_SLOT_COUNT, false, -1, -1},
     {GDSP_ENGINE_METALLIC, kMetallicSlots, MP_SLOT_COUNT, false, -1, -1},
     {GDSP_ENGINE_LAYERED, kLayeredSlots, LT_SLOT_COUNT, false, -1, -1},
-    {GDSP_ENGINE_KARPLUS, kKarplusSlots, KS_SLOT_COUNT, true, KS_NOTE, -1},
-    {GDSP_ENGINE_MODAL, kModalSlots, MD_SLOT_COUNT, true, MD_BODY_FREQ, -1},
-    {GDSP_ENGINE_FM2, kFM2Slots, F2_SLOT_COUNT, true, F2_PITCH, -1},
-    {GDSP_ENGINE_FM4, kFM4Slots, F4_SLOT_COUNT, true, F4_PITCH, -1},
-    {GDSP_ENGINE_PHASEDIST, kPhaseDistSlots, PD_SLOT_COUNT, true, PD_PITCH, -1},
+    {GDSP_ENGINE_KARPLUS, kKarplusSlots, KS_SLOT_COUNT, true, KS_TUNE, -1},
+    {GDSP_ENGINE_MODAL, kModalSlots, MD_SLOT_COUNT, true, MD_TUNE, -1},
+    {GDSP_ENGINE_FM2, kFM2Slots, F2_SLOT_COUNT, true, F2_TUNE, -1},
+    {GDSP_ENGINE_FM4, kFM4Slots, F4_SLOT_COUNT, true, F4_TUNE, -1},
+    {GDSP_ENGINE_PHASEDIST, kPhaseDistSlots, PD_SLOT_COUNT, true, PD_TUNE, -1},
 };
 }
 

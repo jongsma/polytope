@@ -2,6 +2,7 @@
 
 Date: 2026-10-13
 Status: B2 implemented; B3 implemented (branch `feat/realtime-voices-b3`); B4 implemented (branch `feat/realtime-voices-b4`)
+Note 2026-10-14: `EngineInfo.pitchSlot` was replaced by `tuneSlot` (semitones, converted to Hz by the pool); the pitch knobs, the C1/D1 gaps (B3 ruling 11, B4 ruling 10) and the latent gain mismatch are gone. See `docs/plans/2026-10-14-tune-and-karplus-design.md`.
 Source: B1 shipped Waveguide on the C++ render core (`docs/plans/2026-10-12-realtime-voices-b1-design.md`). User decision 2026-10-13: port every remaining engine before other work, in four batches.
 Builds on:
 - `docs/plans/2026-10-12-realtime-voices-b1-design.md`: the C API, voice pool, calibration, synth LFO targets, streamed export and their rulings. Everything there still holds unless this spec says otherwise.

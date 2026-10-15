@@ -8,26 +8,27 @@ struct PhaseDistStreamTests {
     static let engine = PhaseDistEngine()
     static let kind = Int32(GDSP_ENGINE_PHASEDIST)
 
-    /// Line 1 alone, undistorted (a pure cosine), at 55 Hz: a clean
+    /// Line 1 alone, undistorted (a pure cosine), at 55 Hz (no note: C2
+    /// tuned down 3 semitones): a clean
     /// spectrum under which pitch and drive steps stand out.
     static let pureLow: [String: Double] = [
-        "pd_dist1": 0, "pd_dist2": 0, "pd_line2_level": 0, "pd_ring": 0, "pd_pitch": 55,
+        "pd_dist1": 0, "pd_dist2": 0, "pd_line2_level": 0, "pd_ring": 0, "pd_tune": -3,
     ]
     /// Both lines undistorted at 55 Hz, line 2 at full level, 2 s body,
     /// drive 0.5: the lowest curvature floor found for pd_body_decay.
     static let lines55: [String: Double] = [
-        "pd_dist1": 0, "pd_dist2": 0, "pd_line2_level": 1, "pd_ring": 0, "pd_pitch": 55,
+        "pd_dist1": 0, "pd_dist2": 0, "pd_line2_level": 1, "pd_ring": 0, "pd_tune": -3,
         "pd_body_decay": 2, "pd_drive": 0.5,
     ]
 
     /// Params for one slot's smoothing and sweep checks: pd_res_freq acts
-    /// only in the Resonance waves (5-7); pd_pitch, pd_drive and
+    /// only in the Resonance waves (5-7); pd_tune, pd_drive and
     /// pd_body_decay use the sets that prove their sweeps (see sweepCases).
     static func params(for key: String) -> [String: Double] {
         var p = engine.defaultParams
         switch key {
         case "pd_res_freq": p["pd_wave1"] = 5
-        case "pd_pitch", "pd_drive": p.merge(pureLow) { $1 }
+        case "pd_tune", "pd_drive": p.merge(pureLow) { $1 }
         case "pd_body_decay": p.merge(lines55) { $1 }
         default: break
         }
@@ -39,7 +40,7 @@ struct PhaseDistStreamTests {
     @Test("slot table matches the Swift engine")
     func slotTable() {
         StreamedFidelity.checkSlotTable(Self.engine, kind: Self.kind)
-        #expect(Self.key(0) == "pd_pitch")
+        #expect(Self.key(0) == "pd_tune")
     }
 
     @Test("streamed hit matches the Swift render",
@@ -101,7 +102,7 @@ struct PhaseDistStreamTests {
     ///
     /// | slot           | params    |  shipped |   mutant |  m / s | provable |      k |
     /// |----------------|-----------|----------|----------|--------|----------|--------|
-    /// | pd_pitch       | pureLow   |    7.457 |  109.610 |  14.70 | yes      |  28.59 |
+    /// | pd_tune        | pureLow   |    4.067 |   13.608 |   3.35 | yes      |   7.44 |
     /// | pd_dist1       | defaults  |   30.300 |  538.582 |  17.77 | yes      | 127.75 |
     /// | pd_dist_decay  | defaults  |   21.855 |   21.820 |   1.00 | no       |  54.64 |
     /// | pd_dist2       | defaults  |   14.683 |   87.951 |   5.99 | yes      |  35.94 |
@@ -116,7 +117,11 @@ struct PhaseDistStreamTests {
     ///
     /// pd_body_decay is provable but the margin is thin (m / s 2.25).
     ///
-    /// At the defaults pd_pitch measured m / s 2.47 and pd_drive 0.98 (the
+    /// pd_tune re-measured 2026-10-14 (Tune round): a -12...12 semitone knob
+    /// around 55 Hz (C2 at Tune -3). The old pd_pitch row (7.457 / 109.610,
+    /// k 28.59) swept the 20...4000 Hz knob range.
+    ///
+    /// At the defaults the old pd_pitch knob measured m / s 2.47 and pd_drive 0.98 (the
     /// drive floor sits near 2000), pd_body_decay 1.00. Not provable under
     /// any set tried (defaults, pure cosine at 55 / 110 / 220 / 440 Hz,
     /// long and short decays, line 2 at full level, full ring, distortion 1
@@ -127,7 +132,7 @@ struct PhaseDistStreamTests {
     /// a detune step changes line 2's frequency without a phase jump; the
     /// high-pass coefficient step leaves no spike above the floor.
     static let sweepCases: [String: (cut: Int, k: Float, provable: Bool)] = [
-        "pd_pitch": (cut: 2048, k: 28.59, provable: true),
+        "pd_tune": (cut: 2048, k: 7.44, provable: true),
         "pd_dist1": (cut: 2048, k: 127.75, provable: true),
         "pd_dist_decay": (cut: 2048, k: 54.64, provable: false),
         "pd_dist2": (cut: 2048, k: 35.94, provable: true),

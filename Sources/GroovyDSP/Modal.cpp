@@ -35,7 +35,7 @@ float ModalVoice::render(const float *live, float *out, int frames, bool preSat)
         if ((f & 15) == 0) {
             // Recompute only what changed: same inputs give the same
             // coefficients, so skipping is bit-exact (MetallicPartials).
-            float bf = c[MD_BODY_FREQ], sp = c[MD_BODY_SPREAD], ih = c[MD_BODY_INHARM];
+            float bf = c[MD_TUNE], sp = c[MD_BODY_SPREAD], ih = c[MD_BODY_INHARM];
             if (!coefValid || bf != lastFreq || sp != lastSpread || ih != lastInharm) {
                 for (int k = 0; k < nModes; ++k) {
                     float mF = float(k + 1);

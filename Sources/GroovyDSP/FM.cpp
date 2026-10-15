@@ -45,7 +45,7 @@ float FM2Voice::render(const float *live, float *out, int frames, bool preSat) G
             float out2 = op2Out * c[F2_OP2_LEVEL];
             sig = out1 + out2;
         }
-        float pitch = c[F2_PITCH];
+        float pitch = c[F2_TUNE];
         phase1 += (twoPi * (pitch * c[F2_OP1_FREQ])) / sr;
         phase2 += (twoPi * (pitch * c[F2_OP2_FREQ])) / sr;
 
@@ -124,7 +124,7 @@ float FM4Voice::render(const float *live, float *out, int frames, bool preSat) G
             sig += outv[cr] * c[f4Slot(cr, F4_LEVEL)];
         }
         for (int op = 0; op < 4; ++op) {
-            phase[op] += ((twoPi * c[F4_PITCH]) * c[f4Slot(op, F4_FREQ)]) / sr;
+            phase[op] += ((twoPi * c[F4_TUNE]) * c[f4Slot(op, F4_FREQ)]) / sr;
         }
 
         sig = hp.process(sig);

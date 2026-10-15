@@ -7,7 +7,7 @@ struct PulsarEngine: SynthEngine {
     let isTonal = true
 
     let defaultParams: [String: Double] = [
-        "pu_pitch": 150, "pu_duty": 0.4, "pu_shape": 0,
+        "pu_tune": 0, "pu_duty": 0.4, "pu_shape": 0,
         "pu_formant": 1000, "pu_formant_mix": 0.5,
         "pu_masking": 0, "pu_mask_rate": 3,
         "pu_body_decay": 0.3, "pu_brightness": 0.6,
@@ -15,7 +15,7 @@ struct PulsarEngine: SynthEngine {
     ]
 
     let paramHelp: [String: String] = [
-        "pu_pitch": "Fundamental frequency (Hz)",
+        "pu_tune": "Tune in semitones around the step's note",
         "pu_duty": "Duty cycle (0.05-1)",
         "pu_shape": "Pulsaret window shape",
         "pu_formant": "Internal oscillator frequency (Hz)",
@@ -31,7 +31,7 @@ struct PulsarEngine: SynthEngine {
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "pu_pitch": 20...2000, "pu_duty": 0.05...1, "pu_shape": 0...3,
+        "pu_tune": -12...12, "pu_duty": 0.05...1, "pu_shape": 0...3,
         "pu_formant": 200...8000, "pu_formant_mix": 0...1,
         "pu_masking": 0...1, "pu_mask_rate": 0.5...20,
         "pu_body_decay": 0.05...1, "pu_brightness": 0...1,
@@ -46,7 +46,9 @@ struct PulsarEngine: SynthEngine {
         let sr = Float(sampleRate)
         let n = sampleCount
 
-        let pitch = Float(params["note_hz"] ?? params["pu_pitch"] ?? 150)
+        let noteHz = Float(params["note_hz"] ?? 65.41)
+        let tune = Float(params["pu_tune"] ?? 0)
+        let pitch = noteHz * pow(Float(2), tune / 12)   // C++ gdsp::tunedHz
         let duty = Float(params["pu_duty"] ?? 0.4)
         let shape = max(0, min(3, Int(params["pu_shape"] ?? 0)))
         let formant = Float(params["pu_formant"] ?? 1000)

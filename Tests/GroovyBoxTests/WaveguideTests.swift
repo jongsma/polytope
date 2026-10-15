@@ -15,7 +15,7 @@ struct WaveguideTests {
     @Test("Waveguide has correct parameter names")
     func paramNames() {
         let keys = Set(engine.defaultParams.keys)
-        #expect(keys.contains("wg_pitch"))
+        #expect(keys.contains("wg_tune"))
         #expect(keys.contains("wg_excite"))
         #expect(keys.contains("wg_excite_time"))
         #expect(keys.contains("wg_brightness"))

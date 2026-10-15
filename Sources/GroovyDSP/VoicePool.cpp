@@ -69,11 +69,13 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
     if (!info) { return; }                     // NONE / unknown ignores triggers
     if (rowEngine != cur.engine) { row = nullptr; }
     const GDSPParams &params = e.stemB ? cur.drifted : cur.base;
-    int ni = e.noteIndex < 0 ? 0 : (e.noteIndex >= GDSP_NOTE_COUNT ? GDSP_NOTE_COUNT - 1 : e.noteIndex);
+    // Ruling R3: no note (noteIndex < 0) plays the fallback note C2, with
+    // C2's calibrated gain.
+    int ni = e.noteIndex < 0 ? gdsp::kFallbackNoteIndex
+                             : (e.noteIndex >= GDSP_NOTE_COUNT ? GDSP_NOTE_COUNT - 1 : e.noteIndex);
     float cont[GDSP_SYNTH_SLOTS];
     gdsp::sanitizeParams(*info, params.cont, cont);
-    float noteHz = e.noteIndex >= 0 ? cur.noteHz[ni]
-                                    : (info->pitchSlot >= 0 ? cont[info->pitchSlot] : 0.0f);
+    float noteHz = info->tonal ? cur.noteHz[ni] : 0.0f;
     float gain = e.stemB ? cur.gainDrifted[ni] : cur.gain[ni];
     // The voice keeps the base values (v.params); only its trigger sees the
     // offset on trigger-time slots.
@@ -87,11 +89,15 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
         }
     }
 
+    // The trigger pitch: the note shifted by Tune (ruling R2). trig holds
+    // Tune in semitones; voices read in.noteHz, never trig[tuneSlot].
+    float trigHz = info->tuneSlot >= 0 ? gdsp::tunedHz(noteHz, trig[info->tuneSlot]) : noteHz;
+
     int i = pickSlot(h);
     auto &v = h->slots[i];
     gdsp::VoiceInit in;
     in.cont = trig; in.disc = params.disc; in.aux = e.stemB ? cur.auxDrifted : cur.aux;
-    in.noteHz = noteHz; in.gain = gain; in.sr = h->sampleRate; in.seed = kTriggerSeed;
+    in.noteHz = trigHz; in.gain = gain; in.sr = h->sampleRate; in.seed = kTriggerSeed;
     in.hitLength = gdsp::hitLength(*info, h->sampleRate); in.smooth = h->smoothing;
     gdsp::voiceTrigger(h->voices[i], cur.engine, in);
     v.active = true;
@@ -110,7 +116,7 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
     v.pan = e.pan;
     v.velocity = e.velocity;
     v.trackGain = e.gain;
-    v.notePitch = noteHz;
+    v.notePitch = noteHz;       // the untuned note; renderVoice applies live Tune
     for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { v.params[s] = cont[s]; }
 }
 
@@ -135,16 +141,16 @@ void renderVoice(GDSPHandle *h, int i, const double *row, int32_t rowEngine, con
         double off = row && si.target ? row[s] : 0.0;
         live[s] = gdsp::modulated(v.params[s], off, si.lo, si.hi, si.curve);
     }
-    if (info->pitchSlot >= 0) {
-        const auto &pi = info->slots[info->pitchSlot];
-        live[info->pitchSlot] = gdsp::modulated(v.notePitch, row ? row[info->pitchSlot] : 0.0,
-                                                pi.lo, pi.hi, pi.curve);
-        // Latched per voice: once pitch or detune has been modulated, the
-        // voice keeps the fractional length until it ends (B1). An LFO
-        // passing exactly 0 for a block would otherwise snap the target to
-        // the truncated integer length and back (a pitch blip).
+    if (info->tuneSlot >= 0) {
+        // live[tuneSlot] holds the modulated Tune in semitones; voices read
+        // Hz at that index (ruling R2).
+        live[info->tuneSlot] = gdsp::tunedHz(v.notePitch, live[info->tuneSlot]);
+        // Latched per voice (B1): once Tune or Detune has been modulated, the
+        // voice keeps the fractional length until it ends. An LFO passing
+        // exactly 0 for a block would otherwise snap the target to the
+        // truncated integer length and back (a pitch blip).
         bool detune = info->detuneSlot >= 0 && row && row[info->detuneSlot] != 0;
-        if (row && (row[info->pitchSlot] != 0 || detune)) { v.fractionalLength = true; }
+        if (row && (row[info->tuneSlot] != 0 || detune)) { v.fractionalLength = true; }
     }
 
     float *tmp = h->tmp;

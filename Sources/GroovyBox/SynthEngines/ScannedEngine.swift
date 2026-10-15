@@ -7,7 +7,7 @@ struct ScannedEngine: SynthEngine {
     let isTonal = true
 
     let defaultParams: [String: Double] = [
-        "sc_pitch": 150, "sc_shape": 0, "sc_masses": 32,
+        "sc_tune": 0, "sc_shape": 0, "sc_masses": 32,
         "sc_stiffness": 0.3, "sc_damping": 0.998, "sc_strike": 0.8,
         "sc_strike_pos": 0.25, "sc_nonlin": 0,
         "sc_body_decay": 0.5, "sc_brightness": 0.7,
@@ -15,7 +15,7 @@ struct ScannedEngine: SynthEngine {
     ]
 
     let paramHelp: [String: String] = [
-        "sc_pitch": "Base pitch (Hz)",
+        "sc_tune": "Tune in semitones around the step's note",
         "sc_shape": "Initial chain shape (0-7)",
         "sc_masses": "Number of masses in chain (16-128)",
         "sc_stiffness": "Spring constant (0.01-1)",
@@ -31,7 +31,7 @@ struct ScannedEngine: SynthEngine {
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "sc_pitch": 20...2000, "sc_shape": 0...7, "sc_masses": 16...128,
+        "sc_tune": -12...12, "sc_shape": 0...7, "sc_masses": 16...128,
         "sc_stiffness": 0.01...1, "sc_damping": 0.99...0.9999, "sc_strike": 0...1,
         "sc_strike_pos": 0.01...0.99, "sc_nonlin": 0...0.5,
         "sc_body_decay": 0.05...2, "sc_brightness": 0...1,
@@ -46,7 +46,9 @@ struct ScannedEngine: SynthEngine {
         let sr = Float(sampleRate)
         let n = sampleCount
 
-        let pitch = Float(params["note_hz"] ?? params["sc_pitch"] ?? 150)
+        let noteHz = Float(params["note_hz"] ?? 65.41)
+        let tune = Float(params["sc_tune"] ?? 0)
+        let pitch = noteHz * pow(Float(2), tune / 12)   // C++ gdsp::tunedHz
         let shape = max(0, min(7, Int(params["sc_shape"] ?? 0)))
         let numMasses = max(16, min(128, Int(params["sc_masses"] ?? 64)))
         let stiffness = Float(params["sc_stiffness"] ?? 0.3)

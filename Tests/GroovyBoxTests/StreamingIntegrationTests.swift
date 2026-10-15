@@ -303,7 +303,7 @@ struct StreamingIntegrationTests {
         #expect(StreamedEngines.slotKeys(for: wg)?.count == 12)
         #expect(StreamedEngines.slotKeys(for: wg) == WaveguideStreamFidelityTests.keys)
         #expect(StreamedEngines.targetKeys(for: wg) == StreamedEngines.slotKeys(for: wg))
-        #expect(StreamedEngines.isTarget("wg_pitch", engine: wg))
+        #expect(StreamedEngines.isTarget("wg_tune", engine: wg))
         #expect(!StreamedEngines.isTarget("wg_excite", engine: wg))
         #expect(StreamedEngines.targetKeys(for: CachedTestEngine(tonal: true)) == nil)
     }

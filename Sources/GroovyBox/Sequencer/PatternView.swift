@@ -547,7 +547,9 @@ final class PatternView: @unchecked Sendable {
                 pending.tracks[idx].engine = engine
                 params[trackPreset.name] = engine.sanitisedParams(
                     trackPreset.synthParams.isEmpty
-                        ? engine.defaultParams : trackPreset.synthParams)
+                        ? engine.defaultParams
+                        : ParamMigration.migrate(engineName: engine.name,
+                                                 params: trackPreset.synthParams))
                 paramRanges[trackPreset.name] = engine.paramRanges
             } else {
                 params[trackPreset.name] = pending.tracks[idx].engine

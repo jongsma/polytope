@@ -7,7 +7,7 @@ import GroovyDSP
 @Suite("Waveguide stream fidelity")
 struct WaveguideStreamFidelityTests {
 
-    static let keys = ["wg_pitch", "wg_excite_time", "wg_brightness", "wg_damping",
+    static let keys = ["wg_tune", "wg_excite_time", "wg_brightness", "wg_damping",
                        "wg_scatter", "wg_nonlin", "wg_detune", "wg_position",
                        "wg_body", "wg_drive", "wg_hp", "wg_mix"]
 

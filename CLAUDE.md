@@ -58,7 +58,7 @@ Key invariant: **order matters in engines** -- normalize before saturation so dr
 Layer rule: new real-time DSP goes into C++; the Swift frontend-for-backend does setup, mapping and publishing only. The Swift engine stays as the seeded reference the fidelity tests compare against.
 
 Structure:
-- **Engine table** (`EngineTable.h/.cpp`): one `EngineInfo` per append-only engine id (`GDSP_ENGINE_*`): its slot table (`SlotInfo`: key, range, knob curve, LFO-target flag; structural params are not targets), tonal flag and hit length.
+- **Engine table** (`EngineTable.h/.cpp`): one `EngineInfo` per append-only engine id (`GDSP_ENGINE_*`): its slot table (`SlotInfo`: key, range, knob curve, LFO-target flag; structural params are not targets), tonal flag and hit length. Tonal engines carry a `tuneSlot` (semitones, -12..12): the pool converts it to Hz (`gdsp::tunedHz`) before a voice renders, and `in.noteHz` is the tuned pitch at trigger, so voices still read Hz at that slot index. A no-note trigger plays the fallback note C2 for pitch and gain.
 - **`VoiceSet`** (`Voices.h/.cpp`): each of the 32 voice slots holds one voice struct per engine, and a `switch` on the slot's engine id dispatches trigger / render / calibrate. No unions, virtual calls or function pointers. Per-engine voices live in `<Engine>.h/.cpp`; shared primitives (`DecayEnv`, `Smoother`, `Pink`, `Biquad`, `HighpassD` (the double-state output high-pass), `CutFade`, `ExactDecay` (bit-exact `expf` decay until a live decay change, then a latched `DecayEnv`), `AttackRamp` (live attack slope that never re-attacks), `streamRng`) in `DSPCore.h`.
 - **`prepare`**: a per-engine setup step, run off the audio thread for each published setup, that precomputes whole-buffer constants of the Swift render (pink peaks, filter end states) into the setup's 16-float `aux`.
 - Noise is seeded (`0x5EED`, `StreamedEngines.calibrationSeed`) and drawn from numbered streams that `VoiceRng` mirrors bit for bit in Swift.
@@ -75,7 +75,7 @@ C++ rules:
 
 Two protocols define the plugin surfaces:
 
-- `SynthEngine` (`Sources/GroovyBox/SynthEngines/SynthEngine.swift`) -- `render(sampleCount:sampleRate:params:) -> [Float]`, plus `defaultParams`, `paramRanges`, optional `discreteParams` for menu-style selectors. Registered in `SynthEngines.all`; default track assignments in `SynthEngines.defaultEngines`. Tonal engines read `params["note_hz"]` (set per-step by the bass pitch editor); percussion engines ignore it.
+- `SynthEngine` (`Sources/GroovyBox/SynthEngines/SynthEngine.swift`) -- `render(sampleCount:sampleRate:params:) -> [Float]`, plus `defaultParams`, `paramRanges`, optional `discreteParams` for menu-style selectors. Registered in `SynthEngines.all`; default track assignments in `SynthEngines.defaultEngines`. Tonal engines read `params["note_hz"]` (injected per step from the bass pitch editor) and offset it by their Tune param (`*_tune`, semitones); percussion engines ignore both.
 - `RhythmGenerator` (`Sources/GroovyBox/RhythmGenerators/RhythmGenerator.swift`) -- wrapped by the `RhythmMode` enum. Multi-stem generators (Polyrhythm, Phase) return `MultiStemResult` with two sub-patterns and their OR; stems are panned L/R.
 
 When adding either, see `CONTRIBUTING.md` for the exact registration steps (enum case, picker option, controls view, tests).

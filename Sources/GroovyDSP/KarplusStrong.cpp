@@ -3,12 +3,20 @@
 
 namespace gdsp {
 
-namespace { constexpr int kMask = KarplusVoice::kLineCap - 1; }
+namespace {
+constexpr int kMask = KarplusVoice::kLineCap - 1;
+// Additive partial base levels, k = 1...4.
+constexpr float kPartialLevel[4] = {1.0f, 0.35f, 0.18f, 0.08f};
+}
 
-float KarplusVoice::targetLength(float sr, float pitch, bool integer) GDSP_NONBLOCKING {
+float KarplusVoice::targetLength(float sr, float pitch) GDSP_NONBLOCKING {
     float len = sr / std::fmax(pitch, 10.0f);
-    if (integer) { len = float(int(len)); }
     return std::fmax(2.0f, std::fmin(len, float(kLineCap - 4)));
+}
+
+float KarplusVoice::bentPitch(float note, float bend, float bendTime, float t) GDSP_NONBLOCKING {
+    float p = note * std::pow(2.0f, (bend / 12.0f) * std::exp(-t / std::fmax(bendTime, 0.0001f)));
+    return std::fmin(std::fmax(p, 20.0f), 4000.0f);
 }
 
 void KarplusVoice::prepare(const float *, const int32_t *, uint32_t seed, float sr, float *aux) {
@@ -26,32 +34,33 @@ void KarplusVoice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
     lastBright = -1; lastLp = -1;
     ksPrev = 0; tailStart = 0;
     std::memset(line, 0, sizeof(line));
+    subOctave = clampDisc(in.disc[0], 0, 1);
 
-    // Swift: noteHz = max(note_hz, 20); karplusStrong: freq = max(frequency, 10).
-    float freq = std::fmax(std::fmax(in.noteHz, 20.0f), 10.0f);
-    additive = freq < 80;
+    // in.noteHz is the tuned trigger pitch (ruling R2).
+    float note = std::fmax(in.noteHz, 20.0f);
+    additive = note < 80;
     length = 0;
     if (additive) { return; }
 
-    length = targetLength(sr, freq, true);
+    length = targetLength(sr, bentPitch(note, in.cont[KS_BEND], in.cont[KS_BEND_TIME], 0.0f));
     int delay = int(length);
     int mr = int(sr * 0.80f);
     maxRender = hitLength < mr ? hitLength : mr;
     int burstLen = delay < maxRender ? delay : maxRender;
     burstLen = burstLen < 384 ? burstLen : 384;
-    // Swift's delayLine[k] is read at step k, so it is stored as if written
-    // at time k - delay (the Waveguide prefill, B1).
+    // The burst is read at step k, so it is stored as if written at time
+    // k - delay (the Waveguide prefill, B1).
     for (int k = 0; k < burstLen; ++k) {
         line[(k - delay) & kMask] = rng.bipolar() * std::exp(-float(k) / float(burstLen) * 3.0f);
     }
 }
 
-float KarplusVoice::render(const float *live, bool fractional, float *out, int frames,
+float KarplusVoice::render(const float *live, bool /*fractional*/, float *out, int frames,
                            bool preSat) GDSP_NONBLOCKING {
     sm.begin(live, KS_SLOT_COUNT, frames);
     const float *c = sm.cur;
-    const float target = additive ? 0.0f : targetLength(sr, live[KS_NOTE], !fractional);
     const float step = 1.0f / sr;
+    const float subMul = subOctave == 0 ? 0.5f : 1.0f;
     float peak = 0;
     for (int f = 0; f < frames; ++f, ++time) {
         sm.tick();
@@ -67,24 +76,31 @@ float KarplusVoice::render(const float *live, bool fractional, float *out, int f
             if (c[KS_LP_CUTOFF] != lastLp) { lp.setLowpass(c[KS_LP_CUTOFF], sr); lastLp = c[KS_LP_CUTOFF]; }
         }
 
-        // Pitch bend curve (ruling 5): the Swift scalar expression, live.
-        float noteHz = std::fmax(c[KS_NOTE], 20.0f);
-        float bendTime = std::fmax(c[KS_BEND_TIME], 0.0001f);
-        float bendBase = noteHz * std::pow(2.0f, c[KS_BEND] / 12.0f);
+        // p(t) from the live (smoothed) note, bend and bend time.
+        float note = std::fmax(c[KS_TUNE], 20.0f);
         float t = float(time) * step;
-        float fq = std::exp(t * (-1.0f / bendTime)) * bendBase + noteHz;
-        fq = std::fmin(std::fmax(fq, 20.0f), 800.0f);
+        float p = bentPitch(note, c[KS_BEND], c[KS_BEND_TIME], t);
+        float ld = c[KS_LOOP_DRIVE];
 
-        // String body (Swift karplusStrong / additiveBass).
         float ks;
         if (additive) {
             float ph = float(addPhase);
-            float x = std::sin(ph) + std::sin(2 * ph) * 0.35f + std::sin(3 * ph) * 0.18f
-                      + std::sin(4 * ph) * 0.08f;
-            addPhase += 2.0 * double(kSwiftPi) * double(noteHz) / double(sr);
-            x = x * c[KS_FEEDBACK];
+            float ring = c[KS_RING];
+            float b = c[KS_BRIGHTNESS];
+            float x = 0;
+            for (int k = 1; k <= 4; ++k) {
+                float kf = float(k);
+                x += std::sin(kf * ph) * kPartialLevel[k - 1] * std::pow(b, kf - 1.0f)
+                     * std::exp(-(t * 6.91f) / (ring / std::sqrt(kf)));
+            }
+            if (ld > 0) {
+                float bias = 0.25f * ld;
+                x = std::tanh((x + bias) * (1 + 4 * ld)) - std::tanh(bias);
+            }
+            addPhase += 2.0 * double(kSwiftPi) * double(p) / double(sr);
             ks = x + (pink.next(rng.bipolar()) / pinkPeakV) * 0.04f;
         } else if (time < maxRender) {
+            float target = targetLength(sr, p);
             float d = target - length;
             length += d > 0.5f ? 0.5f : (d < -0.5f ? -0.5f : d);
             float tr = float(time) - length;
@@ -96,11 +112,18 @@ float KarplusVoice::render(const float *live, bool fractional, float *out, int f
             float b = c[KS_BRIGHTNESS];
             float averaged = b * current + (1 - b) * ksPrev;
             ksPrev = averaged;
-            float fed = loopLp.process(averaged) * c[KS_FEEDBACK];
-            float ld = c[KS_LOOP_DRIVE];
+            // Ring: 60 dB after `ring` seconds at the current pitch (R7).
+            float g = std::pow(10.0f, -3.0f / (c[KS_RING] * p));
+            float fed = loopLp.process(averaged) * g;
             if (ld > 0) {
+                // Slope-bounded in-loop drive: peak slope 1 (at
+                // fed = -bias / gd), 0 maps to 0 (no DC), slope at 0 is
+                // sech^2(bias). The drive never adds loop gain, so Ring sets
+                // the decay at any drive. The old tanh((fed + bias) * gd) -
+                // tanh(bias) had slope ~gd and self-sustained the string.
+                float gd = 1 + 4 * ld;
                 float bias = 0.25f * ld;
-                fed = std::tanh((fed + bias) * (1 + 4 * ld)) - std::tanh(bias);
+                fed = (std::tanh(fed * gd + bias) - std::tanh(bias)) / gd;
             }
             line[time & kMask] = fed;
             ks = current;
@@ -112,10 +135,10 @@ float KarplusVoice::render(const float *live, bool fractional, float *out, int f
         }
         ks = ks * bodyEnv.next();
 
-        harmPhase += 2 * kSwiftPi * fq / sr;
+        harmPhase += 2 * kSwiftPi * p / sr;
         float harm = std::sin(2 * harmPhase) * 0.5f + std::sin(3 * harmPhase) * 0.25f;
         harm = (harm * harmEnv.next()) * c[KS_HARMONICS];
-        subPhase += 2 * kSwiftPi * fq * 0.5f / sr;
+        subPhase += 2 * kSwiftPi * p * subMul / sr;
         float sub = (std::sin(subPhase) * subEnv.next()) * c[KS_SUB_LEVEL];
 
         float sig = ks + harm;

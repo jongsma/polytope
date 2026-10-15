@@ -25,14 +25,14 @@ inline float fmWave(float phase, int wave) GDSP_NONBLOCKING {
 }
 
 enum F2Slot : int {
-    F2_PITCH = 0, F2_ATTACK, F2_DRIVE, F2_HP, F2_OP1_FREQ, F2_OP1_LEVEL, F2_OP1_DECAY,
+    F2_TUNE = 0, F2_ATTACK, F2_DRIVE, F2_HP, F2_OP1_FREQ, F2_OP1_LEVEL, F2_OP1_DECAY,
     F2_OP2_FREQ, F2_OP2_LEVEL, F2_OP2_DECAY, F2_OP2_FEEDBACK, F2_SLOT_COUNT
 };
 
 /// Must match FM2OpEngine.paramRanges and ParamCurve.knobCurve(for:).
-/// fm_pitch is the pitch slot (B4 ruling 1).
+/// fm_tune is the Tune slot; voices read it as Hz (ruling R2).
 inline constexpr SlotInfo kFM2Slots[F2_SLOT_COUNT] = {
-    {"fm_pitch", 40, 2000, 2}, {"fm_attack", 0.001f, 0.05f, 1}, {"fm_drive", 0.5f, 11, 1},
+    {"fm_tune", -12, 12, 1}, {"fm_attack", 0.001f, 0.05f, 1}, {"fm_drive", 0.5f, 11, 1},
     {"fm_hp", 20, 400, 1}, {"op1_freq", 0.5f, 16, 2}, {"op1_level", 0, 1, 1},
     {"op1_decay", 0.01f, 2, 2}, {"op2_freq", 0.5f, 16, 2}, {"op2_level", 0, 1, 1},
     {"op2_decay", 0.01f, 2, 2}, {"op2_feedback", 0, 1, 1},
@@ -56,14 +56,14 @@ struct FM2Voice {
     float render(const float *live, float *out, int frames, bool preSat) GDSP_NONBLOCKING;
 };
 
-enum F4Slot : int { F4_PITCH = 0, F4_DRIVE, F4_HP, F4_OP_BASE, F4_SLOT_COUNT = F4_OP_BASE + 4 * 5 };
+enum F4Slot : int { F4_TUNE = 0, F4_DRIVE, F4_HP, F4_OP_BASE, F4_SLOT_COUNT = F4_OP_BASE + 4 * 5 };
 /// Per-op fields; op 0-3 is op1-op4.
 enum F4Field : int { F4_FREQ = 0, F4_LEVEL, F4_ATTACK, F4_DECAY, F4_FEEDBACK };
 inline constexpr int f4Slot(int op, int field) { return F4_OP_BASE + 5 * op + field; }
 
 /// Must match FM4OpEngine.paramRanges and ParamCurve.knobCurve(for:).
 inline constexpr SlotInfo kFM4Slots[F4_SLOT_COUNT] = {
-    {"fm_pitch", 40, 2000, 2}, {"fm_drive", 0.5f, 11, 1}, {"fm_hp", 20, 400, 1},
+    {"fm_tune", -12, 12, 1}, {"fm_drive", 0.5f, 11, 1}, {"fm_hp", 20, 400, 1},
     {"op1_freq", 0.5f, 16, 2}, {"op1_level", 0, 1, 1}, {"op1_attack", 0.001f, 0.5f, 1},
     {"op1_decay", 0.01f, 2, 2}, {"op1_feedback", 0, 1, 1},
     {"op2_freq", 0.5f, 16, 2}, {"op2_level", 0, 1, 1}, {"op2_attack", 0.001f, 0.5f, 1},

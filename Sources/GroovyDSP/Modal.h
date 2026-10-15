@@ -4,15 +4,15 @@
 namespace gdsp {
 
 enum MDSlot : int {
-    MD_BODY_FREQ = 0, MD_STRIKE_FREQ, MD_STRIKE_DECAY, MD_STRIKE_LEVEL, MD_BODY_DECAY,
+    MD_TUNE = 0, MD_STRIKE_FREQ, MD_STRIKE_DECAY, MD_STRIKE_LEVEL, MD_BODY_DECAY,
     MD_BODY_MODES, MD_BODY_SPREAD, MD_BODY_INHARM, MD_DRIVE, MD_HP_FREQ, MD_SLOT_COUNT
 };
 
 /// Must match ModalEngine.paramRanges and ParamCurve.knobCurve(for:).
-/// body_freq is the pitch slot (B3 ruling 1); body_modes is structural
-/// (ruling 6).
+/// body_tune is the Tune slot; voices read it as Hz (ruling R2).
+/// body_modes is structural (ruling 6).
 inline constexpr SlotInfo kModalSlots[MD_SLOT_COUNT] = {
-    {"body_freq", 40, 2000, 2}, {"strike_freq", 100, 12000, 2}, {"strike_decay", 0.001f, 0.2f, 2},
+    {"body_tune", -12, 12, 1}, {"strike_freq", 100, 12000, 2}, {"strike_decay", 0.001f, 0.2f, 2},
     {"strike_level", 0, 1, 1}, {"body_decay", 0.03f, 1.0f, 2}, {"body_modes", 2, 8, 1, false},
     {"body_spread", 1, 3, 1}, {"body_inharm", 0, 0.1f, 1}, {"drive", 0.5f, 11, 1},
     {"hp_freq", 20, 800, 2},

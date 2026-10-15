@@ -100,8 +100,10 @@ struct SoundEditor: View {
     @ViewBuilder
     private func soundKnob(key: String) -> some View {
         let target = pendingEngine.map { StreamedEngines.isTarget(key, engine: $0) } ?? false
+        let isTune = TuneFormat.isTuneKey(key)
         let knob = KnobView(
             label: StreamedEngines.displayTitle(for: key),
+            displayLabel: isTune ? TuneFormat.label(patternView.params[track]?[key] ?? 0) : nil,
             value: Binding(
                 get: { patternView.params[track]?[key] ?? 0 },
                 set: { newValue in
@@ -115,7 +117,8 @@ struct SoundEditor: View {
             color: trackColor,
             curve: curveForParam(key),
             help: patternView.engineParamHelp(track: track, key: key),
-            modulationLookup: target ? engine?.modulationLookup(trackIndex: trackIndex, synthParam: key) : nil
+            modulationLookup: target ? engine?.modulationLookup(trackIndex: trackIndex, synthParam: key) : nil,
+            accessibilityUsesDisplayLabel: isTune
         )
         if target, let engine {
             knob.assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .synth, param: key), engine: engine)
@@ -244,5 +247,15 @@ private struct NotMappableUnlessStreamed: ViewModifier {
     let streamed: Bool
     func body(content: Content) -> some View {
         if streamed { content } else { content.notMappable() }
+    }
+}
+
+/// Value text for a Tune knob: signed semitones, one decimal (ruling R10).
+enum TuneFormat {
+    static func isTuneKey(_ key: String) -> Bool { key.hasSuffix("_tune") }
+    static func label(_ semitones: Double) -> String {
+        let r = (semitones * 10).rounded() / 10
+        if r == 0 { return "0.0 st" }
+        return String(format: "%+.1f st", r)
     }
 }

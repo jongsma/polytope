@@ -16,7 +16,7 @@ struct FM2OpTests {
     func paramNames() {
         let keys = Set(engine.defaultParams.keys)
         #expect(keys.contains("fm_algo"))
-        #expect(keys.contains("fm_pitch"))
+        #expect(keys.contains("fm_tune"))
         #expect(keys.contains("fm_attack"))
         #expect(keys.contains("fm_drive"))
         #expect(keys.contains("fm_hp"))

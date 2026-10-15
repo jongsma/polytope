@@ -10,7 +10,7 @@ struct FM4OpEngine: SynthEngine {
     var streamKind: Int32 { Int32(GDSP_ENGINE_FM4) }
 
     let defaultParams: [String: Double] = [
-        "fm_algo": 1, "fm_pitch": 110, "fm_drive": 2.0, "fm_hp": 30,
+        "fm_algo": 1, "fm_tune": 0, "fm_drive": 2.0, "fm_hp": 30,
         "op1_freq": 1.0, "op1_wave": 0, "op1_level": 1.0,
         "op1_attack": 0.002, "op1_decay": 0.5, "op1_feedback": 0,
         "op2_freq": 1.0, "op2_wave": 0, "op2_level": 0.85,
@@ -23,7 +23,7 @@ struct FM4OpEngine: SynthEngine {
 
     let paramHelp: [String: String] = [
         "fm_algo": "Algorithm routing (1-8)",
-        "fm_pitch": "Base pitch (Hz, overridden by note_hz)",
+        "fm_tune": "Tune in semitones around the step's note",
         "fm_drive": "Output saturation drive",
         "fm_hp": "Highpass filter cutoff (Hz)",
         "op1_freq": "Op1 frequency ratio (0.5-16)",
@@ -53,7 +53,7 @@ struct FM4OpEngine: SynthEngine {
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "fm_algo": 1...8, "fm_pitch": 40...2000, "fm_drive": 0.5...11, "fm_hp": 20...400,
+        "fm_algo": 1...8, "fm_tune": -12...12, "fm_drive": 0.5...11, "fm_hp": 20...400,
         "op1_freq": 0.5...16, "op1_wave": 0...7, "op1_level": 0...1,
         "op1_attack": 0.001...0.5, "op1_decay": 0.01...2, "op1_feedback": 0...1,
         "op2_freq": 0.5...16, "op2_wave": 0...7, "op2_level": 0...1,
@@ -121,7 +121,9 @@ struct FM4OpEngine: SynthEngine {
 
         // Shared params
         let algo = max(1, min(8, Int(params["fm_algo"] ?? 1)))
-        let pitch = Float(params["note_hz"] ?? params["fm_pitch"] ?? 110)
+        let noteHz = Float(params["note_hz"] ?? 65.41)
+        let tune = Float(params["fm_tune"] ?? 0)
+        let pitch = noteHz * pow(Float(2), tune / 12)   // C++ gdsp::tunedHz
         let drive = Float(params["fm_drive"] ?? 2.0)
         let hpFreq = Float(params["fm_hp"] ?? 30)
 

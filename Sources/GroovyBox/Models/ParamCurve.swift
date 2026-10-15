@@ -5,9 +5,9 @@ import Foundation
 /// Normalised position `n` maps to `lower + n^curve * span`.
 enum ParamCurve {
     /// Curve exponent for an engine param key: 2.0 (fine control at the
-    /// low end) for decay / time / pitch / freq keys, else linear.
+    /// low end) for decay / time / pitch / freq keys and ks_ring, else linear.
     static func knobCurve(for key: String) -> Double {
-        if key.contains("decay") || key.contains("time") { return 2.0 }
+        if key.contains("decay") || key.contains("time") || key == "ks_ring" { return 2.0 }
         if key.contains("pitch") || key.contains("freq") { return 2.0 }
         return 1.0
     }

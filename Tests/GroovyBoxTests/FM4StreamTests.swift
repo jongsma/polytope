@@ -13,7 +13,7 @@ struct FM4StreamTests {
     @Test("slot table matches the Swift engine")
     func slotTable() {
         StreamedFidelity.checkSlotTable(Self.engine, kind: Self.kind)
-        #expect(Self.key(0) == "fm_pitch")
+        #expect(Self.key(0) == "fm_tune")
         #expect(gdsp_slot_count(Self.kind) == 23)
     }
 
@@ -82,9 +82,10 @@ struct FM4StreamTests {
 
     // Sweep parameter sets. The shipped defaults are a spiky patch (op4
     // feedback 0.5, ratios 1/1/3/7, drive 2): the curvature floor sits near
-    // 1000 and hides most steps, so each set simplifies one thing.
+    // 1000 and hides most steps, so each set simplifies one thing. Every
+    // sweep triggers note A1 (55 Hz, `sweepNote`).
     static let base: [String: Double] = [
-        "op4_feedback": 0, "fm_drive": 1, "fm_pitch": 55,
+        "op4_feedback": 0, "fm_drive": 1,
         "op1_decay": 1.5, "op2_decay": 1.5, "op3_decay": 1.5, "op4_decay": 1.5,
     ]
     /// Low harmonic ratios 1:1:2:3.
@@ -114,7 +115,7 @@ struct FM4StreamTests {
     ///
     /// | slot         | params     |   shipped |    mutant |  m / s | provable |        k |
     /// |--------------|------------|-----------|-----------|--------|----------|----------|
-    /// | fm_pitch     | additive   |    46.410 |   233.200 |   5.02 | yes      |   104.03 |
+    /// | fm_tune      | additive   |     8.461 |    20.571 |   2.43 | yes      |    13.19 |
     /// | fm_drive     | additive   |   157.900 |  5482.000 |  34.72 | yes      |   930.38 |
     /// | fm_hp        | spread     |    31.890 |   102.300 |   3.21 | yes      |    57.12 |
     /// | op1_freq     | additive   |    15.380 |   118.300 |   7.69 | yes      |    42.66 |
@@ -140,13 +141,24 @@ struct FM4StreamTests {
     ///
     /// op2_decay is provable but the margin is thin (m / s 2.39).
     ///
+    /// fm_tune re-measured 2026-10-14 (Tune round): a -12...12 semitone knob
+    /// around the A1 note. The old fm_pitch row (46.41 / 233.20, k 104.03)
+    /// swept the 40...2000 Hz knob range.
+    ///
     /// Not provable under any set tried (the sets above, plus attack 0.4
     /// with default ratios and fb 0.3 on all ops): op1_decay (m / s 1.34),
     /// op4_decay (1.66), op4_attack (1.57). The decays are continuous in
     /// the unsmoothed mutant because the latched DecayEnv changes rate, not
     /// level (as FM2Op); op4's attack ramp is masked by the other ops.
+    /// Sweep trigger note: A1, 55 Hz exactly. Before Tune (2026-10-14) the
+    /// sweeps triggered no note and played the old fm_pitch knob at 55 Hz;
+    /// C2 tuned down 3 semitones lands on 55.002 Hz, which the chaotic
+    /// feedback sweeps (op1_feedback) do not reproduce, so the sets play
+    /// the A1 note at Tune 0 instead.
+    static let sweepNote: Int32 = 5
+
     static let sweepCases: [String: (k: Float, provable: Bool, params: [String: Double])] = [
-        "fm_pitch": (k: 104.03, provable: true, params: additive),
+        "fm_tune": (k: 13.19, provable: true, params: additive),
         "fm_drive": (k: 930.38, provable: true, params: additive),
         "fm_hp": (k: 57.12, provable: true, params: spread),
         "op1_freq": (k: 42.66, provable: true, params: additive),
@@ -176,10 +188,12 @@ struct FM4StreamTests {
         let k = Self.key(slot)
         let c = Self.sweepCases[k]!
         let p = Self.engine.defaultParams.merging(c.params) { $1 }
-        let shipped = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: 2048, smooth: true)
+        let shipped = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: 2048, smooth: true,
+                                          note: Self.sweepNote)
         #expect(shipped < c.k, "\(k): shipped \(shipped), k \(c.k)")
         if c.provable {
-            let mutant = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: 2048, smooth: false)
+            let mutant = StreamedSweep.ratio(Self.engine, params: p, slot: slot, cut: 2048, smooth: false,
+                                             note: Self.sweepNote)
             #expect(mutant >= c.k, "\(k): mutant \(mutant) must fail k \(c.k)")
         }
     }

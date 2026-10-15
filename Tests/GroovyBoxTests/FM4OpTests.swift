@@ -16,7 +16,7 @@ struct FM4OpTests {
     func paramNames() {
         let keys = Set(engine.defaultParams.keys)
         #expect(keys.contains("fm_algo"))
-        #expect(keys.contains("fm_pitch"))
+        #expect(keys.contains("fm_tune"))
         #expect(keys.contains("fm_drive"))
         #expect(keys.contains("fm_hp"))
         for op in 1...4 {
@@ -113,7 +113,7 @@ struct FM4OpTests {
                 "Sine and abs sine waveforms should produce audibly different output")
     }
 
-    @Test("note_hz overrides fm_pitch and changes output")
+    @Test("note_hz sets the pitch and changes output")
     func noteHzAffectsOutput() {
         var lowParams = engine.defaultParams
         lowParams["note_hz"] = 110

@@ -12,6 +12,15 @@ struct TimbreDriftTests {
     ]
     private let discrete: Set<String> = ["wave"]
 
+    @Test("Drift never touches a Tune key")
+    func tuneUntouched() {
+        var p = params; p["fm_tune"] = 3; p["ks_tune"] = -5
+        var r = ranges; r["fm_tune"] = -12...12; r["ks_tune"] = -12...12
+        let out = TimbreDrift.driftedParams(p, ranges: r, discrete: discrete, drift: 1, seed: 7)
+        #expect(out["fm_tune"] == 3 && out["ks_tune"] == -5)
+        #expect(out["cutoff"] != p["cutoff"])
+    }
+
     @Test("Same seed produces identical drifted params")
     func deterministic() {
         let a = TimbreDrift.driftedParams(params, ranges: ranges, discrete: discrete,

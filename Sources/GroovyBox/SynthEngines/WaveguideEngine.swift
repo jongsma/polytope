@@ -10,14 +10,14 @@ struct WaveguideEngine: SynthEngine {
     var streamKind: Int32 { Int32(GDSP_ENGINE_WAVEGUIDE) }
 
     let defaultParams: [String: Double] = [
-        "wg_pitch": 220, "wg_excite": 0, "wg_excite_time": 0.005,
+        "wg_tune": 0, "wg_excite": 0, "wg_excite_time": 0.005,
         "wg_brightness": 0.7, "wg_damping": 0.98, "wg_scatter": 0.1,
         "wg_nonlin": 0, "wg_detune": 0, "wg_position": 0.5,
         "wg_body": 0.2, "wg_drive": 1.5, "wg_hp": 30, "wg_mix": 0.8
     ]
 
     let paramHelp: [String: String] = [
-        "wg_pitch": "Base pitch (Hz)",
+        "wg_tune": "Tune in semitones around the step's note",
         "wg_excite": "Exciter type (noise/impulse/filtered noise/sine)",
         "wg_excite_time": "Exciter duration (s)",
         "wg_brightness": "Junction lowpass brightness (0.05-1)",
@@ -33,7 +33,7 @@ struct WaveguideEngine: SynthEngine {
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
-        "wg_pitch": 20...4000, "wg_excite": 0...3, "wg_excite_time": 0.0005...0.1,
+        "wg_tune": -12...12, "wg_excite": 0...3, "wg_excite_time": 0.0005...0.1,
         "wg_brightness": 0.05...1, "wg_damping": 0.8...0.9999, "wg_scatter": 0...1,
         "wg_nonlin": 0...1, "wg_detune": 0...0.1, "wg_position": 0.01...0.99,
         "wg_body": 0...1, "wg_drive": 0.5...11, "wg_hp": 10...800, "wg_mix": 0...1
@@ -47,7 +47,9 @@ struct WaveguideEngine: SynthEngine {
         let sr = Float(sampleRate)
         let n = sampleCount
 
-        let pitch = Float(params["note_hz"] ?? params["wg_pitch"] ?? 220)
+        let noteHz = Float(params["note_hz"] ?? 65.41)
+        let tune = Float(params["wg_tune"] ?? 0)
+        let pitch = noteHz * pow(Float(2), tune / 12)   // C++ gdsp::tunedHz
         let exciteType = max(0, min(3, Int(params["wg_excite"] ?? 0)))
         let attack = Float(max(params["wg_excite_time"] ?? 0.005, 0.0001))
         let brightness = Float(params["wg_brightness"] ?? 0.7)

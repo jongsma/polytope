@@ -150,11 +150,11 @@ struct ApplySoundTests {
         let engine = SequencerEngine()
         engine.patternView.loadDefaultsFromEngines()
         let target = try #require(SynthEngines.all.first { $0.name == "FM2Op" })
-        let range = try #require(target.paramRanges["fm_pitch"])
+        let range = try #require(target.paramRanges["fm_tune"])
         let sound = SoundPreset(name: "Evil", engineName: target.name,
-                                synthParams: ["fm_pitch": 1e300], fx: TrackFXUIState())
+                                synthParams: ["fm_tune": 1e300], fx: TrackFXUIState())
         #expect(engine.applySound(sound, to: "kick"))
-        let v = try #require(engine.patternView.params["kick"]?["fm_pitch"])
+        let v = try #require(engine.patternView.params["kick"]?["fm_tune"])
         #expect(range.contains(v))
     }
 }
@@ -166,15 +166,15 @@ struct SynthParamSanitisingTests {
     @Test("clamps, maps non-finite to default, drops unknown keys")
     func sanitises() throws {
         let fm = try #require(SynthEngines.all.first { $0.name == "FM2Op" })
-        let range = try #require(fm.paramRanges["fm_pitch"])
+        let range = try #require(fm.paramRanges["fm_tune"])
         let out = fm.sanitisedParams([
-            "fm_pitch": 1e300,
+            "fm_tune": 1e300,
             "fm_drive": .nan,
             "fm_hp": .infinity,
             "op1_level": -5,
             "mystery": 1e300
         ])
-        #expect(out["fm_pitch"] == range.upperBound)
+        #expect(out["fm_tune"] == range.upperBound)
         #expect(out["fm_drive"] == fm.defaultParams["fm_drive"])
         #expect(out["fm_hp"] == fm.defaultParams["fm_hp"])
         #expect(out["op1_level"] == fm.paramRanges["op1_level"]?.lowerBound)
@@ -186,16 +186,16 @@ struct SynthParamSanitisingTests {
         let engine = SequencerEngine()
         engine.patternView.loadDefaultsFromEngines()
         let fm = try #require(SynthEngines.all.first { $0.name == "FM2Op" })
-        let range = try #require(fm.paramRanges["fm_pitch"])
+        let range = try #require(fm.paramRanges["fm_drive"])
         var preset = GroovyPreset.from(patternView: engine.patternView, engine: engine)
         let i = try #require(preset.tracks.firstIndex { $0.name == "kick" })
         preset.tracks[i].engineName = fm.name
-        preset.tracks[i].synthParams = ["fm_pitch": 1e300]
+        preset.tracks[i].synthParams = ["fm_drive": 1e300]
         let decoded = try GroovyPreset.decode(from: preset.encode())
 
         engine.patternView.loadPreset(decoded)
 
-        let v = try #require(engine.patternView.params["kick"]?["fm_pitch"])
+        let v = try #require(engine.patternView.params["kick"]?["fm_drive"])
         #expect(range.contains(v))
     }
 }

@@ -10,7 +10,7 @@ struct ModalEngine: SynthEngine {
 
     let defaultParams: [String: Double] = [
         "strike_freq": 440, "strike_decay": 0.008, "strike_level": 0.7,
-        "body_freq": 220, "body_decay": 0.15, "body_modes": 4,
+        "body_tune": 0, "body_decay": 0.15, "body_modes": 4,
         "body_spread": 1.4, "body_inharm": 0.02,
         "drive": 1.5, "hp_freq": 40
     ]
@@ -19,7 +19,7 @@ struct ModalEngine: SynthEngine {
         "strike_freq": "Strike noise center frequency (Hz)",
         "strike_decay": "Strike envelope decay (s)",
         "strike_level": "Strike mix level (0-1)",
-        "body_freq": "Fundamental resonance frequency (Hz)",
+        "body_tune": "Tune in semitones around the step's note",
         "body_decay": "Body resonance decay (s)",
         "body_modes": "Number of resonant modes (2-8)",
         "body_spread": "Frequency spread exponent (1=harmonic, >1=metallic)",
@@ -30,7 +30,7 @@ struct ModalEngine: SynthEngine {
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "strike_freq": 100...12000, "strike_decay": 0.001...0.2, "strike_level": 0...1,
-        "body_freq": 40...2000, "body_decay": 0.03...1.0, "body_modes": 2...8,
+        "body_tune": -12...12, "body_decay": 0.03...1.0, "body_modes": 2...8,
         "body_spread": 1.0...3.0, "body_inharm": 0...0.1,
         "drive": 0.5...11, "hp_freq": 20...800
     ]
@@ -48,7 +48,9 @@ struct ModalEngine: SynthEngine {
         let strikeDecay = Float(max(params["strike_decay"] ?? 0.008, 0.0001))
         let strikeLevel = Float(params["strike_level"] ?? 0.7)
         // note_hz is set by the bass track for per-step pitches
-        let bodyFreq = Float(params["note_hz"] ?? params["body_freq"] ?? 220)
+        let noteHz = Float(params["note_hz"] ?? 65.41)
+        let tune = Float(params["body_tune"] ?? 0)
+        let bodyFreq = noteHz * pow(Float(2), tune / 12)   // C++ gdsp::tunedHz
         let bodyDecay = Float(max(params["body_decay"] ?? 0.15, 0.0001))
         let bodyModes = max(2, min(Int(params["body_modes"] ?? 4), 8))
         let bodySpread = Float(params["body_spread"] ?? 1.4)

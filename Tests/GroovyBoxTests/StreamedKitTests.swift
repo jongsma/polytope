@@ -188,12 +188,13 @@ struct StreamedKitTests {
     }
 
     /// Target slots the smoothing switch does not reach, by design:
-    /// wg_detune glides through the 0.5 samples/sample line-length slew,
-    /// not the param ramp (B1); wg_excite_time and wg_position are
-    /// trigger-time targets, sampled with the LFO offset at trigger and not
-    /// smoothed within a hit (B2 ruling H, see triggerTimeTargets). The test
-    /// pins that they render identically, so a change is noticed.
-    static let unsmoothedByDesign: Set<String> = ["wg_detune", "wg_excite_time", "wg_position"]
+    /// wg_excite_time and wg_position are trigger-time targets, sampled with
+    /// the LFO offset at trigger and not smoothed within a hit (B2 ruling H,
+    /// see triggerTimeTargets). The test pins that they render identically,
+    /// so a change is noticed. wg_detune left this list in the Tune round
+    /// (2026-10-14): the line-length target now follows the per-sample ramp
+    /// of Tune and Detune once modulated, under the 0.5 samples/sample slew.
+    static let unsmoothedByDesign: Set<String> = ["wg_excite_time", "wg_position"]
 
     /// Trigger note per engine for the smoothing check (default: 7 for tonal
     /// engines, none for percussion). KarplusStrong plays note 7 (C2,

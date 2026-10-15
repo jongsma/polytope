@@ -32,10 +32,21 @@ extern "C" int32_t gdsp_prepare(int32_t e, const GDSPParams *p, uint32_t seed, i
 }
 
 namespace {
-/// Live params of an unmodulated hit: the base, with the note pitch.
+/// Live params of an unmodulated hit: the base, with the tuned note pitch
+/// in Hz at the Tune slot (ruling R2). `noteHz` is the untuned note.
 void baseLive(const gdsp::EngineInfo &info, const float *cont, float noteHz, float *live) {
     for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { live[s] = cont[s]; }
-    if (info.pitchSlot >= 0) { live[info.pitchSlot] = noteHz; }
+    if (info.tuneSlot >= 0) { live[info.tuneSlot] = gdsp::tunedHz(noteHz, cont[info.tuneSlot]); }
+}
+
+/// Ruling R3: no note (<= 0 or NaN) on a tonal engine is the fallback C2.
+float noteOrFallback(const gdsp::EngineInfo &info, float noteHz) {
+    return info.tonal && !(noteHz > 0) ? gdsp::kFallbackNoteHz : noteHz;
+}
+
+/// The trigger pitch the voice sees: the note shifted by Tune.
+float triggerHz(const gdsp::EngineInfo &info, const float *cont, float noteHz) {
+    return info.tuneSlot >= 0 ? gdsp::tunedHz(noteHz, cont[info.tuneSlot]) : noteHz;
 }
 }
 
@@ -44,12 +55,10 @@ extern "C" float gdsp_calibrate_seeded(int32_t e, const GDSPParams *p, float not
     float cont[GDSP_SYNTH_SLOTS], aux[GDSP_AUX_SLOTS], live[GDSP_SYNTH_SLOTS];
     if (!prepared(e, p, seed, float(sr), cont, aux)) { return 1; }
     auto info = gdsp::engineInfo(e);
-    // B3 ruling 2: no note means the voice's own pitch knob, as for a
-    // percussion-track trigger in the pool.
-    if (!(noteHz > 0) && info->pitchSlot >= 0) { noteHz = cont[info->pitchSlot]; }
+    noteHz = noteOrFallback(*info, noteHz);
     auto v = std::make_unique<gdsp::VoiceSet>();
     gdsp::VoiceInit in;
-    in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = noteHz; in.gain = 1.0f;
+    in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = triggerHz(*info, cont, noteHz); in.gain = 1.0f;
     in.sr = float(sr); in.seed = seed; in.hitLength = gdsp::hitLength(*info, float(sr));
     gdsp::voiceTrigger(*v, e, in);
     int frames = in.hitLength;
@@ -70,12 +79,10 @@ extern "C" int32_t gdsp_render_hit(int32_t e, const GDSPParams *p, float noteHz,
     float cont[GDSP_SYNTH_SLOTS], aux[GDSP_AUX_SLOTS], live[GDSP_SYNTH_SLOTS];
     if (!out || !prepared(e, p, seed, float(sr), cont, aux)) { return 0; }
     auto info = gdsp::engineInfo(e);
-    // B3 ruling 2: no note means the voice's own pitch knob, as for a
-    // percussion-track trigger in the pool.
-    if (!(noteHz > 0) && info->pitchSlot >= 0) { noteHz = cont[info->pitchSlot]; }
+    noteHz = noteOrFallback(*info, noteHz);
     auto v = std::make_unique<gdsp::VoiceSet>();
     gdsp::VoiceInit in;
-    in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = noteHz; in.gain = gain;
+    in.cont = cont; in.disc = p->disc; in.aux = aux; in.noteHz = triggerHz(*info, cont, noteHz); in.gain = gain;
     in.sr = float(sr); in.seed = seed; in.hitLength = gdsp::hitLength(*info, float(sr));
     gdsp::voiceTrigger(*v, e, in);
     baseLive(*info, cont, noteHz, live);

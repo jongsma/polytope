@@ -5,12 +5,25 @@ import Foundation
 @Suite("Karplus Engine Tests")
 struct KarplusEngineTests {
 
-    @Test("ks_feedback range extends to 1.01")
-    func feedbackRangeExtended() {
+    @Test("ks_ring range is 0.05...8 s, default 4; ks_feedback is gone")
+    func ringRange() {
         let engine = KarplusStrongEngine()
-        let range = engine.paramRanges["ks_feedback"]
-        #expect(range != nil, "ks_feedback must have a range")
-        #expect(range!.upperBound >= 1.01, "ks_feedback upper bound should reach 1.01, got \(range!.upperBound)")
+        #expect(engine.paramRanges["ks_ring"] == 0.05...8)
+        #expect(engine.defaultParams["ks_ring"] == 4.0)
+        #expect(engine.paramRanges["ks_feedback"] == nil)
+        #expect(ParamCurve.knobCurve(for: "ks_ring") == 2.0)
+    }
+
+    @Test("Bend is 0...24 semitones, default 13; sub_octave is a two-way menu")
+    func bendAndSubOctave() {
+        let engine = KarplusStrongEngine()
+        #expect(engine.paramRanges["ks_bend"] == 0...24)
+        #expect(engine.defaultParams["ks_bend"] == 13)
+        #expect(engine.paramRanges["pitch_bend"] == nil)
+        #expect(engine.paramRanges["sub_octave"] == 0...1)
+        #expect(engine.defaultParams["sub_octave"] == 0)
+        #expect(engine.discreteParams["sub_octave"] == ["-1 OCT", "NOTE"])
+        #expect(StreamedEngines.entry(kind: engine.streamKind)?.discreteKeys == ["sub_octave"])
     }
 
     @Test("ks_loop_drive param exists with 0...1 range")
@@ -23,11 +36,11 @@ struct KarplusEngineTests {
         #expect(range!.upperBound == 1.0)
     }
 
-    @Test("Extreme feedback with loop drive stays finite and bounded")
+    @Test("Full ring with loop drive stays finite and bounded")
     func extremeFeedbackStable() {
         let engine = KarplusStrongEngine()
         var params = engine.defaultParams
-        params["ks_feedback"] = 1.005
+        params["ks_ring"] = 8
         params["ks_loop_drive"] = 0.5
         let sr = 44100
         let output = engine.render(sampleCount: sr * 2, sampleRate: sr, params: params)
@@ -38,7 +51,7 @@ struct KarplusEngineTests {
         }
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak <= 1.5, "peak \(peak) exceeded 1.5 -- saturator did not bound loop energy")
-        #expect(peak > 0.01, "output silent at extreme feedback")
+        #expect(peak > 0.01, "output silent at full ring")
     }
 
     @Test("Raised render ratio keeps loop running past the old cap")
@@ -52,7 +65,7 @@ struct KarplusEngineTests {
         // crossings, not bit values.
         let engine = KarplusStrongEngine()
         var params = engine.defaultParams
-        params["ks_feedback"] = 0.999
+        params["ks_ring"] = 8
         params["ks_loop_drive"] = 0.0
         params["body_decay"] = 0.8
 
