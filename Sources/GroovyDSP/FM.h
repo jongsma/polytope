@@ -4,13 +4,14 @@
 namespace gdsp {
 
 /// FM2OpEngine / FM4OpEngine fmWaveform, verbatim. Waves 0-3 are shared;
-/// 4-7 are FM4Op only. Swift max(0, s) is `s >= 0 ? s : 0`.
+/// 4-7 are FM4Op only. Swift max(0, s) is `s >= 0 ? s : 0`. std::sin(phase)
+/// is computed only by the waves that read it (4 and 5 use sin(2 phase)
+/// alone); every case keeps the same float ops, so output is bit-identical.
 inline float fmWave(float phase, int wave) GDSP_NONBLOCKING {
-    float s = std::sin(phase);
     switch (wave) {
-    case 1: return s >= 0 ? s : 0.0f;
-    case 2: return std::fabs(s);
-    case 3: return s * s;
+    case 1: { float s = std::sin(phase); return s >= 0 ? s : 0.0f; }
+    case 2: return std::fabs(std::sin(phase));
+    case 3: { float s = std::sin(phase); return s * s; }
     case 4: { float t = std::sin(phase * 2); return t >= 0 ? t : 0.0f; }
     case 5: {
         float two = std::sin(phase * 2);
@@ -18,9 +19,9 @@ inline float fmWave(float phase, int wave) GDSP_NONBLOCKING {
         float pp = p < 0 ? p + 2 * kSwiftPi : p;
         return pp < kSwiftPi ? two : 0.0f;
     }
-    case 6: { float h = s >= 0 ? s : 0.0f; return h * h; }
-    case 7: { float a = std::fabs(s); return a * a; }
-    default: return s;
+    case 6: { float s = std::sin(phase); float h = s >= 0 ? s : 0.0f; return h * h; }
+    case 7: { float a = std::fabs(std::sin(phase)); return a * a; }
+    default: return std::sin(phase);
     }
 }
 
@@ -85,6 +86,12 @@ struct FM4Voice {
     int carrierCount = 1, carriers[4] = {};
     float sr = 44100, gain = 1;
     float phase[4] = {}, outv[4] = {}, prev[4] = {};
+    /// Per-op phase increment ((2 pi tune) freq) / sr, cached with the
+    /// inputs it was computed from; recomputed only when one of them
+    /// changes (same expression, so bit-identical). incValid false after
+    /// trigger, the only place sr changes.
+    float inc[4] = {}, incTune[4] = {}, incFreq[4] = {};
+    bool incValid[4] = {};
     AttackRamp attack[4];
     ExactDecay env[4];
     HighpassD hp;

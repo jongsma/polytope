@@ -1,4 +1,6 @@
 #include "FM.h"
+#include <bit>
+#include <cstdint>
 
 namespace gdsp {
 
@@ -81,6 +83,7 @@ void FM4Voice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
         wave[op] = clampDisc(in.disc[1 + op], 0, 7);
         inCount[op] = 0;
         phase[op] = 0; outv[op] = 0; prev[op] = 0;
+        incValid[op] = false;
         attack[op] = AttackRamp{};
         env[op].trigger(in.cont[f4Slot(op, F4_DECAY)], sr);
     }
@@ -124,7 +127,14 @@ float FM4Voice::render(const float *live, float *out, int frames, bool preSat) G
             sig += outv[cr] * c[f4Slot(cr, F4_LEVEL)];
         }
         for (int op = 0; op < 4; ++op) {
-            phase[op] += ((twoPi * c[F4_TUNE]) * c[f4Slot(op, F4_FREQ)]) / sr;
+            const float tune = c[F4_TUNE], freq = c[f4Slot(op, F4_FREQ)];
+            // Bitwise compare: -0 vs +0 and NaN inputs still recompute exactly.
+            if (!incValid[op] || std::bit_cast<uint32_t>(tune) != std::bit_cast<uint32_t>(incTune[op])
+                || std::bit_cast<uint32_t>(freq) != std::bit_cast<uint32_t>(incFreq[op])) {
+                inc[op] = ((twoPi * tune) * freq) / sr;
+                incTune[op] = tune; incFreq[op] = freq; incValid[op] = true;
+            }
+            phase[op] += inc[op];
         }
 
         sig = hp.process(sig);
