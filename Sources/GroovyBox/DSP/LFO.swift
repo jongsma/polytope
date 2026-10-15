@@ -37,7 +37,8 @@ extension LFOShape {
 }
 
 /// LFO rate source. Free-running uses `rateHz` directly. Sync derives
-/// effective Hz from the active BPM and `division` per audio block.
+/// its phase from the sequencer's step-grid position and `division`
+/// (see `LFO.tick`), so it stays locked to the grid.
 enum LFORateMode: String, Codable, Sendable {
     case free, sync
 }
@@ -242,8 +243,8 @@ final class LFO: @unchecked Sendable {
     /// applies all of them per block.
     var bindings: [LFOBinding] = []
 
-    /// Rate source. `.free` uses `rateHz`; `.sync` derives Hz from
-    /// BPM x `division` per audio block.
+    /// Rate source. `.free` uses `rateHz`; `.sync` derives its phase
+    /// from the grid position and `division` per audio block.
     var rateMode: LFORateMode = .free
 
     /// Active division when `rateMode == .sync`.
@@ -282,15 +283,30 @@ final class LFO: @unchecked Sendable {
     /// output (-1...+1). Always advances phase even when
     /// `enabled == false` -- the gate is at the apply site so toggling
     /// on doesn't reset to a weird position.
-    func tick(frames: Int, sampleRate: Double, bpm: Double) -> Float {
-        let effectiveRateHz: Double
-        switch rateMode {
-        case .free: effectiveRateHz = rateHz
-        case .sync: effectiveRateHz = (bpm / 60.0) * division.cyclesPerBeat
-        }
-        let advance = effectiveRateHz * Double(frames) / sampleRate
+    ///
+    /// `gridSteps` is the sequencer's position at the end of this block in
+    /// sixteenth steps since transport start (fractional). A synced LFO
+    /// with a grid derives its phase from it instead of accumulating, so
+    /// it stays locked to the rounded step grid and cannot drift:
+    /// `phase = frac(gridSteps * cyclesPerBeat / 4)`. Without a grid (nil)
+    /// it falls back to accumulating from the exact BPM. Free-rate LFOs
+    /// ignore `gridSteps`.
+    func tick(frames: Int, sampleRate: Double, bpm: Double, gridSteps: Double? = nil) -> Float {
         let prevPhase = phase
-        phase = (phase + advance).truncatingRemainder(dividingBy: 1.0)
+        switch rateMode {
+        case .free:
+            phase = (phase + rateHz * Double(frames) / sampleRate)
+                .truncatingRemainder(dividingBy: 1.0)
+        case .sync:
+            if let gridSteps {
+                let cycles = gridSteps * division.cyclesPerBeat / 4.0
+                phase = cycles - cycles.rounded(.down)
+            } else {
+                let rate = (bpm / 60.0) * division.cyclesPerBeat
+                phase = (phase + rate * Double(frames) / sampleRate)
+                    .truncatingRemainder(dividingBy: 1.0)
+            }
+        }
 
         // phaseOffset shifts the read position only; `phase` keeps
         // advancing continuously regardless of offset edits.

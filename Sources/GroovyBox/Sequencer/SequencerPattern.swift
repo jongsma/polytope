@@ -128,11 +128,38 @@ struct SequencerPosition {
     var step: Int = 0
     var sampleInStep: Int = 0
     var stepSamples: Int = 0
+    /// Absolute sixteenth steps since transport start; does not wrap at
+    /// the pattern length. `armForStart()` sets it to -1 together with
+    /// `step = -1`, so the first boundary makes it 0 and `gridSteps` is 0
+    /// at the first step's first sample. Synced LFOs and the LFO panel's
+    /// bar position derive from it.
+    var stepsElapsed: Int = 0
 
     mutating func reset(bpm: Double) {
         step = 0
+        stepsElapsed = 0
         sampleInStep = 0
         stepSamples = Int(round(Double(Const.sampleRate) * 60.0 / bpm / 4.0))
+    }
+
+    /// Arm for transport start (after `reset(bpm:)`): the first callback
+    /// block hits a step boundary at its first sample, which becomes step
+    /// 0 and grid position 0. Keeps `step`, `stepsElapsed` and
+    /// `sampleInStep` consistent so `gridSteps` starts at 0.
+    mutating func armForStart() {
+        step = -1
+        stepsElapsed = -1
+        sampleInStep = stepSamples
+    }
+
+    /// Fractional sixteenth steps since transport start after `frames`
+    /// more samples at the current step length. Exact while steps are
+    /// uniform; a tempo swap inside those frames makes it slightly off for
+    /// that one call only, since the next call starts from the real
+    /// position again.
+    func gridSteps(afterFrames frames: Int) -> Double {
+        guard stepSamples > 0 else { return Double(stepsElapsed) }
+        return Double(stepsElapsed) + Double(sampleInStep + frames) / Double(stepSamples)
     }
 }
 

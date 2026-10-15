@@ -85,8 +85,7 @@ struct StreamingBenchmarkTests {
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
         var position = SequencerPosition()
         position.reset(bpm: pattern.bpm)
-        position.step = -1
-        position.sampleInStep = position.stepSamples
+        position.armForStart()
         pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
         var voicePool = VoicePool()
         var needsSwap = false

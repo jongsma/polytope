@@ -61,8 +61,7 @@ struct PipelineTests {
 
         var position = SequencerPosition()
         position.reset(bpm: 120)
-        position.step = -1
-        position.sampleInStep = position.stepSamples
+        position.armForStart()
         var voicePool = VoicePool()
         var needsSwap = false
         var currentStep = -1
@@ -129,8 +128,7 @@ struct PipelineTests {
 
         var position = SequencerPosition()
         position.reset(bpm: 120)
-        position.step = -1
-        position.sampleInStep = position.stepSamples
+        position.armForStart()
         var voicePool = VoicePool()
         var needsSwap = false
         var currentStep = -1
@@ -250,8 +248,7 @@ struct PipelineTests {
 
         var position = SequencerPosition()
         position.reset(bpm: 200)  // high BPM to trigger more boundaries per block
-        position.step = -1
-        position.sampleInStep = position.stepSamples
+        position.armForStart()
         var voicePool = VoicePool()
         var needsSwap = false
         var currentStep = -1
@@ -329,8 +326,7 @@ struct PipelineTests {
         func runBlocks(chain: MasterBusChain, blocks: Int) -> Float {
             var position = SequencerPosition()
             position.reset(bpm: 120)
-            position.step = -1
-            position.sampleInStep = position.stepSamples
+            position.armForStart()
             var voicePool = VoicePool()
             var needsSwap = false
             var currentStep = -1
@@ -443,8 +439,7 @@ struct PipelineTests {
 
         var position = SequencerPosition()
         position.reset(bpm: 120)
-        position.step = -1
-        position.sampleInStep = position.stepSamples
+        position.armForStart()
         var voicePool = VoicePool()
         var needsSwap = false
         var currentStep = -1
@@ -611,8 +606,7 @@ struct PipelineTests {
         let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
         var position = SequencerPosition()
         position.reset(bpm: bpm)
-        position.step = -1
-        position.sampleInStep = position.stepSamples
+        position.armForStart()
         // As SequencerEngine.start(): bake the groove into sample offsets.
         pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
         var voicePool = VoicePool()

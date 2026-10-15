@@ -218,11 +218,15 @@ func renderVoices(
 /// doesn't snap) and accumulate each enabled binding's offset into
 /// `table`, which is zeroed first. Allocation-free: iterating the
 /// `bindings` array reads a CoW buffer the UI swaps atomically.
-func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Double) {
+/// `gridSteps` is the sequencer position at the block end in sixteenth
+/// steps (see `LFO.tick`); synced LFOs lock to it.
+func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Double,
+                    gridSteps: Double? = nil) {
     table.zero()
     let sr = Double(Const.sampleRate)
     for i in 0..<lfos.count {
-        let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: bpm))
+        let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: bpm,
+                                         gridSteps: gridSteps))
         let polarity = lfos[i].polarity
         guard lfos[i].enabled else { continue }
         for binding in lfos[i].bindings {
@@ -325,7 +329,8 @@ func sequencerRender(
 
     // -- LFO pass: offsets for this block (mix targets need them before
     //    voice render, FX targets before pass 3) --
-    accumulateLFOs(lfos: lfos, table: modTable, frameCount: frameCount, bpm: pattern.bpm)
+    accumulateLFOs(lfos: lfos, table: modTable, frameCount: frameCount, bpm: pattern.bpm,
+                   gridSteps: position.gridSteps(afterFrames: frameCount))
     modMonitor.publish(from: modTable)
 
     // -- Pass 1: Step boundaries and voice triggering --
@@ -341,6 +346,7 @@ func sequencerRender(
         if position.sampleInStep >= position.stepSamples {
             position.sampleInStep = 0
             position.step = (position.step + 1) % pattern.stepCount
+            position.stepsElapsed += 1
 
             if needsSwap {
                 pattern = pendingPattern
@@ -425,9 +431,12 @@ func sequencerRender(
 
     // Live LFO phases (end of block: `tick` advanced the whole block in
     // the LFO pass) and the bar position (end of pass 1), for the LFO
-    // panel display. Aligned stores only.
+    // panel display. The bar position counts the absolute grid
+    // (`stepsElapsed`), not the pattern-wrapping `step`, so on a
+    // non-16-step pattern it still matches what a synced LFO plays.
+    // Aligned stores only.
     lfoMonitor?.publish(lfos: lfos,
-                        barPosition: LFOMonitorState.barPosition(step: position.step,
+                        barPosition: LFOMonitorState.barPosition(step: position.stepsElapsed,
                                                                  sampleInStep: position.sampleInStep,
                                                                  stepSamples: position.stepSamples))
 

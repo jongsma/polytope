@@ -40,8 +40,10 @@ final class LFOMonitorState: @unchecked Sendable {
     var barPosition: Double { storage[Self.lfoCount] }
 
     /// Position in the current bar, 0..<1, counting 16 steps from the
-    /// pattern start (ruling P2). 0 before the first block (`step` -1)
-    /// or with no step length.
+    /// transport start (ruling P2). The callback passes the absolute grid
+    /// step (`SequencerPosition.stepsElapsed`), so bars stay aligned with
+    /// synced LFOs on any pattern length. 0 before the first block
+    /// (`step` -1) or with no step length.
     static func barPosition(step: Int, sampleInStep: Int, stepSamples: Int) -> Double {
         guard step >= 0, stepSamples > 0 else { return 0 }
         let within = min(max(Double(sampleInStep) / Double(stepSamples), 0), 1)

@@ -163,9 +163,12 @@ final class SequencerEngine: @unchecked Sendable {
 
     // MARK: - Playback
 
-    /// Beat-lock synced LFOs to the bar grid. Called from `start()`
-    /// before audio kicks off; free LFOs are left alone so toggling
-    /// `enabled` doesn't snap to a stale phase.
+    /// Zero synced LFO phases at `start()`, before audio kicks off. The
+    /// callback derives a synced phase from the grid anyway; this makes
+    /// the pre-first-block phase match the grid (0), so the LFO monitor
+    /// reads 0 and sample-and-hold does not see a spurious wrap on the
+    /// first block. Free LFOs are left alone so toggling `enabled`
+    /// doesn't snap to a stale phase.
     func resetSyncedLFOPhases() {
         for lfo in lfos where lfo.rateMode == .sync {
             lfo.phase = 0
@@ -180,8 +183,7 @@ final class SequencerEngine: @unchecked Sendable {
         position.reset(bpm: activePattern.bpm)
         resetSyncedLFOPhases()
         activePattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
-        position.step = -1
-        position.sampleInStep = position.stepSamples // force immediate step boundary
+        position.armForStart() // force immediate step boundary at grid 0
         voicePool = VoicePool()
         streaming.reset()
         _needsSwap = false
