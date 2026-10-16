@@ -120,7 +120,7 @@ UI (main thread)                Audio Thread (lock-free)
   |                                |
   | writes to PendingPattern       | reads ActivePattern
   | sets needsSwap = true          | swaps at step boundary
-  |                                | triggers pre-rendered samples
+  |                                | triggers streamed C++ voices
   |                                | mixes voices with per-voice pan
   |                                | soft clips output
   |                                |
@@ -130,15 +130,15 @@ UI (main thread)                Audio Thread (lock-free)
 **Double-buffered pattern:** The UI writes to a pending copy. At each step boundary,
 the audio thread swaps it in. No locks, no allocations on the audio thread.
 
-**Pre-rendered samples:** One-shot hit audio per track is rendered by Swift synth
-engines and cached. The audio callback plays these back from the voice pool.
+**Streamed voices:** Every engine is rendered live by the C++ core (GroovyDSP).
+`StreamedSetupPublisher` calibrates and publishes each track's setup off-thread.
 
 ### Block-Based Audio Pipeline
 
 The audio callback uses a 4-pass architecture with pre-allocated scratch buffers:
 
 1. **Step scan** -- advance position, detect step boundaries, trigger voices
-2. **Voice render** -- mix active voices into per-track stereo accumulators
+2. **Voice render** -- streamed voice render (`gdsp_render`) into per-track stereo accumulators
 3. **Per-track FX** -- apply filter, bit crusher, stutter per track
 4. **Master bus** -- sum tracks, apply master FX, soft clip output
 
@@ -281,7 +281,7 @@ groovy.swift/
 │   │   ├── SequencerPattern.swift       # TrackState, pattern, voices
 │   │   ├── FXState.swift                # Per-track + master FX state
 │   │   ├── PatternView.swift            # @Observable UI projection
-│   │   └── SampleCache.swift            # Pre-rendered hits
+│   │   └── StreamedSetupPublisher.swift  # Off-thread setup calibration
 │   ├── RhythmGenerators/                # Pluggable rhythm algorithms
 │   │   ├── RhythmGenerator.swift        # Protocol + RhythmMode enum
 │   │   ├── EuclideanGenerator.swift

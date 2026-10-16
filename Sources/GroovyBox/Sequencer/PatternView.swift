@@ -37,8 +37,14 @@ final class PatternView: @unchecked Sendable {
     /// Called with the track name when an input to its timbre-drifted
     /// stem-B samples changes: the drift amount on a multi-stem track, or
     /// the track entering / leaving a multi-stem mode. SequencerEngine
-    /// wires this to `SampleCache.invalidateDrift`.
+    /// wires this to `StreamedSetupPublisher.invalidate`.
     @ObservationIgnored var onDriftInputsChanged: ((String) -> Void)?
+
+    /// Called with the track name after PatternView itself replaces a
+    /// track's engine (the CAPCOM rename easter egg). SequencerEngine wires
+    /// this to the same post-switch work as `setEngine`: resolve synth LFO
+    /// slots, republish the track's setup, clear its sound roll history.
+    @ObservationIgnored var onEngineReplaced: ((String) -> Void)?
 
     init(_ pattern: SequencerPattern = SequencerPattern()) {
         self.pending = pattern
@@ -543,7 +549,7 @@ final class PatternView: @unchecked Sendable {
             }
 
             // Restore engine
-            if let engine = SynthEngines.all.first(where: { $0.name == trackPreset.engineName }) {
+            if let engine = SynthEngines.named(trackPreset.engineName) {
                 pending.tracks[idx].engine = engine
                 params[trackPreset.name] = engine.sanitisedParams(
                     trackPreset.synthParams.isEmpty
@@ -615,6 +621,7 @@ final class PatternView: @unchecked Sendable {
             params[track] = quindar.defaultParams
             paramRanges[track] = quindar.paramRanges
             needsSwap = true
+            onEngineReplaced?(track)
         }
     }
 

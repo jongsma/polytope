@@ -499,20 +499,6 @@ struct RhythmGeneratorTests {
         #expect(rightGain == 1.0)
     }
 
-    @Test("Voice struct has pan field defaulting to 0")
-    func voiceHasPan() {
-        let v = Voice()
-        #expect(v.pan == 0)
-    }
-
-    @Test("VoicePool.activate sets pan on voice")
-    func voicePoolActivateWithPan() {
-        var pool = VoicePool()
-        let idx = pool.activate(trackIndex: 0, sample: [1.0], velocity: 1.0, gain: 1.0, pan: -0.6)
-        #expect(idx != nil)
-        #expect(pool.voices[idx!].pan == -0.6)
-    }
-
     // MARK: - Integration
 
     @Test("All RhythmMode cases generate correct-length output")

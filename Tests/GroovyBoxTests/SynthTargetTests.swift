@@ -159,7 +159,7 @@ struct SynthTargetTests {
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == 2)
         #expect(engine.lfos[1].bindings.first?.target.synthEngine == Int32(GDSP_ENGINE_WAVEGUIDE))
         // A non-streamed engine resolves nothing.
-        engine.setEngine(track: name, engine: CachedTestEngine(tonal: true))
+        engine.setEngine(track: name, engine: UnstreamedTestEngine(tonal: true))
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == -1)
         #expect(engine.lfos[1].bindings.first?.target.synthEngine == Int32(GDSP_ENGINE_NONE))
     }

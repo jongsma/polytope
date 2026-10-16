@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct ExportView: View {
     let patternView: PatternView
-    let sampleCache: SampleCache?
+    let setupPublisher: StreamedSetupPublisher?
     let engine: SequencerEngine
     @Binding var isPresented: Bool
 
@@ -15,14 +15,14 @@ struct ExportView: View {
     @State private var bypassFX: Bool
 
     init(patternView: PatternView,
-         sampleCache: SampleCache?,
+         setupPublisher: StreamedSetupPublisher?,
          engine: SequencerEngine,
          isPresented: Binding<Bool>,
          defaultFormat: String = "WAV 16-bit",
          defaultMode: String = "Mix",
          defaultBypassFX: Bool = false) {
         self.patternView = patternView
-        self.sampleCache = sampleCache
+        self.setupPublisher = setupPublisher
         self.engine = engine
         self._isPresented = isPresented
         self._format = State(initialValue: defaultFormat)
@@ -177,7 +177,7 @@ struct ExportView: View {
     }
 
     private func exportAudio(indices: [Int]) {
-        guard let cache = sampleCache else { return }
+        guard let publisher = setupPublisher else { return }
 
         let audioFormat: AudioExportFormat
         switch format {
@@ -196,13 +196,12 @@ struct ExportView: View {
             panel.title = "Choose Export Folder"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let folder = panel.url else { return }
-            // Let queued re-renders (knob drags, timbre-drift variants) land
-            // so the export matches what the user last heard.
-            cache.waitUntilIdle()
+            // Let queued setup publishes (knob drags, timbre drift) land so
+            // the export matches what the user last heard.
+            publisher.waitUntilIdle()
 
             let stems = AudioExporter.renderStems(
                 pattern: patternView.pending,
-                sampleCache: cache,
                 trackIndices: indices,
                 steps: steps,
                 repetitions: repetitions,
@@ -220,15 +219,14 @@ struct ExportView: View {
             panel.title = "Export Audio"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            // Let queued re-renders (knob drags, timbre-drift variants) land
-            // so the export matches what the user last heard.
-            cache.waitUntilIdle()
+            // Let queued setup publishes (knob drags, timbre drift) land so
+            // the export matches what the user last heard.
+            publisher.waitUntilIdle()
 
             let buffer: StereoBuffer
             if bypassFX {
                 buffer = AudioExporter.render(
                     pattern: patternView.pending,
-                    sampleCache: cache,
                     trackIndices: indices,
                     steps: steps,
                     repetitions: repetitions,
@@ -238,7 +236,6 @@ struct ExportView: View {
             } else {
                 buffer = engine.offlineRenderWithFX(
                     pattern: patternView.pending,
-                    sampleCache: cache,
                     trackIndices: indices,
                     steps: steps,
                     repetitions: repetitions

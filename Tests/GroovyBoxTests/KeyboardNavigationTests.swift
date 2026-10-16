@@ -1,4 +1,5 @@
 import Testing
+import AppKit
 @testable import GroovyBox
 
 @Suite("Keyboard Navigation Tests")
@@ -49,5 +50,16 @@ struct KeyboardNavigationTests {
     func trackUnknown() {
         let tracks = ["kick", "snare", "hihat"]
         #expect(KeyboardNavigation.wrappedTrack(current: "unknown", delta: 1, tracks: tracks) == "kick")
+    }
+
+    /// A text field nested under the grid (the track rename popover) must
+    /// get Return and the arrows; the grid shortcuts stand aside while text
+    /// is being edited.
+    @Test("grid shortcuts stand aside while a text field is being edited")
+    @MainActor
+    func gridKeysYieldToTextEditing() {
+        #expect(!KeyboardNavigation.gridHandlesKeys(firstResponder: NSTextView()))
+        #expect(KeyboardNavigation.gridHandlesKeys(firstResponder: NSView()))
+        #expect(KeyboardNavigation.gridHandlesKeys(firstResponder: nil))
     }
 }

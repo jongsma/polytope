@@ -44,14 +44,9 @@ enum ModTargetMenuModel {
             switch group {
             case .sound:
                 // Entries come from the track engine's params, not `ModTarget`.
-                let entries: [Entry]
-                if let params = sound.params {
-                    entries = params.map { Entry(target: .synth, title: $0.title, param: $0.key) }
-                } else {
-                    entries = [Entry(target: .synth,
-                                     title: "Sound modulation for \(sound.engineName) coming soon",
-                                     isEnabled: false)]
-                }
+                // An engine without Sound params offers no Sound section.
+                guard let params = sound.params else { continue }
+                let entries = params.map { Entry(target: .synth, title: $0.title, param: $0.key) }
                 result.append(Section(title: group.displayName, entries: entries, submenus: []))
             case .delay:
                 let subs = (1..<ModTarget.delayTypeNames.count).compactMap { type -> Submenu? in

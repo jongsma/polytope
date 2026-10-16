@@ -4,7 +4,7 @@ import GroovyDSP
 
 /// Swift owner of the GroovyDSP streaming voice pool.
 ///
-/// Main thread / cache queues: `publish`, `clearTrack`, `reset`,
+/// Main thread / publisher queue: `publish`, `clearTrack`, `reset`,
 /// `lastSetups`. Audio thread: `beginBlock`, `addTrigger`, `addChoke`,
 /// `render`, `output`. The audio-thread half only writes into buffers
 /// allocated in `init` (no allocation, no locks, no ObjC).
@@ -12,8 +12,7 @@ import GroovyDSP
 /// Triggers whose offset lands at or past the end of the block (a groove
 /// offset can push a step's trigger into a later block) are held in a
 /// fixed-capacity deferred queue and fire in the block that contains
-/// them, so a streamed hit starts on the same sample a cached voice
-/// would (`VoicePool` carries `triggerFrame` forward the same way).
+/// them, so a streamed hit starts on its grooved sample.
 final class StreamingVoices: @unchecked Sendable {
     /// The `GDSPHandle *` (opaque in Swift).
     let handle: OpaquePointer

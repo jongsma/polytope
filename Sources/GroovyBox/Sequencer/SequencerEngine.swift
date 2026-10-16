@@ -10,8 +10,6 @@ final class SequencerEngine: @unchecked Sendable {
     private var activePattern = SequencerPattern()
     private var _needsSwap = false
 
-    // Voice pool for sample playback
-    private var voicePool = VoicePool()
     private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
     /// Pre-allocated per-track LFO offset table. The render callback
     /// zeroes it at the top of each block, then enabled LFO bindings add
@@ -39,9 +37,6 @@ final class SequencerEngine: @unchecked Sendable {
     private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
 
     // Scratch buffers for block pipeline
-    private var tempBuf = [Float](repeating: 0, count: 1024)
-    private var panBufL = [Float](repeating: 0, count: 1024)
-    private var panBufR = [Float](repeating: 0, count: 1024)
     private var masterL = [Float](repeating: 0, count: 1024)
     private var masterR = [Float](repeating: 0, count: 1024)
 
@@ -87,20 +82,15 @@ final class SequencerEngine: @unchecked Sendable {
     // UI-side smoothed meter values; observed by MixerWindow.
     let meterUiState: MeterUiState
 
-    private var fadeRamp: [Float] = {
-        let count = VoicePool.fadeSamples
-        return (0..<count).map { Float(count - $0) / Float(count) }
-    }()
-
     // Playback position
     private var position = SequencerPosition()
 
-    // Sample cache for pre-rendered hits
-    private(set) var sampleCache: SampleCache?
+    // Publishes each track's calibrated streamed setup into `streaming`.
+    private(set) var setupPublisher: StreamedSetupPublisher?
 
-    /// C++ streaming voice pool for streamed engines (Waveguide). The
-    /// sample cache publishes calibrated track setups into it; the render
-    /// callback triggers and renders its voices.
+    /// C++ streaming voice pool that plays every voice. The setup publisher
+    /// publishes calibrated track setups into it; the render callback
+    /// triggers and renders its voices.
     let streaming = StreamingVoices(sampleRate: Const.sampleRate)
 
     // Public observable state
@@ -117,19 +107,24 @@ final class SequencerEngine: @unchecked Sendable {
         self.patternView = PatternView()
         self.meterUiState = MeterUiState(meterState: meterState)
         patternView.onDriftInputsChanged = { [weak self] track in
-            self?.invalidateDrift(track: track)
+            self?.republishSetup(track: track)
+        }
+        patternView.onEngineReplaced = { [weak self] track in
+            self?.engineReplaced(track: track)
         }
     }
 
-    /// Initialize synth engines, load defaults, pre-render all samples.
-    /// Rendering happens on a background queue; UI gates on `isReady`.
     /// Set by the first `initBridge()` call. A reopened main window
     /// (after close, or via "+ Add binding" in the LFO window) runs
     /// ContentView's `onAppear` again; without this guard that would
     /// reset every track's synth params to engine defaults and rebuild
-    /// the sample cache.
+    /// the setup publisher.
     @ObservationIgnored private var bridgeInitialized = false
 
+    /// Initialize synth engines, load defaults, then calibrate and publish
+    /// every track's streamed setup (`publishAll`) on a global background
+    /// queue; `isReady` is set on the main queue when that finishes, and
+    /// the UI gates on it.
     func initBridge() {
         guard !bridgeInitialized else { return }
         bridgeInitialized = true
@@ -148,17 +143,27 @@ final class SequencerEngine: @unchecked Sendable {
         // The callback looks up streamed tonal steps' note indices here.
         _ = StreamedEngines.noteIndex.count
         patternView.fillMissingDefaultsFromEngines()
-        let cache = SampleCache()
-        cache.streaming = streaming
-        sampleCache = cache
+        let publisher = attachSetupPublisher()
         let tracks = patternView.pending.tracks
         let params = patternView.params
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            cache.renderAll(tracks: tracks, userParams: params)
+            publisher.publishAll(tracks: tracks, userParams: params)
             DispatchQueue.main.async {
                 self?.isReady = true
             }
         }
+    }
+
+    /// Create the setup publisher, wired to `streaming`, and make it this
+    /// engine's `setupPublisher`. `initBridge` calls it before publishing
+    /// every track; tests call it to publish synchronously without the
+    /// background `publishAll`.
+    @discardableResult
+    func attachSetupPublisher() -> StreamedSetupPublisher {
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
+        setupPublisher = publisher
+        return publisher
     }
 
     // MARK: - Playback
@@ -184,7 +189,6 @@ final class SequencerEngine: @unchecked Sendable {
         resetSyncedLFOPhases()
         activePattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
         position.armForStart() // force immediate step boundary at grid 0
-        voicePool = VoicePool()
         streaming.reset()
         _needsSwap = false
         // Read the saved safety-clip ceiling from Preferences (main-thread only
@@ -209,7 +213,6 @@ final class SequencerEngine: @unchecked Sendable {
             channels: 2
         )!
 
-        let cache = sampleCache!
         let streaming = self.streaming
 
         sourceNode = AVAudioSourceNode(format: format) {
@@ -229,8 +232,6 @@ final class SequencerEngine: @unchecked Sendable {
                 pattern: &self.activePattern,
                 pendingPattern: pendingSnapshot,
                 needsSwap: &swap,
-                voicePool: &self.voicePool,
-                sampleCache: cache,
                 streaming: streaming,
                 currentStep: &step,
                 trackFX: &self.trackFX,
@@ -244,12 +245,8 @@ final class SequencerEngine: @unchecked Sendable {
                 masterBusChain: self.masterBusChain,
                 trackBufL: &self.trackBufL,
                 trackBufR: &self.trackBufR,
-                tempBuf: &self.tempBuf,
-                panBufL: &self.panBufL,
-                panBufR: &self.panBufR,
                 masterL: &self.masterL,
                 masterR: &self.masterR,
-                fadeRamp: self.fadeRamp,
                 meterState: self.meterState,
                 lfoMonitor: self.lfoMonitor
             )
@@ -361,19 +358,20 @@ final class SequencerEngine: @unchecked Sendable {
     func updateSynthParams(track: String, params: [String: Double]) {
         patternView.params[track] = params
         guard let idx = patternView.pending.trackIndex(for: track) else { return }
-        sampleCache?.invalidate(track: patternView.pending.tracks[idx], userParams: params)
+        setupPublisher?.invalidate(track: patternView.pending.tracks[idx], userParams: params)
     }
 
-    /// Re-render only the timbre-drifted stem-B samples for `track`.
-    private func invalidateDrift(track: String) {
+    /// Republish `track`'s setup after a drift or multi-stem mode change.
+    private func republishSetup(track: String) {
         guard let idx = patternView.pending.trackIndex(for: track) else { return }
-        sampleCache?.invalidateDrift(track: patternView.pending.tracks[idx],
-                                     userParams: patternView.params[track] ?? [:])
+        setupPublisher?.invalidate(track: patternView.pending.tracks[idx],
+                                   userParams: patternView.params[track] ?? [:])
     }
 
-    /// Re-render all samples after loading a preset.
-    func reRenderAllSamples() {
-        sampleCache?.renderAll(tracks: patternView.pending.tracks, userParams: patternView.params)
+    /// Recalibrate and republish every track's streamed setup after
+    /// loading a preset.
+    func republishAll() {
+        setupPublisher?.publishAll(tracks: patternView.pending.tracks, userParams: patternView.params)
     }
 
     func setTrackFX(index: Int, state: FXState) {
@@ -568,13 +566,20 @@ final class SequencerEngine: @unchecked Sendable {
 
     /// Switch synth engine for a track and re-render its sample.
     func setEngine(track: String, engine: any SynthEngine) {
-        rollHistory.clearSound(track: track)
         patternView.setEngine(track: track, engine: engine)
+        engineReplaced(track: track)
+    }
+
+    /// Post-switch work after `track`'s engine was replaced (`setEngine`,
+    /// or PatternView's CAPCOM rename via `onEngineReplaced`): clear its
+    /// sound roll history, re-resolve synth LFO slots for the new engine
+    /// and republish its setup.
+    private func engineReplaced(track: String) {
+        rollHistory.clearSound(track: track)
         resolveSynthSlots()
         guard let idx = patternView.pending.trackIndex(for: track) else { return }
-        sampleCache?.invalidate(track: patternView.pending.tracks[idx],
-                                userParams: patternView.params[track] ?? [:],
-                                resetDrift: true)
+        setupPublisher?.invalidate(track: patternView.pending.tracks[idx],
+                                userParams: patternView.params[track] ?? [:])
     }
 
     /// Resolve every `.synth` binding's `synthSlot` (and the `synthEngine`
@@ -619,9 +624,8 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.setTrackFX(track, sound.fx)
         applyTrackFX(index: idx)
         resolveSynthSlots()
-        sampleCache?.invalidate(track: patternView.pending.tracks[idx],
-                                userParams: patternView.params[track] ?? [:],
-                                resetDrift: true)
+        setupPublisher?.invalidate(track: patternView.pending.tracks[idx],
+                                userParams: patternView.params[track] ?? [:])
         rollHistory.clearSound(track: track)
         return true
     }
@@ -687,7 +691,6 @@ final class SequencerEngine: @unchecked Sendable {
     /// if desired. Audio remains paused on return.
     func offlineRenderWithFX(
         pattern: SequencerPattern,
-        sampleCache: SampleCache,
         trackIndices: [Int],
         steps: Int,
         repetitions: Int
@@ -697,7 +700,6 @@ final class SequencerEngine: @unchecked Sendable {
 
         let buffer = AudioExporter.renderWithFX(
             pattern: pattern,
-            sampleCache: sampleCache,
             trackIndices: trackIndices,
             steps: steps,
             repetitions: repetitions,

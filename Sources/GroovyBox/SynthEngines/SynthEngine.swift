@@ -21,9 +21,9 @@ protocol SynthEngine: Sendable {
     /// non-nil `group` value are nested under a sub-menu titled with that
     /// value. `nil` engines render as flat top-level entries.
     var group: String? { get }
-    /// GroovyDSP engine id (`GDSP_ENGINE_*`) when the engine plays live
-    /// through the streaming voice pool instead of the sample cache.
-    /// 0 (`GDSP_ENGINE_NONE`, the default) = cached samples.
+    /// GroovyDSP engine id (`GDSP_ENGINE_*`): the engine plays live
+    /// through the streaming voice pool. 0 (`GDSP_ENGINE_NONE`, the
+    /// default) = the engine does not stream and its track is silent.
     var streamKind: Int32 { get }
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
@@ -52,7 +52,7 @@ extension SynthEngine {
     /// values become the engine default (or the range's lower bound);
     /// finite values are clamped; keys without a `paramRanges` entry are
     /// dropped (e.g. a crafted `note_hz` on an engine that does not range
-    /// it; the sample cache injects `note_hz` itself at render time).
+    /// it; the step note supplies the pitch at render time).
     func sanitisedParams(_ params: [String: Double]) -> [String: Double] {
         var out: [String: Double] = [:]
         for (key, value) in params {
@@ -84,6 +84,16 @@ enum SynthEngines {
         PhaseDistEngine(),
         ScannedEngine()
     ]
+
+    /// Engines that are not in the picker (`all`) but can still be on a
+    /// track: QuindarTone, which only a CAPCOM rename selects.
+    static let hidden: [any SynthEngine] = [QuindarTone()]
+
+    /// The engine called `name`, picker or hidden; nil if unknown. Use for
+    /// restoring a saved track, so a CAPCOM track reloads as QuindarTone.
+    static func named(_ name: String) -> (any SynthEngine)? {
+        all.first { $0.name == name } ?? hidden.first { $0.name == name }
+    }
 
     static let defaultEngines: [String: any SynthEngine] = [
         "kick": PitchSweepDrum(),

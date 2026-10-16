@@ -26,7 +26,8 @@ inline float tunedHz(float noteHz, float semis) GDSP_NONBLOCKING {
 /// The table entry for `engine`, or nullptr (NONE / unknown / not ported).
 const EngineInfo *engineInfo(int32_t engine) GDSP_NONBLOCKING;
 
-/// Samples in one hit: the cache's render length.
+/// Samples in one hit: one second (sr) for a tonal engine, half a second
+/// (sr / 2) for percussion.
 inline int32_t hitLength(const EngineInfo &e, float sr) GDSP_NONBLOCKING {
     return e.tonal ? int32_t(sr) : int32_t(sr) / 2;
 }

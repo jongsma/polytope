@@ -164,11 +164,10 @@ by up to +/-(drift x 25%) of that param's range, clamped to the range.
 - Integer-valued knobs not declared as menus (e.g. Modal `body_modes`) drift
   continuously and are truncated by the engine, so they step at high drift.
 - Drift 0 makes both stems identical.
-- The drifted sample lives in `SampleCache` beside the plain one and renders
-  on its own utility-priority serial queue, so plain re-renders never wait
-  behind it; until it lands, stem B falls back to the plain sample. Moving the
-  drift knob re-renders only the drifted sample; switching engine drops the
-  old drifted sample immediately.
+- The drifted params live in the same streamed setup as the plain ones
+  (`StreamedSetupPublisher`), so stem B plays the drifted voice from the first
+  hit after a publish. Moving the drift knob or switching engine republishes
+  the whole setup.
 - Helper: `DSP/TimbreDrift.swift`. Offline export (`AudioExporter`) mixes
   stems exactly like the live callback, including the stem-B swap.
 

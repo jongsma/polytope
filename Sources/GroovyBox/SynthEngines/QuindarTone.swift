@@ -1,4 +1,5 @@
 import Foundation
+import GroovyDSP
 
 struct QuindarTone: SynthEngine {
     let name = "QuindarTone"
@@ -31,7 +32,16 @@ struct QuindarTone: SynthEngine {
         "distort": 0...1, "hum_level": 0...0.3, "hum_freq": 50...60
     ]
 
+    var streamKind: Int32 { Int32(GDSP_ENGINE_QUINDAR) }
+
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    /// Seeded reference for the streamed port: white noise draws from VoiceRng
+    /// stream 0, pink noise from stream 1 (post-B5 cleanup ruling 3).
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -62,9 +72,11 @@ struct QuindarTone: SynthEngine {
         // -- Coloured noise while tone is active --
         if noiseLevel > 0.001 {
             var white = [Float](repeating: 0, count: toneN)
-            whiteNoise(into: &white, count: toneN)
+            var whiteRng = VoiceRng.stream(seed, 0)
+            whiteNoise(into: &white, count: toneN, rng: &whiteRng)
             var pink = [Float](repeating: 0, count: toneN)
-            pinkNoise(into: &pink, count: toneN)
+            var pinkRng = VoiceRng.stream(seed, 1)
+            pinkNoise(into: &pink, count: toneN, rng: &pinkRng)
             // color: 0 = dark (pink), 1 = bright (white)
             for i in 0..<toneN {
                 let t = Float(i) / sr

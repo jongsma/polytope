@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 enum KeyboardNavigation {
     /// Shifts `current` by `delta` within `[0, count)`, wrapping at both edges.
@@ -17,5 +17,15 @@ enum KeyboardNavigation {
         guard let idx = tracks.firstIndex(of: current) else { return tracks[0] }
         let next = wrappedIndex(current: idx, delta: delta, count: tracks.count)
         return tracks[next]
+    }
+
+    /// False while a text field is being edited (its field editor, an
+    /// NSTextView, is first responder). Text fields nested under the grid,
+    /// such as the track rename popover, pass their key presses up to the
+    /// grid's handlers, so those handlers must ignore Return and the arrows
+    /// then, or the field never commits and its caret never moves.
+    @MainActor
+    static func gridHandlesKeys(firstResponder: NSResponder?) -> Bool {
+        !(firstResponder is NSTextView)
     }
 }

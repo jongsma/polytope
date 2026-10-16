@@ -744,3 +744,107 @@ The base misses too (26.78%), and the means agree (16.4-16.6% on both), so B5 di
 - Open: most B5 slots stay on the 2.5 x shipped sweep fallback (VOSIM 10/12, Pulsar 10/12, Stochastic 9/11, Scanned 6/9); thin margins on `pu_formant_mix` (2.05) and Scanned `sc_brightness` (2.49). Wiring is proven by `smoothingWired`; ear-check LFOs on these knobs.
 - Open (deferred minors): `StreamedFidelity.modulatedHit` returns an empty array for an unknown `hz`, so callers crash slicing instead of failing cleanly; the `VosimStreamTests` 4410-sample window assumes 44.1 kHz; `Vosim.cpp`'s `(p + 1) * ps > period` guard is unreachable (it mirrors Swift) and deserves a comment; the Pulsar sweep doc comment omits `pu_formant_mix` from the period-latched list and should say the `pu_hp` sweep cannot detect a regression; the Scanned sweep doc comment should note `sc_sim_speed` / `sc_stiffness` m/s < 1 on the Sine base.
 - After B5 (ruling 12, unchanged): remove `SampleCache` pre-rendering and its audio-thread `OSAllocatedUnfairLock` (`Sources/GroovyBox/Sequencer/SampleCache.swift`), and decide the Swift engines' future (recommendation: keep them as fidelity oracles).
+
+## Post-B5 cleanup results
+
+Branch `chore/post-b5-cleanup`, 2026-10-16. Plan: `docs/plans/2026-10-16-post-b5-cleanup-plan.md`. It streams QuindarTone, moves the sound-source tests onto streamed engines, removes the pre-rendered sample playback path, and renames `SampleCache` to `StreamedSetupPublisher`.
+
+### Rulings made while planning
+
+1. QuindarTone streams as engine 15 and stays unregistered. It is percussion with one calibration and a 0.5 s hit. It has a `StreamedEngines.registry` entry but is not in `SynthEngines.all`, so the picker does not offer it; `PatternView.setDisplayName` ("CAPCOM") is the only way in. Tests that map registry names to engines use `TestEngines.named(_:)`.
+2. `tone_duration` is structural (not an LFO target, read at trigger). It sets the tone length and the pink-noise normalisation peak, a whole-buffer constant of the Swift render that `prepare` precomputes into `aux[0]` (as DualOscNoise does).
+3. White noise is stream 0 and pink noise is stream 1; they are independent sources. The voice draws both on every tone sample and adds them only while the live `noise_level` is above 0.001. Unmodulated, output equals Swift (which skips the draws below the threshold, and no other source shares those streams). Under an LFO the noise stays continuous and the pink filter state is never stale.
+4. The tone and the hum use double phase accumulators (B2 ruling 4), so a `tone_freq` or `hum_freq` LFO bends pitch without phase jumps. Fallback if a fidelity case missed: Swift's absolute-time `sin` expression in the voice. Not needed (see Fidelity).
+5. The filters stay float `Biquad`: `bw_lf_cut` is at least 100 Hz and `bw_hf_cut` at least 1500 Hz, so the double-state high-pass is not needed. They re-tune every 16 samples when the live cutoff changes.
+6. The Swift engines stay as the seeded oracles. Production never calls a Swift `render` now; calibration and playback are C++. The unseeded `render(sampleCount:sampleRate:params:)` stays because the `SynthEngine` protocol requires it.
+7. `SampleCache` becomes `StreamedSetupPublisher`. It keeps the generation counters, the serial queue and `waitUntilIdle`. Its `OSAllocatedUnfairLock` stays because it orders UI-thread publishes against queued jobs; no audio-thread code reaches it. `renderAll` becomes `publishAll`; `invalidate(track:userParams:resetDrift:)` becomes `invalidate(track:userParams:)`; `invalidateDrift` is removed (one setup holds the base and drifted params, so both changes do the same work).
+8. An engine with `streamKind == 0` is silent. After this work only a test fixture can be one. The publisher clears its track and the callback skips it. `CachedTestEngine` became `UnstreamedTestEngine`, kept for the tests of that behaviour.
+9. The "coming soon" Sound section is removed: with no params (`SoundMenu.params == nil`) the menu has no Sound section.
+10. Tests of removed mechanics are deleted, not rewritten (the cache's sample and drift bookkeeping, the Swift voice pool, cached-only export). Each is named below with its covering test.
+11. Dead helpers go: `Const.silenceThreshold`, `Const.trimFadeLength` and the callback's `tempBuf` / `panBufL` / `panBufR` / `fadeRamp` parameters, after a grep.
+
+### Rulings made during implementation
+
+- The Task 3 precondition `lastSetups[0].engine == NONE` for an unstreamed track held as written (`StreamingVoices.setups` starts at engine 0 and `clearTrack` records it). Cost if wrong: a weaker precondition; the silence assertion still pinned the behaviour.
+- The mid-pattern engine-switch test (PipelineTests) was rewritten to switch PitchSweepDrum to Waveguide, since the cached path no longer exists. A review found it would pass with no post-switch hit, so it also compares against a run with the same switch and no step-2 trigger and pins the new hit by voice count (one more than the no-new-hit run). Mutation checks (drop post-switch triggers; clear instead of publish) both fail it. Cost if wrong: switch-to-unstreamed mid-pattern is covered only by the publisher-level tests.
+- The fixtures `DriftTestHit`, `DriftTestTone` and `OnsetHit` were deleted with their tests, since nothing else used them. Cost if wrong: none (dead test code).
+- `StreamingVoices.setupLock` (pre-existing) remains. It guards `lastSetups`, `publish` and `clearTrack`, all setup side; the callback and the audio-thread methods take no lock. The plan's grep for locks in `StreamingVoices.swift` is therefore not empty, but its intent (no audio-thread lock) holds. Cost if wrong: none, the lock predates the plan.
+- The RhythmGeneratorTests test "Voice struct has pan field defaulting to 0" was deleted as well: it constructed the removed `Voice` type and was not in the Task 2 list. Pan is covered by the AudioExporterTests single-stem pan tests.
+
+### Fidelity (QuindarTone against the seeded Swift render)
+
+Worst case is "random 2" at -71.09 dB RMS error with peak error 0.0 dB, over the generated cases and both busy cases. The bound is -60 dB. The ruling-4 fallback was not needed.
+
+### Click sweeps (QuindarTone)
+
+Sweeps run with `noise_level` zeroed for every key except `noise_level` itself, because at the default 0.15 the noise sets the curvature floor and nothing is provable (the VOSIM lesson). Cut 2048, `k` is the sweep bound.
+
+| slot | shipped | mutant | m/s | provable |
+|---|---|---|---|---|
+| tone_freq | 1.931 | 1.986 | 1.03 | no |
+| tone_level | 4.268 | 66.338 | 15.54 | yes |
+| noise_level | 4.070 | 4.070 | 1.00 | no |
+| noise_color | 1.754 | 1.754 | 1.00 | no |
+| bw_lf_cut | 1.874 | 1.910 | 1.02 | no |
+| bw_hf_cut | 1.952 | 3.414 | 1.75 | no |
+| distort | 1.842 | 2.374 | 1.29 | no |
+| hum_level | 1.774 | 1.831 | 1.03 | no |
+| hum_freq | 1.778 | 1.770 | 1.00 | no |
+
+Only `tone_level` is provable (1 of 9); the others keep the 2.5 x shipped fallback bound. Wiring is proven for every in-hit target slot by `smoothingWired`.
+
+### Deleted tests and their covering tests
+
+| Deleted test | Covering streamed test |
+|---|---|
+| SampleCacheDriftTests (whole file, 11 tests: distinct drifted percussion and tonal variants, plain fallback for single-stem and drift 0, TimbreDrift params, invalidateDrift, drift-only invalidate not cancelling a plain render, drift to zero, resetDrift) | StreamingIntegrationTests "setup calibrates 21 notes, drifted values only with drift", "setup fills aux for base and drifted params", "knob change re-publishes the setup through invalidate"; PipelineTests stem B test; AudioExporterTests "Separate stem hits mirror each other at drift 0 and diverge with drift". The drift-only, drift-to-zero and resetDrift mechanics are removed (one setup, one generation counter), so they have no covering test |
+| PipelineTests: groove offset beyond the block boundary is not stuck; voice pool does not exhaust over many blocks with groove; grooved streamed trigger lands where the cached one would | StreamingIntegrationTests "a grooved trigger beyond the block lands on the right absolute sample"; "event queue drops extras instead of overflowing"; StreamingVoicePoolTests voice stealing |
+| MixModulationTests: inactive ramps render like the old path; gain ramp linear across the block; pan delta and spread delta (3 `renderVoices` tests) | StreamingVoicePoolTests "pan and mix ramp use the callback's gain and pan law"; PipelineTests gain binding tests (`computeMixRamps` test kept) |
+| StreamedExportTests: non-streamed tracks export exactly as before | none; no cached export path is left (an unstreamed track is silent, pinned live by `unstreamedTrackIsSilent`) |
+| SequencerPatternTests: voice pool starts inactive; voice pool allocates and recycles | none; type removed |
+| RhythmGeneratorTests: VoicePool.activate sets pan on voice; Voice struct has pan field defaulting to 0 | AudioExporterTests single-stem and stem pan tests; the second has none (type removed) |
+| Sample-dictionary asserts in 2 PipelineTests and 4 StreamingIntegrationTests (`hitSample`, `tonalHitSample`) | The rest of each test is kept; the setup assertions cover publishing |
+
+22 tests deleted and 1 added (`unstreamedTrackIsSilent`), plus the Quindar suite from Task 1 (10 tests). Suite after Task 3: 1094 tests in 128 suites.
+
+### CPU (release, whole callback)
+
+Same setup as B2-B5, plus a QuindarTone case (6 tracks, 24 voices, FX on, 2 synth LFOs on the first two target keys). Three runs of `GROOVY_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter StreamingBenchmark`, thread CPU, percent of the 11.61 ms budget, gate 25% on the max.
+
+| Engine | thread CPU max per run (1 / 2 / 3) | max | mean (max of runs) | p99 (max of runs) |
+|---|---|---|---|---|
+| Waveguide | 9.25% / 9.71% / 7.36% | 9.71% | 5.13% | 6.55% |
+| PitchSweepDrum | 10.38% / 10.00% / 9.76% | 10.38% | 5.82% | 7.49% |
+| DualOscNoise | 12.83% / 9.84% / 12.44% | 12.83% | 7.34% | 9.72% |
+| MetallicPartials | 9.98% / 7.34% / 9.71% | 9.98% | 5.37% | 7.06% |
+| MetallicPartials heavy | 16.13% / 15.55% / 15.85% | 16.13% | 10.15% | 12.84% |
+| LayeredTransient | 11.80% / 11.91% / 11.33% | 11.91% | 6.11% | 8.56% |
+| KarplusStrong | 16.62% / 17.20% / 16.45% | 17.20% | 10.47% | 13.27% |
+| Modal | 9.07% / 9.23% / 8.50% | 9.23% | 4.89% | 6.23% |
+| Modal heavy | 14.10% / 13.89% / 13.10% | 14.10% | 7.46% | 10.10% |
+| FM2Op | 9.92% / 9.79% / 9.80% | 9.92% | 5.27% | 7.10% |
+| FM4Op | 17.99% / 17.91% / 17.39% | 17.99% | 10.90% | 14.03% |
+| FM4Op heavy | 25.06% / 25.44% / 24.84% | 25.44% | 16.71% | 20.82% |
+| PhaseDist | 16.35% / 16.84% / 16.34% | 16.84% | 10.11% | 13.11% |
+| VOSIM | 9.33% / 9.70% / 10.46% | 10.46% | 4.98% | 6.72% |
+| VOSIM heavy | 11.84% / 11.99% / 10.93% | 11.99% | 6.96% | 9.21% |
+| Pulsar | 7.57% / 7.58% / 4.78% | 7.58% | 3.65% | 5.05% |
+| Stochastic | 7.96% / 7.34% / 9.70% | 9.70% | 3.28% | 4.40% |
+| Scanned | 8.64% / 8.70% / 6.05% | 8.70% | 4.37% | 5.84% |
+| Scanned heavy | 20.49% / 20.94% / 17.63% | 20.94% | 13.51% | 16.88% |
+| QuindarTone | 8.17% / 6.21% / 6.36% | 8.17% | 3.82% | 5.14% |
+
+- QuindarTone is well inside the gate (max 8.17%). Every other case is inside it except FM4Op heavy: 25.06%, 25.44% and 24.84%, so two of three runs sit just over 25% and one just under. That is the known pre-existing issue (TODO "FM4Op heavy CPU" and "FM4Op heavy has almost no CPU headroom"; it was already 24.5-26.8% on quiet runs before this plan). FM4Op was not changed.
+- Against the Task 2 run (before the removal) most cases read 1 to 3 points higher, and the Task 3 run read the same. The removal only deletes work from the callback, so this is most likely machine state (the earlier B5 table shows run-to-run spread of the same size). The three runs here do not separate the two; no engine code changed.
+
+### Size and build
+
+- Full `swift test`: `Test run with 1094 tests in 128 suites passed` (plus the 1-test benchmark target, which is disabled without `GROOVY_BENCH=1`); after the final-review fixes below, `Test run with 1095 tests in 128 suites passed`.
+- The Release Xcode build (`-scheme GroovyBox`) succeeds; after the final-review fixes the Debug build succeeds.
+- The Xcode project changed twice: Task 1 added the QuindarTone GroovyDSP sources, and Task 4 renamed the Swift source `SampleCache.swift` to `StreamedSetupPublisher.swift` in the pbxproj. No file was added or removed after that; `xcodegen generate` on the final branch leaves the project unchanged.
+
+### Final-review fixes
+
+- CAPCOM rename publishes: `PatternView.setDisplayName` swapped the engine to QuindarTone but nothing republished the setup or re-resolved synth LFO slots, so the track kept playing (and exporting) its old engine. PatternView now calls `onEngineReplaced`, which `SequencerEngine` wires to the same post-switch work as `setEngine` (`engineReplaced`: clear sound roll history, `resolveSynthSlots`, `setupPublisher.invalidate`). Pinned by QuindarStreamTests `capcomStreams`, which reads `streaming.lastSetups` and the binding's `synthEngine` after the rename (failed before the fix).
+- CAPCOM session reload: `loadPreset` looked engines up only in `SynthEngines.all`, so a saved QuindarTone track came back on the slot's previous engine with its params dropped. It now uses `SynthEngines.named(_:)`, which also searches `SynthEngines.hidden` (`[QuindarTone()]`); the picker still lists only `all`. `TestEngines` delegates to it. Pinned by QuindarStreamTests `capcomSessionReload` (failed before the fix).
+- `SequencerEngine.reRenderAllSamples` is now `republishAll`; `attachSetupPublisher()` (used by `initBridge`) lets tests publish synchronously.

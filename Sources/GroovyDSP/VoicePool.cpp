@@ -12,7 +12,7 @@ constexpr int32_t kStealFade = 88;            // 2 ms
 constexpr int32_t kChokeFade = 180;
 constexpr float kSilence = 0.0000316f;        // -90 dBFS
 constexpr int32_t kSilentRunEnd = 2205;       // 50 ms
-constexpr int32_t kEndFade = 64;              // == Const.trimFadeLength
+constexpr int32_t kEndFade = 64;              // linear end fade at maxLength
 constexpr uint32_t kTriggerSeed = 0x5EED;
 
 /// Seqlock reader. Never loops: a torn read keeps the previous `cur`
@@ -162,7 +162,7 @@ void renderVoice(GDSPHandle *h, int i, const double *row, int32_t rowEngine, con
     float peak = n > 0 ? gdsp::voiceRender(h->voices[i], v.engine, live, v.fractionalLength, tmp + start, n) : 0;
     if (n > 0) {
         // Sample-aligned end fade over the last kEndFade samples before
-        // maxLength, like the cache's trimSilence fade: no click at the cut.
+        // maxLength: no click at the cut.
         int32_t fadeFrom = v.maxLength - kEndFade;
         for (int k = 0; k < n; ++k) {
             int32_t j = v.samplesPlayed + k;

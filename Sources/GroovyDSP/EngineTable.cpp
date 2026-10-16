@@ -12,6 +12,7 @@
 #include "Pulsar.h"
 #include "Stochastic.h"
 #include "Scanned.h"
+#include "Quindar.h"
 
 namespace gdsp {
 
@@ -31,6 +32,7 @@ constexpr EngineInfo kEngines[] = {
     {GDSP_ENGINE_PULSAR, kPulsarSlots, PU_SLOT_COUNT, true, PU_TUNE, -1},
     {GDSP_ENGINE_STOCHASTIC, kStochasticSlots, ST_SLOT_COUNT, false, -1, -1},
     {GDSP_ENGINE_SCANNED, kScannedSlots, SC_SLOT_COUNT, true, SC_TUNE, -1},
+    {GDSP_ENGINE_QUINDAR, kQuindarSlots, QT_SLOT_COUNT, false, -1, -1},
 };
 }
 

@@ -20,8 +20,7 @@ struct SyncedLFOGridTests {
         var pattern = SequencerPattern()
         var pending = SequencerPattern()
         var needsSwap = false
-        var voicePool = VoicePool()
-        let cache = SampleCache()
+        let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         var currentStep = -1
         var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
         let lfos: [LFO]
@@ -34,12 +33,8 @@ struct SyncedLFOGridTests {
         let masterBusChain = MasterBusChain()
         var trackBufL: [[Float]]
         var trackBufR: [[Float]]
-        var tempBuf = [Float](repeating: 0, count: maxFrames)
-        var panBufL = [Float](repeating: 0, count: maxFrames)
-        var panBufR = [Float](repeating: 0, count: maxFrames)
         var masterL = [Float](repeating: 0, count: maxFrames)
         var masterR = [Float](repeating: 0, count: maxFrames)
-        let fadeRamp: [Float]
         let meterState = MeterState()
         let lfoMonitor = LFOMonitorState()
 
@@ -58,8 +53,6 @@ struct SyncedLFOGridTests {
             let tc = Const.tracks.count
             trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: Self.maxFrames) }
             trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: Self.maxFrames) }
-            let fs = VoicePool.fadeSamples
-            fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
 
             left.initialize(repeating: 0, count: Self.maxFrames)
             right.initialize(repeating: 0, count: Self.maxFrames)
@@ -89,16 +82,15 @@ struct SyncedLFOGridTests {
                 buffer: abl, frameCount: frames,
                 position: &position, pattern: &pattern,
                 pendingPattern: pending, needsSwap: &needsSwap,
-                voicePool: &voicePool, sampleCache: cache, streaming: nil,
+                streaming: streaming,
                 currentStep: &currentStep, trackFX: &trackFX,
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: &trackDelays, trackReverbs: &trackReverbs,
                 masterFX: &masterFX, masterBusChain: masterBusChain,
-                trackBufL: &trackBufL, trackBufR: &trackBufR, tempBuf: &tempBuf,
-                panBufL: &panBufL, panBufR: &panBufR,
+                trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
-                fadeRamp: fadeRamp, meterState: meterState,
+                meterState: meterState,
                 lfoMonitor: lfoMonitor)
         }
 

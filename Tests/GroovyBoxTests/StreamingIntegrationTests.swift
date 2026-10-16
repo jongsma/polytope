@@ -91,52 +91,49 @@ struct StreamingIntegrationTests {
         #expect(Self.driftedGains(drifted).allSatisfy { $0 > 0 && $0.isFinite })
     }
 
-    @Test("cache publishes a calibrated setup instead of rendering samples")
-    func cachePublishes() throws {
+    @Test("the publisher publishes a calibrated setup instead of rendering samples")
+    func publisherPublishes() throws {
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        let cache = SampleCache()
-        cache.streaming = streaming
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
         let t = try #require(Const.tracks.firstIndex(of: "bass"))
         var tracks = SequencerPattern().tracks
         tracks[t] = Self.waveguideTrack()
-        tracks[0].engine = CachedTestEngine()
-        cache.renderAll(tracks: tracks, userParams: [:])
-        cache.waitUntilIdle()
+        tracks[0].engine = UnstreamedTestEngine()
+        publisher.publishAll(tracks: tracks, userParams: [:])
+        publisher.waitUntilIdle()
 
         let setup = streaming.lastSetups[t]
         #expect(setup.engine == Int32(GDSP_ENGINE_WAVEGUIDE))
         #expect(Self.gains(setup).allSatisfy { $0 > 0 && $0.isFinite })
-        #expect(cache.tonalHitSample(for: "bass", note: "C2") == nil)
-        // Non-streamed tracks still render into the cache and stay NONE.
-        #expect(cache.hitSample(for: "kick") != nil)
+        // Non-streamed tracks stay NONE.
         #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_NONE))
     }
 
     @Test("knob change re-publishes the setup through invalidate")
     func invalidateRepublishes() throws {
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        let cache = SampleCache()
-        cache.streaming = streaming
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
         let t = try #require(Const.tracks.firstIndex(of: "bass"))
         var tracks = SequencerPattern().tracks
         tracks[t] = Self.waveguideTrack()
-        cache.renderAll(tracks: tracks, userParams: [:])
+        publisher.publishAll(tracks: tracks, userParams: [:])
         var p = WaveguideEngine().defaultParams
         p["wg_brightness"] = 0.25
-        cache.invalidate(track: tracks[t], userParams: p)
-        cache.waitUntilIdle()
+        publisher.invalidate(track: tracks[t], userParams: p)
+        publisher.waitUntilIdle()
         #expect(Self.cont(streaming.lastSetups[t].base)[2] == Float(0.25))
-        #expect(cache.tonalHitSample(for: "bass", note: "C2") == nil)
     }
 
     @Test("engine switch moves the track off the stream")
     func engineSwitchMovesTrackOffStream() throws {
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        let cache = SampleCache()
-        cache.streaming = streaming
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
         var track = Self.waveguideTrack("kick")
-        cache.renderAll(tracks: [track], userParams: ["kick": Self.sineBurst])
-        cache.waitUntilIdle()
+        publisher.publishAll(tracks: [track], userParams: ["kick": Self.sineBurst])
+        publisher.waitUntilIdle()
         #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_WAVEGUIDE))
 
         // A streamed note starts ringing.
@@ -147,11 +144,10 @@ struct StreamingIntegrationTests {
         #expect(ringing == 1)
 
         // Switch to a percussion engine.
-        track.engine = CachedTestEngine()
-        cache.invalidate(track: track, userParams: CachedTestEngine().defaultParams, resetDrift: true)
-        cache.waitUntilIdle()
+        track.engine = UnstreamedTestEngine()
+        publisher.invalidate(track: track, userParams: UnstreamedTestEngine().defaultParams)
+        publisher.waitUntilIdle()
         #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_NONE))
-        #expect(cache.hitSample(for: "kick") != nil)
 
         // The ringing voice finishes; a late trigger for the track is ignored.
         let second = Self.block(streaming) { $0.addTrigger(track: 0, offset: 0, noteIndex: 7, velocity: 1,
@@ -166,43 +162,41 @@ struct StreamingIntegrationTests {
         #expect(gdsp_active_voices(streaming.handle) == 0, "voice must end on its own")
     }
 
-    @Test("a queued cached-engine invalidate cannot clear a setup renderAll publishes")
-    func queuedClearDoesNotOverrideRenderAll() {
-        // Review finding 3. A non-streamed invalidate queues a job that
-        // clears the stream; a preset load (renderAll) then publishes
-        // Waveguide. Whatever the interleaving, the final setup must be
-        // Waveguide. The clear runs under SampleCache.lock together with
-        // its generation re-check, and renderAll publishes under the lock
-        // too, so the stale clear is either cancelled or ordered before.
+    @Test("a queued unstreamed-engine invalidate cannot clear a setup publishAll publishes")
+    func queuedClearDoesNotOverridePublishAll() {
+        // Review finding 3. A non-streamed invalidate clears the stream; a
+        // preset load (publishAll) then publishes Waveguide. The final setup
+        // must be Waveguide. The clear and publishAll's publish both run
+        // under StreamedSetupPublisher.lock with the generation bumped, so the clear
+        // is ordered before the publish.
         for _ in 0..<20 {
             let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-            let cache = SampleCache()
-            cache.streaming = streaming
-            var cached = Self.waveguideTrack("kick")
-            cached.engine = CachedTestEngine()
-            cache.invalidate(track: cached, userParams: CachedTestEngine().defaultParams, resetDrift: true)
-            cache.renderAll(tracks: [Self.waveguideTrack("kick")], userParams: ["kick": Self.sineBurst])
-            cache.waitUntilIdle()
+            let publisher = StreamedSetupPublisher()
+            publisher.streaming = streaming
+            var unstreamed = Self.waveguideTrack("kick")
+            unstreamed.engine = UnstreamedTestEngine()
+            publisher.invalidate(track: unstreamed, userParams: UnstreamedTestEngine().defaultParams)
+            publisher.publishAll(tracks: [Self.waveguideTrack("kick")], userParams: ["kick": Self.sineBurst])
+            publisher.waitUntilIdle()
             #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_WAVEGUIDE))
         }
     }
 
-    @Test("a queued streamed publish cannot override renderAll's switch to a cached engine")
-    func queuedPublishDoesNotOverrideRenderAllClear() {
-        // The mirror case: renderAll now bumps the generation of a track it
+    @Test("a queued streamed publish cannot override publishAll's switch to an unstreamed engine")
+    func queuedPublishDoesNotOverridePublishAllClear() {
+        // The mirror case: publishAll now bumps the generation of a track it
         // moves off the stream, so a still-queued publishStreamed job from
         // the old Waveguide engine is cancelled instead of republishing.
         for _ in 0..<5 {
             let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-            let cache = SampleCache()
-            cache.streaming = streaming
-            cache.invalidate(track: Self.waveguideTrack("kick"), userParams: Self.sineBurst)
-            var cached = Self.waveguideTrack("kick")
-            cached.engine = CachedTestEngine()
-            cache.renderAll(tracks: [cached], userParams: [:])
-            cache.waitUntilIdle()
+            let publisher = StreamedSetupPublisher()
+            publisher.streaming = streaming
+            publisher.invalidate(track: Self.waveguideTrack("kick"), userParams: Self.sineBurst)
+            var unstreamed = Self.waveguideTrack("kick")
+            unstreamed.engine = UnstreamedTestEngine()
+            publisher.publishAll(tracks: [unstreamed], userParams: [:])
+            publisher.waitUntilIdle()
             #expect(streaming.lastSetups[0].engine == Int32(GDSP_ENGINE_NONE))
-            #expect(cache.hitSample(for: "kick") != nil)
         }
     }
 
@@ -286,7 +280,7 @@ struct StreamingIntegrationTests {
 
     @Test("every engine's streamKind matches the registry")
     func streamKindMatchesRegistry() {
-        for e in SynthEngines.all {
+        for e in TestEngines.all {
             let expected = StreamedEngines.registry.first { $0.name == e.name }?.kind ?? 0
             #expect(e.streamKind == expected, "\(e.name)")
         }
@@ -305,7 +299,7 @@ struct StreamingIntegrationTests {
         #expect(StreamedEngines.targetKeys(for: wg) == StreamedEngines.slotKeys(for: wg))
         #expect(StreamedEngines.isTarget("wg_tune", engine: wg))
         #expect(!StreamedEngines.isTarget("wg_excite", engine: wg))
-        #expect(StreamedEngines.targetKeys(for: CachedTestEngine(tonal: true)) == nil)
+        #expect(StreamedEngines.targetKeys(for: UnstreamedTestEngine(tonal: true)) == nil)
     }
 
     @Test("setup fills aux for base and drifted params")

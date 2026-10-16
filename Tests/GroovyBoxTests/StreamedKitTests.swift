@@ -101,7 +101,7 @@ struct StreamedKitTests {
 
     @Test("Every registered engine streams after B5")
     func everyEngineStreams() {
-        for e in SynthEngines.all {
+        for e in TestEngines.all {
             #expect(e.streamKind != Int32(GDSP_ENGINE_NONE), "\(e.name) does not stream")
             #expect(StreamedEngines.entry(kind: e.streamKind)?.name == e.name, "\(e.name) registry entry")
         }
@@ -280,7 +280,7 @@ struct StreamedKitTests {
     @Test("every LFO target of every streamed engine is smoothed",
           arguments: StreamedEngines.registry.map(\.name))
     func smoothingIsWired(name: String) throws {
-        let e = try #require(SynthEngines.all.first { $0.name == name })
+        let e = try #require(TestEngines.named(name))
         let keys = try #require(StreamedEngines.slotKeys(for: e))
         for (slot, key) in keys.enumerated() where StreamedEngines.isTarget(key, engine: e) {
             let d = StreamedSmoothing.difference(e, slot: slot,

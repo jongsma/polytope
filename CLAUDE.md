@@ -42,18 +42,18 @@ The sequencer is an `AVAudioSourceNode` render callback (`Sources/GroovyBox/Sequ
 
 The callback is a **4-pass block pipeline** per audio buffer:
 
-1. **Step scan** -- advance `SequencerPosition`, detect step boundaries, trigger voices into `VoicePool`.
-2. **Voice render** -- mix active voices into per-track stereo accumulators (`trackBufL` / `trackBufR`) with per-voice pan.
+1. **Step scan** -- advance `SequencerPosition`, detect step boundaries, trigger streamed C++ voices.
+2. **Voice render** -- streamed voice render (`gdsp_render`) into per-track stereo accumulators (`trackBufL` / `trackBufR`).
 3. **Per-track FX** -- filter, bit crusher, stutter, delay, reverb (`FXState`, `DelayProcessor`, `ReverbProcessor`).
 4. **Master bus** -- sum tracks, run `MasterBusChain` (SSL-style compressor + NY parallel mix + brickwall limiter + analog saturation stages), soft clip.
 
-UI thread writes into `patternView.pending` (a `SequencerPattern`). The audio thread swaps `activePattern` at the next step boundary when `_needsSwap` is set. Pre-rendered sample buffers are produced off-thread by `SampleCache.renderAll` during `initBridge()`; the callback only *plays back* from the cache via `SampleRef` (reference-counted, zero-copy).
+UI thread writes into `patternView.pending` (a `SequencerPattern`). The audio thread swaps `activePattern` at the next step boundary when `_needsSwap` is set. `StreamedSetupPublisher` calibrates and publishes each track's setup off-thread (`publishAll` at init, `invalidate` on knob and engine changes); the callback only triggers C++ voices. A track whose engine does not stream is silent.
 
 Key invariant: **order matters in engines** -- normalize before saturation so drive changes character, not volume (see recent commit `d8615e5`). Apply this to any new engine.
 
 ### GroovyDSP (C++ render core)
 
-`Sources/GroovyDSP/` is a C++20 SwiftPM/Xcode target with a plain C API (`include/GroovyDSP.h`); the Swift module does not enable C++ interop. It owns the streaming voice pool and renders every registered engine live (since B5: Waveguide, PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong, Modal, FM2Op, FM4Op, PhaseDist, VOSIM, Pulsar, Stochastic and Scanned; engines with `streamKind != 0`, listed in `StreamedEngines.registry`; `StreamedKitTests.everyEngineStreams` pins this). `Sequencer/StreamingVoices.swift` wraps the opaque handle, `SynthEngines/StreamedEngines.swift` maps params to C++ slots and calibrates, `Export/StreamedExport.swift` renders streamed tracks offline. The render callback calls `gdsp_render` once per block between pass 1 and pass 3, passing the `ModOffsetTable` synth rows plus a per-track engine tag (`offsetEngines`, ruling J): a row applies only to voices of the engine its slots were resolved for, so keep `LFOTarget.synthSlot` and `synthEngine` in step (`StreamedEngines.resolve`).
+`Sources/GroovyDSP/` is a C++20 SwiftPM/Xcode target with a plain C API (`include/GroovyDSP.h`); the Swift module does not enable C++ interop. It owns the streaming voice pool and renders every registered engine live (since B5: Waveguide, PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong, Modal, FM2Op, FM4Op, PhaseDist, VOSIM, Pulsar, Stochastic and Scanned, plus QuindarTone, which is unregistered in `SynthEngines.all` and reached only by the CAPCOM easter egg; engines with `streamKind != 0`, listed in `StreamedEngines.registry`; `StreamedKitTests.everyEngineStreams` pins this). `Sequencer/StreamingVoices.swift` wraps the opaque handle, `SynthEngines/StreamedEngines.swift` maps params to C++ slots and calibrates, `Export/StreamedExport.swift` renders streamed tracks offline. The render callback calls `gdsp_render` once per block between pass 1 and pass 3, passing the `ModOffsetTable` synth rows plus a per-track engine tag (`offsetEngines`, ruling J): a row applies only to voices of the engine its slots were resolved for, so keep `LFOTarget.synthSlot` and `synthEngine` in step (`StreamedEngines.resolve`).
 
 Layer rule: new real-time DSP goes into C++; the Swift frontend-for-backend does setup, mapping and publishing only. The Swift engine stays as the seeded reference the fidelity tests compare against.
 

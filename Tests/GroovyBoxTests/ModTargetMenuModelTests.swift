@@ -54,16 +54,13 @@ struct ModTargetMenuModelTests {
         #expect(sound?.entries.contains { $0.param == "wg_brightness" && $0.title == "WG BRIGHTNESS" } == true)
     }
 
-    @Test("Sound section is one disabled entry for a non-streamed engine")
-    func soundSectionComingSoon() {
-        let engine = CachedTestEngine()
+    @Test("an engine without Sound params has no Sound section (ruling 9)")
+    func noSoundSectionWithoutParams() {
+        let engine = UnstreamedTestEngine()
         let menu = ModTargetMenuModel.SoundMenu(engineName: engine.name, params: nil)
-        let sound = ModTargetMenuModel.sections(for: TrackFXUIState(), sound: menu)
-            .first { $0.title == "Sound" }
-        #expect(sound?.entries.count == 1)
-        #expect(sound?.entries.first?.title == "Sound modulation for \(engine.name) coming soon")
-        #expect(sound?.entries.first?.param == nil)
-        #expect(sound?.entries.first?.isEnabled == false)
+        let sections = ModTargetMenuModel.sections(for: TrackFXUIState(), sound: menu)
+        #expect(sections.first { $0.title == "Sound" } == nil)
+        #expect(!sections.isEmpty, "the other groups are still offered")
     }
 
     @Test("fullTitle keeps the whole key")
@@ -77,7 +74,7 @@ struct ModTargetMenuModelTests {
     @Test("Sound menu titles are unique for every streamed engine")
     func soundMenuTitlesUnique() {
         for entry in StreamedEngines.registry {
-            guard let synth = SynthEngines.all.first(where: { $0.name == entry.name }),
+            guard let synth = TestEngines.named(entry.name),
                   let keys = StreamedEngines.targetKeys(for: synth) else {
                 Issue.record("no engine or keys for \(entry.name)")
                 continue

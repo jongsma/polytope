@@ -1,11 +1,11 @@
 import Foundation
 @testable import GroovyBox
 
-/// Deterministic engine that always stays on the sample-cache path
-/// (`streamKind == 0`), so cache-mechanics tests outlive the B2-B5 ports.
-struct CachedTestEngine: SynthEngine {
+/// Fixture for engines that do not stream (`streamKind == 0`): the
+/// publisher clears such a track's setup and it plays nothing (ruling 8).
+struct UnstreamedTestEngine: SynthEngine {
     var tonal = false
-    var name: String { tonal ? "CachedTestTonal" : "CachedTest" }
+    var name: String { tonal ? "UnstreamedTestTonal" : "UnstreamedTest" }
     let subtitle = "Test"
     var isTonal: Bool { tonal }
     let defaultParams: [String: Double] = ["level": 0.8]

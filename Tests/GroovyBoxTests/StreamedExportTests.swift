@@ -13,7 +13,7 @@ struct StreamedExportTests {
     static let streamedNames = StreamedEngines.registry.map(\.name)
 
     static func engine(named name: String) -> any SynthEngine {
-        SynthEngines.all.first { $0.name == name }!
+        TestEngines.named(name)!
     }
 
     /// Waveguide uses the deterministic sine-burst exciter; the percussion
@@ -81,13 +81,7 @@ struct StreamedExportTests {
             rateMode: .free, division: .quarter, phaseOffset: 0)]
     }
 
-    static func cache(for pattern: SequencerPattern) -> SampleCache {
-        let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: [:])
-        return cache
-    }
-
-    static func renderWithFX(_ pattern: SequencerPattern, cache: SampleCache, indices: [Int],
+    static func renderWithFX(_ pattern: SequencerPattern, indices: [Int],
                              setups: [GDSPTrackSetup] = [],
                              lfoConfigs: [LFOPersistedConfig] = []) -> StereoBuffer {
         var trackFX = (0..<pattern.tracks.count).map { _ in FXState() }
@@ -95,7 +89,7 @@ struct StreamedExportTests {
         let reverbs = (0..<pattern.tracks.count).map { _ in ReverbProcessor() }
         var masterFX = FXState()
         return AudioExporter.renderWithFX(
-            pattern: pattern, sampleCache: cache, trackIndices: indices,
+            pattern: pattern, trackIndices: indices,
             steps: 16, repetitions: 1, setups: setups, lfoConfigs: lfoConfigs,
             trackFX: &trackFX, trackDelays: delays, trackReverbs: reverbs,
             masterFX: &masterFX, masterBusChain: MasterBusChain(),
@@ -109,21 +103,20 @@ struct StreamedExportTests {
     @Test("streamed track exports audio", arguments: streamedNames)
     func streamedTrackExportsAudio(name: String) {
         let pattern = Self.streamedPattern(name)
-        let cache = Self.cache(for: pattern)
-        let out = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+        let out = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                     setups: Self.setups(name))
         let samplesPerStep = Int(round(Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0))
         #expect(out.left.count == samplesPerStep * 16)
         #expect(out.right.count == out.left.count)
         #expect(Self.peak(out) > 0.01)
 
-        let dry = AudioExporter.render(pattern: pattern, sampleCache: cache,
+        let dry = AudioExporter.render(pattern: pattern,
                                        trackIndices: [Self.bassIdx], steps: 16, repetitions: 1,
                                        setups: Self.setups(name))
         #expect(dry.left.count == out.left.count)
         #expect(Self.peak(dry) > 0.01)
 
-        let stems = AudioExporter.renderStems(pattern: pattern, sampleCache: cache,
+        let stems = AudioExporter.renderStems(pattern: pattern,
                                               trackIndices: [Self.bassIdx], steps: 16,
                                               repetitions: 1, setups: Self.setups(name))
         #expect(stems.count == 1)
@@ -133,11 +126,10 @@ struct StreamedExportTests {
     @Test("synth LFO polarity changes the exported streamed audio", arguments: streamedNames)
     func synthPolarityChangesExport(name: String) {
         let pattern = Self.streamedPattern(name)
-        let cache = Self.cache(for: pattern)
-        let bi = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+        let bi = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                    setups: Self.setups(name),
                                    lfoConfigs: Self.synthLFO(name, polarity: .bipolar))
-        let uni = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+        let uni = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                     setups: Self.setups(name),
                                     lfoConfigs: Self.synthLFO(name, polarity: .unipolar))
         var diff: Float = 0, ref: Float = 0
@@ -152,15 +144,14 @@ struct StreamedExportTests {
     @Test("synth LFO binding changes the exported streamed audio", arguments: streamedNames)
     func synthBindingChangesExport(name: String) {
         let pattern = Self.streamedPattern(name)
-        let cache = Self.cache(for: pattern)
-        let plain = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+        let plain = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                       setups: Self.setups(name))
-        let plainAgain = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+        let plainAgain = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                            setups: Self.setups(name))
         // Deterministic baseline, so a difference below is the binding.
         #expect(plain.left == plainAgain.left)
 
-        let modulated = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+        let modulated = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                           setups: Self.setups(name), lfoConfigs: Self.synthLFO(name))
         #expect(Self.peak(modulated) > 0.01)
         var diff: Float = 0
@@ -170,57 +161,9 @@ struct StreamedExportTests {
         // A disabled LFO leaves the export as it was.
         var off = Self.synthLFO(name)
         off[0].enabled = false
-        let disabled = Self.renderWithFX(pattern, cache: cache, indices: [Self.bassIdx],
+        let disabled = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                          setups: Self.setups(name), lfoConfigs: off)
         #expect(disabled.left == plain.left)
-    }
-
-    @Test("non-streamed tracks export exactly as before")
-    func nonStreamedTracksUnchanged() {
-        var pattern = Self.waveguidePattern()
-        pattern.tracks[Self.kickIdx].engine = CachedTestEngine()
-        pattern.tracks[Self.kickIdx].steps[0] = true
-        pattern.tracks[Self.kickIdx].velocities[0] = 0.8
-        let cache = Self.cache(for: pattern)
-        let kick = [Self.kickIdx]
-
-        // Reference: the pre-change mixing of one single-stem hit at step 0
-        // (sample * pan law * velocity * gain, then the soft clip).
-        let track = pattern.tracks[Self.kickIdx]
-        let n = Int(round(Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0)) * 16
-        var refL = [Float](repeating: 0, count: n)
-        var refR = [Float](repeating: 0, count: n)
-        if let sample = cache.hitSample(for: "kick") {
-            let lg = min(1.0, 1.0 - track.pan) * track.velocities[0] * track.gain
-            let rg = min(1.0, 1.0 + track.pan) * track.velocities[0] * track.gain
-            for s in 0..<min(sample.count, n) {
-                refL[s] += sample.data[s] * lg
-                refR[s] += sample.data[s] * rg
-            }
-        }
-        for i in 0..<n {
-            refL[i] = tanh(refL[i]) * Const.softClipCeiling
-            refR[i] = tanh(refR[i]) * Const.softClipCeiling
-        }
-
-        // Streamed setups and a synth LFO on another track change nothing.
-        let dryPlain = AudioExporter.render(pattern: pattern, sampleCache: cache,
-                                            trackIndices: kick, steps: 16, repetitions: 1)
-        let dryStream = AudioExporter.render(pattern: pattern, sampleCache: cache,
-                                             trackIndices: kick, steps: 16, repetitions: 1,
-                                             setups: Self.setups(),
-                                             lfoConfigs: Self.brightnessLFO())
-        #expect(Self.peak(dryPlain) > 0.01)
-        #expect(dryPlain.left == refL)
-        #expect(dryPlain.right == refR)
-        #expect(dryStream.left == refL)
-        #expect(dryStream.right == refR)
-
-        let wetPlain = Self.renderWithFX(pattern, cache: cache, indices: kick)
-        let wetStream = Self.renderWithFX(pattern, cache: cache, indices: kick,
-                                          setups: Self.setups(), lfoConfigs: Self.brightnessLFO())
-        #expect(wetPlain.left == wetStream.left)
-        #expect(wetPlain.right == wetStream.right)
     }
 
     @Test("export resolves synth slots from the track engine")

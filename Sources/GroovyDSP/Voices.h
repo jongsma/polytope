@@ -13,6 +13,7 @@
 #include "Pulsar.h"
 #include "Stochastic.h"
 #include "Scanned.h"
+#include "Quindar.h"
 
 namespace gdsp {
 
@@ -33,6 +34,7 @@ struct VoiceSet {
     PulsarVoice pu;
     StochasticVoice st;
     ScannedVoice sc;
+    QuindarVoice qt;
 };
 
 void voiceTrigger(VoiceSet &v, int32_t engine, const VoiceInit &in) GDSP_NONBLOCKING;

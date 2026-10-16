@@ -37,13 +37,12 @@ enum AudioExportFormat {
 }
 
 enum AudioExporter {
-    /// Render selected tracks mixed into one stereo buffer. Cached tracks
-    /// mix their samples; streamed tracks (Waveguide) render through
-    /// `StreamedExport` from `setups` (`StreamingVoices.lastSetups`) with
-    /// the synth-parameter LFOs in `lfoConfigs`.
+    /// Render selected tracks mixed into one stereo buffer. Every track
+    /// renders through `StreamedExport` from `setups`
+    /// (`StreamingVoices.lastSetups`) with the synth-parameter LFOs in
+    /// `lfoConfigs`; a track whose engine does not stream is silent.
     static func render(
         pattern: SequencerPattern,
-        sampleCache: SampleCache,
         trackIndices: [Int],
         steps: Int,
         repetitions: Int,
@@ -58,32 +57,6 @@ enum AudioExporter {
         var left = [Float](repeating: 0, count: totalSamples)
         var right = [Float](repeating: 0, count: totalSamples)
 
-        for rep in 0..<repetitions {
-            let repOffset = rep * steps * samplesPerStep
-            for step in 0..<steps {
-                let stepOffset = repOffset + step * samplesPerStep
-
-                // Apply groove offset
-                let grooveIdx = step % pattern.grooveOffsets.count
-                let grooveOffset = Int(pattern.grooveOffsets[grooveIdx] * Double(samplesPerStep))
-
-                for trackIdx in trackIndices {
-                    guard trackIdx < pattern.tracks.count else { continue }
-                    let track = pattern.tracks[trackIdx]
-                    if track.muted { continue }
-                    if StreamedExport.isStreamed(track) { continue }
-                    let stepIdx = step % track.steps.count
-                    if !track.steps[stepIdx] { continue }
-
-                    mixStep(track: track, step: step, stepIdx: stepIdx,
-                            sampleCache: sampleCache,
-                            writeStart: max(0, stepOffset + grooveOffset),
-                            left: &left, right: &right)
-                }
-            }
-        }
-
-        // Streamed tracks (not in the cache) render through the stream.
         let streamed = StreamedExport.renderTracks(
             pattern: pattern, setups: setups, lfoConfigs: lfoConfigs,
             trackIndices: trackIndices, steps: steps, repetitions: repetitions,
@@ -111,10 +84,10 @@ enum AudioExporter {
     /// before/after to avoid concurrency with the live render callback.
     /// Mirrors the pass 2-4 pipeline in SequencerCallback: per-track FX,
     /// per-track delay, per-track reverb, sum, master FX, master bus.
-    /// Streamed tracks render through `StreamedExport` as in `render`.
+    /// Track audio comes from `StreamedExport` as in `render`; a track
+    /// with no streamed setup keeps a zero buffer.
     static func renderWithFX(
         pattern: SequencerPattern,
-        sampleCache: SampleCache,
         trackIndices: [Int],
         steps: Int,
         repetitions: Int,
@@ -142,33 +115,7 @@ enum AudioExporter {
             perTrackR[idx] = [Float](repeating: 0, count: totalSamples)
         }
 
-        // Voice mixing: same logic as render() but writing to the
-        // per-track buffer instead of a shared L/R.
-        for rep in 0..<repetitions {
-            let repOffset = rep * steps * samplesPerStep
-            for step in 0..<steps {
-                let stepOffset = repOffset + step * samplesPerStep
-                let grooveIdx = step % pattern.grooveOffsets.count
-                let grooveOffset = Int(pattern.grooveOffsets[grooveIdx] * Double(samplesPerStep))
-
-                for trackIdx in trackIndices {
-                    guard trackIdx < pattern.tracks.count else { continue }
-                    let track = pattern.tracks[trackIdx]
-                    if track.muted { continue }
-                    if StreamedExport.isStreamed(track) { continue }
-                    let stepIdx = step % track.steps.count
-                    if !track.steps[stepIdx] { continue }
-
-                    mixStep(track: track, step: step, stepIdx: stepIdx,
-                            sampleCache: sampleCache,
-                            writeStart: max(0, stepOffset + grooveOffset),
-                            left: &perTrackL[trackIdx, default: []],
-                            right: &perTrackR[trackIdx, default: []])
-                }
-            }
-        }
-
-        // Streamed tracks render through the stream into their buffers.
+        // Every streamed track renders into its buffer.
         let streamed = StreamedExport.renderTracks(
             pattern: pattern, setups: setups, lfoConfigs: lfoConfigs,
             trackIndices: trackIndices, steps: steps, repetitions: repetitions,
@@ -226,58 +173,9 @@ enum AudioExporter {
         return StereoBuffer(left: masterL, right: masterR, name: "mix")
     }
 
-    /// Mix one active step of `track` into `left` / `right`, writing from
-    /// `writeStart` up to the buffer end. Single-stem tracks play at
-    /// `track.pan`. Multi-stem tracks play stem A
-    /// with the plain sample at -panSpread and stem B with the
-    /// timbre-drifted sample at +panSpread, exactly as the live callback
-    /// does (coincident hits sum two voices; no stem active, no sound).
-    private static func mixStep(
-        track: TrackState,
-        step: Int,
-        stepIdx: Int,
-        sampleCache: SampleCache,
-        writeStart: Int,
-        left: inout [Float],
-        right: inout [Float]
-    ) {
-        func lookup(drifted: Bool) -> SampleRef? {
-            if track.engine.isTonal {
-                let note = track.notes[step % track.notes.count]
-                return sampleCache.tonalHitSample(for: track.name, note: note, drifted: drifted)
-            }
-            return sampleCache.hitSample(for: track.name, drifted: drifted)
-        }
-        guard let plain = lookup(drifted: false) else { return }
-        let velocity = track.velocities[stepIdx]
-
-        func write(_ sample: SampleRef, pan: Float) {
-            let leftGain = min(1.0, 1.0 - pan) * velocity * track.gain
-            let rightGain = min(1.0, 1.0 + pan) * velocity * track.gain
-            for s in 0..<sample.count {
-                let idx = writeStart + s
-                if idx >= left.count { break }
-                left[idx] += sample.data[s] * leftGain
-                right[idx] += sample.data[s] * rightGain
-            }
-        }
-
-        guard let stemA = track.stemA, let stemB = track.stemB else {
-            write(plain, pan: track.pan)
-            return
-        }
-        if stepIdx < stemA.count && stemA[stepIdx] {
-            write(plain, pan: -track.panSpread)
-        }
-        if stepIdx < stemB.count && stemB[stepIdx] {
-            write(lookup(drifted: true) ?? plain, pan: track.panSpread)
-        }
-    }
-
     /// Render each selected track as a separate stereo buffer.
     static func renderStems(
         pattern: SequencerPattern,
-        sampleCache: SampleCache,
         trackIndices: [Int],
         steps: Int,
         repetitions: Int,
@@ -287,7 +185,6 @@ enum AudioExporter {
         trackIndices.map { idx in
             var buffer = render(
                 pattern: pattern,
-                sampleCache: sampleCache,
                 trackIndices: [idx],
                 steps: steps,
                 repetitions: repetitions,

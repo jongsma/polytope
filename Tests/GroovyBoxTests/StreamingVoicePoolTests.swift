@@ -208,7 +208,7 @@ struct StreamingVoicePoolTests {
         #expect(out.suffix(2205).allSatisfy { abs($0) < 0.0000316 })
     }
 
-    @Test("pan and mix ramp use the renderVoices gain and pan law")
+    @Test("pan and mix ramp use the callback's gain and pan law")
     func panAndMixRamp() {
         let a = Pool(), b = Pool()
         var s = Self.setup(Self.sineBurst)
@@ -424,8 +424,8 @@ struct StreamingVoicePoolTests {
     func maxLengthEndFade() {
         // Review finding 2: high damping keeps the voice above the silence
         // threshold for the whole second, so it ends at maxLength (44100).
-        // The last 64 samples ramp linearly to 0 (sample-aligned, like the
-        // cache's trimSilence fade), instead of a hard cut.
+        // The last 64 samples ramp linearly to 0 (sample-aligned), instead
+        // of a hard cut.
         let pool = Pool()
         var p = Self.sineBurst
         p["wg_damping"] = 0.9999; p["wg_brightness"] = 1

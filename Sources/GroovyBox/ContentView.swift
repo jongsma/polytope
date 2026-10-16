@@ -15,6 +15,12 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.theme) private var theme
 
+    /// The grid's keyboard shortcuts act only while no text field is being
+    /// edited (see `KeyboardNavigation.gridHandlesKeys`).
+    private var gridOwnsKeys: Bool {
+        KeyboardNavigation.gridHandlesKeys(firstResponder: NSApp.keyWindow?.firstResponder)
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             theme.background.ignoresSafeArea()
@@ -42,26 +48,31 @@ struct ContentView: View {
                     .focused($gridFocused)
                     .defaultFocus($gridFocused, true)
                     .onKeyPress(.upArrow) {
+                        guard gridOwnsKeys else { return .ignored }
                         selectedTrack = KeyboardNavigation.wrappedTrack(
                             current: selectedTrack, delta: -1, tracks: Const.tracks)
                         return .handled
                     }
                     .onKeyPress(.downArrow) {
+                        guard gridOwnsKeys else { return .ignored }
                         selectedTrack = KeyboardNavigation.wrappedTrack(
                             current: selectedTrack, delta: 1, tracks: Const.tracks)
                         return .handled
                     }
                     .onKeyPress(.leftArrow) {
+                        guard gridOwnsKeys else { return .ignored }
                         cursorStep = KeyboardNavigation.wrappedIndex(
                             current: cursorStep, delta: -1, count: Const.steps)
                         return .handled
                     }
                     .onKeyPress(.rightArrow) {
+                        guard gridOwnsKeys else { return .ignored }
                         cursorStep = KeyboardNavigation.wrappedIndex(
                             current: cursorStep, delta: 1, count: Const.steps)
                         return .handled
                     }
                     .onKeyPress(.return) {
+                        guard gridOwnsKeys else { return .ignored }
                         engine.patternView.toggleCell(track: selectedTrack, step: cursorStep)
                         return .handled
                     }
@@ -130,7 +141,7 @@ struct ContentView: View {
         .sheet(isPresented: $showExport) {
             ExportView(
                 patternView: engine.patternView,
-                sampleCache: engine.sampleCache,
+                setupPublisher: engine.setupPublisher,
                 engine: engine,
                 isPresented: $showExport,
                 defaultFormat: Preferences.shared.defaultExportFormat,
@@ -229,7 +240,7 @@ struct ContentView: View {
             engine.setBPM(engine.patternView.bpm)
             engine.applyAllTrackFX()
             engine.rollHistory.clearAll()
-            engine.reRenderAllSamples()
+            engine.republishAll()
         } catch {
             print("Failed to open preset: \(error)")
         }

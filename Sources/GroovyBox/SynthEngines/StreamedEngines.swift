@@ -123,6 +123,7 @@ enum StreamedEngines {
         Entry(name: "Pulsar", kind: Int32(GDSP_ENGINE_PULSAR), discreteKeys: ["pu_shape"]),
         Entry(name: "Stochastic", kind: Int32(GDSP_ENGINE_STOCHASTIC), discreteKeys: ["st_dist", "st_interp"]),
         Entry(name: "Scanned", kind: Int32(GDSP_ENGINE_SCANNED), discreteKeys: ["sc_shape"]),
+        Entry(name: "QuindarTone", kind: Int32(GDSP_ENGINE_QUINDAR), discreteKeys: []),
     ]
 
     static func entry(kind: Int32) -> Entry? { registry.first { $0.kind == kind } }

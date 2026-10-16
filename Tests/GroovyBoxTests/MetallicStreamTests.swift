@@ -186,9 +186,9 @@ struct MetallicStreamTests {
         // stream. Trigger the open hat on step 0, then the closed hat on
         // step 1 (5512 samples later, straight groove). Through
         // sequencerRender, the open hat's 180-sample choke fade starts at the
-        // start of the block the closed hat triggers in (B1 ruling 6, as the
-        // cached VoicePool.fadeOut), so it is silent 180 samples after that
-        // block start, which is before the trigger itself.
+        // start of the block the closed hat triggers in (B1 ruling 6: a
+        // streamed choke fades from the block start), so it is silent 180
+        // samples after that block start, which is before the trigger itself.
         let hihat = Const.tracks.firstIndex(of: "hihat")!
         let openhat = Const.tracks.firstIndex(of: "openhat")!
         var pattern = SequencerPattern()
@@ -199,10 +199,10 @@ struct MetallicStreamTests {
         #expect(pattern.tracks[hihat].engine.name == "MetallicPartials")
 
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        let cache = SampleCache()
-        cache.streaming = streaming
-        cache.renderAll(tracks: pattern.tracks, userParams: [:])
-        cache.waitUntilIdle()
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
+        publisher.publishAll(tracks: pattern.tracks, userParams: [:])
+        publisher.waitUntilIdle()
         #expect(streaming.lastSetups[openhat].engine == Self.kind)
         #expect(streaming.lastSetups[hihat].engine == Self.kind)
 
@@ -212,8 +212,8 @@ struct MetallicStreamTests {
             return zip(l, r).map { abs($0) + abs($1) }
         }
         var open: [Float] = [], closed: [Float] = []
-        _ = PipelineTests.renderMaster(pattern: pattern, cache: cache, streaming: streaming,
-                                       blocks: 12) { _, _, _ in
+        _ = PipelineTests.renderMaster(pattern: pattern, streaming: streaming,
+                                       blocks: 12) { _, _ in
             open += trackOut(openhat)
             closed += trackOut(hihat)
         }

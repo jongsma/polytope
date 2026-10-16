@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import GroovyBox
+import GroovyDSP
 
 @Suite("Audio Exporter Tests")
 struct AudioExporterTests {
@@ -8,13 +9,13 @@ struct AudioExporterTests {
     @Test("Render produces correct sample count for 16 steps at 120 BPM")
     func renderLength() {
         let pattern = SequencerPattern()
-        let cache = makeSampleCache(pattern: pattern)
+        let setups = makeStreamedSetups(pattern: pattern)
         let result = AudioExporter.render(
             pattern: pattern,
-            sampleCache: cache,
             trackIndices: [0],
             steps: 16,
-            repetitions: 1
+            repetitions: 1,
+            setups: setups
         )
         let samplesPerStep = Int(round(Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0))
         let expected = samplesPerStep * 16
@@ -25,20 +26,20 @@ struct AudioExporterTests {
     @Test("Render with repetitions multiplies length")
     func renderRepetitions() {
         let pattern = SequencerPattern()
-        let cache = makeSampleCache(pattern: pattern)
+        let setups = makeStreamedSetups(pattern: pattern)
         let result1 = AudioExporter.render(
             pattern: pattern,
-            sampleCache: cache,
             trackIndices: [0],
             steps: 16,
-            repetitions: 1
+            repetitions: 1,
+            setups: setups
         )
         let result2 = AudioExporter.render(
             pattern: pattern,
-            sampleCache: cache,
             trackIndices: [0],
             steps: 16,
-            repetitions: 2
+            repetitions: 2,
+            setups: setups
         )
         #expect(result2.left.count == result1.left.count * 2)
     }
@@ -46,15 +47,15 @@ struct AudioExporterTests {
     @Test("Render with active step produces non-silent output")
     func renderWithStep() {
         var pattern = SequencerPattern()
-        pattern.tracks[0].engine = CachedTestEngine()
+        pattern.tracks[0].engine = PitchSweepDrum()
         pattern.tracks[0].steps[0] = true
-        let cache = makeSampleCache(pattern: pattern)
+        let setups = makeStreamedSetups(pattern: pattern)
         let result = AudioExporter.render(
             pattern: pattern,
-            sampleCache: cache,
             trackIndices: [0],
             steps: 16,
-            repetitions: 1
+            repetitions: 1,
+            setups: setups
         )
         let peak = result.left.map { abs($0) }.max() ?? 0
         #expect(peak > 0.001, "Active step should produce audio")
@@ -63,17 +64,17 @@ struct AudioExporterTests {
     @Test("Stems mode produces separate buffers per track")
     func renderStems() {
         var pattern = SequencerPattern()
-        pattern.tracks[0].engine = CachedTestEngine()
-        pattern.tracks[1].engine = CachedTestEngine()
+        pattern.tracks[0].engine = PitchSweepDrum()
+        pattern.tracks[1].engine = PitchSweepDrum()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[1].steps[4] = true
-        let cache = makeSampleCache(pattern: pattern)
+        let setups = makeStreamedSetups(pattern: pattern)
         let stems = AudioExporter.renderStems(
             pattern: pattern,
-            sampleCache: cache,
             trackIndices: [0, 1],
             steps: 16,
-            repetitions: 1
+            repetitions: 1,
+            setups: setups
         )
         #expect(stems.count == 2)
         #expect(stems[0].name == "kick")
@@ -86,27 +87,22 @@ struct AudioExporterTests {
         var pattern = SequencerPattern()
         pattern.bpm = 120
         if let idx = pattern.trackIndex(for: "snare") {
-            pattern.tracks[idx].engine = CachedTestEngine()
+            pattern.tracks[idx].engine = PitchSweepDrum()
             pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
             pattern.tracks[idx].velocities = [Float](repeating: 0.8, count: pattern.stepCount)
         }
         pattern.recomputeGrooveSamples(stepSamples: 0)
 
-        // Real sample cache, rendered synchronously.
-        let cache = SampleCache()
-        var userParams: [String: [String: Double]] = [:]
-        for track in pattern.tracks {
-            userParams[track.name] = track.engine.defaultParams
-        }
-        cache.renderAll(tracks: pattern.tracks, userParams: userParams)
+        let setups = makeStreamedSetups(pattern: pattern)
 
         let snareIdx = pattern.trackIndex(for: "snare") ?? 1
         let indices = [snareIdx]
 
         // Dry render.
         let dry = AudioExporter.render(
-            pattern: pattern, sampleCache: cache,
-            trackIndices: indices, steps: 16, repetitions: 1
+            pattern: pattern,
+            trackIndices: indices, steps: 16, repetitions: 1,
+            setups: setups
         )
 
         // With-FX render: give the snare a healthy FDN reverb.
@@ -128,8 +124,9 @@ struct AudioExporterTests {
         ])
 
         let wet = AudioExporter.renderWithFX(
-            pattern: pattern, sampleCache: cache,
+            pattern: pattern,
             trackIndices: indices, steps: 16, repetitions: 1,
+            setups: setups,
             trackFX: &trackFX, trackDelays: trackDelays,
             trackReverbs: trackReverbs, masterFX: &masterFX,
             masterBusChain: masterBusChain, sampleRate: Const.sampleRate
@@ -155,18 +152,13 @@ struct AudioExporterTests {
         var pattern = SequencerPattern()
         pattern.bpm = 120
         if let idx = pattern.trackIndex(for: "snare") {
-            pattern.tracks[idx].engine = CachedTestEngine()
+            pattern.tracks[idx].engine = PitchSweepDrum()
             pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
             pattern.tracks[idx].velocities = [Float](repeating: 1.0, count: pattern.stepCount)
         }
         pattern.recomputeGrooveSamples(stepSamples: 0)
 
-        let cache = SampleCache()
-        var userParams: [String: [String: Double]] = [:]
-        for track in pattern.tracks {
-            userParams[track.name] = track.engine.defaultParams
-        }
-        cache.renderAll(tracks: pattern.tracks, userParams: userParams)
+        let setups = makeStreamedSetups(pattern: pattern)
 
         let snareIdx = pattern.trackIndex(for: "snare") ?? 1
         let indices = [snareIdx]
@@ -183,8 +175,9 @@ struct AudioExporterTests {
         masterBusChain.effects = [BusCompressor(), BusLimiter()]
 
         let buffer = AudioExporter.renderWithFX(
-            pattern: pattern, sampleCache: cache,
+            pattern: pattern,
             trackIndices: indices, steps: 16, repetitions: 1,
+            setups: setups,
             trackFX: &trackFX, trackDelays: trackDelays,
             trackReverbs: trackReverbs, masterFX: &masterFX,
             masterBusChain: masterBusChain, sampleRate: Const.sampleRate
@@ -201,13 +194,13 @@ struct AudioExporterTests {
 
     // MARK: - Timbre drift
 
-    /// Kick running the deterministic `DriftTestHit` stub as a multi-stem
-    /// track, groove zeroed so hits land exactly on the step grid.
+    /// Kick running `PitchSweepDrum` (streamed, seeded, so deterministic) as
+    /// a multi-stem track, groove zeroed so hits land exactly on the step grid.
     private func driftPattern(stemA: [Int], stemB: [Int], drift: Float) -> SequencerPattern {
         var pattern = SequencerPattern()
         pattern.grooveOffsets = [Double](repeating: 0, count: pattern.stepCount)
         var t = pattern.tracks[0]
-        t.engine = DriftTestHit()
+        t.engine = PitchSweepDrum()
         t.timbreDrift = drift
         t.panSpread = 0.6
         var a = [Bool](repeating: false, count: 16)
@@ -222,11 +215,23 @@ struct AudioExporterTests {
     }
 
     private func renderDrift(_ pattern: SequencerPattern) -> StereoBuffer {
-        let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: [:])
-        cache.waitUntilIdle()
-        return AudioExporter.render(pattern: pattern, sampleCache: cache,
-                                    trackIndices: [0], steps: 16, repetitions: 1)
+        let setups = makeStreamedSetups(pattern: pattern)
+        return AudioExporter.render(pattern: pattern,
+                                    trackIndices: [0], steps: 16, repetitions: 1,
+                                    setups: setups)
+    }
+
+    /// One calibrated hit of the track-0 setup's base params, as the
+    /// streamed voice renders it (seed 0x5EED, no note), at velocity 1.
+    private func streamedHit(_ setup: GDSPTrackSetup, frames: Int) -> [Float] {
+        var p = setup.base
+        var out = [Float](repeating: 0, count: frames)
+        let gain = withUnsafeBytes(of: setup.gain) { $0.bindMemory(to: Float.self)[0] }
+        out.withUnsafeMutableBufferPointer { b in
+            _ = gdsp_render_hit(setup.engine, &p, 0, gain, StreamedEngines.calibrationSeed,
+                                Int32(Const.sampleRate), b.baseAddress!, Int32(frames))
+        }
+        return out
     }
 
     private func maxDiff(_ a: ArraySlice<Float>, _ b: ArraySlice<Float>) -> Float {
@@ -251,24 +256,23 @@ struct AudioExporterTests {
     }
 
     @Test("Coincident stem hits match live playback: two voices, opposite pans")
-    func driftCoincidentHits() throws {
+    func driftCoincidentHits() {
         let pattern = driftPattern(stemA: [0], stemB: [0], drift: 0)
-        let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: [:])
-        cache.waitUntilIdle()
-        let out = AudioExporter.render(pattern: pattern, sampleCache: cache,
-                                       trackIndices: [0], steps: 16, repetitions: 1)
+        let setups = makeStreamedSetups(pattern: pattern)
+        let out = AudioExporter.render(pattern: pattern,
+                                       trackIndices: [0], steps: 16, repetitions: 1,
+                                       setups: setups)
         #expect(maxDiff(out.left[...], out.right[...]) < 1e-6)
 
         // Live pan law per voice: L = min(1, 1 - pan), R = min(1, 1 + pan).
         // Stem A at -spread plus stem B at +spread gives 1 + (1 - spread)
         // on each channel.
-        let plain = try #require(cache.hitSample(for: "kick"))
+        let plain = streamedHit(setups[0], frames: 8192)
         let spread = pattern.tracks[0].panSpread
         let channelGain = min(1, 1 + spread) + min(1, 1 - spread)
         var worst: Float = 0
         for i in 0..<plain.count {
-            let expected = tanh(plain.data[i] * channelGain) * Const.softClipCeiling
+            let expected = tanh(plain[i] * channelGain) * Const.softClipCeiling
             worst = max(worst, abs(out.left[i] - expected))
         }
         #expect(worst < 1e-6, "coincident hit should sum both voices, diff \(worst)")
@@ -298,7 +302,7 @@ struct AudioExporterTests {
         var pattern = SequencerPattern()
         pattern.grooveOffsets = [Double](repeating: 0, count: pattern.stepCount)
         var t = pattern.tracks[0]
-        t.engine = DriftTestHit()
+        t.engine = PitchSweepDrum()
         t.pan = pan
         t.steps = [Bool](repeating: false, count: 16)
         t.steps[0] = true
@@ -309,22 +313,21 @@ struct AudioExporterTests {
     }
 
     @Test("Single-stem track exports at its pan, matching the live pan law")
-    func singleStemPan() throws {
+    func singleStemPan() {
         let pattern = pannedPattern(pan: -0.5)
-        let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: [:])
-        cache.waitUntilIdle()
-        let out = AudioExporter.render(pattern: pattern, sampleCache: cache,
-                                       trackIndices: [0], steps: 16, repetitions: 1)
+        let setups = makeStreamedSetups(pattern: pattern)
+        let out = AudioExporter.render(pattern: pattern,
+                                       trackIndices: [0], steps: 16, repetitions: 1,
+                                       setups: setups)
 
         // Live pan law per voice: L = min(1, 1 - pan), R = min(1, 1 + pan).
-        let plain = try #require(cache.hitSample(for: "kick"))
+        let plain = streamedHit(setups[0], frames: 8192)
         let pan = pattern.tracks[0].pan
         let gainL = min(1, 1 - pan), gainR = min(1, 1 + pan)
         var worstL: Float = 0, worstR: Float = 0
         for i in 0..<plain.count {
-            let expectedL = tanh(plain.data[i] * gainL) * Const.softClipCeiling
-            let expectedR = tanh(plain.data[i] * gainR) * Const.softClipCeiling
+            let expectedL = tanh(plain[i] * gainL) * Const.softClipCeiling
+            let expectedR = tanh(plain[i] * gainR) * Const.softClipCeiling
             worstL = max(worstL, abs(out.left[i] - expectedL))
             worstR = max(worstR, abs(out.right[i] - expectedR))
         }
@@ -345,9 +348,14 @@ struct AudioExporterTests {
         #expect(peakL < 1e-6)
     }
 
-    private func makeSampleCache(pattern: SequencerPattern) -> SampleCache {
-        let cache = SampleCache()
-        cache.renderAll(tracks: pattern.tracks, userParams: [:])
-        return cache
+    /// The streamed setups a publisher publishes for `pattern`: what the
+    /// exporter renders every track from.
+    private func makeStreamedSetups(pattern: SequencerPattern) -> [GDSPTrackSetup] {
+        let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
+        publisher.publishAll(tracks: pattern.tracks, userParams: [:])
+        publisher.waitUntilIdle()
+        return streaming.lastSetups
     }
 }

@@ -19,7 +19,7 @@ struct StreamingBenchmarkTests {
           arguments: ["Waveguide", "PitchSweepDrum", "DualOscNoise", "MetallicPartials", "MetallicPartials heavy",
                       "LayeredTransient", "KarplusStrong", "Modal", "Modal heavy",
                       "FM2Op", "FM4Op", "FM4Op heavy", "PhaseDist",
-                      "VOSIM", "VOSIM heavy", "Pulsar", "Stochastic", "Scanned", "Scanned heavy"])
+                      "VOSIM", "VOSIM heavy", "Pulsar", "Stochastic", "Scanned", "Scanned heavy", "QuindarTone"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at
@@ -42,7 +42,9 @@ struct StreamingBenchmarkTests {
         // term on and a 2 s body, at 200 BPM.
         let heavy = name.hasSuffix(" heavy")
         let engineName = heavy ? String(name.dropLast(" heavy".count)) : name
-        let engine = try #require(SynthEngines.all.first { $0.name == engineName })
+        // QuindarTone is unregistered (the CAPCOM easter egg), so it is not in
+        // `SynthEngines.all`; the bench target cannot see TestEngines.
+        let engine = try #require((SynthEngines.all + [QuindarTone()]).first { $0.name == engineName })
         var userParams: [String: [String: Double]] = [:]
         if heavy {
             var p = engine.defaultParams
@@ -96,27 +98,21 @@ struct StreamingBenchmarkTests {
         }
 
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        let cache = SampleCache()
-        cache.streaming = streaming
-        cache.renderAll(tracks: pattern.tracks, userParams: userParams)
-        cache.waitUntilIdle()
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
+        publisher.publishAll(tracks: pattern.tracks, userParams: userParams)
+        publisher.waitUntilIdle()
 
-        let fs = VoicePool.fadeSamples
-        let fadeRamp = (0..<fs).map { Float(fs - $0) / Float(fs) }
         var position = SequencerPosition()
         position.reset(bpm: pattern.bpm)
         position.armForStart()
         pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
-        var voicePool = VoicePool()
         var needsSwap = false
         var currentStep = -1
         var trackFX = (0..<tc).map { _ in FXState() }
         var masterFX = FXState()
         var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-        var tempBuf = [Float](repeating: 0, count: frameCount)
-        var panBufL = [Float](repeating: 0, count: frameCount)
-        var panBufR = [Float](repeating: 0, count: frameCount)
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
         var trackDelays = (0..<tc).map { _ in DelayProcessor() }
@@ -190,16 +186,15 @@ struct StreamingBenchmarkTests {
                 buffer: abl, frameCount: frameCount,
                 position: &position, pattern: &pattern,
                 pendingPattern: pattern, needsSwap: &needsSwap,
-                voicePool: &voicePool, sampleCache: cache, streaming: streaming,
+                streaming: streaming,
                 currentStep: &currentStep, trackFX: &trackFX,
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: &trackDelays, trackReverbs: &trackReverbs,
                 masterFX: &masterFX, masterBusChain: chain,
-                trackBufL: &trackBufL, trackBufR: &trackBufR, tempBuf: &tempBuf,
-                panBufL: &panBufL, panBufR: &panBufR,
+                trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
-                fadeRamp: fadeRamp, meterState: meterState)
+                meterState: meterState)
             let c1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             let t1 = DispatchTime.now().uptimeNanoseconds
             if block >= Self.warmupBlocks {

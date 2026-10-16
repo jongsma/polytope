@@ -189,7 +189,7 @@ A new algorithm or engine is a feature: write and get approval for its spec and 
 7. Add to `SynthEngines.all` and add the prefix to `SoundEditor.stageOrder`
 8. Add tests verifying non-silent output and correct sample count
 
-**Streamed engines (C++).** Waveguide is rendered live by `Sources/GroovyDSP/` instead of being cached; later batches move other engines over. To stream an engine, in addition to the steps above:
+**Streamed engines (C++).** Every engine is rendered live by `Sources/GroovyDSP/`; the Swift engine stays as the seeded reference the fidelity tests compare against. A new engine must stream: an engine with `streamKind == 0` is silent. To stream an engine, in addition to the steps above:
 
 1. Port the render loop to C++ in `Sources/GroovyDSP/` as a per-voice streaming class. Parameters are a plain struct: one float per continuous param (in the engine's slot order), one int per discrete param. Every audio-thread function is `GDSP_NONBLOCKING` (repeat the marker on out-of-line definitions); the build fails on any call that could block.
 2. Register the engine in `Engines.cpp` and the voice pool, and add its enum value to `GroovyDSP.h`.

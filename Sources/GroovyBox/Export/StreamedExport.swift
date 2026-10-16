@@ -1,16 +1,15 @@
 import Foundation
 import GroovyDSP
 
-/// Offline render of streamed tracks (Waveguide) for audio export.
+/// Offline render of streamed tracks for audio export.
 ///
-/// Streamed engines never reach the sample cache, so the export paths
-/// render them here through a private `StreamingVoices`, block by block,
-/// with fresh LFOs driving the synth-parameter region of a
-/// `ModOffsetTable` exactly as the live callback does. Triggers use the
-/// export's own step and groove math so streamed hits line up with the
-/// cached ones; no chokes are applied (ruling 7: export never chokes).
-/// Mix modulation (gain / pan / spread LFOs) stays off, as it is for
-/// cached tracks in export. Off the audio thread only.
+/// Every export path renders its tracks here through a private
+/// `StreamingVoices`, block by block, with fresh LFOs driving the
+/// synth-parameter region of a `ModOffsetTable` exactly as the live
+/// callback does. Triggers use the export's own step and groove math; no
+/// chokes are applied (ruling 7: export never chokes). Mix modulation
+/// (gain / pan / spread LFOs) stays off in export. Off the audio thread
+/// only.
 enum StreamedExport {
 
     static let blockSize = 512
@@ -81,7 +80,7 @@ enum StreamedExport {
         let ramps = [TrackMixRamp](repeating: TrackMixRamp(), count: maxTracks)
 
         // Hits keep ringing across block boundaries; the last one is cut
-        // at the export length, like a cached hit in `mixStep`.
+        // at the export length.
         var next = 0
         var blockStart = 0
         while blockStart < totalSamples {
@@ -126,8 +125,8 @@ enum StreamedExport {
         accumulateLFOs(lfos: lfos, table: table, frameCount: frames, bpm: bpm, gridSteps: grid)
     }
 
-    /// Triggers in time order, with the same step, groove, velocity, gain
-    /// and stem rules as `AudioExporter.mixStep`. Hits at or past the
+    /// Triggers in time order, with the live callback's velocity, gain,
+    /// pan and stem rules and the export's step and groove math. Hits at or past the
     /// export end are dropped (they would write nothing).
     private static func buildTriggers(pattern: SequencerPattern, tracks: [Int], steps: Int,
                                       repetitions: Int, samplesPerStep: Int,
