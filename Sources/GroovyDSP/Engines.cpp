@@ -101,6 +101,12 @@ extern "C" void gdsp_debug_rng(uint32_t seed, int32_t stream, int32_t count, flo
     for (int i = 0; i < count; ++i) { out[i] = r.bipolar(); }
 }
 
+extern "C" void gdsp_debug_rng_unit(uint32_t seed, int32_t stream, int32_t count, float *out) {
+    if (!out) { return; }
+    gdsp::Rng r = gdsp::streamRng(seed, stream);
+    for (int32_t i = 0; i < count; ++i) { out[i] = r.unit(); }
+}
+
 extern "C" float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count) {
     return gdsp::pinkPeak(seed, stream, count);
 }

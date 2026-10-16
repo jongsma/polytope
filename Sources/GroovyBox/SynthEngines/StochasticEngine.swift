@@ -1,8 +1,10 @@
 import Foundation
+import GroovyDSP
 
 struct StochasticEngine: SynthEngine {
     let name = "Stochastic"
     let subtitle = "Xenakis probability"
+    var streamKind: Int32 { Int32(GDSP_ENGINE_STOCHASTIC) }
 
     let defaultParams: [String: Double] = [
         "st_density": 2000, "st_dist": 1, "st_interp": 1,
@@ -42,6 +44,14 @@ struct StochasticEngine: SynthEngine {
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    /// Seeded reference for the streamed port: the control points (chaos,
+    /// then the distribution draws, per point) draw from VoiceRng stream 0,
+    /// the Drunk wobble from stream 1 (B5 ruling 3).
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -58,6 +68,8 @@ struct StochasticEngine: SynthEngine {
         let drive = Float(params["st_drive"] ?? 1.5)
         let hpFreq = Float(params["st_hp"] ?? 40)
         let fold = Float(params["st_fold"] ?? 0)
+        var pointRng = VoiceRng.stream(seed, 0)
+        var wobbleRng = VoiceRng.stream(seed, 1)
 
         var bodyEnv = [Float](repeating: 0, count: n)
         expDecayEnvelope(into: &bodyEnv, count: n, decay: bodyDecay, sampleRate: sampleRate)
@@ -70,10 +82,10 @@ struct StochasticEngine: SynthEngine {
 
         for i in 0..<numPoints {
             // Chaos: mutate step size per point
-            let effectiveStep = step * (1 + (chaos > 0.001 ? Float.random(in: -chaos...chaos) : 0))
+            let effectiveStep = step * (1 + (chaos > 0.001 ? chaos * pointRng.bipolar() : 0))
 
             // Generate random value from distribution
-            var raw = sampleDistribution(dist, step: effectiveStep)
+            var raw = sampleDistribution(dist, step: effectiveStep, rng: &pointRng)
 
             // Random walk constraint: blend between free jump and constrained walk
             if walk > 0.001 {
@@ -128,7 +140,7 @@ struct StochasticEngine: SynthEngine {
             case 5:
                 // Drunk: random walk between points
                 let target = p0 + (p1 - p0) * frac
-                let wobble = Float.random(in: -0.15...0.15)
+                let wobble = 0.15 * wobbleRng.bipolar()
                 sig[i] = target + wobble * (1 - frac)
             default:
                 sig[i] = p0
@@ -166,8 +178,7 @@ struct StochasticEngine: SynthEngine {
             }
         }
 
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
 
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
@@ -176,26 +187,27 @@ struct StochasticEngine: SynthEngine {
     }
 
     /// Generate a random value from the selected probability distribution
-    private func sampleDistribution(_ dist: Int, step: Float) -> Float {
+    /// (draws from `rng`, B5 ruling 4).
+    private func sampleDistribution(_ dist: Int, step: Float, rng: inout VoiceRng) -> Float {
         switch dist {
         case 0:
             // Uniform
-            return Float.random(in: -1...1) * step
+            return rng.bipolar() * step
         case 1:
             // Gaussian (Box-Muller)
-            let u1 = max(0.0001, Float.random(in: 0...1))
-            let u2 = Float.random(in: 0...1)
+            let u1 = max(0.0001, rng.unit())
+            let u2 = rng.unit()
             return sqrt(-2 * log(u1)) * cos(2 * Float.pi * u2) * step * 0.4
         case 2:
             // Cauchy (heavy tails)
-            let u = Float.random(in: 0.05...0.95)  // avoid extreme poles
+            let u = 0.05 + 0.9 * rng.unit()  // avoid extreme poles
             return tan(Float.pi * (u - 0.5)) * step * 0.2
         case 3:
             // Logistic
-            let u = max(0.01, min(0.99, Float.random(in: 0...1)))
+            let u = max(0.01, min(0.99, rng.unit()))
             return log(u / (1 - u)) * step * 0.15
         default:
-            return Float.random(in: -1...1) * step
+            return rng.bipolar() * step
         }
     }
 }

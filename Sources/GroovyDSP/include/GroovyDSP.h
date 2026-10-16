@@ -26,7 +26,8 @@ enum { GDSP_SYNTH_SLOTS = 32, GDSP_AUX_SLOTS = 16, GDSP_DISC_SLOTS = 8 };
 enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1, GDSP_ENGINE_PITCHSWEEP = 2,
        GDSP_ENGINE_DUALOSC = 3, GDSP_ENGINE_METALLIC = 4, GDSP_ENGINE_LAYERED = 5,
        GDSP_ENGINE_KARPLUS = 6, GDSP_ENGINE_MODAL = 7, GDSP_ENGINE_FM2 = 8,
-       GDSP_ENGINE_FM4 = 9, GDSP_ENGINE_PHASEDIST = 10 };
+       GDSP_ENGINE_FM4 = 9, GDSP_ENGINE_PHASEDIST = 10, GDSP_ENGINE_VOSIM = 11,
+       GDSP_ENGINE_PULSAR = 12, GDSP_ENGINE_STOCHASTIC = 13, GDSP_ENGINE_SCANNED = 14 };
 
 typedef struct {
     float cont[32];      /* continuous params, engine slot order */
@@ -143,6 +144,8 @@ int32_t gdsp_debug_live_voices(const GDSPHandle *h);
 void gdsp_debug_set_smoothing(GDSPHandle *h, int32_t on);
 /* Test-only. `count` bipolar draws of noise stream `stream` of `seed`. */
 void gdsp_debug_rng(uint32_t seed, int32_t stream, int32_t count, float *out);
+/* Test-only. `count` Rng::unit() draws of stream `stream` of `seed`. */
+void gdsp_debug_rng_unit(uint32_t seed, int32_t stream, int32_t count, float *out);
 /* Test-only. The normalise divisor of `count` pink samples of a stream. */
 float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count);
 

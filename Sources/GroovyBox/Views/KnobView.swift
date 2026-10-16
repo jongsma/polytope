@@ -27,7 +27,8 @@ struct KnobView: View {
     /// binding should display as 0...100 (`unit: "%"`, `valueScale: 100`).
     /// Ignored when an explicit `displayLabel` is provided.
     var valueScale: Double = 1
-    /// Optional tooltip text shown on hover. Nil / empty = no tooltip.
+    /// Optional help text shown on hover under the full `label` (see
+    /// `tooltipText`).
     /// Honours the user's `Preferences.tooltipsEnabled` toggle via
     /// the `.tooltip(_:)` modifier (see `Theme/Tooltip.swift`).
     var help: String? = nil
@@ -56,6 +57,13 @@ struct KnobView: View {
     /// and its glow (72 + 2 * 6).
     static func focusRingSide(bound: Bool) -> CGFloat {
         bound ? 84 : 62
+    }
+
+    /// Hover text: the full param name first (the label under the knob is
+    /// one line and truncates, e.g. "PULSE D..."), then the help text.
+    static func tooltipText(label: String, help: String?) -> String {
+        guard let help, !help.isEmpty else { return label }
+        return label + "\n" + help
     }
 
     static func focusRingCornerRadius(bound: Bool) -> CGFloat {
@@ -318,7 +326,7 @@ struct KnobView: View {
             @unknown default: break
             }
         }
-        .tooltip(help)
+        .tooltip(Self.tooltipText(label: label, help: help))
     }
 
     /// Text shown above the parameter label. Caller-supplied

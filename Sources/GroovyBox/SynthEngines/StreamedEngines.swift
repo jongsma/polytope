@@ -119,6 +119,10 @@ enum StreamedEngines {
         Entry(name: "FM2Op", kind: Int32(GDSP_ENGINE_FM2), discreteKeys: ["fm_algo", "op1_wave", "op2_wave"]),
         Entry(name: "FM4Op", kind: Int32(GDSP_ENGINE_FM4), discreteKeys: ["fm_algo", "op1_wave", "op2_wave", "op3_wave", "op4_wave"]),
         Entry(name: "PhaseDist", kind: Int32(GDSP_ENGINE_PHASEDIST), discreteKeys: ["pd_wave1", "pd_wave2"]),
+        Entry(name: "VOSIM", kind: Int32(GDSP_ENGINE_VOSIM), discreteKeys: []),
+        Entry(name: "Pulsar", kind: Int32(GDSP_ENGINE_PULSAR), discreteKeys: ["pu_shape"]),
+        Entry(name: "Stochastic", kind: Int32(GDSP_ENGINE_STOCHASTIC), discreteKeys: ["st_dist", "st_interp"]),
+        Entry(name: "Scanned", kind: Int32(GDSP_ENGINE_SCANNED), discreteKeys: ["sc_shape"]),
     ]
 
     static func entry(kind: Int32) -> Entry? { registry.first { $0.kind == kind } }

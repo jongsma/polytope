@@ -6,7 +6,7 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 ## Streamed engines
 
-Waveguide (B1), the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient), the tonal KarplusStrong (the default bass) and Modal (B3), and FM2Op, FM4Op and PhaseDist (B4) are rendered live by the C++ core (`Sources/GroovyDSP/`) instead of being pre-rendered into `SampleCache`. Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
+Every registered engine is rendered live by the C++ core (`Sources/GroovyDSP/`) instead of being pre-rendered into `SampleCache`: Waveguide (B1), the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient), the tonal KarplusStrong (the default bass) and Modal (B3), FM2Op, FM4Op and PhaseDist (B4), and VOSIM, Pulsar, Stochastic and Scanned (B5). Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
 
 - **Seed and noise streams.** Every streamed trigger and every calibration uses seed `0x5EED` (`StreamedEngines.calibrationSeed`, C++ `kTriggerSeed`), so hits are identical, like the old cache. Each noise source draws from its own numbered stream of that seed (`streamRng(seed, k)` in C++, `VoiceRng.stream(seed, k)` in Swift, bit-identical), so the Swift reference and the C++ voice see the same noise.
 - **`prepare` and aux.** A few steps of the Swift engines look at a whole buffer: `pinkNoise` normalises each pink buffer by its own peak, and LayeredTransient runs its tone band-pass twice over one buffer. A per-engine `prepare` computes those constants off the audio thread for each published setup (base and drifted params), into the 16-float `aux` array of the track setup: pink peaks, and the band-pass end state of the clap's first tone pass.
@@ -408,6 +408,8 @@ fundamental.
 | vo_hp | 20-400 | 40 | Highpass cutoff |
 | vo_density | 0-1 | 0.9 | Burst/silence ratio |
 
+**Streamed (C++, B5):** every continuous param is an LFO target (no structural params, no menus). `vo_tune` is the Tune slot (see Tune slot above). The burst layout latches once per pitch period, as the Swift render computes it per period: when the period counter returns to 0 the voice latches the period (from the tuned pitch), both formant pulse lengths, the pulse count and the gap-fill burst length from the smoothed live values. So a Tune or formant LFO moves in whole-sample period steps (about 2.5 cents at C2, 10 cents at C4), and `vo_pulses` steps through whole pulse counts. `vo_f2_level`, `vo_pulse_decay`, `vo_brightness`, `vo_body_decay`, `vo_noise`, `vo_density`, `vo_drive` and `vo_hp` act per sample. Pulses are computed in closed form from their index in the period (no pulse buffer). Formant 1 noise draws from stream 0 and formant 2 noise from stream 1, only while the live noise level is above 0.001. The output high-pass runs with double state on both sides.
+
 ---
 
 ### Pulsar -- Periodic Burst Synthesis
@@ -445,6 +447,8 @@ fundamental.
 | pu_drive | 0.5-11 | 1.5 | Output saturation |
 | pu_hp | 20-400 | 30 | Highpass cutoff |
 | pu_width | 0.5-2 | 1.0 | Pulsaret window width multiplier |
+
+**Streamed (C++, B5):** every continuous param is an LFO target. `pu_tune` is the Tune slot (see Tune slot above). `pu_shape` is held per hit (out-of-range values clamp to the nearest shape). The pulsaret layout latches once per pitch period: the period, the masked duty, the width, the formant, the formant mix, the masking depth and rate, and the pulsaret length are latched from the smoothed live values when the period counter returns to 0, so LFOs on these move in steps at the period rate (pitch in whole-sample period steps). `pu_body_decay`, `pu_brightness`, `pu_noise`, `pu_drive` and `pu_hp` act per sample. The window and oscillator are computed in closed form at each sample of the period (no pulse buffer). Noise draws from stream 0 while the live noise level is above 0.001. The brightness low-pass is a float biquad on both sides; the output high-pass runs with double state on both sides.
 
 ---
 
@@ -495,6 +499,8 @@ fundamental.
 | st_drive | 0.5-11 | 1.5 | Output saturation |
 | st_hp | 20-800 | 40 | Highpass cutoff |
 | st_fold | 0-1 | 0 | Wave-folding amount |
+
+**Streamed (C++, B5):** every continuous param is an LFO target; `st_dist` and `st_interp` are held per hit. Control points are generated lazily into a four-point ring, two points ahead of playback, from stream 0 (chaos, then the distribution draw, per point); the Drunk wobble draws from stream 1. The voice counts samples within the current point segment and re-reads the samples-per-point from the live `st_density` at each segment boundary, so a density LFO changes the point rate from the next point on, without a jump in position. Once the live samples-per-point differs from its trigger value, the end-of-hit clamp on the point index is lifted, so a faster density never runs out of points. `st_walk`, `st_step` and `st_chaos` act when a point is generated; `st_body_decay`, `st_crush` (steps through quantiser levels), `st_resonance`, `st_res_freq`, `st_fold`, `st_hp` and `st_drive` act per sample. The resonant band-pass runs on every sample and is mixed in while the live resonance is above 0.01, so its state stays continuous under an LFO. The output high-pass runs with double state on both sides.
 
 ---
 
@@ -587,6 +593,8 @@ fundamental.
 | sc_drive | 0.5-11 | 1.5 | Output saturation |
 | sc_hp | 20-400 | 30 | Highpass cutoff |
 | sc_sim_speed | 0.5-4 | 1.0 | Simulation speed |
+
+**Streamed (C++, B5):** every continuous param is an LFO target except the structural `sc_masses` (the chain size, read at trigger; no green ring in assign mode). `sc_tune` is the Tune slot (see Tune slot above). `sc_shape` is held per hit. `sc_strike` and `sc_strike_pos` only shape the initial displacement, so they are trigger-time targets: an LFO on them changes each new hit, not a ringing one. `sc_stiffness`, `sc_damping`, `sc_nonlin`, `sc_body_decay`, `sc_brightness`, `sc_drive`, `sc_hp` and `sc_sim_speed` act inside a hit; the voice counts down to the next physics step and reloads the interval `max(1, Int(8 / sim_speed))` from the live value at each step. The physics step is three scalar loops on both sides (forces, velocities, positions with the clip), so the chain is bit-exact with the Swift render unmodulated (the scalar loops are also bit-identical to the old vDSP code). The Noise shape draws its initial displacement from stream 0 at trigger. The brightness low-pass is a float biquad; the output high-pass runs with double state on both sides.
 
 ---
 

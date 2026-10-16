@@ -1,10 +1,12 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct VosimEngine: SynthEngine {
     let name = "VOSIM"
     let subtitle = "Vocal formant"
     let isTonal = true
+    var streamKind: Int32 { Int32(GDSP_ENGINE_VOSIM) }
 
     let defaultParams: [String: Double] = [
         "vo_tune": 0, "vo_formant1": 800, "vo_formant2": 1200,
@@ -36,6 +38,13 @@ struct VosimEngine: SynthEngine {
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    /// Seeded reference for the streamed port: formant k's noise draws from
+    /// VoiceRng stream k (B5 ruling 3).
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -53,6 +62,7 @@ struct VosimEngine: SynthEngine {
         let drive = Float(params["vo_drive"] ?? 1.5)
         let hpFreq = Float(params["vo_hp"] ?? 40)
         let silenceMix = Float(params["vo_density"] ?? 0.9)
+        var noiseRng = [VoiceRng.stream(seed, 0), VoiceRng.stream(seed, 1)]
 
         let pitchPeriod = Int(sr / max(pitch, 20))
         var bodyEnv = [Float](repeating: 0, count: n)
@@ -135,7 +145,7 @@ struct VosimEngine: SynthEngine {
                     // pulseBuf += noise * (noiseMix * pulseAmp * envSlice[i])
                     if noiseMix > 0.001 {
                         for s in 0..<count {
-                            noiseBuf[s] = Float.random(in: -1...1)
+                            noiseBuf[s] = noiseRng[formantPass].bipolar()
                         }
                         // scale noise by noiseMix; then vmul by envSlice for per-sample envelope
                         noiseBuf.withUnsafeMutableBufferPointer { nb in
@@ -214,8 +224,7 @@ struct VosimEngine: SynthEngine {
         }
 
         // Output chain
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 

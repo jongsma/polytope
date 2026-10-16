@@ -1,10 +1,12 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 struct PulsarEngine: SynthEngine {
     let name = "Pulsar"
     let subtitle = "Periodic burst"
     let isTonal = true
+    var streamKind: Int32 { Int32(GDSP_ENGINE_PULSAR) }
 
     let defaultParams: [String: Double] = [
         "pu_tune": 0, "pu_duty": 0.4, "pu_shape": 0,
@@ -43,6 +45,13 @@ struct PulsarEngine: SynthEngine {
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    /// Seeded reference for the streamed port: the pulsaret noise draws from
+    /// VoiceRng stream 0 (B5 ruling 3).
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -61,6 +70,7 @@ struct PulsarEngine: SynthEngine {
         let drive = Float(params["pu_drive"] ?? 1.5)
         let hpFreq = Float(params["pu_hp"] ?? 30)
         let width = Float(params["pu_width"] ?? 1.0)
+        var noiseRng = VoiceRng.stream(seed, 0)
 
         let pitchPeriod = max(2, Int(sr / max(pitch, 20)))
         var bodyEnv = [Float](repeating: 0, count: n)
@@ -150,7 +160,7 @@ struct PulsarEngine: SynthEngine {
             // 4. Add noise: noise contribution is random * noiseMix * window
             if noiseMix > 0.001 {
                 for s in 0..<actualLen {
-                    mixBuf[s] += Float.random(in: -1...1) * noiseMix * windowBuf[s]
+                    mixBuf[s] += noiseRng.bipolar() * noiseMix * windowBuf[s]
                 }
             }
 
@@ -186,8 +196,7 @@ struct PulsarEngine: SynthEngine {
         lp.processInPlace(&sig, count: n)
 
         // Output chain
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
 

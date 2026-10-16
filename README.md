@@ -17,7 +17,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Per-voice panning** -- multi-stem generators (Polyrhythm, Phase) pan stems left/right
 - **14 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
-- **Live voices** -- a real-time C++ render core streams Waveguide hits and the percussion kit (PitchSweepDrum kick, DualOscNoise snare, MetallicPartials hats, LayeredTransient clap), so LFOs can sweep their Sound knobs (Waveguide pitch included) inside a hit. Every continuous Sound knob of these engines is an LFO target, except the clap's structural `body_layers`, `body_spread` and `air_start`
+- **Live voices** -- a real-time C++ render core streams every synth engine, so LFOs can sweep their Sound knobs (Tune included) inside a hit. Every continuous Sound knob is an LFO target, except the few structural ones that set a hit's layout (the clap's `body_layers`, `body_spread` and `air_start`, Modal's `body_modes`, Scanned's `sc_masses`); menu params are held per hit
 - **LFO modulation** -- 4 LFOs, each with up to 4 bindings to any track FX knob, track level, pan or pan spread, or a Sound (synth) knob of a live engine. Each binding has a signed amount set by dragging on the knob in assign mode, and each LFO has a bipolar / unipolar switch. The LFO window picks the shape with icon buttons, sets the rate on a knob (free Hz, or note values with SYNC) and the start phase on a second knob, and shows a live one-bar display of the LFO output with a playhead
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat

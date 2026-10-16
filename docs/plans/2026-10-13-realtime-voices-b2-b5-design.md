@@ -1,7 +1,7 @@
 # Real-time voices B2-B5: the remaining 13 engines -- design
 
 Date: 2026-10-13
-Status: B2 implemented; B3 implemented (branch `feat/realtime-voices-b3`); B4 implemented (branch `feat/realtime-voices-b4`)
+Status: B2-B5 implemented (B2 branch `feat/realtime-voices-b2`, B3 `feat/realtime-voices-b3`, B4 `feat/realtime-voices-b4`, B5 `feat/realtime-voices-b5`)
 Note 2026-10-14: `EngineInfo.pitchSlot` was replaced by `tuneSlot` (semitones, converted to Hz by the pool); the pitch knobs, the C1/D1 gaps (B3 ruling 11, B4 ruling 10) and the latent gain mismatch are gone. See `docs/plans/2026-10-14-tune-and-karplus-design.md`.
 Source: B1 shipped Waveguide on the C++ render core (`docs/plans/2026-10-12-realtime-voices-b1-design.md`). User decision 2026-10-13: port every remaining engine before other work, in four batches.
 Builds on:
@@ -533,3 +533,214 @@ Gate (max thread CPU < 25%): every case passed except "FM4Op heavy" in that one 
 - Open: FM4Op heavy has little CPU headroom against the 25% gate (24-25% in reruns, one 39% outlier).
 - Open: FM4Voice and FM2Voice (and PhaseDist) repeat the same output stage; a shared helper is a possible refactor.
 - B5: the `VosimEngine` test fixtures (ruling P).
+
+## B5 results
+
+Implemented on branch `feat/realtime-voices-b5`. Plan: `docs/plans/2026-10-15-realtime-voices-b5-plan.md`. VOSIM, Pulsar, Stochastic and Scanned stream through the C++ core, so every registered engine now streams (`StreamedKitTests.everyEngineStreams`). Engine ids: `GDSP_ENGINE_VOSIM = 11`, `GDSP_ENGINE_PULSAR = 12`, `GDSP_ENGINE_STOCHASTIC = 13`, `GDSP_ENGINE_SCANNED = 14`. The ABI stays 4. `Rng::unit()` / `VoiceRng.unit()` (a [0, 1) draw, `bipolar()` without the `* 2 - 1`) is new on both sides, with `gdsp_debug_rng_unit` pinning them together.
+
+### Rulings made while planning
+
+1. **Pulse engines latch per period.** VOSIM and Pulsar compute their burst layout once per pitch period in Swift (`pitchPeriod = Int(sr / max(pitch, 20))`, pulse lengths, pulsaret length, oscillator frequency). The voices keep a sample counter `q` within the current period and latch these values when `q` returns to 0, from the smoothed live params:
+   - VOSIM latches: the period (from the Tune slot, in Hz), both formants (pulse lengths), the pulse count, and the gap-fill burst length.
+   - Pulsar latches: the period, the masked duty, the width, the formant, the formant mix, the masking depth and rate, and the pulsaret length.
+   - All other params act per sample: VOSIM `vo_f2_level`, `vo_pulse_decay`, `vo_brightness`, `vo_body_decay`, `vo_noise`, `vo_density`, `vo_drive`, `vo_hp`; Pulsar `pu_body_decay`, `pu_brightness`, `pu_noise`, `pu_drive`, `pu_hp`.
+   - Unmodulated, this is the Swift render exactly. Under an LFO, a latched param moves in steps at the period rate. That is the engines' structure (Swift's period is an integer), not a smoothing fault. Pitch therefore moves in whole-sample period steps: about 2.5 cents at C2 and about 10 cents at C4.
+2. **Closed-form pulses, no pulse buffer.** The spec expected "a per-voice pulse buffer sized to the longest pulse". Every pulse sample is a pure function of its index within the period and the latched values, so the voices compute it directly:
+   - VOSIM pulse index `p = q / ps`, offset `s = q - p * ps`.
+   - Pulsar window and oscillator at `q`.
+   - No buffer exists, so none needs sizing.
+3. **Noise streams.**
+   - VOSIM: formant 1 noise draws from stream 0 and formant 2 noise from stream 1. Swift draws formant 1's whole burst before formant 2's, so one shared stream would interleave differently per sample.
+   - Pulsar: stream 0.
+   - Stochastic: the control-point source (chaos, then the distribution draws, per point) is stream 0; the Drunk wobble is stream 1.
+   - Scanned: the Noise shape's initial displacement is stream 0, drawn at trigger.
+   - Draws happen only where Swift draws: a noise level at or below 0.001 draws nothing. A live noise LFO crossing that threshold therefore changes the stream position from then on. That is acceptable, because the earlier samples stay exact.
+4. **Uniform draws.** Swift `Float.random(in: a...b)` in the references becomes a `VoiceRng` draw:
+   - `Float.random(in: -1...1)` becomes `bipolar()`.
+   - `Float.random(in: -x...x)` becomes `x * bipolar()`.
+   - `Float.random(in: 0...1)` becomes `unit()`.
+   - `Float.random(in: 0.05...0.95)` becomes `0.05 + 0.9 * unit()`.
+   - `unit()` is new on both sides: `Float(Double(next() >> 40) * (1.0 / 2^24))`, in [0, 1). It is `bipolar()` without the `* 2 - 1`.
+   - Production renders forward to the seeded render with a random seed, as DualOscNoise does, so production keeps per-render variation until the engine streams. After that, the streamed voice plays seed `0x5EED`, as every streamed engine does.
+5. **Output high-pass.** `vo_hp`, `pu_hp`, `st_hp` and `sc_hp` go down to 20 Hz, so both sides use the double-state high-pass (B3 ruling 4): the Swift references call `highpassDouble`, the voices use `HighpassD`. The brightness low-passes (VOSIM none; Pulsar >= 500 Hz; Scanned >= 200 Hz) and Stochastic's resonant band-pass stay float `Biquad` on both sides. B3 ruling 10 applies if one misses the bound: add `float pi = float(M_PI)` as a last parameter of the `Biquad` setter, pass `kSwiftPi`, and record the before and after numbers.
+6. **Stochastic control points.**
+   - **Lazy generation.** Swift generates `numPoints = n / spp + 2` points up front, then interpolates; cubic reads points `idx0 - 1 ... idx0 + 2`, clamped to `numPoints - 1`. The voice keeps the last four points in a ring and generates point `k` when playback reaches point `k - 2`, in index order from stream 0. So it draws the same sequence and needs no look-ahead. The clamp cap `numPoints - 1` is computed at trigger from the voice's hit length.
+   - **Density LFO.** Swift's position is `Float(i) / Float(spp)`. The voice instead counts samples `j` within the current point segment and re-reads `spp` from the live density at each segment boundary. A density LFO therefore changes the point rate from the next point on, without a jump in position. Unmodulated, `idx0 = i / spp` exactly; `frac = Float(j) / Float(spp)` differs from Swift's `pointPos - Float(idx0)` by at most a few ulps.
+   - **Cap under modulation.** Once the live `spp` differs from the trigger value, the cap is lifted, so a faster density never runs out of points before the hit ends.
+   - **When the walk params act.** `st_walk`, `st_step`, `st_chaos` act when a point is generated, two points ahead of playback.
+   - **Per-sample params.** `st_body_decay`, `st_crush`, `st_resonance`, `st_res_freq`, `st_fold`, `st_hp` and `st_drive` act per sample.
+7. **Stochastic resonance filter.** Swift runs the band-pass only when `st_resonance > 0.01`, over the whole buffer. The voice runs it on every sample and mixes it in only when the live resonance is above 0.01, so the filter state is continuous under an LFO. Unmodulated, the output is identical: below 0.01 the filtered signal is discarded, and above it both sides filter from sample 0.
+8. **Scanned physics is scalar on both sides.**
+   - **Why.** Swift's `vDSP_vsma` may fuse its multiply-add; the C++ build forbids fusing (`-ffp-contract=off`).
+   - **What changes.** The Swift reference's physics step becomes three plain scalar loops with the vDSP expressions in the same order: forces from the old positions, then velocities, then positions with the clip.
+   - **Result.** The C++ loops are identical, so the chain is bit-exact unmodulated. The remaining differences are only the body envelope (`vvexpf` against `DecayEnv`) and the output filters, which sit after the chain.
+   - **Production.** Unaffected: the Swift render only plays until the engine streams.
+9. **Scanned trigger-time params.**
+   - **Structural.** `sc_masses` sizes the chain, so it is structural (`target = false`, read at trigger), like Modal's `body_modes`.
+   - **Per hit.** `sc_strike` and `sc_strike_pos` only shape the initial displacement, so they are trigger-time targets (`atTrigger = true`, B2 ruling H): an LFO on them changes each new hit, as on Waveguide's `wg_position`.
+   - **Level.** `sc_strike` scales a linear chain that `normalize` later rescales, so it only changes the sound through `sc_nonlin` and the +-2 clip.
+   - **Live.** `sc_sim_speed` is live: the voice counts down to the next physics step and reloads the interval `max(1, Int(8 / simSpeed))` from the live value at each step. Unmodulated, that is Swift's `i % simInterval == 0`.
+10. **Integer-valued continuous params.** These are LFO targets that move in steps, as the Swift render quantises them:
+    - `vo_pulses` (1-16, `Int(...)`, latched per period);
+    - `st_crush` (quantiser levels);
+    - Pulsar and VOSIM pulse lengths.
+
+    The click sweeps measure them like any other slot, and the B2 ruling 6 procedure decides whether they are provable.
+11. **Non-streamed test fixtures.** After B5 every registered engine streams. Two tests needed a registered engine that does not stream:
+    - `ModTargetMenuModelTests.soundSectionComingSoon` switches to `CachedTestEngine()`, an unregistered test engine: the "coming soon" path still serves unregistered names.
+    - `SynthTargetTests.soundPresetNonStreamedDeactivatesBinding` becomes `soundPresetWithoutTheKeyDeactivatesBinding`. A `wg_hp` binding goes dead when the track's sound switches to PhaseDist, a streamed engine without that key. Same assertions.
+    - Both move in Task 2, when VOSIM starts streaming.
+12. **Out of scope.** These follow B5, as the spec's "After B5" section says, and stay in TODO.md:
+    - removing `SampleCache` pre-rendering and its audio-thread lock;
+    - deciding the Swift engines' future.
+
+### Rulings made during implementation
+
+- **W. Pulse-engine sweeps and smoothing checks run with the breath noise off.** At the defaults no VOSIM slot was provable (the default `vo_noise` 0.05 and the pulse edges set the curvature floor, shipped 60 to 550). `VosimStreamTests.params(for:)` returns the defaults with `vo_noise = 0` for every key except `vo_noise` itself; `smoothingWired` and `sweep` use it. That made `vo_pulse_decay` (m/s 4.64) and `vo_drive` (4.03) provable. Pulsar follows the same pattern (`pu_noise = 0` except for `pu_noise`; `pu_mask_rate` also takes `pu_masking` 0.5), which made `pu_formant_mix` provable. The noisy default is still covered by fidelity and by `smoothingWired`'s `vo_noise` / `pu_noise` cases.
+- **X. Float-to-int conversions of params are not guarded against NaN.** `int(sr / formant)` (VOSIM), `int(cont[SC_MASSES])` and `int(8 / simSpeed)` (Scanned) would be undefined behaviour on NaN or out-of-range values. They are unreachable: `sanitizeParams` runs before every trigger, calibration and render (`VoicePool.cpp`, `Engines.cpp`), and live values pass through the `modulated()` clamps and the `Smoother`. The hostile-param tests pass. Earlier engines (Modal `body_modes`) use the same pattern.
+- **Y. Stochastic `densityPastCap` strengthened.** The plan's test passed even with a voice stuck on its last control point, because the body envelope alone changes every sample. The test now uses sample-and-hold (`st_interp` 0) with crush, resonance and fold off and `st_walk` 0, a density offset of +1 from block 2, and counts tail steps (last 2205 samples) larger than 0.01; it requires more than 500. Shipped: 718 steps; a temporary no-lift mutant (cap lift commented out): 0. `st_walk` 0 because at the default 0.3 most points sit on the +-1 clamp and shipped gave only 25 steps. The comment at the cap lift reads "once the live samples-per-point differs from the trigger value".
+- **Z. `StreamedFidelity.modulatedHit(hz:)` triggers by note index.** The helper triggers through `gdsp_render` with a `noteIndex`, so it cannot pass a frequency. With `hz > 0` it triggers the bass note whose `Float(Const.bassNotes[...])` equals `hz` (32.70 -> index 0, 246.94 -> index 20) and records an Issue for any other value; `hz == 0` keeps `noteIndex -1` (C2) as before.
+- **AA. Stochastic crush levels clamp in float.** The brief's `int levels = int(256 * (1 - crush * 0.97f))` is undefined behaviour for a hostile crush (1e30 converts -2.4e32). The voice clamps first: `float lv = 256 * (1 - crush * 0.97f); float lf = lv < 2 ? 2.0f : float(int(lv));`. Identical to Swift's `max(2, Int(...))` for every in-range value.
+- **AB. `StreamedKitTests` entries added for the new engines.** Tasks 3-5 changed `StreamedKitTests.swift`, which their briefs did not list. `smoothingParams` gained Pulsar `pu_mask_rate` with `pu_masking` 0.5 and Stochastic `st_res_freq` with `st_resonance` 0.5 (both slots are inert at the defaults, so the cross-engine smoothing check saw identical renders). `unsmoothedByDesign` gained Scanned `sc_strike` and `sc_strike_pos` (trigger-time targets, ruling 9), next to Waveguide's `wg_excite_time` and `wg_position`. No assertion was weakened.
+- **AC. Scanned sweeps on the Sine shape.** The sweep base is the defaults with `sc_shape` 3 (`ScannedStreamTests.sweepParams`). At the defaults (Pluck) only `sc_brightness` was provable; on Sine, `sc_nonlin`, `sc_brightness` and `sc_drive` are. Other bases measured (Hammer, Sine with brightness 0.3 or 0.1, Pluck with brightness 0.1) proved fewer.
+- **AD. Scanned scalar physics is bit-identical to the old vDSP code.** A throwaway comparison of the old `ScannedEngine` (vDSP physics) and the new one (scalar loops, ruling 8) over 44,100 samples, `sc_nonlin` 0 and 0.5, shapes Pluck, Hammer, Sine and Spiral: with `highpassDouble` swapped into the old render, all 8 cases were bit-identical (`vDSP_vsma` did not fuse here). The only change in the Swift sound is the ruling 5 high-pass swap: -71.0 to -78.9 dB relative RMS difference, max 2.1e-4 absolute.
+- **AE. Fixture moves (B4 ruling P resolved).** As planned in ruling 11: `ModTargetMenuModelTests.soundSectionComingSoon` uses `CachedTestEngine()`, and `SynthTargetTests.soundPresetNonStreamedDeactivatesBinding` became `soundPresetWithoutTheKeyDeactivatesBinding` (display name "sound preset change to an engine without the key deactivates the binding"; every expectation unchanged). No other test needed to move.
+
+### Fidelity (worst RMS error against the seeded Swift render, all spec cases)
+
+| Engine | Worst case | RMS error | Peak error |
+|---|---|---|---|
+| VOSIM | `vo_f2_level` max | -138.8 dB | -5.2e-7 dB |
+| Pulsar | `pu_brightness` min | -114.9 dB | < 1e-5 dB |
+| Stochastic | `st_hp` max | -99.4 dB | 1.04e-6 dB |
+| Scanned | `sc_brightness` min | -102.5 dB | 1.04e-6 dB |
+
+VOSIM: 27 spec cases (best about -145 dB), bass notes C1 / F2 / B3 (worst B3 -139.1 dB), busy (both formants, noise 0.5, density 0.3, 16 pulses) -143.8 dB. Pulsar: spec cases -114.9 to -142.8 dB, brightness max -130.6 dB, shapes worst Triangle -132.6 dB, bass notes worst F2 -135.8 dB, busy (masking 1, rate 7, noise 0.5, width 2) worst shape 2 -134.1 dB; the `kSwiftPi` low-pass fallback was not needed. Stochastic: 35 spec cases (next worst `st_walk` min -99.5, `st_step` max -105.1, `st_density` max -106.7 dB), distribution x interpolation (24 cases, chaos 0.8, walk 0.5) worst -106.0 dB (Gaussian, Drunk; every non-Drunk case at or below -125.7 dB), post chain (crush 0.7, resonance 0.8 at 2500 Hz, fold 0.9) -126.6 dB, `st_crush` max -148.1 dB (no quantiser level flips of consequence). Scanned: bass notes worst B3 -135.0 dB, mass counts 16 / 33 / 64 / 127 / 128 worst 128 at -131.9 dB, extremes on shapes 0-7 worst Spiral -127.0 dB. Every engine meets the spec bound with about 39 dB or more of margin; no per-engine looser bound was needed.
+
+### Click sweeps (plan ruling 6)
+
+Provable (at the recorded parameter sets): VOSIM 2/12, Pulsar 2/12, Stochastic 2/11, Scanned 3/9 (in-hit slots). The latched slots (ruling 1), the per-point Stochastic slots (ruling 6), the stepped `st_crush` (ruling 10) and the interpolated Scanned scan (a kink at every mass crossing, physics stepped every few samples) set a high curvature floor in both renders, so most slots keep the 2.5 x shipped sanity bound; `smoothingWired` proves every slot reaches the smoother. Full tables are in the `sweepCases` doc comments.
+
+VOSIM (cut 2048; "noise 0" is ruling W):
+
+| slot | params | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|
+| vo_tune | noise 0 | 119.951 | 137.169 | 1.14 | no | 299.88 |
+| vo_formant1 | noise 0 | 84.384 | 132.491 | 1.57 | no | 210.96 |
+| vo_formant2 | noise 0 | 82.932 | 78.373 | 0.95 | no | 207.33 |
+| vo_f2_level | noise 0 | 89.303 | 83.272 | 0.93 | no | 223.26 |
+| vo_pulses | noise 0 | 104.342 | 104.345 | 1.00 | no | 260.85 |
+| vo_pulse_decay | noise 0 | 96.903 | 449.770 | 4.64 | yes | 208.77 |
+| vo_brightness | noise 0 | 87.267 | 106.172 | 1.22 | no | 218.17 |
+| vo_body_decay | noise 0 | 77.446 | 77.438 | 1.00 | no | 193.61 |
+| vo_noise | defaults | 228.564 | 172.970 | 0.76 | no | 571.41 |
+| vo_drive | noise 0 | 153.345 | 617.821 | 4.03 | yes | 307.80 |
+| vo_hp | noise 0 | 98.992 | 98.993 | 1.00 | no | 247.48 |
+| vo_density | noise 0 | 114.514 | 206.343 | 1.80 | no | 286.29 |
+
+Pulsar (cut 2048):
+
+| slot | params | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|
+| pu_tune | noise 0 | 22.920 | 19.520 | 0.85 | no | 57.30 |
+| pu_duty | noise 0 | 27.525 | 28.273 | 1.03 | no | 68.81 |
+| pu_formant | noise 0 | 32.282 | 33.936 | 1.05 | no | 80.70 |
+| pu_formant_mix | noise 0 | 15.928 | 32.724 | 2.05 | yes | 22.83 |
+| pu_masking | noise 0 | 705.859 | 742.762 | 1.05 | no | 1764.65 |
+| pu_mask_rate | noise 0, masking 0.5 | 26.672 | 30.238 | 1.13 | no | 66.68 |
+| pu_body_decay | noise 0 | 24.387 | 23.030 | 0.94 | no | 60.97 |
+| pu_brightness | noise 0 | 19.143 | 108.788 | 5.68 | yes | 45.63 |
+| pu_noise | defaults | 24.125 | 31.779 | 1.32 | no | 60.31 |
+| pu_drive | noise 0 | 2162.592 | 2472.548 | 1.14 | no | 5406.48 |
+| pu_hp | noise 0 | 22.347 | 22.347 | 1.00 | no | 55.87 |
+| pu_width | noise 0 | 31.611 | 26.795 | 0.85 | no | 79.03 |
+
+`pu_formant_mix` proves only narrowly (m/s 2.05). The `pu_hp` sweep renders shipped and mutant identically (22.347), so it cannot detect a smoothing regression on that slot.
+
+Stochastic (cut 2048):
+
+| slot | params | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|---|
+| st_density | defaults | 2111.452 | 2110.979 | 1.00 | no | 5278.63 |
+| st_walk | defaults | 605.544 | 690.851 | 1.14 | no | 1513.86 |
+| st_step | defaults | 1938.363 | 1623.101 | 0.84 | no | 4845.91 |
+| st_resonance | defaults | 188.696 | 5542.411 | 29.37 | yes | 1022.66 |
+| st_res_freq | resonance 0.5 | 448.870 | 448.870 | 1.00 | no | 1122.17 |
+| st_body_decay | defaults | 301.752 | 307.658 | 1.02 | no | 754.38 |
+| st_chaos | defaults | 1099.432 | 1099.421 | 1.00 | no | 2748.58 |
+| st_crush | defaults | 4087.039 | 5172.129 | 1.27 | no | 10217.60 |
+| st_drive | defaults | 2671.608 | 2671.343 | 1.00 | no | 6679.02 |
+| st_hp | defaults | 374.747 | 374.088 | 1.00 | no | 936.87 |
+| st_fold | defaults | 157.333 | 8947.979 | 56.87 | yes | 1186.51 |
+
+A calmer base (`st_interp` 1, `st_chaos` 0) proved no further slot. `st_res_freq` has no click proof (a band-pass centre moving on a noise-like input does not click); `smoothingWired` proves its wiring.
+
+Scanned (cut 2048, base: defaults with `sc_shape` 3, ruling AC; `sc_masses` structural and `sc_strike` / `sc_strike_pos` trigger-time are not swept):
+
+| slot | shipped | mutant | m/s | provable | k |
+|---|---|---|---|---|---|
+| sc_tune | 38.589 | 47.391 | 1.23 | no | 96.47 |
+| sc_stiffness | 28.034 | 24.718 | 0.88 | no | 70.08 |
+| sc_damping | 49.886 | 51.784 | 1.04 | no | 124.72 |
+| sc_nonlin | 16.909 | 44.776 | 2.65 | yes | 27.52 |
+| sc_body_decay | 42.068 | 42.346 | 1.01 | no | 105.17 |
+| sc_brightness | 43.618 | 108.512 | 2.49 | yes | 68.80 |
+| sc_drive | 187.667 | 533.243 | 2.84 | yes | 316.34 |
+| sc_hp | 20.210 | 20.453 | 1.01 | no | 50.53 |
+| sc_sim_speed | 33.217 | 23.040 | 0.69 | no | 83.04 |
+
+### CPU (release, whole callback)
+
+Same setup as B2-B4: 6 tracks of one engine with every step on, FX on, 2 synth LFOs on the first two target keys, 20,000 timed blocks, Apple Silicon, user-interactive QoS, percent of the 11.61 ms budget. New cases: "VOSIM heavy" (both formants, 16 pulses, brightness 1, noise 0.5, density 0.3, 1 s body, 200 BPM) and "Scanned heavy" (128 masses, sim speed 4 so the physics steps every 2 samples, nonlinearity 0.5, 2 s body, 200 BPM). The full benchmark ran three times (2026-10-15); each column is the worst of the three runs (min live voices: the lowest), and the per-run thread CPU max is listed. The B1-B4 rows are re-measurements.
+
+| Engine | mean | p99 | max (wall) | max (thread CPU) | thread CPU max per run (1 / 2 / 3) | min live voices |
+|---|---|---|---|---|---|---|
+| Waveguide | 5.06% | 6.12% | 12.07% | 12.07% | 7.16% / 8.05% / 12.07% | 23 |
+| PitchSweepDrum | 5.78% | 7.17% | 20.14% | 20.08% | 20.08% / 9.48% / 7.81% | 20 |
+| DualOscNoise | 7.32% | 9.08% | 30.35% | 14.85% | 14.85% / 11.76% / 10.95% | 20 |
+| MetallicPartials | 5.37% | 6.72% | 16.35% | 15.19% | 8.17% / 8.28% / 15.19% | 13 |
+| MetallicPartials heavy | 10.07% | 12.15% | 26.64% | 14.84% | 14.84% / 14.78% / 14.62% | 23 |
+| LayeredTransient | 5.99% | 7.54% | 13.86% | 13.20% | 13.20% / 9.50% / 8.87% | 20 |
+| KarplusStrong | 10.32% | 12.18% | 17.06% | 15.43% | 14.93% / 15.43% / 14.01% | 23 |
+| Modal | 4.80% | 5.60% | 7.20% | 7.19% | 7.09% / 7.19% / 6.98% | 23 |
+| Modal heavy | 7.24% | 8.59% | 11.37% | 11.36% | 11.36% / 10.64% / 10.91% | 23 |
+| FM2Op | 5.17% | 6.30% | 9.19% | 9.04% | 7.45% / 9.04% / 7.35% | 23 |
+| FM4Op | 10.75% | 13.05% | 26.15% | 26.03% | 16.30% / 26.03% / 14.85% | 23 |
+| FM4Op heavy | 16.54% | 19.87% | 27.11% | 27.01% | 22.24% / 27.01% / 21.95% | 23 |
+| PhaseDist | 9.83% | 11.73% | 19.04% | 13.87% | 13.78% / 13.87% / 13.60% | 23 |
+| VOSIM | 4.83% | 5.82% | 7.38% | 7.38% | 7.38% / 7.25% / 6.91% | 23 |
+| VOSIM heavy | 6.90% | 8.46% | 23.30% | 23.18% | 10.07% / 23.18% / 9.70% | 23 |
+| Pulsar | 3.66% | 4.43% | 6.30% | 6.26% | 6.26% / 6.09% / 5.77% | 23 |
+| Stochastic | 3.21% | 3.95% | 11.16% | 5.18% | 4.82% / 5.18% / 4.98% | 20 |
+| Scanned | 4.29% | 5.13% | 7.30% | 6.42% | 6.23% / 6.42% / 6.10% | 23 |
+| Scanned heavy | 13.26% | 15.84% | 23.25% | 21.83% | 17.83% / 21.83% / 17.66% | 22 |
+
+Gate (max thread CPU < 25% in all three runs): every B5 case passed in every run, with a worst of 23.18% (VOSIM heavy, run 2; its other runs 10.07% and 9.70%, mean 6.9%) and Scanned heavy at 21.83% (mean 13.3%). No B5 voice was optimised; the brief's candidates (Scanned: hoist `dt` and the nonlinearity branch out of the mass loop; VOSIM: skip `powf` when the brightness exponent is 1) stay in TODO.md. Run 2 failed the gate on two B4 cases: FM4Op 26.03% (runs 1 and 3: 16.30%, 14.85%; mean 10.8%) and FM4Op heavy 27.01% (22.24%, 21.95%; mean 16.5%). B5 does not touch the FM code. Run 2 was noisy across the board (Waveguide, FM2Op and VOSIM heavy also had their worst max there), so this looks like a system event, the same pattern as B4's one-off 39% FM4Op heavy outlier. A fourth full run passed every case, with FM4Op 20.16% and FM4Op heavy 24.93%. FM4Op heavy therefore still has almost no headroom (it was about 21% max after `perf/fm4op-cpu`); the next candidate (skip `ExactDecay`'s `expf` below -120 dB) is in TODO.md.
+
+**FM4Op re-run (final review).** The two FM4Op cases alone (arguments restricted locally, not committed), three runs back to back with nothing else running (load average 2.3-2.7), max thread CPU:
+
+| Case | run 1 | run 2 | run 3 | mean (thread CPU) |
+|---|---|---|---|---|
+| FM4Op | 17.37% | 17.43% | 16.71% | 10.8-10.9% |
+| FM4Op heavy | 24.49% | 25.81% | 25.98% | 16.4-16.7% |
+
+FM4Op passes; FM4Op heavy misses the gate in two of the three runs. To tell a B5 regression from machine state, the same two cases ran interleaved on the pre-B5 base (`609f84c`, the parent of the B5 plan commit, in a temporary worktree) and on B5, three times each:
+
+| Case | base run 1 / 2 / 3 | B5 run 1 / 2 / 3 |
+|---|---|---|
+| FM4Op | 17.94% / 17.10% / 17.87% | 18.43% / 16.85% / 17.15% |
+| FM4Op heavy | 24.08% / 24.67% / 26.78% | 25.03% / 24.01% / 24.84% |
+
+The base misses too (26.78%), and the means agree (16.4-16.6% on both), so B5 did not regress FM4Op: FM4Op heavy sits at the gate on this machine today. No voice was optimised (FM is outside B5); the gate miss is recorded in TODO.md with the `ExactDecay` candidate.
+
+### Size and build
+
+- `sizeof(GDSPHandle)` is 2,287,880 bytes (2.18 MB; B4 2,162,696), and `sizeof(VoiceSet)` is 64,352 bytes (B4 60,440): `VosimVoice` 552 bytes, `PulsarVoice` 576 bytes, `StochasticVoice` 624 bytes, `ScannedVoice` 2,104 bytes (three 128-float arrays). Both stay under the 4 MB `static_assert`.
+- The Release Xcode build (`-scheme GroovyBox`) succeeds, and the shipped binary has no `alloc_counter` symbols (`nm`: 0 matches; 25 `gdsp_` symbols).
+- ABI 4 (unchanged).
+
+### Known gaps found in B5 (TODO.md)
+
+- Open: most B5 slots stay on the 2.5 x shipped sweep fallback (VOSIM 10/12, Pulsar 10/12, Stochastic 9/11, Scanned 6/9); thin margins on `pu_formant_mix` (2.05) and Scanned `sc_brightness` (2.49). Wiring is proven by `smoothingWired`; ear-check LFOs on these knobs.
+- Open (deferred minors): `StreamedFidelity.modulatedHit` returns an empty array for an unknown `hz`, so callers crash slicing instead of failing cleanly; the `VosimStreamTests` 4410-sample window assumes 44.1 kHz; `Vosim.cpp`'s `(p + 1) * ps > period` guard is unreachable (it mirrors Swift) and deserves a comment; the Pulsar sweep doc comment omits `pu_formant_mix` from the period-latched list and should say the `pu_hp` sweep cannot detect a regression; the Scanned sweep doc comment should note `sc_sim_speed` / `sc_stiffness` m/s < 1 on the Sine base.
+- After B5 (ruling 12, unchanged): remove `SampleCache` pre-rendering and its audio-thread `OSAllocatedUnfairLock` (`Sources/GroovyBox/Sequencer/SampleCache.swift`), and decide the Swift engines' future (recommendation: keep them as fidelity oracles).

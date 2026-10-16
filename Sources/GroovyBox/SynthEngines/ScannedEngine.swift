@@ -1,10 +1,12 @@
 import Accelerate
 import Foundation
+import GroovyDSP
 
 struct ScannedEngine: SynthEngine {
     let name = "Scanned"
     let subtitle = "Mass-spring network"
     let isTonal = true
+    var streamKind: Int32 { Int32(GDSP_ENGINE_SCANNED) }
 
     let defaultParams: [String: Double] = [
         "sc_tune": 0, "sc_shape": 0, "sc_masses": 32,
@@ -43,6 +45,13 @@ struct ScannedEngine: SynthEngine {
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
+    }
+
+    /// Seeded reference for the streamed port: the Noise shape's initial
+    /// displacement draws from VoiceRng stream 0 (B5 ruling 3).
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -69,7 +78,9 @@ struct ScannedEngine: SynthEngine {
         var pos = [Float](repeating: 0, count: numMasses)
         var vel = [Float](repeating: 0, count: numMasses)
 
-        initializeShape(shape: shape, pos: &pos, strike: strike, strikePos: strikePos, numMasses: numMasses)
+        var shapeRng = VoiceRng.stream(seed, 0)
+        initializeShape(shape: shape, pos: &pos, strike: strike, strikePos: strikePos, numMasses: numMasses,
+                        rng: &shapeRng)
 
         // Physics: run sim at a fixed rate, downsample to audio.
         // simSpeed controls how often the sim runs (higher = more steps = faster evolution).
@@ -86,66 +97,34 @@ struct ScannedEngine: SynthEngine {
         // Attack ramp
         let attackSamples = min(Int(sr * 0.003), n)
 
-        // Pre-allocate force buffer and temp buffer to avoid per-step allocations
+        // Pre-allocate the force buffer to avoid per-step allocations
         var forces = [Float](repeating: 0, count: numMasses)
-        var temp = [Float](repeating: 0, count: numMasses)
-        let innerCount = vDSP_Length(numMasses - 2)
 
         for i in 0..<n {
-            // Run physics simulation at reduced rate
+            // Run physics simulation at reduced rate. Scalar loops in the
+            // vDSP expression order (B5 ruling 8): forces from the old
+            // positions first, then velocities, then positions. The cubic
+            // hardening term (nonlin * -4 * pos^3) drops as amplitude^3, so it
+            // needs a strong coefficient to stay audible through the decay.
             if i % simInterval == 0 {
-                pos.withUnsafeMutableBufferPointer { posBuf in
-                    vel.withUnsafeMutableBufferPointer { velBuf in
-                        forces.withUnsafeMutableBufferPointer { forcesBuf in
-                            temp.withUnsafeMutableBufferPointer { tempBuf in
-                                let posPtr = posBuf.baseAddress!
-                                let velPtr = velBuf.baseAddress!
-                                let forcesPtr = forcesBuf.baseAddress!
-                                let tempPtr = tempBuf.baseAddress!
-
-                                // Laplacian: forces[1..<n-1] = stiffness * (pos[0..<n-2] + pos[2..<n] - 2*pos[1..<n-1])
-                                // tempA (stored in forces+1) = pos[0..] + pos[2..]
-                                vDSP_vadd(posPtr, 1, posPtr + 2, 1, forcesPtr + 1, 1, innerCount)
-                                // tempB = 2 * pos[1..]
-                                var two: Float = 2.0
-                                vDSP_vsmul(posPtr + 1, 1, &two, tempPtr, 1, innerCount)
-                                // forces = neighbors - 2*center
-                                vDSP_vsub(tempPtr, 1, forcesPtr + 1, 1, forcesPtr + 1, 1, innerCount)
-                                // forces *= stiffness
-                                var stiff = stiffness
-                                vDSP_vsmul(forcesPtr + 1, 1, &stiff, forcesPtr + 1, 1, innerCount)
-
-                                // Nonlinear hardening spring: forces += nonlin * (-4) * pos^3.
-                                // The cubic term drops as amplitude^3, so it needs a strong
-                                // coefficient to stay audible through the decay envelope.
-                                if nonlin > 0.001 {
-                                    // temp = pos[1..] * pos[1..]
-                                    vDSP_vmul(posPtr + 1, 1, posPtr + 1, 1, tempPtr, 1, innerCount)
-                                    // temp = temp * pos[1..] (now pos^3)
-                                    vDSP_vmul(tempPtr, 1, posPtr + 1, 1, tempPtr, 1, innerCount)
-                                    // temp *= nonlin * (-4)
-                                    var nlCoeff = nonlin * (-4.0)
-                                    vDSP_vsmul(tempPtr, 1, &nlCoeff, tempPtr, 1, innerCount)
-                                    // forces += temp
-                                    vDSP_vadd(forcesPtr + 1, 1, tempPtr, 1, forcesPtr + 1, 1, innerCount)
-                                }
-
-                                // vel = (vel + forces * dt) * damping
-                                var dtVal = dt
-                                vDSP_vsma(forcesPtr + 1, 1, &dtVal, velPtr + 1, 1, velPtr + 1, 1, innerCount)
-                                var damp = damping
-                                vDSP_vsmul(velPtr + 1, 1, &damp, velPtr + 1, 1, innerCount)
-
-                                // pos += vel * dt
-                                vDSP_vsma(velPtr + 1, 1, &dtVal, posPtr + 1, 1, posPtr + 1, 1, innerCount)
-
-                                // Clamp positions to prevent runaway from nonlinear term
-                                var lo: Float = -2
-                                var hi: Float = 2
-                                vDSP_vclip(posPtr + 1, 1, &lo, &hi, posPtr + 1, 1, innerCount)
-                            }
-                        }
+                for m in 1..<(numMasses - 1) {
+                    var f = pos[m - 1] + pos[m + 1]
+                    f = f - pos[m] * 2
+                    f = f * stiffness
+                    if nonlin > 0.001 {
+                        var t = pos[m] * pos[m]
+                        t = t * pos[m]
+                        t = t * (nonlin * (-4.0))
+                        f = f + t
                     }
+                    forces[m] = f
+                }
+                for m in 1..<(numMasses - 1) {
+                    var v = forces[m] * dt + vel[m]
+                    v = v * damping
+                    vel[m] = v
+                    let p = v * dt + pos[m]
+                    pos[m] = min(max(p, -2), 2)
                 }
             }
 
@@ -170,8 +149,7 @@ struct ScannedEngine: SynthEngine {
         lp.processInPlace(&sig, count: n)
 
         // Output chain
-        var hp = BiquadFilter.highpass(cutoff: hpFreq, sampleRate: sr)
-        hp.processInPlace(&sig, count: n)
+        highpassDouble(&sig, count: n, cutoff: hpFreq, sampleRate: sr)
         normalize(&sig)
         asymmetricSaturation(&sig, drive: drive, asymmetry: 0)
         var half: Float = 0.5
@@ -180,7 +158,8 @@ struct ScannedEngine: SynthEngine {
         return sig
     }
 
-    private func initializeShape(shape: Int, pos: inout [Float], strike: Float, strikePos: Float, numMasses: Int) {
+    private func initializeShape(shape: Int, pos: inout [Float], strike: Float, strikePos: Float, numMasses: Int,
+                                 rng: inout VoiceRng) {
         let center = max(1, min(numMasses - 2, Int(strikePos * Float(numMasses))))
 
         switch shape {
@@ -199,7 +178,7 @@ struct ScannedEngine: SynthEngine {
         case 2:
             // Noise: random displacement
             for m in 1..<numMasses - 1 {
-                pos[m] = Float.random(in: -strike...strike)
+                pos[m] = strike * rng.bipolar()
             }
 
         case 3:

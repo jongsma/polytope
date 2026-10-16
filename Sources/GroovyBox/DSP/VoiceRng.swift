@@ -29,4 +29,9 @@ struct VoiceRng {
     mutating func bipolar() -> Float {
         Float(Double(next() &>> 40) * (1.0 / Double(UInt64(1) << 24))) * 2 - 1
     }
+
+    /// Uniform in [0, 1), the C++ `Rng::unit` mapping (B5 ruling 4).
+    mutating func unit() -> Float {
+        Float(Double(next() &>> 40) * (1.0 / Double(UInt64(1) << 24)))
+    }
 }

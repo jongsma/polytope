@@ -53,7 +53,7 @@ Key invariant: **order matters in engines** -- normalize before saturation so dr
 
 ### GroovyDSP (C++ render core)
 
-`Sources/GroovyDSP/` is a C++20 SwiftPM/Xcode target with a plain C API (`include/GroovyDSP.h`); the Swift module does not enable C++ interop. It owns the streaming voice pool and renders migrated engines live (today Waveguide, PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong, Modal, FM2Op, FM4Op and PhaseDist; engines with `streamKind != 0`, listed in `StreamedEngines.registry`). `Sequencer/StreamingVoices.swift` wraps the opaque handle, `SynthEngines/StreamedEngines.swift` maps params to C++ slots and calibrates, `Export/StreamedExport.swift` renders streamed tracks offline. The render callback calls `gdsp_render` once per block between pass 1 and pass 3, passing the `ModOffsetTable` synth rows plus a per-track engine tag (`offsetEngines`, ruling J): a row applies only to voices of the engine its slots were resolved for, so keep `LFOTarget.synthSlot` and `synthEngine` in step (`StreamedEngines.resolve`).
+`Sources/GroovyDSP/` is a C++20 SwiftPM/Xcode target with a plain C API (`include/GroovyDSP.h`); the Swift module does not enable C++ interop. It owns the streaming voice pool and renders every registered engine live (since B5: Waveguide, PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient, KarplusStrong, Modal, FM2Op, FM4Op, PhaseDist, VOSIM, Pulsar, Stochastic and Scanned; engines with `streamKind != 0`, listed in `StreamedEngines.registry`; `StreamedKitTests.everyEngineStreams` pins this). `Sequencer/StreamingVoices.swift` wraps the opaque handle, `SynthEngines/StreamedEngines.swift` maps params to C++ slots and calibrates, `Export/StreamedExport.swift` renders streamed tracks offline. The render callback calls `gdsp_render` once per block between pass 1 and pass 3, passing the `ModOffsetTable` synth rows plus a per-track engine tag (`offsetEngines`, ruling J): a row applies only to voices of the engine its slots were resolved for, so keep `LFOTarget.synthSlot` and `synthEngine` in step (`StreamedEngines.resolve`).
 
 Layer rule: new real-time DSP goes into C++; the Swift frontend-for-backend does setup, mapping and publishing only. The Swift engine stays as the seeded reference the fidelity tests compare against.
 
@@ -111,3 +111,14 @@ SwiftUI with `@Observable`. `PatternView` is the observable projection the UI bi
 - When finishing a design cycle, update relevant markdown (README.md, TODO.md, and any engine doc under `docs/engines/`).
 - Prefer structs over classes for data; avoid force-unwraps except where guaranteed safe (e.g. `AVAudioFormat`).
 - The `Waveguide` engine is the quality benchmark for new engines -- A/B against it.
+
+## Gotchas
+
+Lessons from real mistakes in this repo. Add an entry only for a mistake that actually happened, and only with the user's approval.
+
+- **Param keys are not unique across engines.** `body_freq` exists in Modal, PitchSweepDrum and DualOscNoise. Any rename or migration of param or LFO-binding keys must be engine-aware: an engine-blind rename broke the kick and snare pitch LFO bindings (Tune round, fixed by `ParamMigration.bindingKey(_:engineName:)`).
+- **Key engine tables by the engine type's `name`, never a typed string.** `ParamMigration` was keyed "Vosim" while the engine is "VOSIM", so old VOSIM sessions silently lost their Tune knob. A test now checks every table key against `SynthEngines.all`.
+- **Gain above 1 inside a feedback loop makes it self-sustain.** KarplusStrong's in-loop drive had 1.6x gain at the default, so the string never decayed and Ring was inaudible. A saturator inside a loop must have slope <= 1 at its operating point (now `(tanh(g*x + b) - tanh(b)) / g`).
+- **Anything tempo-synced derives from the sequencer's step grid, not from BPM.** `stepSamples` is rounded to whole samples, so a clock running off the exact BPM drifts against the beat (the synced-LFO drift; fixed via `SequencerPosition.stepsElapsed`).
+- **Click sweeps hide smoothing under noise.** VOSIM's default breath noise set the curvature floor, so no knob could prove smoothing. Run `StreamedSweep` / `StreamedSmoothing` checks with the engine's noise params at 0 (except for the noise slot itself).
+- **Squash-merging stacked branches conflicts.** Once the parent branch is squashed into `main`, the child's squash conflicts with it. Check that `main`'s tree equals the parent branch (`git diff HEAD <parent>` empty), then take the child's tree with `git read-tree -u --reset <child>` and commit, instead of `git merge --squash`.

@@ -99,6 +99,67 @@ struct StreamedKitTests {
         }
     }
 
+    @Test("Every registered engine streams after B5")
+    func everyEngineStreams() {
+        for e in SynthEngines.all {
+            #expect(e.streamKind != Int32(GDSP_ENGINE_NONE), "\(e.name) does not stream")
+            #expect(StreamedEngines.entry(kind: e.streamKind)?.name == e.name, "\(e.name) registry entry")
+        }
+    }
+
+    @Test("Pulse, stochastic and mass-spring engines mixed on six tracks: no allocation over 2,000 blocks")
+    func noAllocationMixedB5() {
+        let h = gdsp_create(44100)!
+        defer { gdsp_destroy(h) }
+        var vo = VosimEngine().defaultParams
+        vo["vo_noise"] = 0.5; vo["vo_density"] = 0.3; vo["vo_f2_level"] = 1
+        var pu = PulsarEngine().defaultParams
+        pu["pu_masking"] = 1; pu["pu_noise"] = 0.5
+        var st = StochasticEngine().defaultParams
+        st["st_interp"] = 5; st["st_resonance"] = 0.5; st["st_fold"] = 0.5; st["st_crush"] = 0.5
+        var sc = ScannedEngine().defaultParams
+        sc["sc_masses"] = 128; sc["sc_nonlin"] = 0.5; sc["sc_shape"] = 2
+        let tracks: [(any SynthEngine, [String: Double])] = [
+            (VosimEngine(), vo), (PulsarEngine(), pu), (StochasticEngine(), st),
+            (ScannedEngine(), sc), (FM4OpEngine(), FM4OpEngine().defaultParams),
+            (PitchSweepDrum(), PitchSweepDrum().defaultParams),
+        ]
+        for (t, (e, p)) in tracks.enumerated() {
+            var s = StreamedEngines.setup(engine: e, params: p, drift: 0.3, trackName: Const.tracks[t])
+            gdsp_publish_track(h, Int32(t), &s)
+        }
+        var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)
+        let tags = tracks.map(\.0.streamKind)
+        var ev = [GDSPEvent](repeating: GDSPEvent(), count: 16)
+        gdsp_alloc_counter_begin()
+        for b in 0..<2_000 {
+            var n = 0
+            for t in 0..<6 where (b + t) % 3 == 0 {
+                let tonal = tracks[t].0.isTonal
+                ev[n] = GDSPEvent(type: Int32(GDSP_EVENT_TRIGGER), track: Int32(t), offset: Int32((b * 37) % 512),
+                                  noteIndex: tonal ? Int32((b / 3 % 3) * 10) : -1, velocity: 1, gain: 1, pan: 0,
+                                  panRole: Int32(b % 3 - 1), stemB: Int32(b % 2))
+                n += 1
+            }
+            for t in 0..<6 { for s in 0..<Int(GDSP_SYNTH_SLOTS) {
+                offsets[t * Int(GDSP_SYNTH_SLOTS) + s] = sin(Double(b) * 0.3 + Double(s))
+            } }
+            ev.withUnsafeBufferPointer { evp in
+                offsets.withUnsafeMutableBufferPointer { ob in
+                    tags.withUnsafeBufferPointer { tp in
+                        gdsp_render(h, evp.baseAddress, Int32(n), ob.baseAddress, Int32(GDSP_SYNTH_SLOTS),
+                                    tp.baseAddress, nil, 512)
+                    }
+                }
+            }
+        }
+        #expect(gdsp_alloc_counter_end() == 0)
+        for t in 0..<6 {
+            let out = UnsafeBufferPointer(start: gdsp_track_output(h, Int32(t), 0), count: 512)
+            #expect(out.allSatisfy { $0.isFinite })
+        }
+    }
+
     @Test("tonal and percussion engines mixed on six tracks: no allocation over 2,000 blocks")
     func noAllocationMixedTonal() {
         let h = gdsp_create(44100)!
@@ -194,7 +255,9 @@ struct StreamedKitTests {
     /// so a change is noticed. wg_detune left this list in the Tune round
     /// (2026-10-14): the line-length target now follows the per-sample ramp
     /// of Tune and Detune once modulated, under the 0.5 samples/sample slew.
-    static let unsmoothedByDesign: Set<String> = ["wg_excite_time", "wg_position"]
+    /// Scanned sc_strike and sc_strike_pos shape the chain's initial
+    /// displacement at trigger only (B5 ruling 9).
+    static let unsmoothedByDesign: Set<String> = ["wg_excite_time", "wg_position", "sc_strike", "sc_strike_pos"]
 
     /// Trigger note per engine for the smoothing check (default: 7 for tonal
     /// engines, none for percussion). KarplusStrong plays note 7 (C2,
@@ -205,10 +268,13 @@ struct StreamedKitTests {
     /// Params per engine and key for the smoothing check (default: the
     /// engine's defaults). FM2Op op2_feedback acts only in the feedback
     /// algorithms (2 and 4); PhaseDist pd_res_freq only in the Resonance
-    /// waves (5-7).
+    /// waves (5-7); Pulsar pu_mask_rate only with masking on; Stochastic
+    /// st_res_freq only with resonance on.
     static let smoothingParams: [String: [String: [String: Double]]] = [
         "FM2Op": ["op2_feedback": FM2OpEngine().defaultParams.merging(["fm_algo": 2]) { _, n in n }],
         "PhaseDist": ["pd_res_freq": PhaseDistEngine().defaultParams.merging(["pd_wave1": 5]) { _, n in n }],
+        "Pulsar": ["pu_mask_rate": PulsarEngine().defaultParams.merging(["pu_masking": 0.5]) { _, n in n }],
+        "Stochastic": ["st_res_freq": StochasticEngine().defaultParams.merging(["st_resonance": 0.5]) { _, n in n }],
     ]
 
     @Test("every LFO target of every streamed engine is smoothed",

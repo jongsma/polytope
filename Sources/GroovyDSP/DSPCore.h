@@ -30,6 +30,10 @@ struct Rng {
     float bipolar() GDSP_NONBLOCKING {
         return float((next() >> 40) * (1.0 / double(1ull << 24))) * 2.0f - 1.0f;
     }
+    /// Uniform in [0, 1): bipolar() without the * 2 - 1 (B5 ruling 4).
+    float unit() GDSP_NONBLOCKING {
+        return float((next() >> 40) * (1.0 / double(1ull << 24)));
+    }
 };
 
 /// Range, knob curve and LFO-target flag of one continuous slot. A slot

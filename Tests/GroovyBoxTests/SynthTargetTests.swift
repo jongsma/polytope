@@ -164,20 +164,21 @@ struct SynthTargetTests {
         #expect(engine.lfos[1].bindings.first?.target.synthEngine == Int32(GDSP_ENGINE_NONE))
     }
 
-    @Test("sound preset change to a non-streamed engine deactivates the binding")
+    @Test("sound preset change to an engine without the key deactivates the binding")
     @MainActor
-    func soundPresetNonStreamedDeactivatesBinding() {
+    func soundPresetWithoutTheKeyDeactivatesBinding() {
         let engine = SequencerEngine()
         let name = Const.tracks[1]
         engine.patternView.setEngine(track: name, engine: WaveguideEngine())
         engine.lfos[0].bindings = [LFOBinding(target: LFOTarget(trackIndex: 1, kind: .synth, param: "wg_hp"), amount: 0.5)]
         engine.resolveSynthSlots()
         #expect(engine.lfos[0].bindings[0].target.synthSlot == 10)
-        // applySound looks the engine up by name in SynthEngines.all, so this
-        // needs a registered engine that is not streamed (FM2Op streams since B4).
-        let fm = VosimEngine()
-        #expect(fm.streamKind == Int32(GDSP_ENGINE_NONE), "VOSIM must stay a non-streamed engine for this case")
-        let sound = SoundPreset(name: "vosim", engineName: fm.name, synthParams: fm.defaultParams,
+        // applySound looks the engine up by name in SynthEngines.all. Every
+        // registered engine streams since B5, so the binding goes dead because
+        // PhaseDist has no wg_hp key (B5 ruling 11).
+        let other = PhaseDistEngine()
+        #expect(StreamedEngines.slotKeys(for: other)?.contains("wg_hp") == false)
+        let sound = SoundPreset(name: "pd", engineName: other.name, synthParams: other.defaultParams,
                                 fx: TrackFXUIState())
         #expect(engine.applySound(sound, to: name))
         #expect(engine.lfos[0].bindings.count == 1)

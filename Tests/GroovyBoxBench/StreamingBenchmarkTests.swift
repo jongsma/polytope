@@ -18,7 +18,8 @@ struct StreamingBenchmarkTests {
     @Test("Whole callback, 6 tracks of one engine, 24 streamed voices",
           arguments: ["Waveguide", "PitchSweepDrum", "DualOscNoise", "MetallicPartials", "MetallicPartials heavy",
                       "LayeredTransient", "KarplusStrong", "Modal", "Modal heavy",
-                      "FM2Op", "FM4Op", "FM4Op heavy", "PhaseDist"])
+                      "FM2Op", "FM4Op", "FM4Op heavy", "PhaseDist",
+                      "VOSIM", "VOSIM heavy", "Pulsar", "Stochastic", "Scanned", "Scanned heavy"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at
@@ -35,6 +36,10 @@ struct StreamingBenchmarkTests {
         // at 200 BPM, so every hit rings its full 1 s and the pool stays full.
         // "FM4Op heavy": every op rings the full 1 s hit (decay 2) on the
         // costliest wave (alt sine) with feedback 0.5, at 200 BPM.
+        // "VOSIM heavy": both formants, 16 pulses, brightness 1, noise and
+        // gap fill on, 1 s body, at 200 BPM.
+        // "Scanned heavy": 128 masses stepped every 2 samples with the cubic
+        // term on and a 2 s body, at 200 BPM.
         let heavy = name.hasSuffix(" heavy")
         let engineName = heavy ? String(name.dropLast(" heavy".count)) : name
         let engine = try #require(SynthEngines.all.first { $0.name == engineName })
@@ -55,6 +60,21 @@ struct StreamingBenchmarkTests {
                     p["op\(op)_wave"] = 5
                     p["op\(op)_feedback"] = 0.5
                 }
+            case "VOSIM":
+                // Both formants, 16 pulses each, brightness powf on every
+                // pulse sample, full noise and the gap fill, 1 s body.
+                p["vo_f2_level"] = 1
+                p["vo_pulses"] = 16
+                p["vo_brightness"] = 1
+                p["vo_noise"] = 0.5
+                p["vo_density"] = 0.3
+                p["vo_body_decay"] = 1
+            case "Scanned":
+                // 128 masses stepped every 2 samples with the cubic term on.
+                p["sc_masses"] = 128
+                p["sc_sim_speed"] = 4
+                p["sc_nonlin"] = 0.5
+                p["sc_body_decay"] = 2
             default: break
             }
             for t in Const.tracks { userParams[t] = p }

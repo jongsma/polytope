@@ -9,6 +9,10 @@
 #include "Modal.h"
 #include "FM.h"
 #include "PhaseDist.h"
+#include "Vosim.h"
+#include "Pulsar.h"
+#include "Stochastic.h"
+#include "Scanned.h"
 
 namespace gdsp {
 
@@ -25,6 +29,10 @@ struct VoiceSet {
     FM2Voice f2;
     FM4Voice f4;
     PhaseDistVoice pd;
+    VosimVoice vo;
+    PulsarVoice pu;
+    StochasticVoice st;
+    ScannedVoice sc;
 };
 
 void voiceTrigger(VoiceSet &v, int32_t engine, const VoiceInit &in) GDSP_NONBLOCKING;

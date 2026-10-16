@@ -8,6 +8,7 @@ struct TuneTests {
     static let streamed: [(any SynthEngine, String)] = [
         (WaveguideEngine(), "wg_tune"), (ModalEngine(), "body_tune"), (FM2OpEngine(), "fm_tune"),
         (FM4OpEngine(), "fm_tune"), (PhaseDistEngine(), "pd_tune"), (KarplusStrongEngine(), "ks_tune"),
+        (VosimEngine(), "vo_tune"), (PulsarEngine(), "pu_tune"), (ScannedEngine(), "sc_tune"),
     ]
 
     /// Deterministic params for the fidelity cases: Waveguide's noise
@@ -21,11 +22,16 @@ struct TuneTests {
 
     /// Params whose period is the note's, for pitch measurement: Modal with
     /// harmonic modes (spread 1, no inharmonicity), KarplusStrong without
-    /// its sub (an octave below the note, it would set the period).
+    /// its sub (an octave below the note, it would set the period), Scanned
+    /// with a plain sine chain at low stiffness (the chain evolves; this one
+    /// is stable enough for autocorrelation to lock to the scan rate).
     static func harmonic(_ e: any SynthEngine) -> [String: Double] {
         var p = e.defaultParams
         if e is ModalEngine { p["body_spread"] = 1; p["body_inharm"] = 0 }
         if e is KarplusStrongEngine { p["sub_level"] = 0 }
+        if e is ScannedEngine {
+            p["sc_shape"] = 3; p["sc_stiffness"] = 0.01; p["sc_masses"] = 128; p["sc_sim_speed"] = 0.5
+        }
         return p
     }
 
@@ -112,9 +118,21 @@ struct TuneTests {
         return out
     }
 
+    /// Engines checked under a Tune LFO. VOSIM and Pulsar latch their pitch
+    /// period per period as an integer sample count (B5 ruling 1),
+    /// `period = Int(sr / hz)`, so they sound `sr / period` instead of `hz`:
+    /// a relative error of at most `1 / period` (above, never below). At
+    /// 44.1 kHz that is 1 / 953 = 0.10% for C1 + 6 st (46.25 Hz) and
+    /// 1 / 476 = 0.21% for C2 + 6 st (92.50 Hz), well inside the 2% bound,
+    /// so the bound is the same for every engine.
+    static let lfoPitchEngines: [(any SynthEngine, String)] = [
+        (ModalEngine(), "body_tune"), (FM2OpEngine(), "fm_tune"),
+        (VosimEngine(), "vo_tune"), (PulsarEngine(), "pu_tune"), (ScannedEngine(), "sc_tune"),
+    ]
+
     @Test("C1 under a Tune LFO plays C1 times the LFO ratio, not 40 Hz (Review Focus 3)")
     func lowNoteUnderLFO() {
-        for (e, key) in [(ModalEngine() as any SynthEngine, "body_tune"), (FM2OpEngine(), "fm_tune")] {
+        for (e, key) in Self.lfoPitchEngines {
             let slot = StreamedEngines.slotKeys(for: e)!.firstIndex(of: key)!
             // A normalised offset of +0.25 on a linear -12...12 knob is +6 semitones.
             let p = Self.harmonic(e)
@@ -154,30 +172,11 @@ struct TuneTests {
     }
 }
 
-@Suite("Tune knob (Swift-only engines)")
+/// Tune helpers shared by every engine: the randomiser's Tune range and the
+/// knob label. (The Tune knob and pitch checks of VOSIM, Pulsar and Scanned
+/// live in `TuneTests` since they stream, B5.)
+@Suite("Tune knob (randomise and label)")
 struct SwiftTuneTests {
-    static let engines: [(any SynthEngine, String)] = [
-        (VosimEngine(), "vo_tune"), (PulsarEngine(), "pu_tune"), (ScannedEngine(), "sc_tune"),
-    ]
-
-    @Test("Tune knob present; +12 doubles and -12 halves the measured pitch")
-    func pitch() {
-        for (e, key) in Self.engines {
-            #expect(e.paramRanges[key] == -12...12 && e.defaultParams[key] == 0, "\(e.name)")
-            func hz(_ t: Double) -> Double {
-                var p = e.defaultParams; p[key] = t; p["note_hz"] = 110
-                // Scanned reads an evolving chain; a plain sine chain at low stiffness is
-                // stable enough for autocorrelation to lock to the scan rate.
-                if key == "sc_tune" { p["sc_shape"] = 3; p["sc_stiffness"] = 0.01; p["sc_masses"] = 128; p["sc_sim_speed"] = 0.5 }
-                let x = e.render(sampleCount: 44100, sampleRate: 44100, params: p)
-                return PitchMeasure.fundamental(x, sampleRate: 44100, from: 2205, count: 16384, minHz: 40, maxHz: 300)
-            }
-            let h0 = hz(0)
-            #expect(abs(hz(12) / h0 - 2) < 0.02, "\(e.name)")
-            #expect(abs(hz(-12) / h0 - 0.5) < 0.01, "\(e.name)")
-        }
-    }
-
     @Test("randomise keeps Tune within -7...+7; mutate clamps to it")
     func randomiseAndMutate() {
         var rng = SystemRandomNumberGenerator()

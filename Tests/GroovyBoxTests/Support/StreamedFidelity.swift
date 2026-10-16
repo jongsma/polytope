@@ -140,19 +140,33 @@ enum StreamedFidelity {
     /// One hit of `engine` through `gdsp_render` in 512-frame blocks (track
     /// 0, centre pan), with a constant offset on `slot` from block
     /// `fromBlock` on. Returns the left channel of the whole hit.
-    /// `trackName` only names the published track (drift is 0).
+    /// `trackName` only names the published track (drift is 0). `hz` > 0
+    /// triggers the bass note of that pitch (its index in the published
+    /// note table); 0 triggers without a note (tonal engines play C2).
     static func modulatedHit(_ engine: any SynthEngine, params p: [String: Double], slot: Int,
-                             offset: Double, fromBlock: Int = 0, trackName: String? = nil) -> [Float] {
+                             offset: Double, fromBlock: Int = 0, trackName: String? = nil,
+                             hz: Float = 0) -> [Float] {
         let h = gdsp_create(Int32(sr))!
         defer { gdsp_destroy(h) }
         var s = StreamedEngines.setup(engine: engine, params: p, drift: 0, trackName: trackName ?? engine.name)
         gdsp_publish_track(h, 0, &s)
         var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)
         let tags = gdspRowTags(engine.streamKind)
+        let blocks = (hitLength(engine) + 511) / 512
+        var noteIndex: Int32 = -1
+        if hz > 0 {
+            guard let i = Const.bassNoteNames.firstIndex(where: { Float(Const.bassNotes[$0]!) == hz }) else {
+                // Silence of the usual length, so a caller slicing the hit
+                // fails its own expectations instead of trapping the process.
+                Issue.record("modulatedHit: \(hz) Hz is not a bass note")
+                return [Float](repeating: 0, count: blocks * 512)
+            }
+            noteIndex = Int32(i)
+        }
         var out: [Float] = []
-        for b in 0..<((hitLength(engine) + 511) / 512) {
+        for b in 0..<blocks {
             offsets[slot] = b >= fromBlock ? offset : 0
-            let ev = b == 0 ? [GDSPEvent(type: Int32(GDSP_EVENT_TRIGGER), track: 0, offset: 0, noteIndex: -1,
+            let ev = b == 0 ? [GDSPEvent(type: Int32(GDSP_EVENT_TRIGGER), track: 0, offset: 0, noteIndex: noteIndex,
                                          velocity: 1, gain: 1, pan: 0, panRole: 0, stemB: 0)] : []
             ev.withUnsafeBufferPointer { evp in
                 offsets.withUnsafeMutableBufferPointer {

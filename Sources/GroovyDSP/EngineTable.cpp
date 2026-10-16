@@ -8,6 +8,10 @@
 #include "Modal.h"
 #include "FM.h"
 #include "PhaseDist.h"
+#include "Vosim.h"
+#include "Pulsar.h"
+#include "Stochastic.h"
+#include "Scanned.h"
 
 namespace gdsp {
 
@@ -23,6 +27,10 @@ constexpr EngineInfo kEngines[] = {
     {GDSP_ENGINE_FM2, kFM2Slots, F2_SLOT_COUNT, true, F2_TUNE, -1},
     {GDSP_ENGINE_FM4, kFM4Slots, F4_SLOT_COUNT, true, F4_TUNE, -1},
     {GDSP_ENGINE_PHASEDIST, kPhaseDistSlots, PD_SLOT_COUNT, true, PD_TUNE, -1},
+    {GDSP_ENGINE_VOSIM, kVosimSlots, VO_SLOT_COUNT, true, VO_TUNE, -1},
+    {GDSP_ENGINE_PULSAR, kPulsarSlots, PU_SLOT_COUNT, true, PU_TUNE, -1},
+    {GDSP_ENGINE_STOCHASTIC, kStochasticSlots, ST_SLOT_COUNT, false, -1, -1},
+    {GDSP_ENGINE_SCANNED, kScannedSlots, SC_SLOT_COUNT, true, SC_TUNE, -1},
 };
 }
 

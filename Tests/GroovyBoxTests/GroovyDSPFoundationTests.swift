@@ -85,6 +85,31 @@ struct GroovyDSPFoundationTests {
         #expect(gdsp_debug_pink_peak(7, 0, 1000) > 0)
     }
 
+    @Test("VoiceRng.unit matches gdsp::Rng::unit for 10,000 draws of three seeds and two streams")
+    func unitParity() {
+        for seed: UInt32 in [0x5EED, 1, 0xFFFF_FFFF] {
+            for stream in 0..<2 {
+                var c = [Float](repeating: 0, count: 10_000)
+                gdsp_debug_rng_unit(seed, Int32(stream), 10_000, &c)
+                var r = VoiceRng.stream(seed, stream)
+                for i in 0..<10_000 {
+                    let v = r.unit()
+                    #expect(v == c[i], "seed \(seed) stream \(stream) draw \(i)")
+                    #expect(v >= 0 && v < 1)
+                    if v != c[i] { return }
+                }
+            }
+        }
+    }
+
+    @Test("B5 engine ids are appended after PhaseDist")
+    func b5Ids() {
+        #expect(GDSP_ENGINE_VOSIM == 11)
+        #expect(GDSP_ENGINE_PULSAR == 12)
+        #expect(GDSP_ENGINE_STOCHASTIC == 13)
+        #expect(GDSP_ENGINE_SCANNED == 14)
+    }
+
     @Test("smoothing switch is per handle")
     func smoothingSwitch() {
         let h = gdsp_create(44100)!
