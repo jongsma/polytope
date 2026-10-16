@@ -3,6 +3,30 @@
 
 namespace gdsp {
 
+/// Wave 5's test `pp < pi` with p = fmodf(phase, 2 pi), pp = p < 0 ? p + 2 pi : p,
+/// computed without fmodf. fmodf returns the exact remainder; for |phase| < 2^28
+/// the double r = phase - q * y is exact too (y has 24 significant bits, q fits
+/// in 29), and the two fix-ups correct a quotient off by one from the rounded
+/// division. Then p is r rounded to float (exact, it is a float remainder) and
+/// pp is formed as before, so the result equals the fmodf path bit for bit.
+inline bool lowerHalfCycle(float phase) GDSP_NONBLOCKING {
+    const float y = 2 * kSwiftPi;
+    double x = double(phase);
+    if (!(std::fabs(x) < 268435456.0)) {          // huge or NaN: the original path
+        float p = std::fmod(phase, y);
+        float pp = p < 0 ? p + y : p;
+        return pp < kSwiftPi;
+    }
+    double yd = double(y);
+    double q = std::trunc(x / yd);
+    double r = x - q * yd;
+    if (x >= 0) { if (r < 0) r += yd; else if (r >= yd) r -= yd; }
+    else { if (r > 0) r -= yd; else if (r <= -yd) r += yd; }
+    float p = float(r);
+    float pp = p < 0 ? p + y : p;
+    return pp < kSwiftPi;
+}
+
 /// FM2OpEngine / FM4OpEngine fmWaveform, verbatim. Waves 0-3 are shared;
 /// 4-7 are FM4Op only. Swift max(0, s) is `s >= 0 ? s : 0`. std::sin(phase)
 /// is computed only by the waves that read it (4 and 5 use sin(2 phase)
@@ -15,9 +39,7 @@ inline float fmWave(float phase, int wave) GDSP_NONBLOCKING {
     case 4: { float t = std::sin(phase * 2); return t >= 0 ? t : 0.0f; }
     case 5: {
         float two = std::sin(phase * 2);
-        float p = std::fmod(phase, 2 * kSwiftPi);
-        float pp = p < 0 ? p + 2 * kSwiftPi : p;
-        return pp < kSwiftPi ? two : 0.0f;
+        return lowerHalfCycle(phase) ? two : 0.0f;
     }
     case 6: { float s = std::sin(phase); float h = s >= 0 ? s : 0.0f; return h * h; }
     case 7: { float a = std::fabs(std::sin(phase)); return a * a; }

@@ -88,4 +88,13 @@ struct FMBitIdentityTests {
         p["op2_wave"] = Double(wave)
         Self.check("fm2 wave \(wave)", StreamedFidelity.streamed(Self.fm2, p), Self.fm2Waves[wave])
     }
+
+    /// Wave 5's half-cycle test without fmodf must agree with the fmodf
+    /// path for every phase: a float sweep over [-2^20, 2^20] (all exact
+    /// multiples of 2 pi near zero included) plus every 977th float bit
+    /// pattern (negatives, huge values, infinities, NaN).
+    @Test("FM4Op wave 5: fast half-cycle test equals the fmodf path")
+    func lowerHalfCycleExact() {
+        #expect(gdsp_debug_fm_half_cycle_mismatches(977) == 0)
+    }
 }

@@ -1,5 +1,7 @@
 #include "GroovyDSP.h"
 #include "Voices.h"
+#include <bit>
+#include <cmath>
 #include <memory>
 
 namespace {
@@ -105,6 +107,33 @@ extern "C" void gdsp_debug_rng_unit(uint32_t seed, int32_t stream, int32_t count
     if (!out) { return; }
     gdsp::Rng r = gdsp::streamRng(seed, stream);
     for (int32_t i = 0; i < count; ++i) { out[i] = r.unit(); }
+}
+
+extern "C" int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride) {
+    auto ref = [](float phase) {
+        const float y = 2 * gdsp::kSwiftPi;
+        float p = std::fmod(phase, y);
+        float pp = p < 0 ? p + y : p;
+        return pp < gdsp::kSwiftPi;
+    };
+    int64_t bad = 0;
+    // Dense sweep near zero, where the playing phases live; it steps through
+    // exact multiples and half-multiples of 2 pi in float.
+    for (int32_t k = -(1 << 23); k <= (1 << 23); ++k) {
+        float phase = float(k) * 0.125f;
+        if (gdsp::lowerHalfCycle(phase) != ref(phase)) { ++bad; }
+        for (float m = 1; m <= 8; m += 1) {
+            float onCycle = (2 * gdsp::kSwiftPi) * float(k) * m;
+            if (gdsp::lowerHalfCycle(onCycle) != ref(onCycle)) { ++bad; }
+        }
+    }
+    // Every stride-th bit pattern: negatives, huge values, inf, NaN.
+    uint32_t step = stride > 0 ? uint32_t(stride) : 1;
+    for (uint64_t b = 0; b <= 0xFFFFFFFFull; b += step) {
+        float phase = std::bit_cast<float>(uint32_t(b));
+        if (gdsp::lowerHalfCycle(phase) != ref(phase)) { ++bad; }
+    }
+    return bad;
 }
 
 extern "C" float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count) {
