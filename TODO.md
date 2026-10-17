@@ -126,7 +126,7 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
       - [ ] Make the BlockRamp `zeroLength` test bite.
     - [ ] Closing the editor while assigning leaves the grid disabled, so the editor cannot be reopened except by Esc or the banner X. Consider keeping a way to reopen it.
     - [ ] Forward compatibility: older builds drop bindings to targets they do not know.
-  - [ ] Offline export ignores LFO modulation (live only).
+  - [ ] Offline export applies LFO modulation to Sound (synth) knobs only (`StreamedExport`); LFOs on track FX (filter, crusher, stutter, delay, reverb) and on the mix (level, pan, spread) are still live only, so an export of a filter sweep comes out static.
   - [x] Modal reverb: `TrackFXUIState.rvTone` default 0.55 was shared with Spring (0...1), so a fresh Modal track sat at Modal's 20 Hz floor. Fixed 2026-10-12: separate `rvModalTone` (default 200 Hz); older files migrate on load and keep their sound.
   - [x] LFO "+ Add binding" looks like it does nothing. Fixed: hint inside the LFO window, assign-mode reveal of bypassed sections, and (2026-10) every track FX knob, LEVEL and the mixer fader / pan / spread are targets with green rings. Per-binding depth exists for the modulation-amount question.
   - [x] Randomise function for sound and pattern (one-click random engine params and/or steps). Distinct from Drunk and the "Hiccup mode" item. As built (2026-10-09): Mutate / Randomise / Back after RHYTHM (pattern) and ENGINE (sound), selected track only, 16-step history per section. Spec: `docs/plans/2026-10-09-randomise-design.md`.
