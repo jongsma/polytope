@@ -138,6 +138,8 @@ struct ContentView: View {
             }
         }
         .environment(\.assignFocus, engine.modAssign.isAssigning)
+        // The Edit menu's track commands act on this track.
+        .focusedSceneValue(\.selectedTrack, selectedTrack)
         .sheet(isPresented: $showExport) {
             ExportView(
                 patternView: engine.patternView,
@@ -240,6 +242,7 @@ struct ContentView: View {
             engine.setBPM(engine.patternView.bpm)
             engine.applyAllTrackFX()
             engine.rollHistory.clearAll()
+            engine.patternHistory.clear()
             engine.republishAll()
         } catch {
             print("Failed to open preset: \(error)")

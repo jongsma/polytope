@@ -19,6 +19,11 @@ final class RollHistory: @unchecked Sendable {
         revisions[track, default: 0]
     }
 
+    /// Pattern undo and redo bump this too, so the controls reload.
+    func bumpPatternRevision(track: String) {
+        revisions[track, default: 0] += 1
+    }
+
     func pushSound(_ params: [String: Double], track: String) {
         sound[track, default: []].append(params)
         trim(&sound, track)

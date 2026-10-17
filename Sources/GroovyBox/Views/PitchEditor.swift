@@ -100,13 +100,8 @@ struct PitchEditor: View {
                         octave: selectedOctave,
                         noteNames: noteNames,
                         trackColor: trackColor,
-                        onNoteChanged: { newNote in
-                            patternView.setNote(track: track, step: step, note: newNote)
-                        },
-                        onActivate: {
-                            if !isActive {
-                                patternView.setStep(track: track, step: step, active: true)
-                            }
+                        onNoteOn: { newNote in
+                            noteOn(step: step, note: newNote)
                         },
                         onDeactivate: {
                             patternView.setStep(track: track, step: step, active: false)
@@ -119,15 +114,31 @@ struct PitchEditor: View {
         .padding(.vertical, 16)
     }
 
+    /// Set the note and turn the step on as one undo step. Keyed like
+    /// `setNote`, so a drag along the slider stays one step.
+    private func noteOn(step: Int, note: String) {
+        let notes = patternView.notes(for: track)
+        let noteChanged = step < notes.count && notes[step] != note
+        guard noteChanged || !patternView.isStepActive(track: track, step: step) else { return }
+        patternView.edit(PatternEdit(name: "Edit Note", tracks: [track],
+                                     coalesceKey: "pitch-\(track)", includesSound: false)) {
+            patternView.setNote(track: track, step: step, note: note)
+            patternView.setStep(track: track, step: step, active: true)
+        }
+    }
+
     private func fillAllWithLastNote() {
         let notes = patternView.notes(for: track)
         guard let firstActive = (0..<Const.steps).first(where: {
             patternView.isStepActive(track: track, step: $0)
         }), firstActive < notes.count else { return }
         let note = notes[firstActive]
-        for i in 0..<Const.steps {
-            if patternView.isStepActive(track: track, step: i) {
-                patternView.setNote(track: track, step: i, note: note)
+        patternView.edit(PatternEdit(name: "Edit Note", tracks: [track],
+                                     coalesceKey: nil, includesSound: false)) {
+            for i in 0..<Const.steps {
+                if patternView.isStepActive(track: track, step: i) {
+                    patternView.setNote(track: track, step: i, note: note)
+                }
             }
         }
     }
@@ -139,8 +150,8 @@ struct PitchSlider: View {
     let octave: Int
     let noteNames: [String]
     let trackColor: Color
-    let onNoteChanged: (String) -> Void
-    let onActivate: () -> Void
+    /// Sets the note and activates the step.
+    let onNoteOn: (String) -> Void
     let onDeactivate: () -> Void
 
     var body: some View {
@@ -184,8 +195,7 @@ struct PitchSlider: View {
                             let index = Int((totalHeight - y) / slotHeight)
                             let clamped = max(0, min(noteCount - 1, index))
                             let newNote = "\(noteNames[clamped])\(octave)"
-                            onNoteChanged(newNote)
-                            onActivate()
+                            onNoteOn(newNote)
                         },
                     TapGesture(count: 2)
                         .onEnded { onDeactivate() }

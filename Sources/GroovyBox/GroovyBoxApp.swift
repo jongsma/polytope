@@ -40,6 +40,8 @@ struct GroovyBoxApp: App {
             engine.applyPreferences(prefs)
             engine.patternView.applyDefaults(prefs)
             SessionPersistence.restoreOrSeed(into: engine, preferences: prefs)
+            // Launch seeding is not an edit the user can undo.
+            engine.patternHistory.clear()
         }
 
         NotificationCenter.default.addObserver(
@@ -82,6 +84,7 @@ struct GroovyBoxApp: App {
                 .preferredColorScheme(theme.preferredColorScheme)
         }
         .defaultSize(width: 1300, height: 880)
+        .commands { PatternCommands(engine: engine) }
 
         Window("Mixer", id: "mixer") {
             MixerWindow(engine: engine)

@@ -369,6 +369,9 @@ groovy.swift/
 | Click step | Toggle the step. On a generated track (not Phase) this switches it to Manual, keeping its pattern; on Phase it edits the source pattern |
 | Drag across steps | Paint (start on an empty step) or erase (start on an active step); works across tracks |
 | FILL buttons (Manual panel) | Replace the row with 4/4, 8ths, 16ths, Offbeat, Backbeat, or Clear |
+| Undo / Redo (Cmd+Z / Cmd+Shift+Z) | Step back or forward through pattern edits (clicks, strokes, fills, shift, rhythm changes, Mutate, Randomise, Back, note edits, paste, clear); up to 64 steps, cleared when a preset opens |
+| Copy / Paste Track (Cmd+C / Cmd+V) | Copy the selected track's pattern, generator settings and sound (engine and params), and paste them onto another track; FX, mix, name and colour stay |
+| Clear Pattern (Cmd+Delete) | Empty the selected track's steps and put it in Manual mode; the sound and FX stay |
 | SHIFT `<` `>` (Manual panel) | Move the row one step earlier / later; velocities and notes move with their hits |
 | Click track name | Select for editing, opens editor panel |
 | Algorithm picker | Switch rhythm algorithm for selected track |

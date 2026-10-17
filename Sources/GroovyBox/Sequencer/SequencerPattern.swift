@@ -86,6 +86,9 @@ struct SequencerPattern {
             tracks[i].steps = resized(tracks[i].steps, to: clamped, default: false)
             tracks[i].velocities = resized(tracks[i].velocities, to: clamped, default: 1.0)
             tracks[i].notes = resized(tracks[i].notes, to: clamped, default: "C2")
+            // Kept in step so a later switch to Manual (and undo) sees a
+            // row of the pattern's length.
+            tracks[i].manualSteps = resized(tracks[i].manualSteps, to: clamped, default: false)
         }
         grooveOffsets = resized(grooveOffsets, to: clamped, default: 0.0)
     }

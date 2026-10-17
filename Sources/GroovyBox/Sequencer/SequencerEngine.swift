@@ -73,6 +73,20 @@ final class SequencerEngine: @unchecked Sendable {
     /// Step-back history for randomise / mutate rolls (UI state).
     let rollHistory = RollHistory()
 
+    /// Undo / redo for pattern edits (UI state).
+    let patternHistory = PatternHistory()
+
+    /// True while undo or redo applies an entry, so the edits it makes
+    /// are not recorded.
+    @ObservationIgnored private var applyingHistory = false
+
+    /// The step `recordEdit` pushed for the edit in progress, for the
+    /// no-change check in `finishEdit`.
+    @ObservationIgnored private var lastRecorded: PatternHistoryEntry?
+
+    /// The last copied track, for paste.
+    var clipboard: TrackClipboard?
+
     /// Slice-E lock-free modulation snapshot. Audio writes per block;
     /// FX-panel knobs read at display refresh via `TimelineView`.
     let modMonitor = ModulationMonitorState()
@@ -111,6 +125,12 @@ final class SequencerEngine: @unchecked Sendable {
         }
         patternView.onEngineReplaced = { [weak self] track in
             self?.engineReplaced(track: track)
+        }
+        patternView.onWillEdit = { [weak self] edit in
+            self?.recordEdit(edit)
+        }
+        patternView.onDidEdit = { [weak self] in
+            self?.finishEdit()
         }
     }
 
@@ -670,12 +690,139 @@ final class SequencerEngine: @unchecked Sendable {
         guard let snapshot = patternView.patternSnapshot(track: track) else { return }
         let rolled = PatternRandomiser.roll(kind, snapshot, stepCount: patternView.stepCount, using: &rng)
         rollHistory.pushPattern(snapshot, track: track)
-        patternView.restorePattern(track: track, rolled)
+        patternView.restorePattern(track: track, rolled,
+                                   editName: kind == .mutate ? "Mutate" : "Randomise")
     }
 
+    /// Restore the pattern from before the last roll. Snapshots equal to
+    /// the current pattern (a roll since undone with Cmd+Z) are skipped;
+    /// if only those remain, nothing changes.
     func stepBackPattern(track: String) {
-        guard let snapshot = rollHistory.popPattern(track: track) else { return }
-        patternView.restorePattern(track: track, snapshot, exactSteps: true)
+        guard let current = patternView.patternSnapshot(track: track) else { return }
+        while let snapshot = rollHistory.popPattern(track: track) {
+            if snapshot == current { continue }
+            patternView.restorePattern(track: track, snapshot, exactSteps: true, editName: "Back")
+            return
+        }
+    }
+
+    // MARK: - Pattern undo / redo
+
+    /// Save the state `e` is about to change, unless it folds into the
+    /// last undo step. Wired as `patternView.onWillEdit`.
+    func recordEdit(_ e: PatternEdit) {
+        guard !applyingHistory else { return }
+        lastRecorded = nil
+        let now = Date()
+        guard patternHistory.shouldRecord(e, now: now) else {
+            // Folded into the last step: it takes the latest name, so a
+            // stroke that grows past one cell reads "Brush".
+            patternHistory.renameLast(e.name)
+            return
+        }
+        let entry = currentEntry(name: e.name, tracks: e.tracks,
+                                 sounds: e.includesSound ? e.tracks : [])
+        patternHistory.push(entry, key: e.coalesceKey, now: now)
+        lastRecorded = entry
+    }
+
+    /// End of an edit that `recordEdit` pushed: if it changed nothing
+    /// (same pattern, sounds and length as the saved step), take the step
+    /// back so redo survives. Wired as `patternView.onDidEdit`.
+    func finishEdit() {
+        guard !applyingHistory, let entry = lastRecorded else { return }
+        lastRecorded = nil
+        if inverse(of: entry) == entry { patternHistory.discardLastPush() }
+    }
+
+    func undo() {
+        guard let entry = patternHistory.popUndo() else { return }
+        patternHistory.pushRedo(inverse(of: entry))
+        apply(entry)
+    }
+
+    func redo() {
+        guard let entry = patternHistory.popRedo() else { return }
+        patternHistory.pushUndoKeepingRedo(inverse(of: entry))
+        apply(entry)
+    }
+
+    var canPaste: Bool { clipboard != nil }
+
+    /// Copy `track`'s pattern and sound (a value copy).
+    func copyTrack(_ track: String) {
+        guard let pattern = patternView.trackPattern(track) else { return }
+        clipboard = TrackClipboard(
+            pattern: pattern,
+            sound: TrackSound(engineName: patternView.engineName(for: track),
+                              params: patternView.params[track] ?? [:]))
+    }
+
+    /// Replace `track`'s pattern and sound with the clipboard, as one
+    /// undo step. Mix, FX, name and colour stay.
+    func pasteTrack(_ track: String) {
+        guard let clip = clipboard,
+              patternView.pending.trackIndex(for: track) != nil,
+              SynthEngines.named(clip.sound.engineName) != nil else { return }
+        recordEdit(PatternEdit(name: "Paste Track", tracks: [track],
+                               coalesceKey: nil, includesSound: true))
+        let was = applyingHistory
+        applyingHistory = true
+        applyTrackSound(track: track, clip.sound)
+        patternView.applyTrackPattern(track, clip.pattern)
+        applyingHistory = was
+        rollHistory.bumpPatternRevision(track: track)
+        finishEdit()
+    }
+
+    /// Reset `track`'s pattern to an empty Manual one (undoable).
+    func clearPattern(_ track: String) {
+        patternView.clearPattern(track)
+        rollHistory.bumpPatternRevision(track: track)
+    }
+
+    /// Put a saved sound back on `track`: its engine and params, then the
+    /// usual post-switch work. Unknown engines are ignored.
+    func applyTrackSound(track: String, _ sound: TrackSound) {
+        guard let synth = SynthEngines.named(sound.engineName) else { return }
+        patternView.setEngine(track: track, engine: synth)
+        patternView.params[track] = synth.sanitisedParams(sound.params)
+        engineReplaced(track: track)
+    }
+
+    private func currentEntry(name: String, tracks: [String], sounds: [String]) -> PatternHistoryEntry {
+        var patterns: [String: TrackPatternState] = [:]
+        for track in tracks {
+            patterns[track] = patternView.trackPattern(track)
+        }
+        var trackSounds: [String: TrackSound] = [:]
+        for track in sounds {
+            trackSounds[track] = TrackSound(engineName: patternView.engineName(for: track),
+                                            params: patternView.params[track] ?? [:])
+        }
+        return PatternHistoryEntry(name: name, stepCount: patternView.stepCount,
+                                   tracks: patterns, sounds: trackSounds)
+    }
+
+    /// The current state of what `entry` restores, for the other stack.
+    private func inverse(of entry: PatternHistoryEntry) -> PatternHistoryEntry {
+        currentEntry(name: entry.name, tracks: Array(entry.tracks.keys),
+                     sounds: Array(entry.sounds.keys))
+    }
+
+    private func apply(_ entry: PatternHistoryEntry) {
+        applyingHistory = true
+        defer { applyingHistory = false }
+        if entry.stepCount != patternView.stepCount {
+            patternView.setStepCount(entry.stepCount)
+        }
+        for (track, state) in entry.tracks {
+            patternView.applyTrackPattern(track, state)
+            rollHistory.bumpPatternRevision(track: track)
+        }
+        for (track, sound) in entry.sounds {
+            applyTrackSound(track: track, sound)
+        }
     }
 
     // MARK: - Offline render (export with FX)

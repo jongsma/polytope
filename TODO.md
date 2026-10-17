@@ -146,13 +146,13 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 - [x] Synced LFOs drift against the step grid (2026-10-15, branch `fix/synced-lfo-drift`): a synced LFO's phase is now derived from the sequencer's absolute grid position (`SequencerPosition.stepsElapsed`) instead of accumulated from the exact BPM, so it stays locked to the rounded step grid, live and in export.
 - [ ] Edit an LFO binding's amount outside assign mode (for example a modifier-drag on a bound knob). Out of scope of the amount and polarity design; revisit if assign mode proves clumsy.
 
-- [ ] Undo (Cmd+Z) for pattern edits -- a stray click can now convert a generated track to Manual, losing its generator settings.
+- [x] Undo (Cmd+Z) for pattern edits (2026-10-17, branch `feat/pattern-undo-copy-paste`): Cmd+Z / Cmd+Shift+Z and toolbar buttons, 64 steps, same-key edits coalesce within 1 s, history cleared on preset open and session restore. Spec and results: `docs/plans/2026-10-17-pattern-undo-copy-paste-design.md`.
+  - [x] No-op edits push empty undo steps that clear redo (rotate to the same value, choosing the current mode, clearing an empty row, the same fill). Fixed 2026-10-17: after the outermost edit, a step whose touched state is unchanged is discarded and redo restored (`PatternHistory.discardLastPush`). Back also skips roll snapshots equal to the current pattern.
+  - [ ] While a popover or panel is key, pattern Undo / Redo is forwarded to it, so it does not reach the pattern.
+  - [ ] Manual checks still pending in the sandboxed Xcode build: paste and Cmd+Z in the Save Preset, Open and Export filename fields; Edit menu titles and enabled state refresh after edits; the rhythm row does not clip at the minimum window width (1080 pt).
 - [ ] Transform section for Manual rows, starting with Invert (flip every step).
-- [ ] Copy/paste a track's pattern to another track (user request, 2026-10-16). Copy the steps, velocities and per-step notes, so a second tonal track can replay the first track's line and use its Tune knob to play it a fifth higher (+7 semitones). Open questions:
-  - Should a copied generated track paste as its generator settings or as Manual steps?
-  - Should the sound (engine and params) come along, or only the pattern?
-  - Should it use Cmd+C/Cmd+V on the selected track, a context menu on the track row, or both?
-  - [ ] Clear pattern button in the same place: empties a track's steps (velocities and notes back to defaults) in one click. Open: whether it also switches a generated track to Manual, and whether it needs Undo first, since a stray click would wipe the track.
+- [x] Copy/paste a track's pattern (2026-10-17, branch `feat/pattern-undo-copy-paste`). As built: Cmd+C / Cmd+V on the selected track copy and paste the pattern, generator mode and settings (stems regenerated) and the sound (engine and params); FX, mix, name, colour and mute / solo are untouched. Paste is undoable. Buttons sit in the pattern toolbar after RHYTHM.
+  - [x] Clear pattern (2026-10-17). As built: Cmd+Delete and a toolbar button empty the track's steps, velocities and notes and switch it to Manual; the sound and FX stay. Undoable.
 - [ ] Show steps beyond 16 in the grid (32/64-step patterns are edited blind today; fills and shift already cover the full length).
 - [ ] Velocity painting with the brush.
 - [ ] Brush cursor for the step grid.

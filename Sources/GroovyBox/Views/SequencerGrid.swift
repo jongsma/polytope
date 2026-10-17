@@ -89,6 +89,7 @@ struct SequencerGrid: View {
     }
 
     private func resetStroke() {
+        patternView.strokeKey = nil
         stroke = nil
         strokeIgnored = false
         strokeStart = nil
@@ -120,6 +121,8 @@ struct SequencerGrid: View {
                 start: start,
                 startState: patternView.brushState(track: track, step: start.step))
             stroke = newStroke
+            // A fresh key per stroke makes the whole stroke one undo step.
+            patternView.strokeKey = "stroke-\(UUID())"
             onCellClick(track, start.step)
             patternView.applyBrush(track: track, step: start.step, active: newStroke.value)
         }

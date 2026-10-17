@@ -192,13 +192,7 @@ struct EditorPanel: View {
             // Rhythm + engine selection pulldowns
             HStack(spacing: 8) {
                 rhythmMenu
-                RollButtons(
-                    subject: "pattern",
-                    canStepBack: engine.rollHistory.canPopPattern(track: selectedTrack),
-                    rollDisabled: false,
-                    onMutate: { engine.rollPattern(track: selectedTrack, kind: .mutate) },
-                    onRandomise: { engine.rollPattern(track: selectedTrack, kind: .randomise) },
-                    onBack: { engine.stepBackPattern(track: selectedTrack) })
+                PatternToolbar(engine: engine, track: selectedTrack)
                 engineMenu
                 RollButtons(
                     subject: "sound",
