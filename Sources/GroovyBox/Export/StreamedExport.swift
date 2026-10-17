@@ -86,7 +86,8 @@ enum StreamedExport {
         while blockStart < totalSamples {
             let frames = blockSize
             tickLFOs(lfos, table: table, blockStart: blockStart, frames: frames,
-                     samplesPerStep: samplesPerStep, bpm: pattern.bpm)
+                     samplesPerStep: samplesPerStep, bpm: pattern.bpm,
+                     sampleRate: Double(sampleRate))
             voices.beginBlock()
             while next < triggers.count, triggers[next].sample < blockStart + frames {
                 let e = triggers[next]
@@ -117,12 +118,14 @@ enum StreamedExport {
 
     /// The LFO pass for one export block: synced LFOs read the grid
     /// position at the block end (the export starts on step 0 at sample 0),
-    /// like the live callback.
+    /// like the live callback. Free LFOs advance at the export `sampleRate`.
     static func tickLFOs(_ lfos: [LFO], table: ModOffsetTable, blockStart: Int, frames: Int,
-                         samplesPerStep: Int, bpm: Double) {
+                         samplesPerStep: Int, bpm: Double,
+                         sampleRate: Double = Double(Const.sampleRate)) {
         let grid = samplesPerStep > 0
             ? Double(blockStart + frames) / Double(samplesPerStep) : nil
-        accumulateLFOs(lfos: lfos, table: table, frameCount: frames, bpm: bpm, gridSteps: grid)
+        accumulateLFOs(lfos: lfos, table: table, frameCount: frames, bpm: bpm, gridSteps: grid,
+                       sampleRate: sampleRate)
     }
 
     /// Triggers in time order, with the live callback's velocity, gain,

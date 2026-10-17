@@ -267,6 +267,12 @@ final class LFO: @unchecked Sendable {
     @ObservationIgnored
     var sampleHoldValue: Float
 
+    /// Audio-thread-mutated: the unwrapped cycle count of the last grid
+    /// tick (synced LFOs with a grid), nil before the first one. Lets
+    /// `tick` see how far a block advanced when it spans whole cycles.
+    @ObservationIgnored
+    var lastGridCycles: Double?
+
     init(enabled: Bool = false,
          rateHz: Double = 1.0,
          shape: LFOShape = .sine,
@@ -293,18 +299,22 @@ final class LFO: @unchecked Sendable {
     /// ignore `gridSteps`.
     func tick(frames: Int, sampleRate: Double, bpm: Double, gridSteps: Double? = nil) -> Float {
         let prevPhase = phase
+        // Cycles this block advanced (unwrapped); 0 when unknown.
+        var advance = 0.0
         switch rateMode {
         case .free:
-            phase = (phase + rateHz * Double(frames) / sampleRate)
-                .truncatingRemainder(dividingBy: 1.0)
+            advance = rateHz * Double(frames) / sampleRate
+            phase = (phase + advance).truncatingRemainder(dividingBy: 1.0)
         case .sync:
             if let gridSteps {
                 let cycles = gridSteps * division.cyclesPerBeat / 4.0
+                if let last = lastGridCycles { advance = cycles - last }
+                lastGridCycles = cycles
                 phase = cycles - cycles.rounded(.down)
             } else {
-                let rate = (bpm / 60.0) * division.cyclesPerBeat
-                phase = (phase + rate * Double(frames) / sampleRate)
-                    .truncatingRemainder(dividingBy: 1.0)
+                lastGridCycles = nil
+                advance = (bpm / 60.0) * division.cyclesPerBeat * Double(frames) / sampleRate
+                phase = (phase + advance).truncatingRemainder(dividingBy: 1.0)
             }
         }
 
@@ -312,7 +322,9 @@ final class LFO: @unchecked Sendable {
         // advancing continuously regardless of offset edits.
         let outputPhase = (phase + phaseOffset).truncatingRemainder(dividingBy: 1.0)
         let prevOutputPhase = (prevPhase + phaseOffset).truncatingRemainder(dividingBy: 1.0)
-        if shape == .sampleHold && outputPhase < prevOutputPhase {
+        // A wrap draws; so does a block of a whole cycle or more, whose
+        // wrapped phase can land at or past where it started.
+        if shape == .sampleHold && (outputPhase < prevOutputPhase || advance >= 1) {
             sampleHoldValue = Float.random(in: -1...1)
         }
         return shapeOutput(phase: outputPhase)

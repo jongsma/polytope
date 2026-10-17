@@ -141,8 +141,8 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 
 - [x] LFO panel redesign (2026-10-14, branch `feat/lfo-panel-redesign`): the rate text field and shape menu are replaced by icon shape buttons, a rate knob with SYNC, a phase knob and a live one-bar display. Spec and results: `docs/plans/2026-10-14-lfo-panel-redesign-design.md`.
 - [ ] LFO bindings list redesign (deferred from the LFO panel redesign, spec decision 2).
-- [ ] Free LFOs in export advance at `Const.sampleRate` even when exporting at another rate (`accumulateLFOs` in `Sequencer/SequencerCallback.swift`, called from `Export/StreamedExport.swift`); synced LFOs are fine (they read the grid).
-- [ ] Sample-and-hold LFOs miss a draw when one block spans more than one cycle (wrap test `outputPhase < prevOutputPhase` in `LFO.tick`, `DSP/LFO.swift`), e.g. fast divisions with large buffers.
+- [x] Free LFOs in export advanced at `Const.sampleRate` even when exporting at another rate. Fixed 2026-10-17: `accumulateLFOs` and `StreamedExport.tickLFOs` take the render `sampleRate`, and export passes its own.
+- [x] Sample-and-hold LFOs missed a draw when one block spanned a whole cycle or more (the wrapped phase landed at or past where it started). Fixed 2026-10-17: `LFO.tick` also draws when the block advanced one cycle or more (synced LFOs measure it from the unwrapped grid position, `lastGridCycles`).
 - [x] Synced LFOs drift against the step grid (2026-10-15, branch `fix/synced-lfo-drift`): a synced LFO's phase is now derived from the sequencer's absolute grid position (`SequencerPosition.stepsElapsed`) instead of accumulated from the exact BPM, so it stays locked to the rounded step grid, live and in export.
 - [ ] Edit an LFO binding's amount outside assign mode (for example a modifier-drag on a bound knob). Out of scope of the amount and polarity design; revisit if assign mode proves clumsy.
 

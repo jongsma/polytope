@@ -61,11 +61,13 @@ func computeMixRamps(pattern: SequencerPattern, table: ModOffsetTable, ramps: in
 /// `table`, which is zeroed first. Allocation-free: iterating the
 /// `bindings` array reads a CoW buffer the UI swaps atomically.
 /// `gridSteps` is the sequencer position at the block end in sixteenth
-/// steps (see `LFO.tick`); synced LFOs lock to it.
+/// steps (see `LFO.tick`); synced LFOs lock to it. `sampleRate` is the
+/// rate the block is rendered at (export may differ from the live rate);
+/// free LFOs advance by `frameCount / sampleRate` seconds.
 func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Double,
-                    gridSteps: Double? = nil) {
+                    gridSteps: Double? = nil, sampleRate: Double = Double(Const.sampleRate)) {
     table.zero()
-    let sr = Double(Const.sampleRate)
+    let sr = sampleRate
     for i in 0..<lfos.count {
         let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: bpm,
                                          gridSteps: gridSteps))

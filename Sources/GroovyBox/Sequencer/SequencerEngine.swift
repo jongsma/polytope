@@ -197,6 +197,7 @@ final class SequencerEngine: @unchecked Sendable {
     func resetSyncedLFOPhases() {
         for lfo in lfos where lfo.rateMode == .sync {
             lfo.phase = 0
+            lfo.lastGridCycles = 0
         }
     }
 

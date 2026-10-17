@@ -316,6 +316,57 @@ struct SyncedLFOGridTests {
         #expect(draws == cycles)
     }
 
+    @Test("Free S&H draws when a block spans exactly one cycle")
+    func sampleHoldWholeCycleBlockFree() {
+        // 1 Hz, 44100-frame blocks: the wrapped phase returns to 0 every
+        // block, so the wrap test alone never fires.
+        let lfo = LFO(enabled: true, rateHz: 1, shape: .sampleHold)
+        var draws = 0
+        var last = lfo.sampleHoldValue
+        for _ in 0..<8 {
+            _ = lfo.tick(frames: 44100, sampleRate: 44100, bpm: 120)
+            if lfo.sampleHoldValue != last { draws += 1; last = lfo.sampleHoldValue }
+        }
+        #expect(draws == 8)
+    }
+
+    @Test("Synced S&H draws when a block spans more than one cycle")
+    func sampleHoldMultiCycleBlockSynced() {
+        // 1/32 is two cycles per step; 1.25 steps per block = 2.5 cycles,
+        // so the wrapped phase does not always fall below the last one.
+        let lfo = Self.syncedLFO(.thirtySecond, shape: .sampleHold)
+        lfo.lastGridCycles = 0
+        var draws = 0
+        var last = lfo.sampleHoldValue
+        for b in 1...40 {
+            _ = lfo.tick(frames: 512, sampleRate: 44100, bpm: 120,
+                         gridSteps: Double(b) * 1.25)
+            if lfo.sampleHoldValue != last { draws += 1; last = lfo.sampleHoldValue }
+        }
+        #expect(draws == 40)
+    }
+
+    // MARK: - Export sample rate
+
+    @Test("Free LFOs in export advance at the export sample rate")
+    func exportFreeLFOUsesExportRate() {
+        for rate in [44100.0, 48000.0, 96000.0] {
+            let lfo = LFO(enabled: true, rateHz: 0.25, shape: .saw)
+            let table = ModOffsetTable(trackCount: Const.tracks.count)
+            // One second of blocks at `rate`: a 0.25 Hz LFO ends at phase 0.25.
+            let frames = StreamedExport.blockSize
+            var blockStart = 0
+            while blockStart + frames <= Int(rate) {
+                StreamedExport.tickLFOs([lfo], table: table, blockStart: blockStart,
+                                        frames: frames, samplesPerStep: 5000, bpm: 120,
+                                        sampleRate: rate)
+                blockStart += frames
+            }
+            let expected = 0.25 * Double(blockStart) / rate
+            #expect(abs(lfo.phase - expected) < 1e-9, "rate \(rate): \(lfo.phase) vs \(expected)")
+        }
+    }
+
     // MARK: - Free rate untouched
 
     @Test("Free-rate LFO output is bit-identical to the accumulator, grid ignored")
