@@ -121,7 +121,7 @@ struct EditorPanel: View {
                     // pitch control.
                     if patternView.isTonalEngine(for: selectedTrack) {
                         Button {
-                            showPitch.toggle()
+                            showPitch = true
                             showAlgorithm = false
                         } label: {
                             Text("PITCH")
@@ -138,11 +138,11 @@ struct EditorPanel: View {
                         .notMappable()
                     }
 
-                    // Rhythm tab toggles the per-algorithm controls panel.
-                    // Selection lives in the rhythm pulldown below; this is
-                    // just the show/hide affordance for the controls.
+                    // Rhythm tab shows the per-algorithm controls panel.
+                    // Selection lives in the rhythm pulldown below. Like
+                    // every tab, clicking it while selected does nothing.
                     Button {
-                        showAlgorithm.toggle()
+                        showAlgorithm = true
                         showPitch = false
                     } label: {
                         Text("RHYTHM")
