@@ -9,6 +9,21 @@ import PackageDescription
 import Foundation
 let benchOnly = ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1"
 
+// Debug builds are optimised (Swift -O with debug asserts kept, C++ -O2), so
+// the test suite runs in about 10 s instead of about 200 s: -Onone per-sample
+// loops are slow on their own and, run in parallel, serialise on a global
+// lock in the Swift runtime's type-metadata cache. Configuration stays debug,
+// so `#if DEBUG`, `@testable import` and the C++ allocation counter still
+// work. GROOVY_ONONE=1 builds unoptimised for debugging in lldb (changes the
+// build graph, so it forces a rebuild). The Xcode project is unaffected.
+let optimiseDebug = ProcessInfo.processInfo.environment["GROOVY_ONONE"] != "1"
+let swiftDebugOpt: [SwiftSetting] = optimiseDebug
+    ? [.unsafeFlags(["-O", "-assert-config", "Debug"], .when(configuration: .debug))] : []
+let swiftTestOpt: [SwiftSetting] = optimiseDebug
+    ? [.unsafeFlags(["-O"], .when(configuration: .debug))] : []
+let cxxDebugOpt: [CXXSetting] = optimiseDebug
+    ? [.unsafeFlags(["-O2"], .when(configuration: .debug))] : []
+
 let testTargets: [Target] = benchOnly ? [
     .testTarget(
         name: "GroovyBoxBench",
@@ -19,7 +34,8 @@ let testTargets: [Target] = benchOnly ? [
     .testTarget(
         name: "GroovyBoxTests",
         dependencies: ["GroovyBox", "GroovyDSP"],
-        path: "Tests/GroovyBoxTests"
+        path: "Tests/GroovyBoxTests",
+        swiftSettings: swiftTestOpt
     ),
     .testTarget(
         name: "GroovyBoxBench",
@@ -42,7 +58,7 @@ let package = Package(
             name: "GroovyDSP",
             path: "Sources/GroovyDSP",
             publicHeadersPath: "include",
-            cxxSettings: [
+            cxxSettings: cxxDebugOpt + [
                 // Debug-only allocation counter (replaces operator new);
                 // never in release builds. See AllocCounter.cpp.
                 .define("GDSP_ALLOC_COUNTER", .when(configuration: .debug)),
@@ -54,7 +70,8 @@ let package = Package(
         .executableTarget(
             name: "GroovyBox",
             dependencies: ["GroovyDSP"],
-            path: "Sources/GroovyBox"
+            path: "Sources/GroovyBox",
+            swiftSettings: swiftDebugOpt
         ),
     ] + testTargets,
     cxxLanguageStandard: .cxx20

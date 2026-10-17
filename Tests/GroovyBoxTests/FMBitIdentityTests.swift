@@ -93,8 +93,10 @@ struct FMBitIdentityTests {
     /// path for every phase: a float sweep over [-2^20, 2^20] (all exact
     /// multiples of 2 pi near zero included) plus every 977th float bit
     /// pattern (negatives, huge values, infinities, NaN).
-    @Test("FM4Op wave 5: fast half-cycle test equals the fmodf path")
-    func lowerHalfCycleExact() {
-        #expect(gdsp_debug_fm_half_cycle_mismatches(977) == 0)
+    /// Eight disjoint slices that together cover the whole sweep, so they
+    /// run in parallel.
+    @Test("FM4Op wave 5: fast half-cycle test equals the fmodf path", arguments: 0..<8)
+    func lowerHalfCycleExact(part: Int) {
+        #expect(gdsp_debug_fm_half_cycle_mismatches(977, Int32(part), 8) == 0)
     }
 }

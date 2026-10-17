@@ -35,8 +35,16 @@ extern "C" void gdsp_alloc_counter_begin(void) {}
 extern "C" int64_t gdsp_alloc_counter_end(void) { return 0; }
 #endif
 
+namespace {
+/// The probe's allocation escapes through this volatile sink, so the
+/// optimiser cannot elide the new/delete pair (C++14 [expr.new]/10 allows
+/// it for a pointer that never escapes, and clang does at -O2).
+void *volatile gProbeSink = nullptr;
+}
+
 extern "C" int32_t gdsp_debug_allocate_for_test(int32_t bytes) {
     char *p = new char[bytes > 0 ? bytes : 1];
+    gProbeSink = p;
     p[0] = 1;
     int32_t r = p[0];
     delete[] p;

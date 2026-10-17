@@ -16,6 +16,36 @@ swift test --parallel                           # parallel (default for Swift Te
 Tests run against the `GroovyBox` target via `@testable import GroovyBox`, so
 internal types are reachable from test code.
 
+### Optimised debug builds
+
+`Package.swift` builds the debug configuration optimised: the `GroovyBox`
+module with `-O -assert-config Debug`, the test target with `-O`, and the C++
+`GroovyDSP` target with `-O2` (its `-ffp-contract=off` and other flags
+unchanged). The full suite runs in about 10 s instead of about 200 s. At
+`-Onone` the per-sample loops in the engines and the test metrics (click
+sweeps, pitch measurement) are slow on their own, and run in parallel they
+serialise on a global lock in the Swift runtime's type-metadata cache.
+
+The configuration is still debug, so `#if DEBUG` helpers, `@testable import`
+and the C++ allocation counter keep working. The allocation tests therefore
+check the optimised C++ that ships; the positive-control probe
+(`gdsp_debug_allocate_for_test`) stores its pointer in a volatile sink, or
+clang would elide its new/delete pair.
+
+To debug unoptimised in lldb, set `GROOVY_ONONE=1` on the command (it changes
+the build graph, so the next build without it rebuilds):
+
+```bash
+GROOVY_ONONE=1 swift test --filter SomeTests
+```
+
+The Xcode project (`project.yml`) is unaffected and still builds Debug
+unoptimised.
+
+Long checks are split into parameterised cases so they run in parallel, for
+example `FMBitIdentityTests.lowerHalfCycleExact` (8 disjoint slices of one
+sweep) and the per-engine `TuneTests` cases.
+
 ### Release benchmark (`GroovyBoxBench`)
 
 `Tests/GroovyBoxBench/` holds the streaming CPU benchmark

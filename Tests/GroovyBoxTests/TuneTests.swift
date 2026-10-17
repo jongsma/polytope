@@ -66,28 +66,30 @@ struct TuneTests {
         }
     }
 
-    @Test("Tune +12 doubles and -12 halves the measured pitch (Swift reference, A2)")
-    func referencePitch() {
-        for (e, key) in Self.streamed {
-            func hz(_ t: Double) -> Double {
-                var p = Self.harmonic(e); p[key] = t; p["note_hz"] = 110
-                let x = e.render(sampleCount: 44100, sampleRate: 44100, params: p, seed: 0x5EED)
-                return PitchMeasure.fundamental(x, sampleRate: 44100, from: 4410, count: 8820, minHz: 40, maxHz: 600)
-            }
-            let h0 = hz(0), hu = hz(12), hd = hz(-12)
-            #expect(abs(hu / h0 - 2) < 0.02, "\(e.name) +12: \(h0) -> \(hu)")
-            #expect(abs(hd / h0 - 0.5) < 0.01, "\(e.name) -12: \(h0) -> \(hd)")
+    /// One case per engine, so the engines run in parallel.
+    @Test("Tune +12 doubles and -12 halves the measured pitch (Swift reference, A2)",
+          arguments: Self.streamed.indices)
+    func referencePitch(index: Int) {
+        let (e, key) = Self.streamed[index]
+        func hz(_ t: Double) -> Double {
+            var p = Self.harmonic(e); p[key] = t; p["note_hz"] = 110
+            let x = e.render(sampleCount: 44100, sampleRate: 44100, params: p, seed: 0x5EED)
+            return PitchMeasure.fundamental(x, sampleRate: 44100, from: 4410, count: 8820, minHz: 40, maxHz: 600)
         }
+        let h0 = hz(0), hu = hz(12), hd = hz(-12)
+        #expect(abs(hu / h0 - 2) < 0.02, "\(e.name) +12: \(h0) -> \(hu)")
+        #expect(abs(hd / h0 - 0.5) < 0.01, "\(e.name) -12: \(h0) -> \(hd)")
     }
 
-    @Test("streamed matches the Swift reference at Tune -12, 0 and +12")
-    func fidelity() {
-        for (e, key) in Self.streamed {
-            for t in [-12.0, 0, 12] {
-                var p = Self.seeded(e); p[key] = t
-                for note in [0, 10, 20] {
-                    StreamedFidelity.check(e, "\(key)=\(t) note \(note)", p, hz: Self.noteHz(index: note))
-                }
+    /// One case per engine, so the engines run in parallel.
+    @Test("streamed matches the Swift reference at Tune -12, 0 and +12",
+          arguments: Self.streamed.indices)
+    func fidelity(index: Int) {
+        let (e, key) = Self.streamed[index]
+        for t in [-12.0, 0, 12] {
+            var p = Self.seeded(e); p[key] = t
+            for note in [0, 10, 20] {
+                StreamedFidelity.check(e, "\(key)=\(t) note \(note)", p, hz: Self.noteHz(index: note))
             }
         }
     }
@@ -130,25 +132,26 @@ struct TuneTests {
         (VosimEngine(), "vo_tune"), (PulsarEngine(), "pu_tune"), (ScannedEngine(), "sc_tune"),
     ]
 
-    @Test("C1 under a Tune LFO plays C1 times the LFO ratio, not 40 Hz (Review Focus 3)")
-    func lowNoteUnderLFO() {
-        for (e, key) in Self.lfoPitchEngines {
-            let slot = StreamedEngines.slotKeys(for: e)!.firstIndex(of: key)!
-            // A normalised offset of +0.25 on a linear -12...12 knob is +6 semitones.
-            let p = Self.harmonic(e)
-            let x = StreamedFidelity.modulatedHit(e, params: p, slot: slot, offset: 0.25)
-            let hz = PitchMeasure.fundamental(x, sampleRate: 44100, from: 4410, count: 17640,
-                                             minHz: 20, maxHz: 400)
-            let expected = 65.41 * pow(2, 6.0 / 12)   // no note: fallback C2 (ruling R3)
-            #expect(abs(hz / expected - 1) < 0.02, "\(e.name): \(hz) vs \(expected)")
+    /// One case per engine, so the engines run in parallel.
+    @Test("C1 under a Tune LFO plays C1 times the LFO ratio, not 40 Hz (Review Focus 3)",
+          arguments: Self.lfoPitchEngines.indices)
+    func lowNoteUnderLFO(index: Int) {
+        let (e, key) = Self.lfoPitchEngines[index]
+        let slot = StreamedEngines.slotKeys(for: e)!.firstIndex(of: key)!
+        // A normalised offset of +0.25 on a linear -12...12 knob is +6 semitones.
+        let p = Self.harmonic(e)
+        let x = StreamedFidelity.modulatedHit(e, params: p, slot: slot, offset: 0.25)
+        let hz = PitchMeasure.fundamental(x, sampleRate: 44100, from: 4410, count: 17640,
+                                         minHz: 20, maxHz: 400)
+        let expected = 65.41 * pow(2, 6.0 / 12)   // no note: fallback C2 (ruling R3)
+        #expect(abs(hz / expected - 1) < 0.02, "\(e.name): \(hz) vs \(expected)")
 
-            // The note users hit: C1 (note index 0) through the pool.
-            let c1 = Self.modulatedHit(e, params: p, slot: slot, offset: 0.25, note: 0)
-            let hz1 = PitchMeasure.fundamental(c1, sampleRate: 44100, from: 4410, count: 17640,
-                                              minHz: 20, maxHz: 400)
-            let expected1 = Self.noteHz(index: 0) * pow(2, 6.0 / 12)
-            #expect(abs(hz1 / expected1 - 1) < 0.02, "\(e.name) C1: \(hz1) vs \(expected1)")
-        }
+        // The note users hit: C1 (note index 0) through the pool.
+        let c1 = Self.modulatedHit(e, params: p, slot: slot, offset: 0.25, note: 0)
+        let hz1 = PitchMeasure.fundamental(c1, sampleRate: 44100, from: 4410, count: 17640,
+                                          minHz: 20, maxHz: 400)
+        let expected1 = Self.noteHz(index: 0) * pow(2, 6.0 / 12)
+        #expect(abs(hz1 / expected1 - 1) < 0.02, "\(e.name) C1: \(hz1) vs \(expected1)")
     }
 
     @Test("a trigger with no note plays C2 (Review Focus 4)")

@@ -109,7 +109,8 @@ extern "C" void gdsp_debug_rng_unit(uint32_t seed, int32_t stream, int32_t count
     for (int32_t i = 0; i < count; ++i) { out[i] = r.unit(); }
 }
 
-extern "C" int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride) {
+extern "C" int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride, int32_t part, int32_t parts) {
+    if (parts < 1) { parts = 1; }
     auto ref = [](float phase) {
         const float y = 2 * gdsp::kSwiftPi;
         float p = std::fmod(phase, y);
@@ -119,7 +120,9 @@ extern "C" int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride) {
     int64_t bad = 0;
     // Dense sweep near zero, where the playing phases live; it steps through
     // exact multiples and half-multiples of 2 pi in float.
-    for (int32_t k = -(1 << 23); k <= (1 << 23); ++k) {
+    // Slice `part` of `parts` takes every parts-th index of both loops, so the
+    // slices are disjoint and together cover the whole sweep.
+    for (int32_t k = -(1 << 23) + part; k <= (1 << 23); k += parts) {
         float phase = float(k) * 0.125f;
         if (gdsp::lowerHalfCycle(phase) != ref(phase)) { ++bad; }
         for (float m = 1; m <= 8; m += 1) {
@@ -129,7 +132,7 @@ extern "C" int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride) {
     }
     // Every stride-th bit pattern: negatives, huge values, inf, NaN.
     uint32_t step = stride > 0 ? uint32_t(stride) : 1;
-    for (uint64_t b = 0; b <= 0xFFFFFFFFull; b += step) {
+    for (uint64_t b = uint64_t(part) * step; b <= 0xFFFFFFFFull; b += uint64_t(parts) * step) {
         float phase = std::bit_cast<float>(uint32_t(b));
         if (gdsp::lowerHalfCycle(phase) != ref(phase)) { ++bad; }
     }

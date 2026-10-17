@@ -148,8 +148,10 @@ void gdsp_debug_rng(uint32_t seed, int32_t stream, int32_t count, float *out);
 /* Test-only. `count` Rng::unit() draws of stream `stream` of `seed`. */
 void gdsp_debug_rng_unit(uint32_t seed, int32_t stream, int32_t count, float *out);
 /* Test only: phases where FM wave 5's fast half-cycle test differs from the
-   fmodf path, over a sweep near zero and every `stride`-th float bit pattern. */
-int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride);
+   fmodf path, over a sweep near zero and every `stride`-th float bit pattern.
+   Slice `part` (0 ..< parts) checks every parts-th index of both sweeps; the
+   slices are disjoint and together cover them, so tests can run in parallel. */
+int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride, int32_t part, int32_t parts);
 /* Test-only. The normalise divisor of `count` pink samples of a stream. */
 float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count);
 
