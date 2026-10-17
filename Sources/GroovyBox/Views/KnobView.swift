@@ -214,7 +214,7 @@ struct KnobView: View {
     /// band underneath spans the reach below and above the knob
     /// (see `ModulationLookup.reach`); no band when there is no reach.
     /// Halo opacity: 0.85 when a bound LFO can move the knob (any reach),
-    /// 0.40 for the bound-but-inactive look (amount 0, LFO disabled).
+    /// 0.40 for the bound-but-inactive look (amount 0, binding off, LFO disabled).
     /// Based on reach, not the live offset, so a unipolar LFO resting
     /// at 0 does not dim the halo each cycle.
     static func haloOpacity(_ lookup: ModulationLookup) -> Double {

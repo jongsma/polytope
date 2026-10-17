@@ -57,8 +57,8 @@ func computeMixRamps(pattern: SequencerPattern, table: ModOffsetTable, ramps: in
 // MARK: - LFO pass
 
 /// Tick every LFO (phase advances even when disabled so toggling on
-/// doesn't snap) and accumulate each enabled binding's offset into
-/// `table`, which is zeroed first. Allocation-free: iterating the
+/// doesn't snap) and accumulate each switched-on binding of each
+/// enabled LFO into `table`, which is zeroed first. Allocation-free: iterating the
 /// `bindings` array reads a CoW buffer the UI swaps atomically.
 /// `gridSteps` is the sequencer position at the block end in sixteenth
 /// steps (see `LFO.tick`); synced LFOs lock to it. `sampleRate` is the
@@ -74,7 +74,8 @@ func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Do
         let polarity = lfos[i].polarity
         guard lfos[i].enabled else { continue }
         for binding in lfos[i].bindings {
-            guard binding.amount != 0 else { continue }
+            // A muted binding (switched off in the LFO window) adds nothing.
+            guard binding.enabled, binding.amount != 0 else { continue }
             if binding.target.kind == .synth {
                 // Slot resolved on the main thread; -1 = the track's engine
                 // lacks the key (or is not streamed): inactive, no effect.

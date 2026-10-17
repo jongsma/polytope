@@ -462,6 +462,8 @@ The bright halo arc is anchored at the knob: it runs from the knob's own positio
 
 The LFO target menu and binding row use full knob names (`StreamedEngines.fullTitle`, "SMACK LEVEL"); the Sound editor keeps the short `displayTitle` under its group headings.
 
+Binding rows read, left to right: a mini `.switch` on/off toggle, the track picker (track display names), the target menu in a fixed 150 pt column (one line, tail truncation, the full label as its tooltip), the amount slider and value, and the remove button. A muted row dims its track, target, slider and value to 0.5 opacity but stays editable; the switch and remove button stay at full strength. A muted binding counts as bound (faint halo) but adds no reach, the same rule as a switched-off LFO. Row text lives in `LFOBindingRowText`.
+
 **Assign ring (click-to-bind):**
 
 - Every modulatable knob uses `ModKnobView` (`FXControls.swift`). It reads its range and curve from `ModTarget.knob(delayType:reverbType:)`, never hard-coded in the view, so the knob, its halo and the audio path always agree. Keep each knob's label, unit, `valueScale`, `help` and `displayLabel` at the call site.

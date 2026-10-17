@@ -55,12 +55,18 @@ final class ModulationAssignState: @unchecked Sendable {
     }
 
     /// Drag in assign mode: binds `target` on first use (if under the
-    /// cap) and sets its amount. Stays in assign mode until
-    /// `finishDrag()`. Returns false when nothing could be bound.
+    /// cap) and sets its amount. A muted binding is switched back on.
+    /// Stays in assign mode until `finishDrag()`. Returns false when
+    /// nothing could be bound.
     @MainActor func setAmount(_ amount: Double, target: LFOTarget, on engine: SequencerEngine) -> Bool {
         guard let i = assigningLFO, i < engine.lfos.count else { return false }
         if let j = engine.lfos[i].bindings.firstIndex(where: { $0.target == target }) {
-            engine.lfos[i].bindings[j].amount = amount
+            // A drag on a muted binding switches it back on, so the
+            // drag is audible. One array write: one CoW swap.
+            var b = engine.lfos[i].bindings[j]
+            b.amount = amount
+            b.enabled = true
+            engine.lfos[i].bindings[j] = b
             return true
         }
         guard bind(target, amount: amount, on: engine) else { return false }
@@ -73,11 +79,11 @@ final class ModulationAssignState: @unchecked Sendable {
     /// Append a new binding of `target` with `amount` to the assigning
     /// LFO, resolve synth slots and switch the target's section on.
     /// Returns false when not assigning, already bound, or at the
-    /// 4-binding cap. Does not change `assigningLFO`.
+    /// binding cap (`LFO.maxBindings`). Does not change `assigningLFO`.
     @MainActor private func bind(_ target: LFOTarget, amount: Double, on engine: SequencerEngine) -> Bool {
         guard let i = assigningLFO, i < engine.lfos.count,
               !engine.lfos[i].bindings.contains(where: { $0.target == target }),
-              engine.lfos[i].bindings.count < 4 else { return false }
+              engine.lfos[i].bindings.count < LFO.maxBindings else { return false }
         engine.lfos[i].bindings.append(LFOBinding(target: target, amount: amount))
         engine.resolveSynthSlots()
         enableTargetSection(target, on: engine)

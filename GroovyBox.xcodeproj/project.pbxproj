@@ -140,6 +140,7 @@
 		982BD7EEF65A784E43AE51FC /* BusLimiter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A871B796071AA70BCED7DBE /* BusLimiter.swift */; };
 		98C3BA5B53BC0D456506F7FE /* WaveguideEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AA4E37A374D284BBF25D76 /* WaveguideEngine.swift */; };
 		9CFAFBB9D5F8C367CD946CDC /* ValveAmplifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6160DE6F25CDF061DE99EBB0 /* ValveAmplifier.swift */; };
+		9FF209017B643E1D74975E85 /* LFOBindingRowText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F20D5883F366A196D8026EA /* LFOBindingRowText.swift */; };
 		A1904A76EB8CEEC4AB47104F /* LFOMonitorState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93F1575A5D3BD7761D1DB791 /* LFOMonitorState.swift */; };
 		A2A707C01619C21C7E4AA10D /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCA2A642BBA4D1D971C99DBD /* Preferences.swift */; };
 		A2C2B4A4C9ECB416998B54DB /* KarplusStrongEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07D540D3551C9F9532239AA /* KarplusStrongEngine.swift */; };
@@ -300,6 +301,7 @@
 		2BF8B3DC3B19AC9F6C601D7F /* DelayEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayEffect.swift; sourceTree = "<group>"; };
 		2D58DBBAC11EE1DF4A759810 /* SequencerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerEngine.swift; sourceTree = "<group>"; };
 		2D6A9275566AF8ECB0C19463 /* DynamicsPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DynamicsPanel.swift; sourceTree = "<group>"; };
+		2F20D5883F366A196D8026EA /* LFOBindingRowText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFOBindingRowText.swift; sourceTree = "<group>"; };
 		3137407A9C2ADC22187AE280 /* SoundLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundLibrary.swift; sourceTree = "<group>"; };
 		31CF3BA9690C97177341850E /* SynthEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SynthEngine.swift; sourceTree = "<group>"; };
 		3905981E1B766EA5DB96C315 /* LFO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFO.swift; sourceTree = "<group>"; };
@@ -570,6 +572,7 @@
 				04A7F4EA713BC0259B537445 /* AssignableTargetModifier.swift */,
 				506956951E87912A2EA59E9B /* AssignFocus.swift */,
 				F977340E20A5B17F907FB6CB /* AssignmentBanner.swift */,
+				2F20D5883F366A196D8026EA /* LFOBindingRowText.swift */,
 				97AE7921D47F5DAE3975E9B7 /* LFODetailView.swift */,
 				0C94FF7156746A23F84DC022 /* LFORateMapping.swift */,
 				61C95ACBAA8BA39881B4E5B1 /* LFOShapePicker.swift */,
@@ -1032,6 +1035,7 @@
 				E3DBE72C0ADE6F943F6D9ABD /* KnobDragSensitivity.swift in Sources */,
 				EF41D4F24CD5AF687D039674 /* KnobView.swift in Sources */,
 				EBA43DAB002AA5D7BDB271E2 /* LFO.swift in Sources */,
+				9FF209017B643E1D74975E85 /* LFOBindingRowText.swift in Sources */,
 				5B9C19DF6836AA5421533591 /* LFODetailView.swift in Sources */,
 				A1904A76EB8CEEC4AB47104F /* LFOMonitorState.swift in Sources */,
 				E4A9F4054B1D34E0D9B013DD /* LFOPreview.swift in Sources */,

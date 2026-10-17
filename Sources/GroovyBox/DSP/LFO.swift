@@ -189,16 +189,24 @@ struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
         didSet { amount = min(1, max(-1, amount)) }
     }
 
-    init(id: UUID = UUID(), target: LFOTarget, amount: Double = LFOBinding.defaultAmount) {
+    /// Off mutes the binding without deleting it: it adds no modulation
+    /// (live or export) and no halo reach, but still counts as bound and
+    /// toward the 4-binding cap. Muting leaves `amount` alone.
+    var enabled: Bool = true
+
+    init(id: UUID = UUID(), target: LFOTarget, amount: Double = LFOBinding.defaultAmount,
+         enabled: Bool = true) {
         self.id = id
         self.target = target
         self.amount = min(1, max(-1, amount))
+        self.enabled = enabled
     }
 
-    private enum CodingKeys: String, CodingKey { case id, target, amount, depth }
+    private enum CodingKeys: String, CodingKey { case id, target, amount, depth, enabled }
 
     /// Tolerant decode: `amount`, else the pre-2026-10-13 `depth`, else
-    /// the default. A missing `id` gets a fresh one.
+    /// the default. A missing `id` gets a fresh one; a missing `enabled`
+    /// (files before 2026-10-17) means on.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
@@ -207,6 +215,7 @@ struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
             ?? c.decodeIfPresent(Double.self, forKey: .depth)
             ?? LFOBinding.defaultAmount
         amount = min(1, max(-1, a.isFinite ? a : LFOBinding.defaultAmount))
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -214,6 +223,7 @@ struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
         try c.encode(id, forKey: .id)
         try c.encode(target, forKey: .target)
         try c.encode(amount, forKey: .amount)
+        try c.encode(enabled, forKey: .enabled)
     }
 }
 
@@ -239,8 +249,11 @@ final class LFO: @unchecked Sendable {
     var rateHz: Double
     var shape: LFOShape
 
-    /// Configured destinations. UI-enforced max of 4. Audio path
-    /// applies all of them per block.
+    /// Maximum bindings per LFO.
+    static let maxBindings = 4
+
+    /// Configured destinations. UI-enforced max of `maxBindings`. Audio
+    /// path applies all of them per block.
     var bindings: [LFOBinding] = []
 
     /// Rate source. `.free` uses `rateHz`; `.sync` derives its phase

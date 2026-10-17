@@ -4,9 +4,9 @@ import SwiftUI
 /// enable toggle, the live one-bar display (`LFOWaveDisplay`), the shape
 /// buttons (`LFOShapePicker`), the polarity picker, the RATE knob with its
 /// SYNC chip (a log Hz knob when free, an eight-detent note-value knob
-/// when synced) and the PHASE knob, then the bindings list and
-/// "+ Add binding" button, which enters assign-mode via
-/// `engine.modAssign.begin(...)`. Controls bind directly to the observed
+/// when synced) and the PHASE knob, then the bindings list (each row:
+/// on/off switch, track, target, amount, remove) and "+ Add binding"
+/// button, which enters assign-mode via `engine.modAssign.begin(...)`. Controls bind directly to the observed
 /// `LFO`, so edits redraw the display immediately.
 struct LFODetailView: View {
     let lfoIndex: Int
@@ -119,7 +119,7 @@ struct LFODetailView: View {
 
                 Divider()
 
-                Text("Bindings")
+                Text(LFOBindingRowText.heading(count: lfo.bindings.count))
                     .font(.mono(.callout, weight: .semibold))
                     .foregroundStyle(.secondary)
 
@@ -144,7 +144,7 @@ struct LFODetailView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
-                    } else if lfo.bindings.count < 4 {
+                    } else if lfo.bindings.count < LFOBindingRowText.cap {
                         Button {
                             engine.modAssign.begin(forLFOIndex: lfoIndex)
                             // The targets live in the main window. If the
@@ -197,7 +197,23 @@ struct LFODetailView: View {
         // on the outer `if` -- the outer guard only controls whether
         // the body is rendered, not whether captured closures fire.
         if index < lfo.bindings.count {
+            let rowEnabled = lfo.bindings[index].enabled
             HStack(spacing: 8) {
+                Toggle(LFOBindingRowText.switchAccessibilityLabel, isOn: Binding<Bool>(
+                    get: {
+                        guard index < lfo.bindings.count else { return true }
+                        return lfo.bindings[index].enabled
+                    },
+                    set: { newValue in
+                        guard index < lfo.bindings.count else { return }
+                        lfo.bindings[index].enabled = newValue
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tooltip(LFOBindingRowText.switchTooltip(enabled: rowEnabled))
+
                 Picker("Track", selection: Binding<Int>(
                     get: {
                         guard index < lfo.bindings.count else { return 0 }
@@ -211,17 +227,20 @@ struct LFODetailView: View {
                     }
                 )) {
                     ForEach(Array(Const.tracks.enumerated()), id: \.offset) { idx, name in
-                        Text(name.uppercased()).tag(idx)
+                        Text(engine.patternView.displayName(for: name)).tag(idx)
                     }
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .frame(width: 100)
+                .opacity(rowEnabled ? 1 : 0.5)
 
                 let rowTarget = index < lfo.bindings.count
                     ? lfo.bindings[index].target : LFOTarget(trackIndex: 0, kind: .filterFreq)
                 let trackName = Const.tracks[max(0, min(Const.tracks.count - 1,
                     index < lfo.bindings.count ? lfo.bindings[index].target.trackIndex : 0))]
+                let targetLabel = rowTarget.rowLabel(fx: engine.patternView.trackFX(trackName),
+                                                     paramTitle: rowTarget.param.map(StreamedEngines.fullTitle(for:)))
                 Menu {
                     ForEach(ModTargetMenuModel.sections(for: engine.patternView.trackFX(trackName),
                                                     sound: soundMenu(for: trackName)),
@@ -246,13 +265,16 @@ struct LFODetailView: View {
                         }
                     }
                 } label: {
-                    Text(rowTarget.rowLabel(fx: engine.patternView.trackFX(trackName),
-                                            paramTitle: rowTarget.param.map(StreamedEngines.fullTitle(for:))))
+                    Text(targetLabel)
                         .font(.mono(.footnote))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .menuStyle(.borderlessButton)
-                .fixedSize()
                 .frame(width: 150, alignment: .leading)
+                .clipped()
+                .tooltip(targetLabel)
+                .opacity(rowEnabled ? 1 : 0.5)
 
                 Slider(value: Binding<Double>(
                     get: {
@@ -273,6 +295,7 @@ struct LFODetailView: View {
                             .allowsHitTesting(false)
                     }
                     .tooltip("LFO amount: negative goes below the knob (unipolar) or flips the swing (bipolar)")
+                    .opacity(rowEnabled ? 1 : 0.5)
 
                 Text(String(format: "%+.2f", lfo.bindings[index].amount))
                     .font(.mono(.footnote))
@@ -286,6 +309,7 @@ struct LFODetailView: View {
                         lfo.bindings[index].amount = LFOBinding.defaultAmount
                     }
                     .tooltip("Double-click to reset to \(String(format: "%+.2f", LFOBinding.defaultAmount))")
+                    .opacity(rowEnabled ? 1 : 0.5)
 
                 Button {
                     guard index < lfo.bindings.count else { return }
@@ -295,6 +319,8 @@ struct LFODetailView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .tooltip(LFOBindingRowText.removeTooltip)
+                .accessibilityLabel(LFOBindingRowText.removeAccessibilityLabel)
             }
         }
     }

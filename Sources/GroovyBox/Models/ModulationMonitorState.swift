@@ -8,8 +8,8 @@ struct ModulationLookup {
     let offset: Double
 
     /// True if any LFO binding currently targets this (track, kind),
-    /// regardless of LFO enabled state or binding amount. Drives the
-    /// "bound but inactive" static affordance.
+    /// regardless of LFO enabled state, binding on/off or binding
+    /// amount. Drives the "bound but inactive" static affordance.
     let bound: Bool
 
     /// How far the enabled bound LFOs can move the knob below and above
@@ -18,15 +18,15 @@ struct ModulationLookup {
     var reachDown: Double = 0
     var reachUp: Double = 0
 
-    /// Sum the reach of every binding `matching` on enabled LFOs.
-    /// `bound` is true for any match, enabled or not.
+    /// Sum the reach of every switched-on binding `matching` on enabled
+    /// LFOs. `bound` is true for any match, enabled or not.
     static func reach(lfos: [LFO], matching: (LFOBinding) -> Bool)
         -> (down: Double, up: Double, bound: Bool) {
         var down = 0.0, up = 0.0, bound = false
         for lfo in lfos {
             for b in lfo.bindings where matching(b) {
                 bound = true
-                guard lfo.enabled else { continue }
+                guard lfo.enabled, b.enabled else { continue }
                 switch lfo.polarity {
                 case .bipolar: down += abs(b.amount); up += abs(b.amount)
                 case .unipolar: if b.amount >= 0 { up += b.amount } else { down -= b.amount }
