@@ -40,10 +40,12 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
     // thread (`LFOTarget.synthSlot`); offsets go to `ModOffsetTable`'s
     // synth region, not the FX row.
     case synth
+    // Filter drive (2026-10-17; appended so existing indices stay)
+    case filterDrive
 
     /// Literal so it is a compile-time constant (no lazy global init on
     /// the audio thread). `ModTargetTests.countMatches` pins it.
-    static let count = 47
+    static let count = 48
 
     enum Group: String, CaseIterable, Sendable {
         case filter, crush, stutter, delay, reverb, mix, sound
@@ -127,12 +129,13 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .pan: return 44
         case .panSpread: return 45
         case .synth: return 46
+        case .filterDrive: return 47
         }
     }
 
     var group: Group {
         switch self {
-        case .filterFreq, .filterRes: return .filter
+        case .filterFreq, .filterRes, .filterDrive: return .filter
         case .crushRate, .crushBits: return .crush
         case .stutterLen: return .stutter
         case .gain, .pan, .panSpread: return .mix
@@ -165,6 +168,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         switch self {
         case .filterFreq: return "Filter freq"
         case .filterRes: return "Filter Q"
+        case .filterDrive: return "Filter drive"
         case .crushRate: return "Crush rate"
         case .crushBits: return "Crush bits"
         case .stutterLen: return "Stutter length"
@@ -217,8 +221,9 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
     /// ReverbSection, TrackFXSections, SoundEditor (LEVEL) and the mixer.
     func knob(delayType: Int = 0, reverbType: Int = 0) -> ModKnob? {
         switch self {
-        case .filterFreq: return ModKnob(20...20000, curve: 2)
+        case .filterFreq: return ModKnob(20...20000, curve: ParamCurve.exponential)
         case .filterRes: return ModKnob(0.5...20)
+        case .filterDrive: return ModKnob(0...1)
         case .crushRate: return ModKnob(1...44)
         case .crushBits: return ModKnob(1...16)
         case .stutterLen: return ModKnob(1...16)

@@ -101,6 +101,15 @@ enum AudioExporter {
         sampleRate: Int
     ) -> StereoBuffer {
         let sr = sampleRate
+        let filterBank = FilterBank(sampleRate: sampleRate)
+        // Start every filter already at its settings, so the file's first
+        // samples are filtered instead of fading in.
+        for trackIdx in trackIndices where trackIdx < trackFX.count {
+            filterBank.prime(channel: trackIdx,
+                             params: FXProcessor.filterParams(state: trackFX[trackIdx], modulation: nil))
+        }
+        filterBank.prime(channel: FilterBank.masterChannel,
+                         params: FXProcessor.filterParams(state: masterFX, modulation: nil))
         let samplesPerStep = Int(round(Double(sr) * 60.0 / pattern.bpm / 4.0))
         let totalSteps = steps * repetitions
         let totalSamples = samplesPerStep * totalSteps
@@ -137,7 +146,8 @@ enum AudioExporter {
             FXProcessor.process(left: &trackL, right: &trackR,
                                 count: totalSamples,
                                 state: &trackFX[trackIdx],
-                                stepSamples: stepSamples)
+                                stepSamples: stepSamples,
+                                filter: filterBank, channel: trackIdx)
 
             if trackIdx < trackDelays.count {
                 trackDelays[trackIdx].process(left: &trackL, right: &trackR,
@@ -158,7 +168,8 @@ enum AudioExporter {
         // Master FX (filter/crusher/stutter).
         FXProcessor.process(left: &masterL, right: &masterR,
                             count: totalSamples, state: &masterFX,
-                            stepSamples: stepSamples)
+                            stepSamples: stepSamples,
+                            filter: filterBank, channel: FilterBank.masterChannel)
 
         // Master bus chain (dynamics + tape + sat + valve + bus + limiter).
         masterBusChain.process(left: &masterL, right: &masterR,

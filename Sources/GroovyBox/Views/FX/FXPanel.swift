@@ -14,7 +14,6 @@ struct FXPanel: View {
     @Bindable var engine: SequencerEngine
 
     @State private var showMaster = false
-    @State private var masterBypass = false
 
     // Last-active reverb type per track (ReverbSection is recreated on
     // TRACK/MASTER toggles, so the restore memory lives here).
@@ -33,6 +32,8 @@ struct FXPanel: View {
         theme.trackColor(track, custom: patternView.customColor(for: track))
     }
 
+    private var fxTrack: String { showMaster ? PatternView.masterFXKey : track }
+
     var body: some View {
         panelContent
             // Equality-gated observer: any write to the current track's
@@ -44,6 +45,9 @@ struct FXPanel: View {
                 if !old.fxGroupEquals(new) { pushState() }
                 if !old.delayGroupEquals(new) { pushDelayState() }
                 if !old.reverbGroupEquals(new) { pushReverbState() }
+            }
+            .onChange(of: patternView.trackFX(PatternView.masterFXKey)) { old, new in
+                if !old.fxGroupEquals(new) { pushMasterState() }
             }
             // NOTE: the BPM-change observer that was here (FXPanel.swift ~line 49)
             // has been removed.  It only re-synced the VISIBLE track, leaving all
@@ -151,23 +155,23 @@ struct FXPanel: View {
             .notMappable()
 
             Button {
-                masterBypass.toggle()
-                if masterBypass {
+                patternView.masterFXBypassed.toggle()
+                if patternView.masterFXBypassed {
                     let empty = FXState()
                     onMasterFXChanged(empty)
                 } else {
-                    pushState()
+                    pushMasterState()
                 }
             } label: {
                 Text("BYPASS")
                     .font(.mono(.subheadline, weight: .bold))
-                    .foregroundStyle(masterBypass ? .black : Color.secondary)
+                    .foregroundStyle(patternView.masterFXBypassed ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
                     .background(
                         RoundedRectangle(cornerRadius: 8)
-                            .fill(masterBypass ? theme.destructive : Color.primary.opacity(0.08))
+                            .fill(patternView.masterFXBypassed ? theme.destructive : Color.primary.opacity(0.08))
                     )
             }
             .buttonStyle(.plain)
@@ -182,15 +186,15 @@ struct FXPanel: View {
         // sections (e.g. delay or reverb set to Off) don't collapse toward
         // the middle of the row.
         HStack(alignment: .top, spacing: 24) {
-            FilterSection(track: track, trackIndex: trackIndex,
+            FilterSection(track: fxTrack, trackIndex: trackIndex,
                           patternView: patternView, engine: engine, color: color,
                           isMasterView: showMaster)
             Divider()
-            CrushSection(track: track, trackIndex: trackIndex,
+            CrushSection(track: fxTrack, trackIndex: trackIndex,
                          patternView: patternView, engine: engine, color: color,
                          isMasterView: showMaster)
             Divider()
-            StutterSection(track: track, trackIndex: trackIndex,
+            StutterSection(track: fxTrack, trackIndex: trackIndex,
                            patternView: patternView, engine: engine, color: color,
                            isMasterView: showMaster)
             if !showMaster {
@@ -241,12 +245,12 @@ struct FXPanel: View {
     }
 
     private func pushState() {
-        let state = patternView.trackFX(track).toFXState()
-        if showMaster {
-            onMasterFXChanged(state)
-        } else {
-            onFXChanged(trackIndex, state)
-        }
+        onFXChanged(trackIndex, patternView.trackFX(track).toFXState())
+    }
+
+    private func pushMasterState() {
+        guard !patternView.masterFXBypassed else { return }
+        onMasterFXChanged(patternView.trackFX(PatternView.masterFXKey).toFXState())
     }
 }
 

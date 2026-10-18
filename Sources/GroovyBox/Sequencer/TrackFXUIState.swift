@@ -10,6 +10,7 @@ struct TrackFXUIState: Equatable {
     var filterType: Double = 0
     var filterFreq: Double = 1000
     var filterRes: Double = 2.0
+    var filterDrive: Double = 0
     var crushOn: Bool = false
     var crushRate: Double = 1
     var crushBits: Double = 16
@@ -103,7 +104,7 @@ extension TrackFXUIState {
         s.filterType = Int(filterType)
         s.filterFreq = Float(filterFreq)
         s.filterRes = Float(filterRes)
-        s.recalculateFilter(sampleRate: Float(Const.sampleRate))
+        s.filterDrive = Float(filterDrive)
         s.crushOn = crushOn
         s.crushRate = Int(crushRate)
         s.crushBits = Int(crushBits)
@@ -222,7 +223,7 @@ extension TrackFXUIState {
         \.filterOn, \.crushOn, \.stutterOn,
     ]
     static let fxGroupDoubles: [any WritableKeyPath<TrackFXUIState, Double> & Sendable] = [
-        \.filterType, \.filterFreq, \.filterRes,
+        \.filterType, \.filterFreq, \.filterRes, \.filterDrive,
         \.crushRate, \.crushBits, \.stutterLen,
     ]
     static let delayGroupBools: [any WritableKeyPath<TrackFXUIState, Bool> & Sendable] = [
@@ -279,6 +280,7 @@ extension TrackFXUIState: Codable {
         try read(.filterType, \.filterType)
         try read(.filterFreq, \.filterFreq)
         try read(.filterRes, \.filterRes)
+        try read(.filterDrive, \.filterDrive)
         try read(.crushOn, \.crushOn)
         try read(.crushRate, \.crushRate)
         try read(.crushBits, \.crushBits)
@@ -383,9 +385,10 @@ extension TrackFXUIState {
         let divs = 0...Double(DelayDivision.all.count - 1)  // DelaySection div knobs
 
         // TrackFXSections.swift
-        clamp(\.filterType, 0...2, whole: true)      // LP / HP / BP menu
+        clamp(\.filterType, 0...3, whole: true)      // LP / HP / BP / NOTCH menu
         clamp(\.filterFreq, 20...20000)              // FREQ knob
         clamp(\.filterRes, 0.5...20)                 // RES knob
+        clamp(\.filterDrive, 0...1)                  // DRIVE knob
         clamp(\.crushRate, 1...44, whole: true)      // RATE knob
         clamp(\.crushBits, 1...16, whole: true)      // BITS knob
         clamp(\.stutterLen, 1...16, whole: true)     // LEN knob

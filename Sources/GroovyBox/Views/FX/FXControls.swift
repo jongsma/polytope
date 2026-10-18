@@ -128,6 +128,8 @@ struct ModKnobView: View {
     var assigning: Bool = true
     /// Dims the knob only; the assign ring stays full strength.
     var knobOpacity: Double = 1
+    /// False hides the LFO halo (the master view has no LFO targets).
+    var showsModulation: Bool = true
 
     var body: some View {
         let fx = patternView.trackFX(track)
@@ -137,7 +139,7 @@ struct ModKnobView: View {
                  value: patternView.fxBinding(track, keyPath),
                  range: knob.range, color: color, curve: knob.curve,
                  unit: unit, valueScale: valueScale, help: help,
-                 modulationLookup: engine.modulationLookup(trackIndex: trackIndex, kind: target))
+                 modulationLookup: showsModulation ? engine.modulationLookup(trackIndex: trackIndex, kind: target) : nil)
             .opacity(knobOpacity)
             .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: target),
                               engine: engine, enabled: assigning)

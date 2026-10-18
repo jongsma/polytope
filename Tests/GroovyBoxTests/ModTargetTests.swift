@@ -112,15 +112,14 @@ struct ModTargetTests {
         #expect(ModTarget.dlTime.modulated(100, by: 0.5, delayType: 3) == 100)
     }
 
-    @Test("legacy FX modulation math is reproduced exactly")
-    func legacyMathIdentical() {
-        // Old FXProcessor filterFreq path, inlined:
-        let base = 1000.0, off = 0.3
-        let baseLinear = (base - 20) / (20000 - 20)
-        let baseNorm = baseLinear > 0 ? pow(baseLinear, 0.5) : 0
-        let modNorm = max(0, min(1, baseNorm + off))
-        let old = 20 + pow(modNorm, 2.0) * (20000 - 20)
-        #expect(ModTarget.filterFreq.modulated(base, by: off) == old)
+    @Test("FREQ modulation follows the exponential knob law")
+    func filterFreqExponentialMath() {
+        // Equal travel per octave: +0.1 of knob travel is a fixed frequency ratio.
+        let base = 1000.0, off = 0.1
+        let baseNorm = log(base / 20) / log(20000.0 / 20)
+        let expected = 20 * pow(20000.0 / 20, baseNorm + off)
+        let got = ModTarget.filterFreq.modulated(base, by: off)
+        #expect(abs(got - expected) < 1e-9 * expected)
     }
 
     @Test("isActive: delay time follows type and sync")

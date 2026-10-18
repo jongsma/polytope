@@ -155,6 +155,47 @@ int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride, int32_t part, int32_
 /* Test-only. The normalise divisor of `count` pink samples of a stream. */
 float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count);
 
+/* ---- Track / master filter bank (stage 1: SVF) ----
+   One bank holds GDSP_FILTER_CHANNELS stereo channels: the tracks, then
+   the master (index GDSP_MAX_TRACKS). The live callback and the offline
+   exporter each own a bank. */
+enum { GDSP_FILTER_CHANNELS = GDSP_MAX_TRACKS + 1 };
+enum { GDSP_FILTER_MODEL_SVF = 0 };
+enum { GDSP_FILTER_LP = 0, GDSP_FILTER_HP = 1, GDSP_FILTER_BP = 2, GDSP_FILTER_NOTCH = 3 };
+
+/* Targets for one block. cutoffHz is clamped to [20 Hz, 0.45 x the
+   sample rate] (20000 is the Swift knob limit, not a C++ clamp); res is the RES knob value 0.5...20 (each model maps it);
+   drive 0...1. The filter ramps from the previous block's targets to
+   these across the block. NaN / infinite / out-of-range values are
+   clamped. */
+typedef struct {
+    int32_t on;
+    int32_t model;
+    int32_t type;
+    float cutoffHz;
+    float res;
+    float drive;
+} GDSPFilterParams;
+
+typedef struct GDSPFilterBank GDSPFilterBank;
+
+GDSPFilterBank *gdsp_filter_create(int32_t sampleRate);
+void gdsp_filter_destroy(GDSPFilterBank *b);
+/* Clears one channel's state (setup / export / tests; not the audio thread). */
+void gdsp_filter_reset(GDSPFilterBank *b, int32_t channel);
+/* Setup / export: start a channel already at these params, with no
+   fade-in (not the audio thread). Equivalent to a reset followed by a
+   channel that has been running at these params. */
+void gdsp_filter_prime(GDSPFilterBank *b, int32_t channel, const GDSPFilterParams *params);
+/* Audio thread. In place, any frame count. */
+void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *left, float *right,
+                         int32_t frames, const GDSPFilterParams *params) GDSP_NONBLOCKING;
+
+/* Test-only probes. */
+void gdsp_debug_filter_disable_ramps(GDSPFilterBank *b, int32_t disable);
+void gdsp_debug_halfband_up(const float *in, float *out2x, int32_t frames);
+void gdsp_debug_halfband_down(const float *in2x, float *out, int32_t frames);
+
 #if defined(__cplusplus)
 }
 #endif

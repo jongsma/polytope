@@ -3,8 +3,33 @@ import Foundation
 /// Converts synth params and LFO binding param keys saved before the Tune
 /// knob and the KarplusStrong pitch-section rework (spec
 /// docs/plans/2026-10-14-tune-and-karplus-design.md, Part 3). Pure and
-/// idempotent; files are not rewritten on load.
+/// idempotent; files are not rewritten on load. Also converts FREQ LFO
+/// amounts from the old quadratic cutoff law to the exponential one.
 enum ParamMigration {
+    /// A FREQ LFO amount written for the old quadratic knob law (curve 2),
+    /// converted for the exponential law so the binding still reaches the
+    /// same Hz at `base + amount`. Clamped to -1...+1.
+    /// The literal 20...20000 range is intentional: it is the historical FREQ
+    /// range the old files were written against, independent of today's knob.
+    static func convertFilterFreqAmount(_ amount: Double, base: Double) -> Double {
+        let range = 20.0...20000.0
+        let nOld = ParamCurve.normalise(base, range: range, curve: 2)
+        let hz = ParamCurve.denormalise(nOld + amount, range: range, curve: 2)
+        let nNew = ParamCurve.normalise(base, range: range, curve: ParamCurve.exponential)
+        let reach = ParamCurve.normalise(hz, range: range, curve: ParamCurve.exponential)
+        return min(1, max(-1, reach - nNew))
+    }
+
+    /// Converts every `.filterFreq` binding with its track's saved cutoff.
+    static func convertFilterFreqBindings(_ bindings: [LFOBinding], cutoff: (Int) -> Double) -> [LFOBinding] {
+        bindings.map { b in
+            guard b.target.kind == .filterFreq else { return b }
+            var out = b
+            out.amount = convertFilterFreqAmount(b.amount, base: cutoff(b.target.trackIndex))
+            return out
+        }
+    }
+
     /// Old pitch knob -> Tune key. The old Hz value was never heard (the
     /// step's note always overrode it), so it is dropped, not converted.
     static let renamedPitchKeys: [String: String] = [

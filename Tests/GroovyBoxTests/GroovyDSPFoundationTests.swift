@@ -28,9 +28,9 @@ struct GroovyDSPFoundationTests {
         #expect(r[0] == 0 && r[66] == Float(66) * step && r[999] == 1)
     }
 
-    @Test("ABI is 4 and the setup carries aux arrays")
+    @Test("ABI is 5 and the setup carries aux arrays")
     func abi() {
-        #expect(gdsp_abi_version() == 4)
+        #expect(gdsp_abi_version() == 5)
         #expect(Int(GDSP_AUX_SLOTS) == 16)
         var s = GDSPTrackSetup()
         #expect(MemoryLayout.size(ofValue: s.aux) == 16 * MemoryLayout<Float>.size)

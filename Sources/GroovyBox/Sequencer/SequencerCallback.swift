@@ -148,6 +148,7 @@ func sequencerRender(
     trackDelays: inout [DelayProcessor],
     trackReverbs: inout [ReverbProcessor],
     masterFX: inout FXState,
+    filterBank: FilterBank,
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
     trackBufR: inout [[Float]],
@@ -277,6 +278,7 @@ func sequencerRender(
             left: &trackBufL[t], right: &trackBufR[t],
             count: frameCount, state: &trackFX[t],
             stepSamples: position.stepSamples,
+            filter: filterBank, channel: t,
             modulation: trackMod.hasAnyOffset ? trackMod : nil
         )
 
@@ -319,7 +321,8 @@ func sequencerRender(
 
     // -- Pass 4: Master FX + dynamics --
     FXProcessor.process(left: &masterL, right: &masterR, count: frameCount,
-                        state: &masterFX, stepSamples: position.stepSamples)
+                        state: &masterFX, stepSamples: position.stepSamples,
+                        filter: filterBank, channel: FilterBank.masterChannel)
 
     masterBusChain.process(left: &masterL, right: &masterR,
                            frameCount: frameCount, sampleRate: Const.sampleRate)

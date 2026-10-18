@@ -20,6 +20,7 @@ final class SequencerEngine: @unchecked Sendable {
     private var trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
     private var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
     private var masterFX = FXState()
+    let filterBank = FilterBank(sampleRate: Const.sampleRate)
     var masterBusChain = MasterBusChain()
     /// Global LFO bank for the modulation system. Four fixed instances;
     /// each carries a `bindings` array that maps it to per-track FX
@@ -263,6 +264,7 @@ final class SequencerEngine: @unchecked Sendable {
                 trackDelays: &self.trackDelays,
                 trackReverbs: &self.trackReverbs,
                 masterFX: &self.masterFX,
+                filterBank: self.filterBank,
                 masterBusChain: self.masterBusChain,
                 trackBufL: &self.trackBufL,
                 trackBufR: &self.trackBufR,
@@ -397,16 +399,11 @@ final class SequencerEngine: @unchecked Sendable {
 
     func setTrackFX(index: Int, state: FXState) {
         guard index < trackFX.count else { return }
-        // Reset filter instances when filter type changes
-        if state.filterType != trackFX[index].filterType {
-            trackFX[index].filterL = nil
-            trackFX[index].filterR = nil
-        }
         trackFX[index].filterOn = state.filterOn
         trackFX[index].filterType = state.filterType
         trackFX[index].filterFreq = state.filterFreq
         trackFX[index].filterRes = state.filterRes
-        trackFX[index].recalculateFilter(sampleRate: Float(Const.sampleRate))
+        trackFX[index].filterDrive = state.filterDrive
         trackFX[index].crushOn = state.crushOn
         trackFX[index].crushRate = state.crushRate
         trackFX[index].crushBits = state.crushBits
@@ -440,6 +437,11 @@ final class SequencerEngine: @unchecked Sendable {
         for index in Const.tracks.indices {
             applyTrackFX(index: index)
         }
+        // BYPASS lives on the model: a load must not make the master audible
+        // while the button still reads BYPASS.
+        setMasterFX(state: patternView.masterFXBypassed
+            ? FXState()
+            : patternView.trackFX(PatternView.masterFXKey).toFXState())
     }
 
     func setTrackDelay(index: Int, type: Int, params: [String: Double]) {
@@ -457,6 +459,9 @@ final class SequencerEngine: @unchecked Sendable {
     /// reads. Only accessible via `@testable import`.
     var testTrackFXStates: [FXState] { trackFX }
 
+    /// Internal test accessor: the master FX state the audio path reads.
+    var testMasterFXState: FXState { masterFX }
+
     func setTrackReverb(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackReverbs.count else { return }
         trackReverbs[index].updateType(type, sampleRate: Const.sampleRate)
@@ -464,15 +469,11 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     func setMasterFX(state: FXState) {
-        if state.filterType != masterFX.filterType {
-            masterFX.filterL = nil
-            masterFX.filterR = nil
-        }
         masterFX.filterOn = state.filterOn
         masterFX.filterType = state.filterType
         masterFX.filterFreq = state.filterFreq
         masterFX.filterRes = state.filterRes
-        masterFX.recalculateFilter(sampleRate: Float(Const.sampleRate))
+        masterFX.filterDrive = state.filterDrive
         masterFX.crushOn = state.crushOn
         masterFX.crushRate = state.crushRate
         masterFX.crushBits = state.crushBits
@@ -882,21 +883,24 @@ final class SequencerEngine: @unchecked Sendable {
         }
     }
 
-    /// Reset per-track and master FX state (filter memory, stutter
-    /// buffers) and per-track delay / reverb internal state. Master bus
+    /// Reset per-track and master FX state (stutter buffers; filters are
+    /// primed to their current settings, not cleared) and per-track delay / reverb internal state. Master bus
     /// chain state is left intact -- its effects are mostly stateless
     /// between buffers, and the compressor envelope recovers within one
     /// buffer of live playback.
     private func resetFXState() {
         for i in 0..<trackFX.count {
-            trackFX[i].filterL = nil
-            trackFX[i].filterR = nil
             trackFX[i].stutterCaptureCount = 0
             trackFX[i].stutterPos = 0
             trackFX[i].stutterCaptured = false
         }
-        masterFX.filterL = nil
-        masterFX.filterR = nil
+        // Prime (not clear) each filter from its current settings, so live
+        // playback after an export starts filtered instead of fading in.
+        for i in trackFX.indices {
+            filterBank.prime(channel: i, params: FXProcessor.filterParams(state: trackFX[i], modulation: nil))
+        }
+        filterBank.prime(channel: FilterBank.masterChannel,
+                         params: FXProcessor.filterParams(state: masterFX, modulation: nil))
         masterFX.stutterCaptureCount = 0
         masterFX.stutterPos = 0
         masterFX.stutterCaptured = false

@@ -563,6 +563,7 @@ Rules:
 
 - New per-track controls must bind to `patternView.pending` or a per-track dict, never to `@State` on a row view. State bled across tracks once before (see `Done (post-v0.5)` in `TODO.md`); do not re-introduce it.
 - Master controls stay `@State` on the master view. They do not belong in per-track view state.
+- The master view's FILTER / CRUSH / STUTTER are the exception: they bind to `trackFXUIState[PatternView.masterFXKey]` (not the selected track) and are saved as `GroovyPreset.masterFX`. Master-view knobs pass `showsModulation: false` to `ModKnobView` (no LFO halo, not assign targets). The FILTER section has FREQ, RES and DRIVE knobs and a TYPE menu (LP / HP / BP / NOTCH).
 - UI writes go to `pending`; the audio thread swaps `activePattern` at the next step boundary.
 
 ### FX panel layout convention

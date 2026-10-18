@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Filter section: enable pill + FREQ/RES knobs + TYPE menu.
+/// Filter section: enable pill + FREQ / RES / DRIVE knobs + TYPE menu.
 /// Pure state editor -- engine pushes happen via FXPanel's onChange.
 struct FilterSection: View {
     let track: String
@@ -28,12 +28,13 @@ struct FilterSection: View {
             let assigning = engine.modAssign.isAssigning && !isMasterView
             if isOn || assigning {
                 HStack(spacing: 12) {
-                    ModKnobView(label: "FREQ", target: .filterFreq, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.filterFreq, color: color, unit: "Hz", help: "Filter cutoff frequency (Hz)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5)
-                    ModKnobView(label: "RES", target: .filterRes, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.filterRes, color: color, help: "Filter resonance (0.5–20)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5)
+                    ModKnobView(label: "FREQ", target: .filterFreq, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.filterFreq, color: color, unit: "Hz", help: "Filter cutoff frequency (Hz)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
+                    ModKnobView(label: "RES", target: .filterRes, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.filterRes, color: color, help: "Filter resonance (0.5-20); the top of the range self-oscillates", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
+                    ModKnobView(label: "DRIVE", target: .filterDrive, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.filterDrive, color: color, help: "Filter drive: pushes the signal into the filter's saturation", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
 
                     if isOn {
                         LabeledMenu(label: "TYPE", selection: patternView.fxBinding(track, \.filterType), options: [
-                            ("LP", Double(0)), ("HP", Double(1)), ("BP", Double(2)),
+                            ("LP", Double(0)), ("HP", Double(1)), ("BP", Double(2)), ("NOTCH", Double(3)),
                         ])
                         .frame(width: KnobView.slotWidth)
                         .notMappable()
@@ -71,8 +72,8 @@ struct CrushSection: View {
             let assigning = engine.modAssign.isAssigning && !isMasterView
             if isOn || assigning {
                 HStack(spacing: 12) {
-                    ModKnobView(label: "RATE", target: .crushRate, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.crushRate, color: color, help: "Sample-rate reduction (1–44 kHz)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5)
-                    ModKnobView(label: "BITS", target: .crushBits, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.crushBits, color: color, unit: "bit", help: "Bit-depth reduction (1–16 bit)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5)
+                    ModKnobView(label: "RATE", target: .crushRate, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.crushRate, color: color, help: "Sample-rate reduction (1–44 kHz)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
+                    ModKnobView(label: "BITS", target: .crushBits, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.crushBits, color: color, unit: "bit", help: "Bit-depth reduction (1–16 bit)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
                 }
             }
         }
@@ -116,7 +117,8 @@ struct StutterSection: View {
                     color: color,
                     help: "Stutter division (1/N of a step)",
                     assigning: assigning,
-                    knobOpacity: isOn ? 1 : 0.5
+                    knobOpacity: isOn ? 1 : 0.5,
+                    showsModulation: !isMasterView
                 )
             }
         }

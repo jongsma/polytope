@@ -12,18 +12,19 @@ struct FXTests {
         state.filterFreq = 500
         state.filterRes = 4.0
         state.filterType = 0
-        state.recalculateFilter(sampleRate: 44100)
 
         var bufL = [Float](repeating: 0, count: 1024)
         var bufR = [Float](repeating: 0, count: 1024)
-        bufL[0] = 1.0
-        bufR[0] = 1.0
+        // The bank fades the filter in over 192 samples, so put the impulse after that.
+        bufL[300] = 1.0
+        bufR[300] = 1.0
 
-        FXProcessor.applyFilter(left: &bufL, right: &bufR, count: 1024, state: &state)
+        FXProcessor.process(left: &bufL, right: &bufR, count: 1024, state: &state,
+                            stepSamples: 1000, filter: FilterBank(sampleRate: 44100), channel: 0)
 
         let energy = bufL.reduce(0) { $0 + abs($1) }
         #expect(energy > 0.01, "Filter should produce output")
-        #expect(abs(bufL[0]) < 0.99, "Filter should spread the impulse")
+        #expect(abs(bufL[300]) < 0.99, "Filter should spread the impulse")
     }
 
     @Test("Block bit crusher reduces sample variation")
@@ -72,7 +73,8 @@ struct FXTests {
         let original = bufL
 
         FXProcessor.process(left: &bufL, right: &bufR, count: 1024,
-                            state: &state, stepSamples: 1000)
+                            state: &state, stepSamples: 1000,
+                            filter: FilterBank(sampleRate: 44100), channel: 0)
 
         for i in 0..<1024 {
             #expect(abs(bufL[i] - original[i]) < 1e-6, "Bypass should not alter signal")

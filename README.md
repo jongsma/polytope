@@ -34,7 +34,8 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **5 delay effects** -- Euclidean multi-tap, BBD/PT2399, Per-Band dispersive, Pitch-Shift shimmer, Waveguide resonator
 - **6 reverb effects** -- FDN hall, Spring, Schroeder Diffusion, Granular cloud, Dattorro Plate, Modal resonator
 - **Analog emulation on master bus** -- Tape Machine (hysteresis + wow/flutter), Transformer Saturation (flux model), Valve Amplifier (triode + plate sag), Console Bus (slew + density + air)
-- **VDSPBiquad** -- C-level block-based biquad for crackle-free filter sweeps
+- **Filter** -- a nonlinear state-variable filter (LP / HP / BP / NOTCH) with DRIVE, self-oscillation at the top of RES, on every track and the master
+- **VDSPBiquad** -- C-level block-based biquad for crackle-free sweeps in the delays and reverbs (the filter runs on the C++ filter bank)
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
 - **Catppuccin Mocha theme** -- dark UI with per-track accent colors
@@ -139,7 +140,7 @@ The audio callback uses a 4-pass architecture with pre-allocated scratch buffers
 
 1. **Step scan** -- advance position, detect step boundaries, trigger voices
 2. **Voice render** -- streamed voice render (`gdsp_render`) into per-track stereo accumulators
-3. **Per-track FX** -- apply filter, bit crusher, stutter per track
+3. **Per-track FX** -- apply filter, bit crusher, stutter per track (the master has its own filter, crusher and stutter)
 4. **Master bus** -- sum tracks, apply master FX, soft clip output
 
 All DSP uses `vDSP`/Accelerate with zero allocations on the audio thread.

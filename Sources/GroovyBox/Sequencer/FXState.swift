@@ -1,14 +1,14 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 struct FXState {
     // Filter
     var filterOn: Bool = false
-    var filterType: Int = 0       // 0=LP, 1=HP, 2=BP
+    var filterType: Int = 0       // 0=LP, 1=HP, 2=BP, 3=NOTCH
     var filterFreq: Float = 1000
     var filterRes: Float = 2.0
-    var filterL: VDSPBiquad? = nil
-    var filterR: VDSPBiquad? = nil
+    var filterDrive: Float = 0
 
     // Bit crusher
     var crushOn: Bool = false
@@ -29,42 +29,6 @@ struct FXState {
     var stutterCaptureCount: Int = 0
     var stutterPos: Int = 0
     var stutterCaptured: Bool = false
-
-    mutating func recalculateFilter(
-        sampleRate: Float,
-        cutoffOverride: Float? = nil,
-        qOverride: Float? = nil
-    ) {
-        let cutoff = cutoffOverride ?? filterFreq
-        let q = qOverride ?? filterRes
-        // Update coefficients in-place to preserve delay state (prevents crackle).
-        // Only create new instances if filter type changed or filters don't exist yet.
-        if let fL = filterL, let fR = filterR {
-            switch filterType {
-            case 1:
-                fL.updateHighpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-                fR.updateHighpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-            case 2:
-                fL.updateBandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
-                fR.updateBandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
-            default:
-                fL.updateLowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-                fR.updateLowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-            }
-        } else {
-            switch filterType {
-            case 1:
-                filterL = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-                filterR = VDSPBiquad.highpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-            case 2:
-                filterL = VDSPBiquad.bandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
-                filterR = VDSPBiquad.bandpass(center: cutoff, bandwidth: cutoff / q, sampleRate: sampleRate)
-            default:
-                filterL = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-                filterR = VDSPBiquad.lowpass(cutoff: cutoff, sampleRate: sampleRate, q: q)
-            }
-        }
-    }
 }
 
 /// Read-only view of one track's LFO offsets (normalised knob space,
@@ -96,15 +60,6 @@ struct FXModulation: @unchecked Sendable {
 }
 
 enum FXProcessor {
-
-    static func applyFilter(left: inout [Float], right: inout [Float], count: Int, state: inout FXState) {
-        guard state.filterOn else { return }
-        if state.filterL == nil {
-            state.recalculateFilter(sampleRate: Float(Const.sampleRate))
-        }
-        state.filterL?.processInPlace(&left, count: count)
-        state.filterR?.processInPlace(&right, count: count)
-    }
 
     static func applyCrush(
         left: inout [Float], right: inout [Float], count: Int,
@@ -182,27 +137,29 @@ enum FXProcessor {
         }
     }
 
+    /// The filter bank targets for one block: base knobs plus LFO offsets.
+    static func filterParams(state: FXState, modulation: FXModulation?) -> GDSPFilterParams {
+        let m = modulation ?? .zero
+        return GDSPFilterParams(
+            on: state.filterOn ? 1 : 0,
+            model: Int32(GDSP_FILTER_MODEL_SVF),
+            type: Int32(state.filterType),
+            cutoffHz: Float(ModTarget.filterFreq.modulated(Double(state.filterFreq), by: m[.filterFreq])),
+            res: Float(ModTarget.filterRes.modulated(Double(state.filterRes), by: m[.filterRes])),
+            drive: Float(ModTarget.filterDrive.modulated(Double(state.filterDrive), by: m[.filterDrive])))
+    }
+
     static func process(
         left: inout [Float], right: inout [Float], count: Int,
         state: inout FXState, stepSamples: Int,
+        filter: FilterBank, channel: Int,
         modulation: FXModulation? = nil
     ) {
-        // Filter modulation: base + offset in knob space, then recalc the
-        // biquad coefficients in place before processing.
-        if let m = modulation, state.filterOn, (m[.filterFreq] != 0 || m[.filterRes] != 0) {
-            let cutoffOverride: Float? = m[.filterFreq] != 0
-                ? Float(ModTarget.filterFreq.modulated(Double(state.filterFreq), by: m[.filterFreq]))
-                : nil
-            let qOverride: Float? = m[.filterRes] != 0
-                ? Float(ModTarget.filterRes.modulated(Double(state.filterRes), by: m[.filterRes]))
-                : nil
-            state.recalculateFilter(
-                sampleRate: Float(Const.sampleRate),
-                cutoffOverride: cutoffOverride,
-                qOverride: qOverride
-            )
-        }
-        applyFilter(left: &left, right: &right, count: count, state: &state)
+        // Filter: fresh targets every block (base + LFO offset in knob
+        // space); the C++ bank ramps to them per sample, so a released
+        // modulation can never leave the cutoff stuck.
+        let params = filterParams(state: state, modulation: modulation)
+        filter.process(channel: channel, left: &left, right: &right, count: count, params: params)
 
         // Crusher modulation: integer params (stepped targets round).
         if let m = modulation, state.crushOn, (m[.crushRate] != 0 || m[.crushBits] != 0) {

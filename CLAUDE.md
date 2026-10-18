@@ -98,7 +98,7 @@ SwiftUI with `@Observable`. `PatternView` is the observable projection the UI bi
 
 ## Docs layout
 
-- `docs/engines/` -- **living reference** for synth engines, rhythm algorithms, delay, reverb, and master-bus effects. Start here when touching DSP: `SYNTH_ENGINES.md`, `RHYTHM_ALGORITHMS.md`, `DELAY_EFFECTS.md`, `REVERB_EFFECTS.md`, `MASTER_BUS_EFFECTS.md`, `NEW_SYNTH_ENGINES.md` (unimplemented engine proposals marked `[DONE]` when shipped). Keep these in sync after any DSP change.
+- `docs/engines/` -- **living reference** for synth engines, rhythm algorithms, delay, reverb, and master-bus effects. Start here when touching DSP: `SYNTH_ENGINES.md`, `RHYTHM_ALGORITHMS.md`, `DELAY_EFFECTS.md`, `REVERB_EFFECTS.md`, `MASTER_BUS_EFFECTS.md`, `FILTERS.md`, `NEW_SYNTH_ENGINES.md` (unimplemented engine proposals marked `[DONE]` when shipped). Keep these in sync after any DSP change.
 - `docs/UI_GUIDELINES.md` -- **living reference** for UI work. Start here when touching any view: colour tokens, theme system, control patterns, spacing, accessibility, per-track vs master state. Update it in the same PR when you establish a new UI convention.
 - `docs/plans/` -- dated design/plan/spec/migration docs (`YYYY-MM-DD-<topic>-design.md` / `-plan.md` / `-redesign.md`). **Put any new spec, plan, design, or migration doc here**, not under `docs/` root and not under a `superpowers/` subdir. Useful for motivation and prior decisions; not authoritative about current code.
 - `docs/testing.md` -- current test-suite coverage map and conventions (Swift Testing).

@@ -67,6 +67,13 @@ struct GroovyPreset: Codable {
     /// Pattern name shown in the window title. `nil` in files written
     /// before 2026-10-12 and for unsaved patterns.
     var name: String? = nil
+    /// FREQ knob law the file's LFO amounts were written for: nil = the
+    /// old quadratic law (files before 2026-10-17), 2 = exponential. Old
+    /// files' FREQ bindings are converted once on load (`applyLFOs`).
+    var filterCurve: Int? = nil
+
+    /// Master filter / crush / stutter. nil in files before 2026-10-17 (master loads all off).
+    var masterFX: TrackFXUIState? = nil
 }
 
 extension GroovyPreset {
@@ -254,7 +261,9 @@ extension GroovyPreset {
                 )
             },
             lfos: engine.persistedLFOConfigs(),
-            name: patternView.presetName
+            name: patternView.presetName,
+            filterCurve: 2,
+            masterFX: patternView.trackFX(PatternView.masterFXKey)
         )
     }
 

@@ -34,6 +34,15 @@ final class PatternView: @unchecked Sendable {
     /// via `trackFX(_:)`.
     var trackFXUIState: [String: TrackFXUIState] = [:]
 
+    /// Key of the master's filter / crush / stutter state in `trackFXUIState`.
+    /// Not a track name; only those three groups are used.
+    static let masterFXKey = "__master"
+
+    /// The FX panel's master BYPASS button. Not persisted: a loaded preset or
+    /// session always starts un-bypassed in the file, but while this is true
+    /// `applyAllTrackFX` keeps the master bus clean.
+    var masterFXBypassed = false
+
     /// Called with the track name when an input to its timbre-drifted
     /// stem-B samples changes: the drift amount on a multi-stem track, or
     /// the track entering / leaving a multi-stem mode. SequencerEngine
@@ -735,6 +744,11 @@ final class PatternView: @unchecked Sendable {
             // defaults so the previous pattern's FX do not leak through.
             trackFXUIState[trackPreset.name] = trackPreset.fx ?? TrackFXUIState()
         }
+
+        // Master filter / crush / stutter: a file without `masterFX`
+        // (before 2026-10-17) loads the master all off. Stored as is,
+        // like the track FX above.
+        trackFXUIState[Self.masterFXKey] = preset.masterFX ?? TrackFXUIState()
 
         needsSwap = true
     }

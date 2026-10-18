@@ -62,9 +62,11 @@ struct ModOffsetTableTests {
             var l = (0..<1000).map { Float($0) }
             var r = l
             let table = ModOffsetTable(trackCount: 1)
+            let bank = FilterBank(sampleRate: 44100)
             table.set(offset, track: 0, target: .stutterLen)
             let m = table.modulation(track: 0)
             FXProcessor.process(left: &l, right: &r, count: 1000, state: &st, stepSamples: 100,
+                                filter: bank, channel: 0,
                                 modulation: m.hasAnyOffset ? m : nil)
             return l
         }
@@ -80,6 +82,7 @@ struct ModOffsetTableTests {
         let table = ModOffsetTable(trackCount: 1)
         table.set(1, track: 0, target: .stutterLen)
         FXProcessor.process(left: &l, right: &r, count: 256, state: &st, stepSamples: 100,
+                            filter: FilterBank(sampleRate: 44100), channel: 0,
                             modulation: table.modulation(track: 0))
         #expect(l == (0..<256).map { Float($0) })
     }

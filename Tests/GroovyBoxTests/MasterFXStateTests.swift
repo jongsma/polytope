@@ -1,0 +1,100 @@
+import Testing
+import Foundation
+@testable import GroovyBox
+
+/// The master's own filter / crush / stutter state (spec 2026-10-17).
+@Suite("Master FX state")
+@MainActor
+struct MasterFXStateTests {
+    private func tempDir() -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("groovybox-test-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test("editing the master filter leaves the selected track alone")
+    func masterEditLeavesTrack() {
+        let pv = SequencerEngine().patternView
+        let before = pv.trackFX("kick")
+        var m = pv.trackFX(PatternView.masterFXKey)
+        m.filterOn = true
+        m.filterFreq = 400
+        m.filterDrive = 0.3
+        pv.setTrackFX(PatternView.masterFXKey, m)
+        #expect(pv.trackFX("kick") == before)
+        #expect(pv.trackFX(PatternView.masterFXKey).filterFreq == 400)
+    }
+
+    @Test("the master's filter, crush and stutter survive save and restore")
+    func masterRoundTrip() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = SequencerEngine()
+        var m = TrackFXUIState()
+        m.filterOn = true; m.filterType = 3; m.filterFreq = 2500; m.filterRes = 6; m.filterDrive = 0.7
+        m.crushOn = true; m.crushBits = 8
+        m.stutterOn = true; m.stutterLen = 2
+        source.patternView.setTrackFX(PatternView.masterFXKey, m)
+        try SessionPersistence.save(patternView: source.patternView, engine: source, to: dir)
+
+        let target = SequencerEngine()
+        let preset = try SessionPersistence.loadPreset(from: dir)
+        target.patternView.loadPreset(preset)
+        let back = target.patternView.trackFX(PatternView.masterFXKey)
+        #expect(back.filterOn && back.filterType == 3 && back.filterFreq == 2500)
+        #expect(back.filterRes == 6 && back.filterDrive == 0.7)
+        #expect(back.crushOn && back.crushBits == 8 && back.stutterOn && back.stutterLen == 2)
+    }
+
+    @Test("a file without master FX loads the master as all off")
+    func oldFileMasterOff() throws {
+        let source = SequencerEngine()
+        var m = TrackFXUIState()
+        m.filterOn = true
+        source.patternView.setTrackFX(PatternView.masterFXKey, m)
+        var preset = GroovyPreset.from(patternView: source.patternView, engine: source)
+        preset.masterFX = nil
+        let target = SequencerEngine()
+        var t = TrackFXUIState()
+        t.filterOn = true
+        target.patternView.setTrackFX(PatternView.masterFXKey, t)
+        target.patternView.loadPreset(preset)
+        #expect(target.patternView.trackFX(PatternView.masterFXKey) == TrackFXUIState())
+    }
+
+    @Test("the master key is never a track name")
+    func keyIsFree() {
+        #expect(!Const.tracks.contains(PatternView.masterFXKey))
+    }
+}
+
+@Suite("Master BYPASS on load")
+@MainActor
+struct MasterBypassLoadTests {
+    private func loaded(bypassed: Bool) -> SequencerEngine {
+        let source = SequencerEngine()
+        var m = TrackFXUIState()
+        m.filterOn = true
+        m.filterFreq = 800
+        source.patternView.setTrackFX(PatternView.masterFXKey, m)
+        let preset = GroovyPreset.from(patternView: source.patternView, engine: source)
+        let target = SequencerEngine()
+        target.patternView.masterFXBypassed = bypassed
+        target.patternView.loadPreset(preset)
+        target.applyAllTrackFX()
+        return target
+    }
+
+    @Test("with BYPASS lit, a loaded master filter stays off in the engine")
+    func bypassHoldsOnLoad() {
+        #expect(loaded(bypassed: true).testMasterFXState.filterOn == false)
+    }
+
+    @Test("without BYPASS, a loaded master filter reaches the engine")
+    func loadReachesEngine() {
+        let state = loaded(bypassed: false).testMasterFXState
+        #expect(state.filterOn == true)
+        #expect(state.filterFreq == 800)
+    }
+}

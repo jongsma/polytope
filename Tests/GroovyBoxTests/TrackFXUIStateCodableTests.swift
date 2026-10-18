@@ -112,7 +112,7 @@ struct TrackFXUIStateCodableTests {
             #expect(decoded.clampedToUIRanges() == decoded, "raw \(raw): not inside ranges")
             #expect((0...5).contains(decoded.delayType))
             #expect((0...6).contains(decoded.reverbType))
-            #expect((0...2).contains(decoded.filterType))
+            #expect((0...3).contains(decoded.filterType))
             #expect((1...44).contains(decoded.crushRate))
             #expect((1...16).contains(decoded.crushBits))
             #expect((1...16).contains(decoded.stutterLen))

@@ -30,6 +30,7 @@ struct SyncedLFOGridTests {
         var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
         var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
         var masterFX = FXState()
+        let filterBank = FilterBank(sampleRate: Const.sampleRate)
         let masterBusChain = MasterBusChain()
         var trackBufL: [[Float]]
         var trackBufR: [[Float]]
@@ -87,7 +88,7 @@ struct SyncedLFOGridTests {
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: &trackDelays, trackReverbs: &trackReverbs,
-                masterFX: &masterFX, masterBusChain: masterBusChain,
+                masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
                 meterState: meterState,

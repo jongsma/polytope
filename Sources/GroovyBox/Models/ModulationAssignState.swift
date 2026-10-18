@@ -93,10 +93,10 @@ final class ModulationAssignState: @unchecked Sendable {
     /// Binding to a knob whose section is bypassed would be silent, so
     /// switch that section on. Touches only `filterOn` / `crushOn` / `stutterOn`.
     /// Pushes the new state to the engine directly rather than relying
-    /// on `FXPanel`'s `onChange(of: trackFX)` observer: in MASTER view
-    /// that observer routes to `setMasterFX`, which would leave the
-    /// track's filter bypassed while its pill shows ON. FXPanel's own
-    /// push (TRACK view) is then an idempotent repeat.
+    /// on `FXPanel`'s `onChange` observers: those watch only the track the
+    /// panel is showing (and the master's own state), so a binding to any
+    /// other track would leave its filter bypassed while its pill shows ON.
+    /// FXPanel's own push for the shown track is then an idempotent repeat.
     @MainActor private func enableTargetSection(_ target: LFOTarget, on engine: SequencerEngine) {
         guard target.trackIndex >= 0, target.trackIndex < Const.tracks.count else { return }
         let name = Const.tracks[target.trackIndex]

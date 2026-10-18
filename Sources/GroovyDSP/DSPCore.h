@@ -275,6 +275,68 @@ struct HighpassD {
     }
 };
 
+/// tanh(x) / x, the gain a tanh applies at x (1 at 0). Used to linearise
+/// a saturator around the previous sample's operating point
+/// (fixed-pivot method, research 2.8).
+inline double tanhXdX(double x) GDSP_NONBLOCKING {
+    if (std::fabs(x) < 1e-4) { return 1.0 - x * x / 3.0; }
+    return std::tanh(x) / x;
+}
+
+/// 2x polyphase IIR halfband (two chains of four first-order allpasses at
+/// the base rate). Minimum-phase, so it can wrap a whole nonlinear filter
+/// without a long delay. `up` turns one base-rate sample into two; `down`
+/// turns two back into one.
+///
+/// Coefficients: an elliptic polyphase halfband with 8 coefficients and
+/// transition 0.06, from the hiir (Laurent de Soras) PolyphaseIir2Designer
+/// formulas (compute_transition_param + compute_coef, order 2 * 8 + 1).
+/// The designer's coefficients in index order 0..7 alternate between the
+/// chains: even indices form kA (undelayed), odd indices form kB (behind
+/// z^-1). Analytic response at 88.2 kHz: within 0.0001 dB of 0 dB to
+/// 20 kHz, -3.01 dB at 22.05 kHz, -62.9 dB at 24 kHz, about -113 dB at
+/// 28 and 33 kHz, -119 dB at 40 kHz.
+struct Halfband2x {
+    static constexpr int kOrder = 4;
+    static constexpr float kA[kOrder] = {0.03215564541801152f, 0.24915790807065274f, 0.5404473758837136f, 0.8074738479396524f};
+    static constexpr float kB[kOrder] = {0.12131531895144629f, 0.3944572085190313f, 0.6783496547449193f, 0.9340219588361501f};
+
+    struct Chain {
+        float x1[kOrder] = {}, y1[kOrder] = {};
+        float process(float x, const float *a) GDSP_NONBLOCKING {
+            for (int i = 0; i < kOrder; ++i) {
+                const float y = a[i] * (x - y1[i]) + x1[i];
+                x1[i] = x;
+                y1[i] = y;
+                x = y;
+            }
+            return x;
+        }
+        void reset() GDSP_NONBLOCKING {
+            for (int i = 0; i < kOrder; ++i) { x1[i] = 0; y1[i] = 0; }
+        }
+    };
+
+    Chain upA, upB, downA, downB;
+    float downPrevOdd = 0;
+
+    /// H(z) = (A(z^2) + z^-1 B(z^2)) / 2 on a zero-stuffed input, times 2.
+    void up(float x, float &even, float &odd) GDSP_NONBLOCKING {
+        even = upA.process(x, kA);
+        odd = upB.process(x, kB);
+    }
+    /// The same H(z), keeping every other output.
+    float down(float even, float odd) GDSP_NONBLOCKING {
+        const float y = 0.5f * (downA.process(even, kA) + downB.process(downPrevOdd, kB));
+        downPrevOdd = odd;
+        return y;
+    }
+    void reset() GDSP_NONBLOCKING {
+        upA.reset(); upB.reset(); downA.reset(); downB.reset();
+        downPrevOdd = 0;
+    }
+};
+
 /// Per-sample port of the Swift asymmetricSaturation(drive:, asymmetry: 0).
 inline float saturate(float s, float drive) GDSP_NONBLOCKING {
     float d = std::fmax(drive, 0.01f);

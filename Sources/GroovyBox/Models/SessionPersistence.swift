@@ -59,8 +59,17 @@ enum SessionPersistence {
             // Track engines are already restored (loadPreset runs first),
             // so old pitch keys are renamed per engine here, before the
             // deferred resolveSynthSlots.
-            engine.lfos[i].bindings = ParamMigration.migrateBindings(
+            var bindings = ParamMigration.migrateBindings(
                 config.bindings, in: engine.patternView.pending)
+            if preset.filterCurve == nil {
+                // Pre-2026-10-17 file: FREQ amounts were written for the
+                // quadratic knob law (track FX are already loaded).
+                bindings = ParamMigration.convertFilterFreqBindings(bindings) { t in
+                    guard t >= 0, t < Const.tracks.count else { return 1000 }
+                    return engine.patternView.trackFX(Const.tracks[t]).filterFreq
+                }
+            }
+            engine.lfos[i].bindings = bindings
             // Slice-C fields fall back to slice-A defaults when absent
             // (pre-slice-C presets).
             engine.lfos[i].rateMode = config.rateMode ?? .free

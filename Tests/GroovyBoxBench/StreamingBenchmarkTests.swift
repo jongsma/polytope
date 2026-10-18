@@ -19,7 +19,8 @@ struct StreamingBenchmarkTests {
           arguments: ["Waveguide", "PitchSweepDrum", "DualOscNoise", "MetallicPartials", "MetallicPartials heavy",
                       "LayeredTransient", "KarplusStrong", "Modal", "Modal heavy",
                       "FM2Op", "FM4Op", "FM4Op heavy", "PhaseDist",
-                      "VOSIM", "VOSIM heavy", "Pulsar", "Stochastic", "Scanned", "Scanned heavy", "QuindarTone"])
+                      "VOSIM", "VOSIM heavy", "Pulsar", "Stochastic", "Scanned", "Scanned heavy", "QuindarTone",
+                      "Waveguide all filters"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at
@@ -40,8 +41,13 @@ struct StreamingBenchmarkTests {
         // gap fill on, 1 s body, at 200 BPM.
         // "Scanned heavy": 128 masses stepped every 2 samples with the cubic
         // term on and a 2 s body, at 200 BPM.
+        // "Waveguide all filters": every track and the master run the bank
+        // (drive 0.5), and every track's cutoff has an LFO on it. The master
+        // has no LFO path in the callback, so its filter runs unmodulated.
+        let allFilters = name.hasSuffix(" all filters")
         let heavy = name.hasSuffix(" heavy")
-        let engineName = heavy ? String(name.dropLast(" heavy".count)) : name
+        let engineName = allFilters ? String(name.dropLast(" all filters".count))
+            : heavy ? String(name.dropLast(" heavy".count)) : name
         // QuindarTone is unregistered (the CAPCOM easter egg), so it is not in
         // `SynthEngines.all`; the bench target cannot see TestEngines.
         let engine = try #require((SynthEngines.all + [QuindarTone()]).first { $0.name == engineName })
@@ -111,6 +117,7 @@ struct StreamingBenchmarkTests {
         var currentStep = -1
         var trackFX = (0..<tc).map { _ in FXState() }
         var masterFX = FXState()
+        let filterBank = FilterBank(sampleRate: Const.sampleRate)
         var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
@@ -124,7 +131,14 @@ struct StreamingBenchmarkTests {
             trackFX[t].filterType = 0
             trackFX[t].filterFreq = 3000
             trackFX[t].filterRes = 2
-            trackFX[t].recalculateFilter(sampleRate: Float(Const.sampleRate))
+        }
+        if allFilters {
+            for t in 0..<tc {
+                trackFX[t].filterOn = true
+                trackFX[t].filterDrive = 0.5
+            }
+            masterFX.filterOn = true
+            masterFX.filterDrive = 0.5
         }
         var fx = TrackFXUIState()
         fx.reverbType = 1
@@ -148,6 +162,17 @@ struct StreamingBenchmarkTests {
             lfos[i].bindings = [LFOBinding(target: target, amount: 0.5)]
         }
 
+        var allLFOs = lfos
+        if allFilters {
+            allLFOs = (0..<tc).map { t in
+                let l = LFO()
+                l.enabled = true
+                l.shape = .sine
+                l.rateHz = 3
+                l.bindings = [LFOBinding(target: LFOTarget(trackIndex: t, kind: .filterFreq), amount: 0.5)]
+                return l
+            }
+        }
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
         let chain = MasterBusChain()
@@ -188,10 +213,10 @@ struct StreamingBenchmarkTests {
                 pendingPattern: pattern, needsSwap: &needsSwap,
                 streaming: streaming,
                 currentStep: &currentStep, trackFX: &trackFX,
-                lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
+                lfos: allLFOs, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: &trackDelays, trackReverbs: &trackReverbs,
-                masterFX: &masterFX, masterBusChain: chain,
+                masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
                 meterState: meterState)
