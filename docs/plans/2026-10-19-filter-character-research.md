@@ -369,6 +369,8 @@ model and the oscillation starting between RES 16 and 17.5.
 
 ### 3.1 LADDER (native slope 24)
 
+*Superseded in part by `2026-10-24-ladder-warmth-resonance-design.md`: the "H2 below -60 dB" passband target no longer holds (the stage outputs are asymmetric by design, H2 about -33 dB) and the frozen ring pitch is replaced by the thermal sag (+3.7 cents early, settling in about a second).*
+
 | Target | Bar | Shipped |
 |---|---|---|
 | Passband compression at 100 Hz, 0 dBFS | -0.7...-2.0 dB (and -1.5...-4.5 at +3.4) | -0.34 / -0.94 |

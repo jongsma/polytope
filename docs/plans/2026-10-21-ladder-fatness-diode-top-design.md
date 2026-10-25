@@ -268,3 +268,8 @@ weight on kick and bass; F2 and DRIVE 1 headroom 0.8 (each one constant to take 
 hats at ladder DRIVE 1; DIODE RES 17-20 pumping depth, release 150-250 ms and make-up
 0...+5 dB; RES 20 with BASS 0 and DRIVE 1; the pre-existing DIODE RES 20 near-Nyquist
 folds.
+
+Update 2026-10-24: the ladder weight bars above still hold under
+`2026-10-24-ladder-warmth-resonance-design.md` (kick RES 2 / 8 -0.41 / -0.50 dB, bass -0.99 /
+-1.494 dB re SVF 24). The "nobody has listened" ladder follow-ups (weight, the F2 headroom,
+hats at DRIVE 1) are superseded by that design's listening checklist.

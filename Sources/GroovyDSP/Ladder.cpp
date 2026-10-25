@@ -18,7 +18,7 @@ constexpr double kLawP05 = -3.0;
 constexpr double kLawP5 = 7.0, kLawP10 = 12.0, kLawP15 = 23.0;
 constexpr float kLawTop = 15.0f;      // last table point: linear k from here to the oscillation point
 constexpr float kOscStart = 16.5f;    // RES where k reaches 4: self-oscillation sustains from RES 17 (bar 16...17.5)
-constexpr float kTopK = 5.0f;         // k at RES 20: a clean sine (+0.04 cent at 440 Hz) at -12.4 dBFS
+constexpr float kTopK = 5.0f;         // k at RES 20: ring -13.95 dBFS, H2 -44.4 dB, settled pitch +0.02 cent at 440 Hz
 // The four poles roll HP off softer than the SVF's two: at RES 0.707, HP
 // 24 is -1.10 dB at 4 x FREQ where the SVF 24 pair is +0.25 dB, HP 12
 // -0.55 dB against -0.02. The gain splits the error between 4 x FREQ and
@@ -58,9 +58,10 @@ float ladderFeedback(float res) GDSP_NONBLOCKING {
     if (q <= kOscStart) {
         return kLawEnd + (4.0f - kLawEnd) * (q - kLawTop) / (kOscStart - kLawTop);
     }
-    // Quadratic from k = 4: the oscillation level grows smoothly from 0.
+    // k rises as t^0.8 above the oscillation point so the ring sings from
+    // RES 17 (research 2026-10-24 P3); RES 18.5 rings at the SVF 24's level.
     const float t = (q - kOscStart) / (20.0f - kOscStart);
-    return 4.0f + (kTopK - 4.0f) * t * t;
+    return 4.0f + (kTopK - 4.0f) * std::pow(t, 0.8f);
 }
 
 double ladderGain(int type, int slope, double k) GDSP_NONBLOCKING {

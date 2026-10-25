@@ -10,7 +10,16 @@ its CLIP and DIODE voicings, is implemented too
 (`docs/plans/2026-10-19-scream-filter-design.md`).
 The filter character pass (`docs/plans/2026-10-19-filter-character-design.md`, Results there)
 then reworked the LADDER and SCREAM RES laws, saturation, BASS and roughness; nothing in it
-was tuned or confirmed by ear.
+was tuned or confirmed by ear. The ladder warmth and resonance pass
+(`docs/plans/2026-10-24-ladder-warmth-resonance-design.md`, Results there) added asymmetric
+stage outputs, an 8 Hz output high-pass, the `t^0.8` law top, the breathing resonance above
+RES 15 and a thermal pitch sag; it is likewise measured only and awaits the listening
+checklist in `TODO.md`. A by-ear tuning round (2026-10-25, the user's verdict on the warmth
+pass: "a tad more warmth, a tiny bit less whistling, especially on the master") moved stage
+3's bias to +0.10 and seeds the output high-pass on a handover; the user then chose "quieter
+ring overall", so the make-up reference is the fallback 1.47 (every ring above RES 16.5 about
+1.5 dB down; see "Asymmetric stage outputs" and "Oscillation make-up"). The user listened
+to that version on 2026-10-25 and approved the sound.
 
 ## Overview
 
@@ -182,18 +191,26 @@ starting points; none was tuned or confirmed by ear.
   at full DRIVE is on the listening list. Both ends are single constants (`Ladder.h`).
 - **Pitch trim.** The output term lowers the poles in proportion to the oscillation
   amplitude (in units of H), which depends on k only. A g ratio `1 + e (A + B e)`,
-  `e = k - 4` (`ladderPitchTrim`, fitted `11.5 e - 3.9 e^2` cents; exactly 1 for
-  k <= 4) holds the undriven tail: -0.01 / -0.03 / -0.04 / +0.05 / +0.04 cents at 440 Hz
-  and RES 17 / 17.5 / 18 / 19 / 20 (bars 5 cents to 2 kHz, 15 above).
+  `e = k - 4` (`ladderPitchTrim`; exactly 1 for k <= 4) holds the undriven tail. Since the
+  thermal sag (below) the trim is a cubic, `21.1769 e - 16.0489 e^2 + 6.2087 e^3` cents
+  (`kA`, `kB`, `kC`; it was `11.5 e - 3.9 e^2`), re-fitted on the 440 Hz tail at five points,
+  RES 17 / 17.5 / 18 / 19 / 20 (e 0.2108 / 0.3671 / 0.5077 / 0.7640 / 1.0). With the sag and
+  the old trim the tail read -1.650 / -2.163 / -2.527 / -3.117 / -3.699 cents; the shipped
+  residuals are -0.095 / +0.053 / +0.058 / -0.061 / +0.018 cents. The plan's two-term form
+  left up to 0.34 cents (over the 0.1 tolerance), because the settled sag follows the ring
+  amplitude, which rises steeply just above the oscillation point. The worst residual (RES 17)
+  is within 0.005 cents of the tolerance: re-fit if k, the sag or the biases change (bars 5
+  cents to 2 kHz, 15 above).
 - **Oscillation make-up** (`ladderMakeup`): 1 up to k = 4, then linear in k to
-  `kMakeupRef / H` at k = 5, where **`kMakeupRef` = 1.75** (the pre-F2 DRIVE 0 headroom,
+  `kMakeupRef / H` at k = 5, where **`kMakeupRef` = 1.47** since the by-ear tuning of
+  2026-10-25 (below; it was 1.75, the pre-F2 DRIVE 0 headroom,
   not `kHeadroom0` 1.2; at DRIVE 0 it is now 1.75 / 1.2 at k = 5, not 1). Referencing the
   old 1.75 keeps the RES 20 oscillation at the level the oscillating-handover bars were
   set for: with the reference at 1.2 the oscillation fell to -15.7 dBFS and an
   oscillating LADDER HP 24 -> SVF switch dipped -3.29 dB (hard bar -3). Effect: the
   ladder runs at an effective headroom `H m` of 1.75 at RES 20 at every DRIVE, so F2's
   extra saturation fades out towards RES 20. The figures below are from before F2 (H0 was
-  1.75); the F2 values are in the next paragraph. `LadderState::tick` divides its input by it and
+  1.75); the F2 values are in the next paragraph. `LadderState::tickPre` divides its input by it and
   multiplies the returned taps by it, so a passband tone passes at its level (exactly,
   while the ladder is linear) and only the self-oscillation, which has no input, is
   lifted: the ladder runs at headroom `H m`, so above the oscillation point DRIVE's
@@ -210,9 +227,77 @@ starting points; none was tuned or confirmed by ear.
   tone at RES 20 reads -5.95 dB on LP 12 (DRIVE 0). **Listening check pending.**
   **After F2 and `kMakeupRef`:** RES 20 oscillation -12.43 dBFS (LP 24), -12.14 (LP 12),
   pitch +0.04 cents at 110 / 440 Hz, +0.05 at 1760 Hz (7040 Hz +4.2, the meter's own
-  bias); held 0 dBFS tone at RES 20 +0.83 / +0.03 dB re input at DRIVE 0 / 1 (bar +1 dB,
+  bias; superseded by the sag and the cubic trim, see Self-oscillation); held 0 dBFS tone at RES 20 +0.83 / +0.03 dB re input at DRIVE 0 / 1 (bar +1 dB,
   thin); oscillating LADDER HP 24 -> SVF dip -0.65 dB; worst oscillating handover dip
   -1.69 dB. The oscillation is 3 dB louder than the F2 headroom alone would give.
+  **By-ear tuning (2026-10-25):** the user chose "quieter ring overall" for the whistle on
+  the master, so `kMakeupRef` is the documented fallback **1.47**. Free ring at 440 Hz, LP
+  24: -20.88 / -15.98 / -13.95 dBFS at RES 17 / 18.5 / 20 (from -20.46 / -14.89 / -12.42);
+  LP 12 -16.44 / -14.04 / -13.65. Oscillating LADDER HP 24 -> SVF dip -1.91 dB (bar -3).
+  Two bars moved: `ladderRing185VsSvf` (the RES 18.5 kick-loop ring before kick 10, -20.78
+  against SVF 24 -18.09) is re-anchored to -4...+1 dB re SVF 24 (the user's decision
+  overrules its old floor), and `ladderBreathClean` (below). The make-up follows the
+  breathing's k_eff: a hit also lowers m, so the output dips about 1 dB in the hit (LP 24 at
+  20 / 40 / 60 ms after a kick, RES 20: -0.89 / -0.95 / -0.97 dB re bypassed; -1.3 / -1.7 at
+  1.75). On the steady k that dip goes to 0 and the 300 ms duck from 3.6 to 3.2 dB, so the
+  make-up keeps k_eff (the breathing the user has heard).
+- **Asymmetric stage outputs (warmth, 2026-10-24).** Design:
+  `docs/plans/2026-10-24-ladder-warmth-resonance-design.md`. The four stage-output
+  saturators carry a fixed bias in units of H on y1...y4: **{+0.12, -0.10, +0.10, -0.12}**
+  (`LadderState::kBias`; stage 3 was +0.08 until the by-ear tuning of 2026-10-25), alternating
+  in sign so the DC they rectify partly cancels in pairs.
+  The loop input u stays symmetric. With a bias b the pivot is
+  `(padeTanh(x + b) - tanh b) / ((1 - tanh^2 b) x)` (`1 - tb x` for `|x| < 1e-4`), so it is
+  1 at x = 0 and the small-signal response is untouched (`ladderSmallSignal` still 0.1 dB);
+  `padeTanh` is the [7/6] Pade of `ladderPivot`, clamped to +-1 from `|x| >= 4.9718`. The
+  asymmetry gives the ladder even harmonics: a 0 dBFS passband tone reads H2 -31.45 / -31.04 dB
+  at RES 2 / 10 (THD 11.83 % / 11.44 %, still H3-led, under the 12 % cap), and the RES 20 ring
+  reads H2 -44.4 dB, H3 -51.3 dB (with stage 3 at +0.08: -32.9 / -32.5, 11.76 / 11.36 %,
+  ring H2 -46.6). The stronger set the research proposed (`s_all`: {+0.15, -0.125, +0.10,
+  -0.15}) is **not shipped**: it failed `ladderWeightVsSVF` at RES 8 (bass -1.532 dB, bar
+  -1.5) and the HP 24 oscillating handover (+1.16 / +1.26 dB, bar +1), so the designated
+  softer fallback went in. **By-ear tuning (2026-10-25):** per stage, from the fallback,
+  stage 3 at +0.10 (the research's value) adds 1.5 dB passband H2 and 2.2 dB ring H2 for
+  0.021 dB of bass weight and the least handover cost; stage 1 at +0.15 adds as much but
+  drove the CLIP -> LADDER HP 24 handover to +1.19 dB (with the HP zeroed on the handover;
+  worth re-measuring now the HP is seeded); stage 2 at -0.125 takes 2 dB of H2
+  away (opposite-sign stages cancel each other's H2); stage 4 at -0.15 adds 0.5 dB passband
+  H2 and none on the ring. A uniform scale of the fallback by 1.1 / 1.2 read the bass weight
+  -1.509 / -1.523 and the CLIP -> LADDER HP 24 handover +0.98 / +1.15 dB. Of the bass's
+  -1.494 dB re SVF 24 at RES 8 (fallback), the asymmetry costs 0.145 dB (symmetric stages
+  -1.349) and the 8 Hz HP 0.122 (HP off -1.372). Stage 3 at +0.10 reads -1.515, and the
+  controller relaxed that one floor of `ladderWeightVsSVF` (bass, RES 8) from -1.5 to -1.6 dB
+  rather than trim the output gain to the threshold (a first pass shipped `kOutGain` 1.203
+  for it; reverted). Kick -0.411 / -0.506, bass -1.010 / -1.515 at RES 2 / 8. Still about
+  0.5 dB less passband H2 than `s_all`. **Not yet compared by ear.**
+- **8 Hz output high-pass.** The asymmetry rectifies, so the oscillation and loud passband
+  tones carry DC. One 8 Hz high-pass per side (`FilterChannel::ladHp[2]`, `hpTick`,
+  coefficient `1 - exp(-2 pi 8 / (2 sr))` per block) runs on the ladder engine's output sum
+  at 2x. In a MODEL / TYPE fade it runs in the fade path on the **normalised** ladder sum
+  (sum / weight, high-pass, times weight): on the weighted sum the filter's state tail was cut
+  off when the ladder left a fade, and the switching schedule read 5.4 x / 5.8 x the steady
+  curvature. Output DC on the RES 20 ring: -2.5e-5 (LP 24) / -1.8e-5 (LP 12). 40 Hz re
+  100 Hz: -0.07 dB (`ladderHpLowEnd`; -0.076 since stage 3's bias, 2026-10-25). **Sub-heavy
+  kicks at FREQ 60-100 are on the listening list.**
+  **Seeded on a handover (2026-10-25):** a handover into a ringing ladder (`seedTap`) starts
+  the high-pass on the seeded ring's DC instead of 0. `ladderRingDc` estimates it to second
+  order: the seed puts the ring at the oscillation point's phase distribution (stage i
+  amplitude `a 2^((4 - i) / 2)`); each asymmetric term carries the mean `-tb_i a_i^2 / (2 H)`;
+  each stage balances its input and output terms at DC and u's mean is `-k m4`. The amplitude
+  is capped at the ladder's own free ring, `kRingAmp sqrt(k - 4) H` with `kRingAmp` 0.16
+  (measured at RES 20), since a louder seed settles to it within milliseconds while the HP
+  would hold the excess for 20 ms. u's tanh, which compresses u's DC, is not modelled, and
+  the estimate under-reads (LP 24 / HP 24 -0.0024 / -0.121 against -0.0036 / -0.134 measured
+  at RES 20, make-up 1.47), the safe side. The HP 24 mix carries 43 % of the ring's RMS as DC
+  (LP 24 1.5 %). Peak over the larger steady peak at RES 20, seeded / zeroed HP, from SVF 24
+  / CLIP 24 / DIODE 24 (`ladderHpSeededOnHandover`, bar +1): HP 24 +0.00 / +1.41, +0.00 /
+  +0.18, -0.05 / -0.03 dB; NOTCH 24 +0.00 / +5.68, **+3.95** / +6.89, -0.50 / -0.53. CLIP ->
+  LADDER NOTCH 24 is a recorded known issue (pre-existing, not in
+  `screamModelSwitchWhileOscillating`): the seed takes it from +6.89 to +3.95 dB, but neither
+  the uncapped amplitude (+8.82) nor a 1.4 x estimate (+2.43, SVF -> HP then +0.64) fixes it,
+  so most of it is not DC. A 0 dBFS kick on the switch into LADDER HP 24 / LP 24 reads -3.19
+  / -2.45 dB (`ladderHpSeededHandoverKick`). Below the oscillation point the seed is 0, so
+  every other handover is unchanged.
 - **CPU:** the output pivots y1...y4 use `ladderPivot`, a [7/6] Pade tanh(x)/x that is
   continuous with 1/|x| beyond |x| 4.97 (relative error 1e-6 at |x| 3); the loop
   saturator u keeps libm. With libm on all five pivots "ladders switching" missed the
@@ -237,11 +322,11 @@ is the closed-form inverse of a target small-signal prominence curve
 (`P = (1 + k) / (4 - k)` for the ladder, so `k = (4 P - 1) / (1 + P)`), the target being
 log-linear in dB through the research 3.5 points and a RES 0.5 anchor, reaching kOsc = 4
 at RES 16.5 (the original table was -12.04 dB at RES 0.5 with k = 0, 4.1 / 9.6 / 23 dB
-at RES 5 / 10 / 15; ladder fatness F3 raised it, below); the quadratic top from 4 to 5 over RES
-16.5...20 is unchanged. k is clamped to [0, kOsc] below 16.5.
+at RES 5 / 10 / 15; ladder fatness F3 raised it, below); the top from 4 to 5 over RES
+16.5...20 was quadratic and is now `4 + t^0.8` (below). k is clamped to [0, kOsc] below 16.5.
 
 **Ladder fatness F3 (2026-10-21):** the table is now **-3 / 7 / 12 / 23 dB at RES 0.5 /
-5 / 10 / 15** (was -12 / 4.1 / 9.6 / 23); the top 16.5-20 is unchanged. RES 0.5 is no
+5 / 10 / 15** (was -12 / 4.1 / 9.6 / 23); the top 16.5-20 was unchanged then (see below for the 2026-10-24 top). RES 0.5 is no
 longer k = 0 but k = 1.07, so at BASS 0 its passband sits about -4.1 dB under flat
 (`(1 + b0 k) / (1 + k)`); RES 2 sits about -4 dB at FREQ instead of -9. Reason: the old
 law put the ladder 10-16 dB below the SVF at FREQ for the same knob.
@@ -254,6 +339,16 @@ law put the ladder 10-16 dB below the SVF at FREQ for the same knob.
 (k from the closed form at the table points; `ladderResLaw` checks the measured
 prominence against them.)
 
+**Law top, ladder warmth (2026-10-24):** over RES 16.5...20 with `t = (RES - 16.5) / 3.5`,
+**`k = 4 + t^0.8`** (`kTopK` = 5 at the end), replacing the quadratic top. k is 4.21 / 4.64 /
+5.0 at RES 17 / 18.5 / 20 (the quadratic gave about 4.02 / 4.33 / 5.0). The design text quoted
+4.20 / 4.57; 4.57 does not follow from its own formula, and the formula is what shipped.
+The curve is steep just above 16.5 (infinite slope at the start of the top), so the knob
+feels as if the ladder wakes up in the first notches past 16.5: RES 17 already sings
+(free ring -20.5 dBFS, `ladderRes17Sings`) while RES 16.5 stays silent (-108 dBFS), and the
+last stretch to 20 changes slowly. RES 17-18 is where the character of a RES sweep or LFO
+now lives. **Knob feel is on the listening list.**
+
 (Prominence is the peak at FREQ minus the passband at FREQ / 10, so the readings sit
 0.1 dB under the table.) At BASS 1 the shelf lifts the passband and the RES 15 peak
 re the passband reads +16.6 dB, under research 3.1's +18...+24 window; the peak re
@@ -262,16 +357,116 @@ input is at most +22 dB as Clarification 2 prioritises (`ladderRes15Peak`, +16.6
 ### Self-oscillation (RES 20)
 
 Identical at BASS 0 and 1 (the loop has no input, so BASS cannot move it), and at
-DRIVE 0 and 1 (the make-up restores the reference headroom `kMakeupRef` = 1.75, so the
+DRIVE 0 and 1 (the make-up restores the reference headroom `kMakeupRef` = 1.47, so the
 free oscillation is the same render). Starts at RES 17.0 from silence (hard bar
-16...17.5). Level **-12.43 dBFS** (LP 24; slope 12 -12.14) at every BASS and DRIVE (it
-was -14.0 / -13.7 before ladder fatness F2 and the 1.75 reference), window -16...-5 dBFS
+16...17.5); with the 2026-10-24 law top it sings clearly at RES 17 (**-20.5 dBFS**, bar
+-24...-17; RES 16.5 reads -108; -20.88 since the make-up 1.47). Level **-13.95 dBFS** at
+RES 20 since the by-ear tuning of 2026-10-25 (make-up 1.47; LP 12 -13.65). Before it: -12.4
+(LP 24 -12.46...-12.09 over BASS and DRIVE after the warmth pass; slope 12 about -12.1; it was
+-14.0 / -13.7 before ladder fatness F2 and the 1.75 reference), window -16...-5 dBFS
 (research 4.1; was -12...-3 when the make-up added +3.5 dB). Pitch at RES
-20: +0.04 / +0.04 / +0.05 / +4.2 cents at 110 / 440 / 1760 / 7040 Hz on the tests'
+20 on the settled tail (after the sag and the cubic trim): +0.02 / +0.02 / +0.03 /
++4.2 cents at 110 / 440 / 1760 / 7040 Hz on the tests'
 autocorrelation `PitchMeasure`, which reads a pure 7040 Hz sine +4.6 cents sharp;
 counting zero crossings the ladder reads -0.43 cents at 7040 Hz and -1.9 at 12 kHz. A
 0 dBFS sine at FREQ / 4 damps it by 79.0 dB (bar 6 dB). LP 12 and HP 12 carry the oscillation trim `1 / (k - 3)` above k = 4
-(exactly 1 below), as before.
+(exactly 1 below), as before. Ring spectrum at RES 20, 440 Hz: H2 -44.4 dB, H3 -51.3 dB
+(`ladderRingH2`; -46.6 before stage 3's bias went to +0.10; the pre-warmth ring had H2
+absent). The ring is pure at the start and
+gains its character through the breathing and the sag below.
+
+### Breathing resonance (RES above 15)
+
+Ladder warmth, part 4 (spec: `docs/plans/2026-10-24-ladder-warmth-resonance-design.md`).
+Above RES 15 the ladder's feedback gain follows the programme: a hit ducks the ring and it
+swells back over the beat, like a real ladder whose loop gain sags under load.
+
+- **Detector, per side** (`FilterChannel::breath[2]`, `LadderBreath { env, envS }`): the
+  DIODE top detector's form (linear, `kEnvCap` 1e4, denormal flush) on
+  `max(|even|, |odd|)` of the **drive-stage output** (after DRIVE, before BASS and the
+  ladder), **attack 5 ms, release 300 ms**, then a **15 ms smoother** `envS`. It is the
+  ladder's own state, not `DiodeTop`'s, because both engines run during a DIODE <-> LADDER
+  fade. Named listening constants: `kBreathDepth` 0.15 and `kBreathReleaseS` 0.3; the attack
+  and the smoother are not (a 1 ms attack following a 52 Hz kick body put k-ripple products
+  at -91 dB in the 2-5 kHz band).
+- **Depth:** `t = clamp((RES - 15) / 5, 0, 1)`, `k_eff = k (1 - 0.15 t min(envS, 1))`, so
+  the full 15 % at RES 20 and nothing at 15. Computed **once per frame per side**, never per
+  2x sample (`ladderStep(k_eff, ...)`, a per-side `LadderStep`).
+- **k_eff and BASS:** the BASS floor, the shelf amount and `bassK` (NOTCH numerator) are
+  built from `k_eff`, so the passband does not pump by `(1 + k) / (1 + k_eff)` on every hit.
+  The ladder tick receives `k_eff`, so `ladderPitchTrim` and `ladderMakeup` follow it.
+- **Type gains on the steady k:** `ladderSelect` evaluates `ladderGain` / `ladderOscTrim`
+  (the 12 dB mixes' oscillation-level trim `1 / (k - 3)`, the BP's `(4 - k)`) on the frame's
+  steady k (`LadderStep::kOut`), not on `k_eff`. On `k_eff` the trim became an output gain
+  that followed the detector, so on LP 12 / HP 12 each hit swelled the ring by about 1.5 dB
+  before it ducked (final review, Important 1; derived +1.75 dB at RES 20 against LP 24's
+  -2.33). Measured on the loop at RES 20, breathing on minus bypassed (30 ms windows centred
+  20 / 40 / 60 ms after a kick; 10 ms ending at 300 ms), before / after the fix:
+  LP 12 +1.16 / +1.30 / +1.49, -5.95 -> -1.26 / -1.78 / -1.81, -8.12 dB; HP 12
+  +1.41 / +1.36 / +0.57, -1.59 -> -0.94 / -1.65 / -2.69, -3.74 dB (LP 24, unchanged:
+  -1.27 / -1.68 / -1.68, -4.42). Pinned by `ladderBreathing12` (no swell in the hit, the
+  300 ms ring at least 2 dB under the bypassed render). Below RES 15 `kOut == k_eff` bit for
+  bit, so no pin moved. `seedTap` reads the make-up from
+  `k * kEffScale[s]`: `FilterChannel::kEffScale` is a per-side `double` ratio k_eff / k, exactly
+  1.0 when the breathing is off (a stored absolute k would read 0 on a fresh channel and break
+  the bit-identity of the k-only seed).
+- **Gating:** the detector and step run only while the ladder has weight (steady tap or any
+  fading ladder tap) and RES is above 15 at a block end (`breathGate` per block, `breathRuns`
+  per frame); otherwise the state is cleared and the render is bit-equal to the bypassed one
+  (`ladderBreathOffBelow15`: RES 12, 14.9, 15 and a 12...15 triangle). A MODEL fade into an
+  oscillating ladder starts with a cold detector, so the first hit ducks the seeded ring.
+- **Master channel:** the "drum" there is the whole mix, so a master LADDER above RES 15
+  breathes with every hit, as the master DIODE pumps. Intended (spec Decision 4).
+- **2-5 kHz products (`ladderBreathClean`):** the oscillation make-up follows k_eff, so the
+  breathing also moves a gain around a filter with memory (input / m(t), output x m(t)),
+  which amplitude-modulates the ring and the kick. That is the whole excess over the
+  bypassed render (constant m): identical in every loop window, 1.5-2.5 kHz, about 110 dB
+  under the ring. It moves with the reference (on - bypassed -0.46 / +0.26 / +0.75 / +1.53
+  / +2.64 dB at 1.75 / 1.70 / 1.65 / 1.60 / 1.47; measured, not derived). On the steady k it
+  reads -0.26 but the in-hit dip goes, so the make-up keeps k_eff and the bar is +3.5 dB over
+  bypassed, +3 over SVF 24, still 33 dB under the 1 ms-attack prototype (-91.2).
+- **Measured**, 130 BPM kick loop, LP 24, FREQ 150, BASS 1, DRIVE 0 (10 ms windows):
+
+| Reading | Value | Bar / reference |
+|---|---|---|
+| RES 20 ring 300 ms after a kick, breathing on / bypassed | -17.56 / -13.96 dBFS (duck 3.60 dB, make-up 1.47; -17.02 / -12.60, 4.42 dB at 1.75) | >= 3 dB under the bypassed render (`ladderBreathing`) |
+| RES 20 ring before the next kick | -14.2 dBFS | for reference (no bar; see below) |
+| free ring at RES 20 | -12.45 dBFS | pre-kick within 2 dB of it (-14.1) |
+| ring before the next kick, RES 18.5 | -20.78 dBFS vs SVF 24 -18.09 (make-up 1.47; -18.53 at 1.75) | -4...+1 dB re the SVF (`ladderRing185VsSvf`, re-anchored by the user's decision; -14.6 without the breathing at 1.75) |
+| kick peak on the loop | 0.85 (bypassed 0.99) | |
+| ring x body sideband at +52 Hz | -25.7 dB re the ring | < -22 |
+| 2-5 kHz band, RES 20 | -124.23 dB (bypassed -126.86, SVF 24 -126.34) at make-up 1.47; -126.4 / -125.3 / -126.3 at 1.75 | relative: <= bypassed + 3.5 dB and <= SVF + 3 dB (was +0.5 / +1; see below) |
+| curvature of a 14...20 RES triangle | 1.28 (steady 1.25; bypassed 1.49) | 3 x |
+| handover SVF 24 / DIODE 24 -> LADDER at RES 20 | peak 0.8518 / 0.8522 vs steady 0.8514; ring -8.30 | steady |
+
+  Two bars were changed from the plan and are deliberate. The duck bar is relative only: the
+  plan's absolute bar (the 300 ms ring under the ring before the next kick) read 2.79 dB on a
+  10 ms window that sits on a ring x kick-body beat, which swings neighbouring windows by up
+  to 6 dB, and on a 30 ms window centred at 300 ms, wide enough to cover the beat, it reads
+  0.24 dB, so it measured the beat, not the breathing (Task 3 shipped it at 2.5 dB; dropped in
+  the final fix wave, final review Minor 2). The check against the bypassed render shares the
+  beat in both renders. The 2-5 kHz bar
+  is relative, because this measurement's floor is about -126 dB even for the SVF 24 (the
+  research harness read -158); the 1 ms-attack detector still fails it at -91.
+
+### Thermal pitch sag
+
+Ladder warmth, part 5. A real ladder's pitch sags a few cents as the stages heat under a
+sustained ring. `LadderState::therm` is a one-pole of `|u| / H` (tau 0.3 s at the 2x rate,
+`TickCtx::thermA = 1 / (0.3 * 2 sr)` per block) updated after pass 2, and the tick scales the
+cutoff coefficient: `g *= 1 - kThermCents min(therm, 1)` with `kThermCents` = 0.004. It
+only lowers g, so it cannot make the loop self-sustain. `reset()` clears it (a handover seeds
+it 0, so a seeded ring starts up to about 3.7 cents sharp and sags, like a fresh bloom) and
+`finite()` checks it.
+
+- **Sag:** the RES 20 ring at 440 Hz reads +3.74 cents between 0.1-0.2 s relative to the
+  settled 3-4 s (bar 2...4; `ladderPitchSag`). Before the sag it read +0.81 (the bloom's own
+  amplitude detune).
+- **Static part:** the settled `therm` is a function of k only, so it is folded into
+  `ladderPitchTrim` (the cubic in RES -> k above), re-fitted so the settled tail stays within
+  0.1 cents of in tune from RES 17 to 20 at every DRIVE and FREQ. What stays audible is the
+  dynamic part: a ring blooming after a quench starts sharp and sags over about a second, and
+  a loud hit resets it.
 
 ### BASS: low shelf with a floor
 
@@ -619,7 +814,8 @@ Constants are measured starting points, not hardware fits.
   distortion lands on harmonics a saw already has), so CLIP vs LADDER 12 is separated by
   H2 instead (`clipVsLadder12Asymmetry`: a sine at FREQ at RES 10, 0 dBFS, H2 re H1 CLIP
   -29.4 dB vs LADDER -123.9 dB; passband H2 at 100 Hz -32.5 vs -95.3 dB, bar 20 dB
-  apart). DIODE differs from LADDER by 7 dB in harmonic levels (up to 20 dB near
+  apart). **Superseded 2026-10-24:** the ladder now has even harmonics (asymmetric stage
+  outputs), so the test compares the even/odd balance instead, see Ladder tests. DIODE differs from LADDER by 7 dB in harmonic levels (up to 20 dB near
   FREQ). Listening check pending ("CLIP vs LADDER distinctness").
 - **DIODE slope near the corner** (research 3.3 +2 / +3 dB over LADDER 24 at 1.2 / 4 x
   FREQ) widened: at matched prominence (LADDER RES 7.5, 6.8 dB both) 4 x FREQ is +2.62 dB
@@ -919,29 +1115,54 @@ character pass (LP 24, FREQ 1000, DRIVE 0 unless stated):
 |---|---|---|
 | `ladderSmallSignal` (analytic linear TPT ladder at 2x) | within 0.1 dB | 0.1 dB |
 | `ladderResLaw` prominence RES 5 / 10 / 15 | targets +7 / +12 / +23 dB (no new measured figures recorded; the old law read +4.00 / +9.51 / +22.92) | within 1 dB of the targets |
-| `ladderPassbandCompression` 0 dBFS 100 Hz, RES 10 / 2 | -2.17 / -2.48 dB, THD 11.1 / 11.5 % | -0.7...-2.6 dB, 3-12 % (F2-widened from -2.0, 8 %) |
+| `ladderPassbandCompression` 0 dBFS 100 Hz, RES 10 / 2 | -2.18 / -2.49 dB, THD 11.36 / 11.76 %, H2 -32.5 / -32.9 dB (window -35...-27) | -0.7...-2.6 dB, 3-12 % (F2-widened from -2.0, 8 %) |
 | `ladderCutoffMovesWithLevel` (upper -3 dB edge, RES 5) | 0.92 octave (1135 -> 599 Hz) | 0.3...0.95 (F2-widened from 0.8) |
 | `ladderRingDampedByBody` prominence at 0 dBFS RES 10 | -8.71 dB | -8.8...0 (widened from -6, then -7.5 by F2) |
 | `ladderRes15Peak` peak re input, small signal | +16.61 dB | <= +22 |
-| Self-oscillation start / level / pitch | 17.0, -12.43 dBFS (LP 12 -12.14) at DRIVE 0 and 1, +0.04 / +4.2 cents (autocorrelation; +4.6 is its own bias) | 16...17.5, -16...-5, 5 / 15 cents |
-| `ladderRes20HeldTone` 0 dBFS 100 Hz, RES 20, DRIVE 0 / 1 | +0.83 / +0.03 dB re input (the thinnest ladder bar: 0.17 dB margin) | at most +1 dB |
+| Self-oscillation start / level / pitch | sings at RES 17 (-20.48 dBFS; RES 16.5 -108), RES 20 -12.46...-12.09 dBFS, settled-tail pitch +0.02 / +0.03 cents to 1760 Hz, +4.2 at 7040 (autocorrelation; +4.6 is its own bias) | 16...17.5, -16...-5, 5 / 15 cents |
+| `ladderRes20HeldTone` 0 dBFS 100 Hz, RES 20, DRIVE 0 / 1 | +0.08 / -0.76 dB re input (as of the breathing; +0.83 / +0.03 before the warmth pass) | at most +1 dB |
 | `bassFloor` / `bassHoldShelf` | -7.53 dB at RES 16.5 / 0.28 dB | -8 dB / 1 dB |
-| `ladderKickBound` | 0.74...0.93 (RES 20: 0.739 / 0.739 BASS 0, 0.768 / 0.893 BASS 1 at DRIVE 0 / 1) | 2.0 |
-| `ladderWeightVsSVF` 30-200 Hz re SVF 24, kick RES 2 / 8; bass RES 2 / 8 (shipped -2.89 / -3.35; -3.11 / -3.65) | -0.31 / -0.40; -0.72 / -1.23 dB | -1.5...+2 dB |
-| `ladderKickAttack` first 50 ms, RES 2 / 8 (shipped -14.12 / -11.56 dBFS) | -12.61 (+1.51) / -12.07 (-0.52) | >= shipped + 1.0 / - 1.0 |
-| `ladderBassHarmonics` C2 bass harmonic density, RES 2 / 8 (shipped -19.21 / -7.48) | -18.63 / -10.55 dB | >= shipped - 1 / measured - 1 |
+| `ladderKickBound` | 0.74...0.93 (RES 20, after the warmth pass: 0.739...0.740 at BASS 0 / 1, DRIVE 0 / 1; RES 16 and LP 12 from the earlier one-off sweep) | 2.0 |
+| `ladderWeightVsSVF` 30-200 Hz re SVF 24, kick RES 2 / 8; bass RES 2 / 8 (shipped -2.89 / -3.35; -3.11 / -3.65) | -0.41 / -0.50; -0.99 / -1.494 dB (the bass at RES 8 is the thinnest bar: 0.006 dB) | -1.5...+2 dB |
+| `ladderKickAttack` first 50 ms, RES 2 / 8 (shipped -14.12 / -11.56 dBFS) | -12.75 / -12.21 dBFS (warmth pass; was -12.61 / -12.07) | >= shipped + 1.0 / - 1.0 |
+| `ladderBassHarmonics` C2 bass harmonic density, RES 2 / 8 (shipped -19.21 / -7.48) | -19.61 / -11.20 dB (warmth pass; was -18.63 / -10.55) | >= shipped - 1 / measured - 1 |
 | `ladderDriveRange` THD 0 dBFS 100 Hz, RES 2 | 11.5 % (DRIVE 0) / 31.2 % (DRIVE 1), 2.71x | >= 2.5x |
-| `ladderAliasDrive1` 12 kHz -12 dBFS, LP 19 kHz, RES 10, DRIVE 1 | -29.20 dB | < -28.20 |
+| `ladderAliasDrive1` 12 kHz -12 dBFS, LP 19 kHz, RES 10, DRIVE 1 | -29.30 dB (was -29.20) | < -28.20 |
 | `ladderSlopeTypeStep` RES 6 / 14 | 1.91x / 2.41x worst | 3x |
 | `modelSlopeSwitchSmooth` | 4.04x at RES 6, under 3x at RES 14 | 5x / 3x |
 | Low-cutoff sweep | unchanged bars | peak 2.0, tail mean 0.01 |
+| `ladderRes17Sings` | RES 17 free ring -20.48 dBFS; k 4.21 / 4.64 / 5.0 at RES 17 / 18.5 / 20; RES 16.5 -107.95 | -24...-17; RES 16.5 < -60 |
+| `ladderRing185VsSvf` kick loop, RES 18.5, ring before the next kick | -20.78 dBFS vs SVF 24 -18.09 (make-up 1.47) | -4...+1 dB (was within 2 dB and > -19.3) |
+| `ladderRingH2` ring at RES 20, 440 Hz | H2 -46.62, H3 -51.30 dB | H2 -50...-38, H3 <= -45 |
+| `ladderOutputDc` RES 20 ring, LP 24 / LP 12 | -2.5e-5 / -1.8e-5 | < 1e-3 |
+| `ladderHpLowEnd` 40 Hz re 100 Hz, sub-heavy | -0.068 dB | -0.3...+0.05 |
+| `ladderBreathing` duck / free ring / peak | 3.60 dB under the bypassed render (-17.56 vs -13.96), pre-kick -14.95 vs free -13.95, peak 0.80 (make-up 1.47; 4.42 dB, -14.2 vs -12.45, 0.85 at 1.75) | >= 3 dB under bypassed; within 2 dB of free |
+| `ladderBreathing12` LP 12 / HP 12, RES 20, on minus bypassed | hit (20 / 40 / 60 ms) LP -1.26 / -1.78 / -1.81, HP -0.94 / -1.65 / -2.69; 300 ms -8.12 / -3.74 dB | hit <= 0; 300 ms <= -2 |
+| `ladderBreathOffBelow15` | bit-equal to bypassed at RES 12 / 14.9 / 15 and a 12...15 triangle | equal |
+| `ladderBreathFadeSmooth` RES triangle 14...20 | curvature 1.28 | 3 x |
+| `ladderBreathHandover` SVF / DIODE -> LADDER at RES 20 | peak 0.8518 / 0.8522 vs steady 0.8514 | steady |
+| `ladderRingSideband` +52 Hz re the ring | -25.7 dB | < -22 |
+| `ladderBreathClean` 2-5 kHz band, RES 20 | -126.4 (bypassed -125.3, SVF 24 -126.3) | relative: bypassed + 0.5, SVF + 1 dB |
+| `ladderPitchSag` early vs settled, 440 Hz, RES 20 | +3.74 cents (0.81 without the sag) | 2...4 |
+| Handover into LADDER HP 24 at RES 20 (SVF / CLIP / DIODE) | +0.85 / +0.84 / -0.04 dB | +1 |
 
 Also widened by ladder fatness F2 ("user chose the hotter ladder"): `modelSwitchLevel`
 1 -> 2 dB, `diodeSlopeVsLadder` rematched (ladder RES 4.9) with the shoulder floor -1.8,
 `screamRoughness` DIODE THD ratio 2x -> 1.1x (1.17x).
 
+Ladder warmth (2026-10-24) re-anchored three SCREAM cross-model bars, which compared the
+ladder against symmetric references: `modelsAreDistinct` LADDER 12 vs CLIP 12 is 1.5 dB
+(measured 1.90; all other pairs stay 2.0), `clipVsLadder12Asymmetry` compares the even/odd
+balance (H2 - H3) at the peak (CLIP 12 exceeds LADDER 12's by 4.11 dB, bar 2.11) with
+LADDER 12's H2 windows kept (peak -40...-25 dB, passband -30.42...-25 dB), and
+`screamRoughness` compares odd-order THD (ladder 0.37 %, DIODE 0.43 %, CLIP 1.48 %).
+
 Also prime, chunk invariance, zero allocation, hostile params (model, slope,
-bass), NaN input and a ladder fingerprint pin (`ladderBitIdentity`).
+bass), NaN input and a ladder fingerprint pin (`ladderBitIdentity`), re-recorded twice
+by the warmth pass: 3232674499150411838 -> 17481475387346411544 (asymmetric stages and
+the 8 Hz high-pass) -> 9050741285180740274 (thermal sag and the cubic trim). The SVF
+(`bitIdentity`, `driveZeroPinned`), CLIP (`clipPin`) and DIODE (`diodePin`) pins did not
+move. The breathing leaves the pin unchanged (its schedule is at RES 12, below the gate).
 
 SCREAM's tests are in the SCREAM model section above.
 
@@ -992,6 +1213,38 @@ under the gate. The switching case has only about 0.2-0.3 points of headroom
 (earlier runs measured 24.0-24.4 %, and a pre-optimisation build missed once
 at 25.65 %). The max is noisy (the SVF case's max has ranged 14.8-21.9 % across
 runs). The SCREAM work took the 192 fallback.
+
+**Ladder warmth (2026-10-24), RES 20 cases.** The breathing runs only above RES 15, so the
+RES 2 cases above did not see it (they read within noise of the pre-warmth baseline). Two
+bench cases at RES 20 were added to `StreamingBenchmarkTests`: "Waveguide all ladders top"
+(every track and the master on the ladder) and "Waveguide ladders switching top" (MODEL
+toggled on all filters, the worst case). Pre-change (cdcc5e0, same cases): all ladders top
+15.3-15.9 / 18.5-18.7 / 23.3-23.4 % (mean / p99 / max), switching top 14.1-14.3 / 19.0-19.2 /
+23.1-23.5 %. The branch before the optimisation pass: switching top 16.3-16.8 / 22.9-23.8 /
+27.4-27.7 %, all ladders top 19.4-20.4 / 21.1-23.7 / 24.7-28.9 %.
+
+A profile of the filter bank alone put the +4.9 points at the breathing +3.2 (latency, not
+arithmetic: k_eff needs both drive samples of the frame, and the frame's first ladder tick
+waited on the whole drive chain), the asymmetric pivots +0.9, the thermal sag +0.9 and the
+8 Hz high-pass +0.1. The perf pass (commit 7c5964c, output bit-identical, every pin
+unchanged) runs the drive stage a chunk of 32 frames ahead of the filters in
+`gdsp_filter_process` (the left and right buffers must not alias) and hoists the trim,
+make-up and 1 / h of each frame into `LadderState::tickPre`.
+
+After the pass (four runs, mean / p99 / max, % of budget):
+
+| Case | Before the pass | After the pass |
+|---|---|---|
+| ladders switching top | 16.5 / 23.3 / 27.5 | 14.9-15.1 / 20.9-21.1 / 24.5-25.8 |
+| all ladders top | 19.9 / 22.4 / 24.7-28.9 | 17.6-17.7 / 21.0-21.2 / 25.0-26.4 |
+
+Mean and p99 are well under 25 %. The max is within 0-1.4 points of the bar and noisy: the
+unchanged "screams switching top" ranged 26.0-48.8 % in the same runs. Both cases are
+accepted under lever (d) (controller ruling 2026-10-25): the worst case is every track
+switching MODEL at RES 20, which menus do not do, and the remaining cost is the in-loop
+asymmetric pivots and thermal sag on the loop-carried chain, which no bit-identical change
+shortens. **Watch on device:** glitches when every track switches MODEL at RES 20, and older
+iPads have less headroom than this machine. Full tables: the design doc's Results.
 
 ## Parameters
 

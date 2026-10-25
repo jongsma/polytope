@@ -22,7 +22,8 @@ struct StreamingBenchmarkTests {
                       "VOSIM", "VOSIM heavy", "Pulsar", "Stochastic", "Scanned", "Scanned heavy", "QuindarTone",
                       "Waveguide all filters", "Waveguide all ladders", "Waveguide ladders switching",
                       "Waveguide all screams", "Waveguide screams switching",
-                      "Waveguide all screams top", "Waveguide screams switching top"])
+                      "Waveguide all screams top", "Waveguide screams switching top",
+                      "Waveguide all ladders top", "Waveguide ladders switching top"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at

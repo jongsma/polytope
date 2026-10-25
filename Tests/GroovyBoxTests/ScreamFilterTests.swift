@@ -216,16 +216,22 @@ struct ScreamFilterTests {
         return (20 * log10(toneAt(tail, freq: 2 * f0) / h1), 20 * log10(toneAt(tail, freq: 3 * f0) / h1))
     }
 
-    /// THD (ratio) of harmonics 2...10 on a -12 dBFS sine at FREQ 440, RES 10.
-    static func thd(_ p: GDSPFilterParams) -> Double {
+    /// THD (ratio) of `harmonics` (default 2...10) on a -12 dBFS sine at
+    /// FREQ 440, RES 10.
+    static func thd(_ p: GDSPFilterParams, harmonics: [Int] = Array(2...10)) -> Double {
         let x = renderSine(freq: 440, amp: 0.251, seconds: 2)
         let y = T.render(x, params: p)
         let h1 = Double(T.toneAmp(y, freq: 440))
-        let rest = (2...10).map { Double(T.toneAmp(y, freq: 440 * $0)) }.map { $0 * $0 }.reduce(0, +)
+        let rest = harmonics.map { Double(T.toneAmp(y, freq: 440 * $0)) }.map { $0 * $0 }.reduce(0, +)
         return rest.squareRoot() / h1
     }
 
-    @Test("SCREAM is rougher than LADDER: H3 at RES 20, CLIP's H2, THD at RES 10 (CLIP 2x, DIODE 1.1x)",
+    /// Odd-order THD (H3, H5, H7 over H1), the roughness ratio's measure:
+    /// the ladder's H2 is intended warmth since ladder warmth Task 2, not
+    /// roughness, so it does not count.
+    static func oddThd(_ p: GDSPFilterParams) -> Double { thd(p, harmonics: [3, 5, 7]) }
+
+    @Test("SCREAM is rougher than LADDER: H3 at RES 20, CLIP's H2, odd-order THD at RES 10 (CLIP 2x, DIODE 1.1x)",
           arguments: [clip, diode])
     func screamRoughness(voice: Int32) {
         let ladderP = T.params(type: Self.lp, cutoff: 440, res: 20, model: Self.ladder, slope: 1)
@@ -233,8 +239,8 @@ struct ScreamFilterTests {
         let s = Self.screamHarmonics(Self.scr(voice, cutoff: 440, res: 20))
         var ladderThd = ladderP
         ladderThd.res = 10
-        let lt = Self.thd(ladderThd)
-        let st = Self.thd(Self.scr(voice, cutoff: 440, res: 10))
+        let lt = Self.oddThd(ladderThd)
+        let st = Self.oddThd(Self.scr(voice, cutoff: 440, res: 10))
         let thdRatio = voice == Self.clip ? 2.0 : 1.1
         let compare = {
             #expect(s.h3 >= lad.h3 + 15, "voice \(voice): H3 \(s.h3) dB vs LADDER \(lad.h3) dB (H2 \(s.h2) / \(lad.h2))")
@@ -250,7 +256,10 @@ struct ScreamFilterTests {
         // not 2 x, because the ladder got hotter (F2, headroom 1.2; user
         // chose the hotter ladder). CLIP keeps 2 x. At RES 20 the DIODE top
         // stage (Task 2) lifts DIODE's H3 from -35.4 to -24.6 dB, so its H3
-        // margin over the ladder grew.
+        // margin over the ladder grew. Ladder warmth Task 2: the ladder's
+        // asymmetric stages add H2 (its full THD 2...10 rose to 0.62 %, over
+        // DIODE's 0.43 %), so the ratio compares odd-order THD (`oddThd`):
+        // ladder 0.37 %, DIODE 0.43 % (1.18 x), CLIP 1.48 % (4.0 x).
         if voice == Self.clip { #expect(s.h2 >= -40, "CLIP H2 \(s.h2) dB") }
         compare()
     }
@@ -357,23 +366,41 @@ struct ScreamFilterTests {
         }
     }
 
-    @Test("CLIP 12 vs LADDER 12: CLIP's asymmetry puts H2 20 dB or more above the ladder's (research 3.4)")
+    /// CLIP 12's even/odd balance (H2 - H3, dB) over LADDER 12's at the
+    /// peak, at least this much: the measured gap minus 2 dB (ladder
+    /// asymmetry by design, 2026-10-24). Ladder warmth Task 2 fix round 1
+    /// measured, RES 10, FREQ 1000, 0 dBFS sine at FREQ: CLIP H2 -29.43, H3
+    /// -28.53 (H2 - H3 -0.90); LADDER 12 H2 -30.86, H3 -25.86 (-5.00); gap
+    /// 4.11 dB. In the 100 Hz passband the balance no longer separates them
+    /// (CLIP -32.46 / -26.76, -5.69; LADDER 12 -27.42 / -22.59, -4.83; gap
+    /// -0.86 dB), so the passband holds the ladder's H2 to a window instead:
+    /// measured -27.42 +-3 dB, capped at the original -25 dB ceiling.
+    static let clipEvenOddGapPeakDb = 2.11
+    static let ladderPassbandH2Db: ClosedRange<Double> = -30.42 ... -25.0
+
+    @Test("CLIP 12 vs LADDER 12: CLIP's peak is more even-led (H2 - H3) than the ladder's; the ladder's H2 sits in its windows (research 3.4)")
     func clipVsLadder12Asymmetry() {
         // The saw centroid / saw RMS metrics of research 3.4 are blind to
         // asymmetry (distortion lands on harmonics the saw already has);
         // this measure separates them. Measured (Task 4 fix round 1), RES
         // 10, FREQ 1000, 0 dBFS: a sine at FREQ, H2 re H1 CLIP 12 -29.4 dB,
         // LADDER 12 -123.9 (symmetric); the 100 Hz passband, CLIP -32.5,
-        // LADDER -95.3.
+        // LADDER -95.3. Ladder warmth Task 2: the ladder's stage outputs
+        // are asymmetric by design (`asymPivot`), so it makes H2 too, and
+        // its H2 alone no longer separates the two. What still does is the
+        // balance at the peak: CLIP's diode clipper is about as strong in
+        // H2 as in H3, the ladder stays H3-led (`clipEvenOddGapPeakDb`).
+        // CLIP's render is pinned (`clipPin`), so the bars guard the ladder.
         let lad = T.params(type: Self.lp, cutoff: 1000, res: 10, model: Self.ladder, slope: 0)
         let clip = Self.scr(Self.clip, slope: 0, res: 10)
-        let pl = Self.peakHarmonics(lad).h2, pc = Self.peakHarmonics(clip).h2
-        #expect(pc >= pl + 20, "peak H2 CLIP \(pc) dB vs LADDER \(pl) dB")
-        #expect(pl <= -60, "LADDER 12 peak H2 \(pl) dB (symmetric)")
-        let hl = LadderFilterTests.harmonics100(lad), hc = LadderFilterTests.harmonics100(clip)
-        let bl = Double(20 * log10(max(hl[1], 1e-12) / hl[0])), bc = Double(20 * log10(hc[1] / hc[0]))
-        #expect(bc >= bl + 20, "passband H2 CLIP \(bc) dB vs LADDER \(bl) dB")
-        #expect(bl <= -60, "LADDER 12 passband H2 \(bl) dB (symmetric)")
+        let pl = Self.peakHarmonics(lad), pc = Self.peakHarmonics(clip)
+        let gap = (pc.h2 - pc.h3) - (pl.h2 - pl.h3)
+        #expect(gap >= Self.clipEvenOddGapPeakDb,
+                "peak H2 - H3: CLIP \(pc.h2 - pc.h3) dB vs LADDER \(pl.h2 - pl.h3) dB (gap \(gap))")
+        #expect(pl.h2 >= -40 && pl.h2 <= -25, "LADDER 12 peak H2 \(pl.h2) dB (asymmetric stages)")
+        let hl = LadderFilterTests.harmonics100(lad)
+        let bl = Double(20 * log10(max(hl[1], 1e-12) / hl[0]))
+        #expect(Self.ladderPassbandH2Db.contains(bl), "LADDER 12 passband H2 \(bl) dB (asymmetric stages)")
     }
 
     @Test("DIODE passband at 0 dBFS distorts: THD 2...6 %, H3-led (research 3.3)")
@@ -511,7 +538,11 @@ struct ScreamFilterTests {
                     #expect(ratio >= 1.2, "\(tag): centroid \(c[a]) Hz vs \(c[b]) Hz")
                 }
                 let d = Self.levelDistance(h[a], h[b])
-                let bar = slope == 0 && a == 1 ? 2.0 : 3.0
+                // LADDER 12 vs CLIP 12: 1.5 dB (ladder asymmetry by design,
+                // 2026-10-24): the ladder's asymmetric stages (ladder warmth
+                // Task 2) make H2 like CLIP's, and the pair read 1.90 dB
+                // (2.3 before). Every other pair keeps its bar.
+                let bar = slope == 0 && a == 1 ? 1.5 : 3.0
                 #expect(d >= bar, "\(tag): harmonics \(d) dB apart (bar \(bar))")
             }
         }

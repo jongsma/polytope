@@ -213,7 +213,12 @@ void gdsp_filter_reset(GDSPFilterBank *b, int32_t channel);
    fade-in (not the audio thread). Equivalent to a reset followed by a
    channel that has been running at these params. */
 void gdsp_filter_prime(GDSPFilterBank *b, int32_t channel, const GDSPFilterParams *params);
-/* Audio thread. In place, any frame count. */
+/* Audio thread. In place, any frame count. `left` and `right` must not
+   alias (two distinct buffers): the drive stage reads a chunk of both
+   sides ahead of the filters, then each side's filter frame reads its dry
+   sample from its own buffer and writes its output there, so one buffer
+   passed twice would give side 1 side 0's output as its dry sample and
+   overwrite it. */
 void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *left, float *right,
                          int32_t frames, const GDSPFilterParams *params) GDSP_NONBLOCKING;
 
@@ -238,6 +243,10 @@ float gdsp_debug_scream_feedback(int32_t voice, float res, int32_t type, int32_t
    bypasses the stage on every channel (the stage-bypassed reference). */
 float gdsp_debug_filter_diode_gr(const GDSPFilterBank *b, int32_t channel);
 void gdsp_debug_filter_bypass_diode_top(GDSPFilterBank *b, int32_t bypass);
+/* A switch that forces the LADDER's breathing resonance off on every
+   channel (k_eff == k, the breathing-bypassed reference; ladder warmth
+   Task 3). */
+void gdsp_debug_filter_bypass_ladder_breath(GDSPFilterBank *b, int32_t bypass);
 
 #if defined(__cplusplus)
 }

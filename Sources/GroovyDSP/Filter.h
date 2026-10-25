@@ -85,6 +85,17 @@ inline double bassIn(BassShelf &b, double x, double G, double floor, double shel
     return x * (1.0 + floor) + shelf * lp;
 }
 
+/// One-pole high-pass, double state: y = x - s, then s += a (x - s), so s
+/// is a one-pole low-pass of x with coefficient a = 1 - exp(-2 pi fc / fs)
+/// and y the input minus it (the plain one-pole form, not TPT: at 8 Hz the
+/// two differ by under 1e-3 dB). The ladder's output DC blocker
+/// (`FilterChannel::ladHp`, ladder warmth Task 2).
+inline double hpTick(double &s, double x, float a) GDSP_NONBLOCKING {
+    const double y = x - s;
+    s += double(a) * y;
+    return y;
+}
+
 /// One (model, slope, type) output of a channel: a tap. Taps 0-3 are the
 /// SVF 12's types, 4-7 the SVF 24 pair's, 8-15 the ladder's (12 dB, then
 /// 24 dB), 16-23 the scream CLIP's and 24-31 the scream DIODE's (12, then
@@ -127,6 +138,45 @@ struct FilterChannel {
     CleanStage clipPost[4][2];             // CLIP 24's clean section, one per type [type][side]
     DiodeState diode[2];                   // scream DIODE
     BassShelf ladShelf[2], dioShelf[2];    // BASS shelf LP1 of the ladder and DIODE loop inputs, per side
+    // The ladder engine's 8 Hz output high-pass per side (`hpTick`; ladder
+    // warmth Task 2): the asymmetric stages leave a rectified DC on the
+    // taps (-38 dBFS on the RES 20 ring), so the ladder's output sum, after
+    // `ladderSelect` in `tapsOne`, steady or fading, runs through it at 2x.
+    // Cleared with the ladder; a handover into it starts it on the seeded
+    // ring's DC (`ladderRingDc`; 0 below the oscillation point, where the
+    // seed is cleared or decays). Its coefficient is per block (`TickCtx`).
+    double ladHp[2] = {0, 0};
+    // The ladder's breathing resonance per side (ladder warmth Task 3,
+    // spec part 4): above RES 15 its feedback k ducks with the drive
+    // output's envelope and swells back, k_eff = k (1 - d t min(envS, 1)).
+    // `env` is the peak detector (5 ms attack, 300 ms release, linear),
+    // `envS` its 15 ms smoother. Its own state, not the DIODE top's: during
+    // a DIODE <-> LADDER fade both run. It runs per frame only while the
+    // ladder has weight and RES is above 15 at a block end; otherwise both
+    // floats are held at 0 and k_eff == k bit for bit. A ladder entering by
+    // a fade starts with a cold detector.
+    struct LadderBreath {
+        static constexpr float kEnvCap = 1.0e4f;  // a NaN or infinite drive sample reads as this
+        float env = 0, envS = 0;
+        /// One frame's detector and smoother step on `a`, the frame's larger
+        /// |drive output| of its two 2x samples (as `DiodeTop::detect`).
+        void step(float a, float att, float rel, float smooth) GDSP_NONBLOCKING {
+            a = std::fmin(a, kEnvCap);
+            env += (a > env ? att : rel) * (a - env);
+            if (env < 1e-20f) { env = 0.0f; }
+            envS += smooth * (env - envS);
+            if (envS < 1e-20f) { envS = 0.0f; }
+        }
+        void reset() GDSP_NONBLOCKING { env = 0; envS = 0; }
+        bool finite() const GDSP_NONBLOCKING { return std::isfinite(env) && std::isfinite(envS); }
+    };
+    LadderBreath breath[2];
+    // k_eff / k on each side's last frame (exactly 1 while the breathing
+    // does not run): `seedTap` reads the ladder's output-unit scale from
+    // the make-up at k_eff = k kEffScale[s], with the landed k, so a
+    // handover out of or into a non-breathing ladder is bit-identical to
+    // the k-only seed.
+    double kEffScale[2] = {1.0, 1.0};
     // DIODE top-of-RES stage per side (`DiodeTop`). Its detector reads the
     // drive output, which every engine shares, so it runs on any engine
     // while the stage's blend is above 0 (`gdsp_filter_process`): a
@@ -173,7 +223,10 @@ struct FilterChannel {
                 svfBw[s].reset();
                 for (int t = 0; t < 4; ++t) { svf2[t][s].reset(); }
             }
-            if (e == kEngineLadder) { ladder[s].reset(); ladShelf[s].reset(); }
+            if (e == kEngineLadder) {
+                ladder[s].reset(); ladShelf[s].reset(); ladHp[s] = 0;
+                breath[s].reset(); kEffScale[s] = 1.0;
+            }
             if (e == kEngineClip) {
                 clip[s].reset();
                 for (int t = 0; t < 4; ++t) { clipPost[t][s].reset(); }
@@ -271,7 +324,7 @@ struct FilterChannel {
         const int te = tapEngine(t), fe = tapEngine(from);
         for (int s = 0; s < 2; ++s) {
             const double sv = (fe == kEngineLadder || fe == kEngineDiode ? 1.0 : amount) * shelfSeed(from, s);
-            if (te == kEngineLadder) { ladShelf[s].s = sv; }
+            if (te == kEngineLadder) { ladShelf[s].s = sv; ladHp[s] = 0; }
             if (te == kEngineDiode) {
                 // The top stage's envelope is warm (it runs on every
                 // engine above RES 17); its smoother starts on the gain
@@ -283,17 +336,22 @@ struct FilterChannel {
         }
         // The ladder's outputs carry its make-up gain above the oscillation
         // point and its fixed output gain (`LadderState::kOutGain`); its
-        // pair is read and written in output units.
-        const double ladM =
-            LadderState::kOutGain * ladderMakeup(double(k), ladderHeadroom(double(drive)), LadderState::kMakeupRef);
+        // pair is read and written in output units. The make-up is at each
+        // side's k_eff (the breathing; `kEffScale`).
+        double ladMk[2], ladM[2];
+        const double ladH = ladderHeadroom(double(drive));
+        for (int s = 0; s < 2; ++s) {
+            ladMk[s] = ladderMakeup(double(k) * kEffScale[s], ladH, LadderState::kMakeupRef);
+            ladM[s] = LadderState::kOutGain * ladMk[s];
+        }
         // CLIP's outputs carry its FREQ attenuation above the oscillation
         // point (`clipOutAtt`), at the g the last tick received (`clipG`).
         const double clipA = clipOutAtt(double(kClip), clipG(gLast, double(kClip)));
         for (int s = 0; s < 2; ++s) {
             double lp = 0.0, bp = 0.0;
             if (fe == kEngineLadder) {
-                lp = ladM * ladder[s].s[3];
-                bp = ladM * (ladder[s].s[2] - ladder[s].s[3]);
+                lp = ladM[s] * ladder[s].s[3];
+                bp = ladM[s] * (ladder[s].s[2] - ladder[s].s[3]);
             } else if (fe == kEngineSvf12 || fe == kEngineSvf24) {
                 const SvfState &o = resonantSvf(from, s);
                 lp = o.s2;
@@ -315,11 +373,21 @@ struct FilterChannel {
             if (te == kEngineLadder) {
                 LadderState &n = ladder[s];
                 n.reset();
-                const double l = lp / ladM, b = bp / ladM;
+                const double l = lp / ladM[s], b = bp / ladM[s];
                 n.s[0] = 2.0 * b - 2.0 * l;
                 n.s[1] = 2.0 * b;
                 n.s[2] = l + b;
                 n.s[3] = l;
+                // The 8 Hz output high-pass starts on the seeded ring's
+                // rectified DC (`ladderRingDc`), in the tap's output units.
+                const double ke = double(k) * kEffScale[s];
+                const double aSs = ladH * LadderState::kRingAmp * std::sqrt(std::fmax(ke - 4.0, 0.0));
+                const LadderOut d = ladderRingDc(std::fmin(std::sqrt(l * l + b * b), aSs), ke, ladH);
+                const LadderOut dm = {ladMk[s] * d.u, ladMk[s] * d.p1, ladMk[s] * d.p2, ladMk[s] * d.p3,
+                                      ladMk[s] * d.p4};
+                // bassK on k_eff, as the playing path's `LadderStep::bassK`.
+                const double bk = ke * (LadderState::kBassFloor + (1.0 - LadderState::kBassFloor) * double(bass));
+                ladHp[s] = double(ladderSelect(t & 3, (t >> 2) & 1, dm, double(k), bk));
             } else if (te == kEngineClip) {
                 if (((t >> 2) & 1) == GDSP_FILTER_SLOPE_24) {
                     clip[s].seed(kSqrt2 * bp / clipA, -kSqrt2 * lp / clipA, double(kClip));
@@ -348,7 +416,8 @@ struct FilterChannel {
         for (int s = 0; s < 2; ++s) {
             if (!svf[s].finite() || !svfBw[s].finite() || !ladder[s].finite() || !clip[s].finite() ||
                 !diode[s].finite() || !std::isfinite(adaaU1[s]) || !std::isfinite(ladShelf[s].s) ||
-                !std::isfinite(dioShelf[s].s) || !top[s].finite()) {
+                !breath[s].finite() || !std::isfinite(kEffScale[s]) ||
+                !std::isfinite(dioShelf[s].s) || !std::isfinite(ladHp[s]) || !top[s].finite()) {
                 return false;
             }
             for (int t = 0; t < 4; ++t) {
@@ -365,5 +434,6 @@ struct GDSPFilterBank {
     float sampleRate = 44100;
     bool rampsDisabled = false;
     bool topBypassed = false;  // test probe: DIODE top-of-RES stage off
+    bool breathBypassed = false;  // test probe: LADDER breathing resonance off
     gdsp::FilterChannel ch[GDSP_FILTER_CHANNELS];
 };

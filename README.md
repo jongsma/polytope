@@ -34,7 +34,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **5 delay effects** -- Euclidean multi-tap, BBD/PT2399, Per-Band dispersive, Pitch-Shift shimmer, Waveguide resonator
 - **6 reverb effects** -- FDN hall, Spring, Schroeder Diffusion, Granular cloud, Dattorro Plate, Modal resonator
 - **Analog emulation on master bus** -- Tape Machine (hysteresis + wow/flutter), Transformer Saturation (flux model), Valve Amplifier (triode + plate sag), Console Bus (slew + density + air)
-- **Filter** -- a nonlinear state-variable filter, a Moog-style transistor ladder, or the rough, clipping SCREAM (MODEL; SCREAM has a CLIP Sallen-Key and a DIODE ladder voicing, VOICE), 12 / 24 dB (SLOPE), LP / HP / BP / NOTCH, with DRIVE, a BASS control on the ladder and SCREAM that keeps the low end under resonance, and self-oscillation at the top of RES, on every track and the master
+- **Filter** -- a nonlinear state-variable filter, a Moog-style transistor ladder (warm asymmetric stages, a resonance that breathes with the beat above RES 15 and sags in pitch as it rings), or the rough, clipping SCREAM (MODEL; SCREAM has a CLIP Sallen-Key and a DIODE ladder voicing, VOICE), 12 / 24 dB (SLOPE), LP / HP / BP / NOTCH, with DRIVE, a BASS control on the ladder and SCREAM that keeps the low end under resonance, and self-oscillation at the top of RES, on every track and the master
 - **VDSPBiquad** -- C-level block-based biquad for crackle-free sweeps in the delays and reverbs (the filter runs on the C++ filter bank)
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
