@@ -9,6 +9,10 @@ struct FXState {
     var filterFreq: Float = 1000
     var filterRes: Float = 2.0
     var filterDrive: Float = 0
+    var filterModel: Int = 0      // GDSP_FILTER_MODEL_*: 0=SVF, 1=LADDER, 2=SCREAM
+    var filterSlope: Int = 0      // GDSP_FILTER_SLOPE_*: 0=12 dB, 1=24 dB
+    var filterBass: Float = 1     // ladder and scream: 1 holds the passband under resonance
+    var filterVoice: Int = 0      // GDSP_FILTER_VOICE_* (scream only): 0=CLIP, 1=DIODE
 
     // Bit crusher
     var crushOn: Bool = false
@@ -142,11 +146,14 @@ enum FXProcessor {
         let m = modulation ?? .zero
         return GDSPFilterParams(
             on: state.filterOn ? 1 : 0,
-            model: Int32(GDSP_FILTER_MODEL_SVF),
+            model: Int32(state.filterModel),
             type: Int32(state.filterType),
             cutoffHz: Float(ModTarget.filterFreq.modulated(Double(state.filterFreq), by: m[.filterFreq])),
             res: Float(ModTarget.filterRes.modulated(Double(state.filterRes), by: m[.filterRes])),
-            drive: Float(ModTarget.filterDrive.modulated(Double(state.filterDrive), by: m[.filterDrive])))
+            drive: Float(ModTarget.filterDrive.modulated(Double(state.filterDrive), by: m[.filterDrive])),
+            slope: Int32(state.filterSlope),
+            bass: Float(ModTarget.filterBass.modulated(Double(state.filterBass), by: m[.filterBass])),
+            voice: Int32(state.filterVoice))
     }
 
     static func process(

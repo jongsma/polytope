@@ -11,6 +11,10 @@ struct TrackFXUIState: Equatable {
     var filterFreq: Double = 1000
     var filterRes: Double = 2.0
     var filterDrive: Double = 0
+    var filterModel: Double = 0   // 0 = SVF, 1 = LADDER, 2 = SCREAM
+    var filterSlope: Double = 0   // 0 = 12 dB, 1 = 24 dB
+    var filterBass: Double = 1    // ladder and scream
+    var filterVoice: Double = 0   // scream only: 0 = CLIP, 1 = DIODE
     var crushOn: Bool = false
     var crushRate: Double = 1
     var crushBits: Double = 16
@@ -98,6 +102,17 @@ extension TrackFXUIState {
     /// Build the audio-thread `FXState` for filter / crusher / stutter from
     /// the current UI snapshot. Used by both `FXPanel` and `ChannelStrip` to
     /// push bypass changes without duplicating the conversion.
+    /// The master state while BYPASS is on: filter, crusher and stutter off,
+    /// the filter's model / slope / bass kept so bypass never changes the
+    /// filter tap (an `FXState()` would fade the ladder to a cleared SVF).
+    func bypassedFXState() -> FXState {
+        var s = toFXState()
+        s.filterOn = false
+        s.crushOn = false
+        s.stutterOn = false
+        return s
+    }
+
     func toFXState() -> FXState {
         var s = FXState()
         s.filterOn = filterOn
@@ -105,6 +120,10 @@ extension TrackFXUIState {
         s.filterFreq = Float(filterFreq)
         s.filterRes = Float(filterRes)
         s.filterDrive = Float(filterDrive)
+        s.filterModel = Int(filterModel)
+        s.filterSlope = Int(filterSlope)
+        s.filterBass = Float(filterBass)
+        s.filterVoice = Int(filterVoice)
         s.crushOn = crushOn
         s.crushRate = Int(crushRate)
         s.crushBits = Int(crushBits)
@@ -224,6 +243,7 @@ extension TrackFXUIState {
     ]
     static let fxGroupDoubles: [any WritableKeyPath<TrackFXUIState, Double> & Sendable] = [
         \.filterType, \.filterFreq, \.filterRes, \.filterDrive,
+        \.filterModel, \.filterSlope, \.filterBass, \.filterVoice,
         \.crushRate, \.crushBits, \.stutterLen,
     ]
     static let delayGroupBools: [any WritableKeyPath<TrackFXUIState, Bool> & Sendable] = [
@@ -281,6 +301,10 @@ extension TrackFXUIState: Codable {
         try read(.filterFreq, \.filterFreq)
         try read(.filterRes, \.filterRes)
         try read(.filterDrive, \.filterDrive)
+        try read(.filterModel, \.filterModel)
+        try read(.filterSlope, \.filterSlope)
+        try read(.filterBass, \.filterBass)
+        try read(.filterVoice, \.filterVoice)
         try read(.crushOn, \.crushOn)
         try read(.crushRate, \.crushRate)
         try read(.crushBits, \.crushBits)
@@ -389,6 +413,10 @@ extension TrackFXUIState {
         clamp(\.filterFreq, 20...20000)              // FREQ knob
         clamp(\.filterRes, 0.5...20)                 // RES knob
         clamp(\.filterDrive, 0...1)                  // DRIVE knob
+        clamp(\.filterModel, 0...2, whole: true)     // SVF / LADDER / SCREAM menu
+        clamp(\.filterSlope, 0...1, whole: true)     // 12 / 24 menu
+        clamp(\.filterBass, 0...1)                   // BASS knob
+        clamp(\.filterVoice, 0...1, whole: true)     // CLIP / DIODE menu
         clamp(\.crushRate, 1...44, whole: true)      // RATE knob
         clamp(\.crushBits, 1...16, whole: true)      // BITS knob
         clamp(\.stutterLen, 1...16, whole: true)     // LEN knob
@@ -443,6 +471,40 @@ extension TrackFXUIState {
         clamp(\.rvSpread, 0...1)
         clamp(\.rvModes, 0...4, whole: true)         // Bell / Bar / Plate / Cymbal / Custom
         clamp(\.rvInharm, 0...1)
+        return s
+    }
+}
+
+/// Menu-driven filter selection. The SLOPE jump (spec 2026-10-19-filter-character,
+/// Clarification 6) lives here and is called only by the MODEL and VOICE
+/// menu bindings, never by preset load, session restore, sound-preset
+/// paste, pattern paste or undo, so a saved LADDER at 12 dB reopens at 12.
+extension TrackFXUIState {
+    /// The slope a model/voice is natively built for: LADDER and DIODE 24 dB
+    /// (1), CLIP 12 dB (0); SVF has no native slope (nil, leave SLOPE alone).
+    static func nativeSlope(model: Double, voice: Double) -> Double? {
+        switch Int(model) {
+        case 1: return 1
+        case 2: return voice == 1 ? 1 : 0
+        default: return nil
+        }
+    }
+
+    /// The state after the user picks `model` in the MODEL menu.
+    func selectingModel(_ model: Double) -> TrackFXUIState {
+        guard model != filterModel else { return self }
+        var s = self
+        s.filterModel = model
+        if let slope = Self.nativeSlope(model: model, voice: s.filterVoice) { s.filterSlope = slope }
+        return s
+    }
+
+    /// The state after the user picks `voice` in the VOICE menu.
+    func selectingVoice(_ voice: Double) -> TrackFXUIState {
+        guard voice != filterVoice else { return self }
+        var s = self
+        s.filterVoice = voice
+        if let slope = Self.nativeSlope(model: s.filterModel, voice: voice) { s.filterSlope = slope }
         return s
     }
 }

@@ -284,3 +284,7 @@ Found during implementation:
 - The final loop constants above replace the starting values.
 - The Q 10 small-signal test runs at a level of 0.001.
 - Added `gdsp_filter_prime` / `FilterBank.prime` (setup only): `AudioExporter.renderWithFX` primes the filters so exports start already filtered.
+
+Stage 2 (the transistor ladder, MODEL / SLOPE / BASS, SVF 24) is implemented: see `docs/plans/2026-10-18-ladder-filter-design.md` Results.
+
+Stage 3 (SCREAM: the CLIP Sallen-Key and DIODE ladder voicings, VOICE) is implemented: see `docs/plans/2026-10-19-scream-filter-design.md` Results and `docs/engines/FILTERS.md` "SCREAM model".

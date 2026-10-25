@@ -1,17 +1,118 @@
 import Foundation
 import SwiftUI
-import os
+import GroovyDSP
+
+/// Lock-free hand-off of the edited pattern from the UI thread to the
+/// render callback: a double buffer of two `SequencerPattern` slots in
+/// stable storage plus two sequence numbers in C atomics.
+///
+/// - `published` (UI stores, release; audio loads, acquire): the newest
+///   publish. Publish `n` lives in slot `n & 1`.
+/// - `acknowledged` (audio stores, release, at the end of the callback
+///   that adopted it; UI loads, acquire): the publish the callback plays.
+///
+/// The UI writes a slot only when `acknowledged == published`: the
+/// callback then plays slot `published & 1` and never reads the other one
+/// until the next publish, so the UI owns it. A publish made before that
+/// marks the pattern `dirty`; `PatternView.flushPublish` (the 30 Hz meter
+/// poll) publishes it once the callback has caught up, so the last edit
+/// always arrives. The callback adopts `published` at a step boundary and
+/// renders that slot in place; it never writes a slot, so a slot's old
+/// arrays are only ever released here, on the UI thread, when the slot is
+/// overwritten. Each slot carries its groove samples for its tempo, so the
+/// callback does not compute them.
+final class PatternHandoff: @unchecked Sendable {
+    /// Two slots, allocated once; never moved or freed while in use.
+    private let slots: UnsafeMutablePointer<SequencerPattern>
+    /// [0] published, [1] acknowledged. Heap-allocated, so the C atomics
+    /// always see the same address.
+    private let atoms: UnsafeMutablePointer<GDSPAtomic>
+    /// The newest publish (UI thread only).
+    private var uiSeq: Int32 = 0
+    /// True when an edit is waiting for the callback to catch up (UI
+    /// thread only).
+    private(set) var dirty = false
+
+    init(_ pattern: SequencerPattern) {
+        slots = .allocate(capacity: 2)
+        let ready = Self.withGroove(pattern)
+        slots.initialize(to: ready)
+        (slots + 1).initialize(to: ready)
+        atoms = .allocate(capacity: 2)
+        atoms.initialize(repeating: GDSPAtomic(v: 0), count: 2)
+    }
+
+    deinit {
+        slots.deinitialize(count: 2)
+        slots.deallocate()
+        atoms.deallocate()
+    }
+
+    /// `pattern` with its groove samples computed for its own tempo, as
+    /// the callback's step length will be after the swap.
+    private static func withGroove(_ pattern: SequencerPattern) -> SequencerPattern {
+        var p = pattern
+        p.recomputeGrooveSamples(stepSamples: SequencerPosition.stepSamples(bpm: p.bpm))
+        return p
+    }
+
+    // MARK: UI thread
+
+    /// Hand `pattern` to the callback if it has acknowledged the previous
+    /// publish, else mark it dirty. Returns true when published.
+    @discardableResult
+    func publish(_ pattern: SequencerPattern) -> Bool {
+        guard gdsp_atomic_load(atoms + 1) == uiSeq else {
+            dirty = true
+            return false
+        }
+        let next = uiSeq &+ 1
+        // Replaces (and releases) the slot's old contents here.
+        slots[Self.slotIndex(next)] = Self.withGroove(pattern)
+        gdsp_atomic_store(atoms, next)
+        uiSeq = next
+        dirty = false
+        return true
+    }
+
+    /// Make `pattern` the one the next callback plays, from slot 0. Only
+    /// while the callback is not running (transport start); a paused
+    /// callback (export) keeps its state and needs no reset.
+    func reset(_ pattern: SequencerPattern) {
+        slots[0] = Self.withGroove(pattern)
+        uiSeq = 0
+        dirty = false
+        gdsp_atomic_store(atoms, 0)
+        gdsp_atomic_store(atoms + 1, 0)
+    }
+
+    // MARK: Render thread
+
+    /// The newest publish (acquire: its slot contents are visible).
+    var published: Int32 { gdsp_atomic_load(atoms) }
+
+    /// The publish the callback plays.
+    var acknowledged: Int32 { gdsp_atomic_load(atoms + 1) }
+
+    /// Release the slots other than `seq`'s to the UI (end of a callback).
+    func acknowledge(_ seq: Int32) {
+        gdsp_atomic_store(atoms + 1, seq)
+    }
+
+    /// The slot holding publish `seq`.
+    func slot(_ seq: Int32) -> UnsafeMutablePointer<SequencerPattern> {
+        slots + Self.slotIndex(seq)
+    }
+
+    private static func slotIndex(_ seq: Int32) -> Int { Int(seq & 1) }
+}
 
 @Observable
 final class PatternView: @unchecked Sendable {
     private(set) var pending: SequencerPattern
 
-    /// Thread-safe swap flag. Set by UI thread, read/cleared by audio thread.
-    private let _needsSwap = OSAllocatedUnfairLock(initialState: false)
-
-    /// Snapshot of pending for the audio thread to read.
-    /// Updated under lock when needsSwap is set.
-    private let _snapshot = OSAllocatedUnfairLock(initialState: SequencerPattern())
+    /// How `pending` reaches the render callback (see `PatternHandoff`).
+    let handoff: PatternHandoff
 
     // Synth params and ranges (for UI knobs, not used by audio thread)
     var params: [String: [String: Double]] = [:]
@@ -78,32 +179,56 @@ final class PatternView: @unchecked Sendable {
     /// convert to Manual) records once.
     @ObservationIgnored private var editDepth = 0
 
+    /// Nesting depth of `batch` (every `edit` is one). While above 0,
+    /// `publish()` only sets `publishDeferred`; the outermost exit
+    /// publishes once.
+    @ObservationIgnored private var batchDepth = 0
+    @ObservationIgnored private var publishDeferred = false
+
     init(_ pattern: SequencerPattern = SequencerPattern()) {
         self.pending = pattern
-        _snapshot.withLock { $0 = pattern }
+        self.handoff = PatternHandoff(pattern)
     }
 
-    /// Check if a swap is pending (audio thread calls this).
-    var needsSwap: Bool {
-        get { _needsSwap.withLock { $0 } }
-        set {
-            _needsSwap.withLock { $0 = newValue }
-            if newValue {
-                // Snapshot the current pending state for the audio thread
-                let snap = pending
-                _snapshot.withLock { $0 = snap }
-            }
+    /// Hand `pending` to the render callback; it plays it from the next
+    /// step boundary. Every pattern mutation ends with this. If the
+    /// callback has not yet taken the previous publish, the edit waits
+    /// as dirty until `flushPublish`. Inside an `edit` or `batch` it only
+    /// marks the publish as due: a compound edit publishes once, at its
+    /// outermost exit, so the callback never plays an intermediate state
+    /// (the hand-off has two slots, so a second publish in a row would
+    /// wait as dirty while the first one played). UI thread only.
+    func publish() {
+        if batchDepth > 0 {
+            publishDeferred = true
+            return
+        }
+        handoff.publish(pending)
+    }
+
+    /// Run `body`, which may call several mutators, as one publish: the
+    /// callback sees the pattern before or after it, never in between.
+    /// Nests; `edit` runs its body through this. UI thread only.
+    func batch(_ body: () -> Void) {
+        batchDepth += 1
+        body()
+        batchDepth -= 1
+        if batchDepth == 0 && publishDeferred {
+            publishDeferred = false
+            handoff.publish(pending)
         }
     }
 
-    /// Get thread-safe snapshot of pending pattern (audio thread calls this).
-    var snapshot: SequencerPattern {
-        _snapshot.withLock { $0 }
+    /// Publish a dirty edit once the callback has caught up. Run by the
+    /// 30 Hz meter poll (`SequencerEngine.pollAudioThread`). UI thread only.
+    func flushPublish() {
+        if handoff.dirty { handoff.publish(pending) }
     }
 
-    /// Clear the swap flag (audio thread calls this after swapping).
-    func clearSwap() {
-        _needsSwap.withLock { $0 = false }
+    /// Make `pending` the pattern the first step plays. Transport start
+    /// only (the callback is not running). UI thread only.
+    func resetHandoff() {
+        handoff.reset(pending)
     }
 
     // MARK: - Read accessors for UI binding
@@ -114,7 +239,7 @@ final class PatternView: @unchecked Sendable {
     /// resyncs delay times. Direct writes to this property skip the resync.
     var bpm: Double {
         get { pending.bpm }
-        set { pending.bpm = newValue; needsSwap = true }
+        set { pending.bpm = newValue; publish() }
     }
     var groove: String { pending.groove }
 
@@ -132,19 +257,20 @@ final class PatternView: @unchecked Sendable {
         edit(PatternEdit(name: "Edit Note", tracks: [track],
                          coalesceKey: "pitch-\(track)", includesSound: false)) {
             pending.tracks[idx].notes[step] = note
-            needsSwap = true
+            publish()
         }
     }
 
     // MARK: - Undo support
 
     /// Run a pattern edit: tell `onWillEdit` first, apply `body`, then
-    /// tell `onDidEdit` (both for the outermost call only).
+    /// tell `onDidEdit` (both for the outermost call only). The body is a
+    /// `batch`: its publishes become one, at the outermost exit.
     func edit(_ e: PatternEdit, _ body: () -> Void) {
         let outermost = editDepth == 0
         if outermost { onWillEdit?(e) }
         editDepth += 1
-        body()
+        batch(body)
         editDepth -= 1
         if outermost { onDidEdit?() }
     }
@@ -182,7 +308,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
         }
-        needsSwap = true
+        publish()
         if isMultiStem(trackIndex: idx) != wasMultiStem { onDriftInputsChanged?(track) }
     }
 
@@ -202,7 +328,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].notes = Array(repeating: "C2", count: n)
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
-            needsSwap = true
+            publish()
             if wasMultiStem { onDriftInputsChanged?(track) }
         }
     }
@@ -234,7 +360,7 @@ final class PatternView: @unchecked Sendable {
         return Double(pending.tracks[idx].velocities[step])
     }
 
-    // MARK: - Mutations (set needsSwap)
+    // MARK: - Mutations (each ends with publish(); once per outermost edit)
 
     func setStep(track: String, step: Int, active: Bool) {
         guard let idx = pending.trackIndex(for: track) else { return }
@@ -242,7 +368,7 @@ final class PatternView: @unchecked Sendable {
         edit(PatternEdit(name: "Edit Step", tracks: [track],
                          coalesceKey: "step-\(track)", includesSound: false)) {
             pending.tracks[idx].steps[step] = active
-            needsSwap = true
+            publish()
         }
     }
 
@@ -284,7 +410,7 @@ final class PatternView: @unchecked Sendable {
             }
             pending.tracks[idx].steps[step] = active
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
-            needsSwap = true
+            publish()
         }
     }
 
@@ -310,7 +436,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].stemB = nil
             pending.tracks[idx].patternOffset = 0
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
-            needsSwap = true
+            publish()
             if wasMultiStem { onDriftInputsChanged?(track) }
         }
     }
@@ -362,13 +488,13 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].steps = pending.resized(snapshot.steps, to: n, default: false)
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
-            needsSwap = true
+            publish()
             if wasMultiStem { onDriftInputsChanged?(track) }
         } else {
             regenerateSteps(trackIndex: idx)
             if exactSteps, !isMultiStem(trackIndex: idx) {
                 pending.tracks[idx].steps = pending.resized(snapshot.steps, to: n, default: false)
-                needsSwap = true
+                publish()
             }
         }
     }
@@ -381,7 +507,7 @@ final class PatternView: @unchecked Sendable {
             if !isManual(trackIndex: idx) { convertToManual(track: track) }
             pending.tracks[idx].steps = fill.pattern(count: pending.stepCount)
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
-            needsSwap = true
+            publish()
         }
     }
 
@@ -395,7 +521,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].velocities = rotated(pending.tracks[idx].velocities, by: amount)
             pending.tracks[idx].notes = rotated(pending.tracks[idx].notes, by: amount)
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
-            needsSwap = true
+            publish()
         }
     }
 
@@ -410,20 +536,20 @@ final class PatternView: @unchecked Sendable {
         edit(PatternEdit(name: "Edit Velocity", tracks: [track],
                          coalesceKey: "velocity-\(track)", includesSound: false)) {
             pending.tracks[idx].velocities[step] = velocity
-            needsSwap = true
+            publish()
         }
     }
 
     func setGain(track: String, gain: Float) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].gain = gain
-        needsSwap = true
+        publish()
     }
 
     func setMuted(track: String, muted: Bool) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].muted = muted
-        needsSwap = true
+        publish()
     }
 
     func isMuted(track: String) -> Bool {
@@ -438,7 +564,7 @@ final class PatternView: @unchecked Sendable {
     func setSoloed(track: String, soloed: Bool) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].soloed = soloed
-        needsSwap = true
+        publish()
     }
 
     func isSoloed(track: String) -> Bool {
@@ -456,7 +582,7 @@ final class PatternView: @unchecked Sendable {
 
     func setGroove(_ name: String) {
         pending.setGroove(name)
-        needsSwap = true
+        publish()
     }
 
     func setStepCount(_ count: Int) {
@@ -464,7 +590,7 @@ final class PatternView: @unchecked Sendable {
         edit(PatternEdit(name: "Change Length", tracks: allTrackNames,
                          coalesceKey: "length", includesSound: false)) {
             pending.setStepCount(count)
-            needsSwap = true
+            publish()
         }
     }
 
@@ -472,7 +598,7 @@ final class PatternView: @unchecked Sendable {
         guard let idx = pending.trackIndex(for: track) else { return }
         edit(PatternEdit(name: "Clear", tracks: [track], coalesceKey: nil, includesSound: false)) {
             pending.tracks[idx].steps = [Bool](repeating: false, count: pending.stepCount)
-            needsSwap = true
+            publish()
         }
     }
 
@@ -481,7 +607,7 @@ final class PatternView: @unchecked Sendable {
             for i in 0..<pending.tracks.count {
                 pending.tracks[i].steps = [Bool](repeating: false, count: pending.stepCount)
             }
-            needsSwap = true
+            publish()
         }
     }
 
@@ -522,7 +648,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].patternOffset = 0
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
-            needsSwap = true
+            publish()
             if wasMultiStem { onDriftInputsChanged?(track) }
             return
         }
@@ -558,7 +684,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].stemB = nil
         }
 
-        needsSwap = true
+        publish()
         if isMultiStem(trackIndex: idx) != wasMultiStem {
             onDriftInputsChanged?(pending.tracks[idx].name)
         }
@@ -571,13 +697,13 @@ final class PatternView: @unchecked Sendable {
     func setPanSpread(track: String, spread: Float) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].panSpread = max(0, min(1, spread))
-        needsSwap = true
+        publish()
     }
 
     func setPan(track: String, pan: Float) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].pan = max(-1, min(1, pan))
-        needsSwap = true
+        publish()
     }
 
     func pan(for track: String) -> Float {
@@ -590,7 +716,7 @@ final class PatternView: @unchecked Sendable {
         let clamped = max(0, min(1, drift))
         let changed = clamped != pending.tracks[idx].timbreDrift
         pending.tracks[idx].timbreDrift = clamped
-        needsSwap = true
+        publish()
         // Single-stem tracks have no drifted samples; the transition into a
         // multi-stem mode renders them with whatever drift is set by then.
         if changed && isMultiStem(trackIndex: idx) { onDriftInputsChanged?(track) }
@@ -750,7 +876,7 @@ final class PatternView: @unchecked Sendable {
         // like the track FX above.
         trackFXUIState[Self.masterFXKey] = preset.masterFX ?? TrackFXUIState()
 
-        needsSwap = true
+        publish()
     }
 
     // MARK: - Engine switching
@@ -760,7 +886,7 @@ final class PatternView: @unchecked Sendable {
         pending.tracks[idx].engine = engine
         params[track] = engine.defaultParams
         paramRanges[track] = engine.paramRanges
-        needsSwap = true
+        publish()
     }
 
     func engineName(for track: String) -> String {
@@ -799,7 +925,7 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].engine = quindar
             params[track] = quindar.defaultParams
             paramRanges[track] = quindar.paramRanges
-            needsSwap = true
+            publish()
             onEngineReplaced?(track)
         }
     }

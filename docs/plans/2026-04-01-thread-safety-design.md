@@ -1,5 +1,7 @@
 # Thread-Safe Pattern Rendering — Design
 
+> Note 2026-10-20: this describes the old Python prototype. In the Swift app, "no lock on the audio thread" now holds: see `docs/plans/2026-10-20-audio-thread-safety-design.md`.
+
 ## Goal
 
 Fix the thread safety issue where `self.pattern` is shared between the GUI thread and render worker thread without synchronization.

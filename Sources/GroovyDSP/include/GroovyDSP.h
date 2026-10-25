@@ -22,6 +22,24 @@ int64_t gdsp_alloc_counter_end(void);
 /// returns 1.
 int32_t gdsp_debug_allocate_for_test(int32_t bytes);
 
+/// Debug-only malloc counter: counts every malloc, free and realloc made
+/// on the calling thread between begin and end, from any language (Swift,
+/// C, C++, Objective-C), via the libmalloc `malloc_logger` hook. Several
+/// threads may count at once (up to 16). Compiled in only with
+/// GDSP_ALLOC_COUNTER (debug builds); otherwise both exist, count nothing,
+/// and end returns 0. Tests only, never the shipped app.
+void gdsp_malloc_counter_begin(void);
+int64_t gdsp_malloc_counter_end(void);
+
+/// A 32-bit word shared between the UI and audio threads. Keep it in
+/// stable memory (for example an `UnsafeMutablePointer<GDSPAtomic>`): Swift
+/// may pass a temporary copy for `&property`, which is not shared.
+typedef struct { int32_t v; } GDSPAtomic;
+/// Acquire load: sees every write made before the matching release store.
+int32_t gdsp_atomic_load(const GDSPAtomic *a) GDSP_NONBLOCKING;
+/// Release store: publishes every write made before it.
+void gdsp_atomic_store(GDSPAtomic *a, int32_t value) GDSP_NONBLOCKING;
+
 enum { GDSP_SYNTH_SLOTS = 32, GDSP_AUX_SLOTS = 16, GDSP_DISC_SLOTS = 8 };
 enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1, GDSP_ENGINE_PITCHSWEEP = 2,
        GDSP_ENGINE_DUALOSC = 3, GDSP_ENGINE_METALLIC = 4, GDSP_ENGINE_LAYERED = 5,
@@ -155,19 +173,24 @@ int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride, int32_t part, int32_
 /* Test-only. The normalise divisor of `count` pink samples of a stream. */
 float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count);
 
-/* ---- Track / master filter bank (stage 1: SVF) ----
+/* ---- Track / master filter bank (stage 1: SVF; stage 2: ladder; stage 3: scream) ----
    One bank holds GDSP_FILTER_CHANNELS stereo channels: the tracks, then
    the master (index GDSP_MAX_TRACKS). The live callback and the offline
    exporter each own a bank. */
 enum { GDSP_FILTER_CHANNELS = GDSP_MAX_TRACKS + 1 };
-enum { GDSP_FILTER_MODEL_SVF = 0 };
+enum { GDSP_FILTER_MODEL_SVF = 0, GDSP_FILTER_MODEL_LADDER = 1, GDSP_FILTER_MODEL_SCREAM = 2 };
+enum { GDSP_FILTER_VOICE_CLIP = 0, GDSP_FILTER_VOICE_DIODE = 1 };
+enum { GDSP_FILTER_SLOPE_12 = 0, GDSP_FILTER_SLOPE_24 = 1 };
 enum { GDSP_FILTER_LP = 0, GDSP_FILTER_HP = 1, GDSP_FILTER_BP = 2, GDSP_FILTER_NOTCH = 3 };
 
 /* Targets for one block. cutoffHz is clamped to [20 Hz, 0.45 x the
    sample rate] (20000 is the Swift knob limit, not a C++ clamp); res is the RES knob value 0.5...20 (each model maps it);
-   drive 0...1. The filter ramps from the previous block's targets to
-   these across the block. NaN / infinite / out-of-range values are
-   clamped. */
+   drive 0...1; slope a GDSP_FILTER_SLOPE_* value; bass 0...1 (ladder
+   and scream: 1 keeps the passband level under resonance, 0 is the plain
+   circuit); voice a GDSP_FILTER_VOICE_* value (scream only). The filter
+   ramps from the previous block's targets to these across the block.
+   NaN / infinite / out-of-range values are clamped (unknown model -> SVF,
+   unknown slope -> 12, NaN bass -> 1, unknown voice -> CLIP). */
 typedef struct {
     int32_t on;
     int32_t model;
@@ -175,6 +198,9 @@ typedef struct {
     float cutoffHz;
     float res;
     float drive;
+    int32_t slope;
+    float bass;
+    int32_t voice;
 } GDSPFilterParams;
 
 typedef struct GDSPFilterBank GDSPFilterBank;
@@ -195,6 +221,23 @@ void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *left, float 
 void gdsp_debug_filter_disable_ramps(GDSPFilterBank *b, int32_t disable);
 void gdsp_debug_halfband_up(const float *in, float *out2x, int32_t frames);
 void gdsp_debug_halfband_down(const float *in2x, float *out, int32_t frames);
+/* The ladder's RES knob -> feedback k map (one k per engine: type and
+   slope are accepted and ignored), its per-type output gain at feedback k
+   (type GDSP_FILTER_*, slope GDSP_FILTER_SLOPE_*), and its NOTCH numerator
+   coefficient c. */
+float gdsp_debug_ladder_feedback(float res, int32_t type, int32_t slope);
+float gdsp_debug_ladder_gain(int32_t type, int32_t slope, float k);
+float gdsp_debug_ladder_notch_c(int32_t slope);
+/* The scream's RES knob -> loop feedback k map for one voice
+   (GDSP_FILTER_VOICE_*); type and slope are accepted and ignored (one k
+   per voice). */
+float gdsp_debug_scream_feedback(int32_t voice, float res, int32_t type, int32_t slope);
+/* The DIODE top-of-RES stage (SCREAM DIODE, RES 17...20): the gain change
+   (dB, positive = reduction, the compressor's only, scaled by the stage's
+   blend) it applied on the channel's last frame, side 0; and a switch that
+   bypasses the stage on every channel (the stage-bypassed reference). */
+float gdsp_debug_filter_diode_gr(const GDSPFilterBank *b, int32_t channel);
+void gdsp_debug_filter_bypass_diode_top(GDSPFilterBank *b, int32_t bypass);
 
 #if defined(__cplusplus)
 }

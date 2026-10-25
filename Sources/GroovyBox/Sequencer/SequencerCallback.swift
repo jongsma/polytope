@@ -3,12 +3,23 @@ import Foundation
 import Accelerate
 import GroovyDSP
 
-/// Choke group definitions: triggering the key track fades out the value track.
-let chokeGroups: [Int: Int] = {
-    let hihatIdx = Const.tracks.firstIndex(of: "hihat")!
-    let openhatIdx = Const.tracks.firstIndex(of: "openhat")!
-    return [hihatIdx: openhatIdx]
-}()
+/// The choke table for `Const.tracks`, built once (a lazy global; warmed by
+/// `SequencerEngine.warmAudioThreadGlobals`). The by-value
+/// `sequencerRender`'s default, so a call does not allocate one.
+let defaultChokeTargets: [Int] = makeChokeTargets()
+
+/// Choke targets per track: entry t is the track a trigger on t chokes
+/// (fades), or -1. Triggering the closed hat chokes the open hat. Built
+/// off the audio thread (`SequencerEngine.chokeTargets`, at engine init)
+/// and passed to the callback, so the callback never initialises a lazy
+/// global or a dictionary.
+func makeChokeTargets(tracks: [String] = Const.tracks) -> [Int] {
+    var targets = [Int](repeating: -1, count: tracks.count)
+    if let hihat = tracks.firstIndex(of: "hihat"), let openhat = tracks.firstIndex(of: "openhat") {
+        targets[hihat] = openhat
+    }
+    return targets
+}
 
 // MARK: - Mix modulation
 
@@ -131,6 +142,66 @@ private func triggerStreamed(track: TrackState, trackIdx: Int, step: Int, offset
 
 // MARK: - Main Pipeline
 
+/// The live render callback body (`SequencerEngine.renderBlock`).
+/// Renders `frameCount` frames into the stereo `buffer`, playing the
+/// pattern `patterns` hands over: the publish it last acknowledged, and
+/// the newest publish from the next step boundary on. The slot is
+/// rendered in place (never copied or written), and the adopted publish
+/// is acknowledged when the callback ends, so the UI may reuse the other
+/// slot only after this callback no longer reads it. No lock, allocation,
+/// free or dispatch.
+func sequencerRender(
+    buffer: UnsafeMutablePointer<AudioBufferList>,
+    frameCount: Int,
+    position: inout SequencerPosition,
+    patterns: PatternHandoff,
+    streaming: StreamingVoices?,
+    currentStep: inout Int,
+    trackFX: inout [FXState],
+    lfos: [LFO],                          // class instances; mutate via reference, no inout needed
+    modTable: ModOffsetTable,
+    mixRamps: inout [TrackMixRamp],
+    modMonitor: ModulationMonitorState,
+    trackDelays: inout [DelayProcessor],
+    trackReverbs: inout [ReverbProcessor],
+    masterFX: inout FXState,
+    filterBank: FilterBank,
+    masterBusChain: MasterBusChain,
+    trackBufL: inout [[Float]],
+    trackBufR: inout [[Float]],
+    masterL: inout [Float],
+    masterR: inout [Float],
+    meterState: MeterState,
+    lfoMonitor: LFOMonitorState?,
+    chokeTargets: [Int]
+) {
+    var seq = patterns.acknowledged
+    var slot = patterns.slot(seq)
+    sequencerRenderChunks(
+        buffer: buffer, frameCount: frameCount, position: &position, slot: &slot,
+        swapAtBoundary: {
+            let newest = patterns.published
+            guard newest != seq else { return nil }
+            seq = newest
+            return patterns.slot(newest)
+        },
+        streaming: streaming, currentStep: &currentStep,
+        trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
+        modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+        masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
+        trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
+        meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets)
+    patterns.acknowledge(seq)
+}
+
+/// The render body with a by-value pending pattern and a swap flag, for
+/// tests and tools that drive the pipeline without a `PatternHandoff`:
+/// at a step boundary with `needsSwap` set, `pattern` becomes
+/// `pendingPattern` (copied, with its groove samples computed here, which
+/// allocates). Same output as the live path for the same patterns.
+///
+/// `chokeTargets` is `SequencerEngine.chokeTargets`; the default is the
+/// same table for `Const.tracks`, built once (`defaultChokeTargets`).
 func sequencerRender(
     buffer: UnsafeMutablePointer<AudioBufferList>,
     frameCount: Int,
@@ -155,19 +226,122 @@ func sequencerRender(
     masterL: inout [Float],
     masterR: inout [Float],
     meterState: MeterState,
-    lfoMonitor: LFOMonitorState? = nil
+    lfoMonitor: LFOMonitorState? = nil,
+    chokeTargets: [Int] = defaultChokeTargets
+) {
+    withUnsafeMutablePointer(to: &pattern) { p in
+        var slot = p
+        sequencerRenderChunks(
+            buffer: buffer, frameCount: frameCount, position: &position, slot: &slot,
+            swapAtBoundary: {
+                guard needsSwap else { return nil }
+                p.pointee = pendingPattern
+                needsSwap = false
+                p.pointee.recomputeGrooveSamples(
+                    stepSamples: SequencerPosition.stepSamples(bpm: p.pointee.bpm))
+                return p
+            },
+            streaming: streaming, currentStep: &currentStep,
+            trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
+            modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+            masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
+            trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
+            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets)
+    }
+}
+
+/// Renders `frameCount` frames in chunks no longer than the scratch
+/// buffers (at most `GDSP_MAX_FRAMES`, what the C++ voice pool renders per
+/// call), so a device asking for more frames than that never writes past
+/// a buffer. A request that fits is one chunk, unchanged; a larger one
+/// renders exactly like consecutive callbacks of the chunk sizes.
+/// `slot` is the pattern playing; at each step boundary
+/// `swapAtBoundary` returns the pattern to play from there, or nil.
+private func sequencerRenderChunks(
+    buffer: UnsafeMutablePointer<AudioBufferList>,
+    frameCount: Int,
+    position: inout SequencerPosition,
+    slot: inout UnsafeMutablePointer<SequencerPattern>,
+    swapAtBoundary: () -> UnsafeMutablePointer<SequencerPattern>?,
+    streaming: StreamingVoices?,
+    currentStep: inout Int,
+    trackFX: inout [FXState],
+    lfos: [LFO],                          // class instances; mutate via reference, no inout needed
+    modTable: ModOffsetTable,
+    mixRamps: inout [TrackMixRamp],
+    modMonitor: ModulationMonitorState,
+    trackDelays: inout [DelayProcessor],
+    trackReverbs: inout [ReverbProcessor],
+    masterFX: inout FXState,
+    filterBank: FilterBank,
+    masterBusChain: MasterBusChain,
+    trackBufL: inout [[Float]],
+    trackBufR: inout [[Float]],
+    masterL: inout [Float],
+    masterR: inout [Float],
+    meterState: MeterState,
+    lfoMonitor: LFOMonitorState?,
+    chokeTargets: [Int]
 ) {
     let ablPointer = UnsafeMutableAudioBufferListPointer(buffer)
     guard ablPointer.count >= 2 else { return }
-    let leftBuffer = ablPointer[0]
-    let rightBuffer = ablPointer[1]
-    guard let leftPtr = leftBuffer.mData?.assumingMemoryBound(to: Float.self),
-          let rightPtr = rightBuffer.mData?.assumingMemoryBound(to: Float.self)
+    guard let leftPtr = ablPointer[0].mData?.assumingMemoryBound(to: Float.self),
+          let rightPtr = ablPointer[1].mData?.assumingMemoryBound(to: Float.self)
     else { return }
 
+    var chunkCap = min(Int(GDSP_MAX_FRAMES), masterL.count, masterR.count)
+    for t in 0..<min(slot.pointee.tracks.count, trackBufL.count, trackBufR.count) {
+        chunkCap = min(chunkCap, trackBufL[t].count, trackBufR[t].count)
+    }
+    guard chunkCap > 0 else { return }
+
+    var done = 0
+    while done < frameCount {
+        let n = min(chunkCap, frameCount - done)
+        sequencerRenderChunk(
+            leftPtr: leftPtr + done, rightPtr: rightPtr + done, frameCount: n,
+            position: &position, slot: &slot, swapAtBoundary: swapAtBoundary,
+            streaming: streaming, currentStep: &currentStep,
+            trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
+            modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+            masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
+            trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
+            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets)
+        done += n
+    }
+}
+
+/// One chunk of at most the scratch-buffer length (see `sequencerRender`).
+private func sequencerRenderChunk(
+    leftPtr: UnsafeMutablePointer<Float>,
+    rightPtr: UnsafeMutablePointer<Float>,
+    frameCount: Int,
+    position: inout SequencerPosition,
+    slot: inout UnsafeMutablePointer<SequencerPattern>,
+    swapAtBoundary: () -> UnsafeMutablePointer<SequencerPattern>?,
+    streaming: StreamingVoices?,
+    currentStep: inout Int,
+    trackFX: inout [FXState],
+    lfos: [LFO],                          // class instances; mutate via reference, no inout needed
+    modTable: ModOffsetTable,
+    mixRamps: inout [TrackMixRamp],
+    modMonitor: ModulationMonitorState,
+    trackDelays: inout [DelayProcessor],
+    trackReverbs: inout [ReverbProcessor],
+    masterFX: inout FXState,
+    filterBank: FilterBank,
+    masterBusChain: MasterBusChain,
+    trackBufL: inout [[Float]],
+    trackBufR: inout [[Float]],
+    masterL: inout [Float],
+    masterR: inout [Float],
+    meterState: MeterState,
+    lfoMonitor: LFOMonitorState?,
+    chokeTargets: [Int]
+) {
     // -- LFO pass: offsets for this block (mix targets need them before
     //    voice render, FX targets before pass 3) --
-    accumulateLFOs(lfos: lfos, table: modTable, frameCount: frameCount, bpm: pattern.bpm,
+    accumulateLFOs(lfos: lfos, table: modTable, frameCount: frameCount, bpm: slot.pointee.bpm,
                    gridSteps: position.gridSteps(afterFrames: frameCount))
     modMonitor.publish(from: modTable)
 
@@ -183,34 +357,35 @@ func sequencerRender(
 
         if position.sampleInStep >= position.stepSamples {
             position.sampleInStep = 0
-            position.step = (position.step + 1) % pattern.stepCount
+            position.step = (position.step + 1) % slot.pointee.stepCount
             position.stepsElapsed += 1
 
-            if needsSwap {
-                pattern = pendingPattern
-                needsSwap = false
-                position.stepSamples = Int(round(
-                    Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0
-                ))
-                pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
+            // A new pattern plays from this boundary; its groove samples
+            // are already computed for its tempo.
+            if let next = swapAtBoundary() {
+                slot = next
+                position.stepSamples = SequencerPosition.stepSamples(bpm: slot.pointee.bpm)
+                // The step advanced by the old length; a shorter new
+                // pattern wraps it (unchanged when it fits).
+                position.step %= slot.pointee.stepCount
             }
 
             currentStep = position.step
             let triggerFrame = samplesProcessed
 
-            for trackIdx in 0..<pattern.tracks.count {
-                let track = pattern.tracks[trackIdx]
-                if !pattern.isAudible(track) { continue }
+            for trackIdx in 0..<slot.pointee.tracks.count {
+                let track = slot.pointee.tracks[trackIdx]
+                if !slot.pointee.isAudible(track) { continue }
                 if !track.steps[position.step] { continue }
 
                 // Every voice lives in the C++ pool. A track whose engine
                 // does not stream has no setup and plays nothing.
                 guard track.engine.streamKind != 0, let streaming else { continue }
-                if let chokedIdx = chokeGroups[trackIdx] {
-                    chokeTrack(chokedIdx, pattern: pattern, streaming: streaming)
+                if trackIdx < chokeTargets.count, chokeTargets[trackIdx] >= 0 {
+                    chokeTrack(chokeTargets[trackIdx], pattern: slot.pointee, streaming: streaming)
                 }
-                let offsetSamples = position.step < pattern.grooveOffsetSamples.count
-                    ? pattern.grooveOffsetSamples[position.step] : 0
+                let offsetSamples = position.step < slot.pointee.grooveOffsetSamples.count
+                    ? slot.pointee.grooveOffsetSamples[position.step] : 0
                 triggerStreamed(track: track, trackIdx: trackIdx, step: position.step,
                                 offset: triggerFrame + offsetSamples, streaming: streaming)
             }
@@ -229,10 +404,10 @@ func sequencerRender(
                                                                  stepSamples: position.stepSamples))
 
     // Mix modulation for this block (after any pattern swap in pass 1).
-    computeMixRamps(pattern: pattern, table: modTable, ramps: &mixRamps)
+    computeMixRamps(pattern: slot.pointee, table: modTable, ramps: &mixRamps)
 
     // -- Pass 2: Clear track buffers and render the streamed voices --
-    for t in 0..<pattern.tracks.count {
+    for t in 0..<slot.pointee.tracks.count {
         trackBufL[t].withUnsafeMutableBufferPointer { buf in
             vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
         }
@@ -252,7 +427,7 @@ func sequencerRender(
                          offsetStride: hasRows ? modTable.stride : 0,
                          offsetEngines: hasRows ? modTable.synthEngines() : nil,
                          ramps: mixRamps)
-        for t in 0..<min(pattern.tracks.count, Int(GDSP_MAX_TRACKS)) {
+        for t in 0..<min(slot.pointee.tracks.count, Int(GDSP_MAX_TRACKS)) {
             let srcL = streaming.output(track: t, channel: 0)
             let srcR = streaming.output(track: t, channel: 1)
             trackBufL[t].withUnsafeMutableBufferPointer { buf in
@@ -272,7 +447,7 @@ func sequencerRender(
         vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
     }
 
-    for t in 0..<min(pattern.tracks.count, trackFX.count) {
+    for t in 0..<min(slot.pointee.tracks.count, trackFX.count) {
         let trackMod = modTable.modulation(track: t)
         FXProcessor.process(
             left: &trackBufL[t], right: &trackBufR[t],

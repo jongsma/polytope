@@ -33,11 +33,35 @@ struct FilterSection: View {
                     ModKnobView(label: "DRIVE", target: .filterDrive, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.filterDrive, color: color, help: "Filter drive: pushes the signal into the filter's saturation", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
 
                     if isOn {
+                        LabeledMenu(label: "MODEL", selection: patternView.filterModelBinding(track), options: [
+                            ("SVF", Double(0)), ("LADDER", Double(1)), ("SCREAM", Double(2)),
+                        ])
+                        .frame(width: KnobView.slotWidth)
+                        .notMappable()
+                        LabeledMenu(label: "SLOPE", selection: patternView.fxBinding(track, \.filterSlope), options: [
+                            ("12", Double(0)), ("24", Double(1)),
+                        ])
+                        .frame(width: KnobView.slotWidth)
+                        .notMappable()
+                        .tooltip("12 / 24 dB; LADDER and DIODE are natively 24, CLIP 12")
                         LabeledMenu(label: "TYPE", selection: patternView.fxBinding(track, \.filterType), options: [
                             ("LP", Double(0)), ("HP", Double(1)), ("BP", Double(2)), ("NOTCH", Double(3)),
                         ])
                         .frame(width: KnobView.slotWidth)
                         .notMappable()
+                    }
+
+                    // Last in the row, so toggling MODEL never moves the menus.
+                    if patternView.trackFX(track).filterModel >= 1 {
+                        ModKnobView(label: "BASS", target: .filterBass, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.filterBass, color: color, help: "BASS: 1 keeps the low end under resonance, 0 thins it like the vintage circuit", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
+                    }
+                    if isOn && patternView.trackFX(track).filterModel == 2 {
+                        LabeledMenu(label: "VOICE", selection: patternView.filterVoiceBinding(track), options: [
+                            ("CLIP", Double(0)), ("DIODE", Double(1)),
+                        ])
+                        .frame(width: KnobView.slotWidth)
+                        .notMappable()
+                        .tooltip("SCREAM voicing: CLIP clips the resonance like a Sallen-Key with diodes, DIODE is a diode ladder")
                     }
                 }
             }

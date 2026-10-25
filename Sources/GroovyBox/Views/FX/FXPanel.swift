@@ -157,8 +157,7 @@ struct FXPanel: View {
             Button {
                 patternView.masterFXBypassed.toggle()
                 if patternView.masterFXBypassed {
-                    let empty = FXState()
-                    onMasterFXChanged(empty)
+                    onMasterFXChanged(patternView.trackFX(PatternView.masterFXKey).bypassedFXState())
                 } else {
                     pushMasterState()
                 }

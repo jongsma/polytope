@@ -563,7 +563,7 @@ Rules:
 
 - New per-track controls must bind to `patternView.pending` or a per-track dict, never to `@State` on a row view. State bled across tracks once before (see `Done (post-v0.5)` in `TODO.md`); do not re-introduce it.
 - Master controls stay `@State` on the master view. They do not belong in per-track view state.
-- The master view's FILTER / CRUSH / STUTTER are the exception: they bind to `trackFXUIState[PatternView.masterFXKey]` (not the selected track) and are saved as `GroovyPreset.masterFX`. Master-view knobs pass `showsModulation: false` to `ModKnobView` (no LFO halo, not assign targets). The FILTER section has FREQ, RES and DRIVE knobs and a TYPE menu (LP / HP / BP / NOTCH).
+- The master view's FILTER / CRUSH / STUTTER are the exception: they bind to `trackFXUIState[PatternView.masterFXKey]` (not the selected track) and are saved as `GroovyPreset.masterFX`. Master-view knobs pass `showsModulation: false` to `ModKnobView` (no LFO halo, not assign targets). The FILTER section has FREQ, RES and DRIVE knobs, MODEL (SVF / LADDER / SCREAM), SLOPE and TYPE menus (LP / HP / BP / NOTCH) then, last, a BASS knob (shown while MODEL is LADDER or SCREAM) and a VOICE menu (CLIP / DIODE, shown while MODEL is SCREAM), at the end of the row so that toggling MODEL never moves the menus; the master-view rule applies to all of them (MODEL, SLOPE and VOICE are not LFO targets). Switching MODEL may change level and resonance (each model has its own RES law and character; nothing is matched to the SVF). Picking a model in the MODEL menu or a voice in the VOICE menu jumps SLOPE to the native slope (LADDER and DIODE 24, CLIP 12, SVF unchanged) through `TrackFXUIState.selectingModel(_:)` / `selectingVoice(_:)`, bound only by `filterModelBinding` / `filterVoiceBinding` in `FXControls.swift`; that jump belongs to the user's menu choice and must never run on preset load, session restore, sound-preset paste, pattern paste or undo. The SLOPE menu's tooltip reads "12 / 24 dB; LADDER and DIODE are natively 24, CLIP 12".
 - UI writes go to `pending`; the audio thread swaps `activePattern` at the next step boundary.
 
 ### FX panel layout convention
@@ -573,7 +573,7 @@ FX panel views live under `Sources/GroovyBox/Views/FX/`. The directory contains:
 | File | Contents |
 |---|---|
 | `FXPanel.swift` | Shell: mode buttons, scroll layout, three equality-gated `onChange` handlers, four `push*State()` functions |
-| `FXControls.swift` | `FXPillButton`, `LabeledMenu`, `PatternView.fxBinding(_:_:)`, `SequencerEngine.modulationLookup(trackIndex:kind:)` (takes a `ModTarget`), `ModKnobView` |
+| `FXControls.swift` | `FXPillButton`, `LabeledMenu`, `PatternView.fxBinding(_:_:)`, `PatternView.filterModelBinding(_:)` / `filterVoiceBinding(_:)`, `SequencerEngine.modulationLookup(trackIndex:kind:)` (takes a `ModTarget`), `ModKnobView` |
 | `TrackFXSections.swift` | `FilterSection`, `CrushSection`, `StutterSection` |
 | `DelaySection.swift` | `DelaySection` -- type chip, per-type knob banks, sync controls |
 | `ReverbSection.swift` | `ReverbSection` -- type chip, per-type knob banks |

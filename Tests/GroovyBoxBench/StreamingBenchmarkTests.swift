@@ -20,7 +20,9 @@ struct StreamingBenchmarkTests {
                       "LayeredTransient", "KarplusStrong", "Modal", "Modal heavy",
                       "FM2Op", "FM4Op", "FM4Op heavy", "PhaseDist",
                       "VOSIM", "VOSIM heavy", "Pulsar", "Stochastic", "Scanned", "Scanned heavy", "QuindarTone",
-                      "Waveguide all filters"])
+                      "Waveguide all filters", "Waveguide all ladders", "Waveguide ladders switching",
+                      "Waveguide all screams", "Waveguide screams switching",
+                      "Waveguide all screams top", "Waveguide screams switching top"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at
@@ -44,10 +46,27 @@ struct StreamingBenchmarkTests {
         // "Waveguide all filters": every track and the master run the bank
         // (drive 0.5), and every track's cutoff has an LFO on it. The master
         // has no LFO path in the callback, so its filter runs unmodulated.
-        let allFilters = name.hasSuffix(" all filters")
+        // "Waveguide all ladders": the same on the LADDER model at 24 dB.
+        // "Waveguide ladders switching": all ladders, with MODEL toggled
+        // between LADDER and SVF on every filter every 4 blocks, so the
+        // crossfade (both models running) covers a quarter of the blocks.
+        // "Waveguide all screams": all filters on SCREAM DIODE at 24 dB.
+        // "Waveguide screams switching": every 4 blocks every filter steps
+        // through LADDER -> SCREAM CLIP -> SCREAM DIODE (24 dB), so each
+        // change is an engine crossfade (LADDER <-> SCREAM, CLIP <-> DIODE).
+        // "... top": the same at RES 20 on every filter, so the DIODE
+        // top-of-RES stage (compressor and clipper) runs; at the default
+        // RES it is skipped.
+        let top = name.hasSuffix(" top")
+        let base = top ? String(name.dropLast(4)) : name
+        let switching = base.hasSuffix(" ladders switching")
+        let screamSwitching = base.hasSuffix(" screams switching")
+        let allScreams = base.hasSuffix(" all screams")
+        let allLadders = base.hasSuffix(" all ladders") || switching || screamSwitching
+        let allFilters = base.hasSuffix(" all filters") || allLadders || allScreams
         let heavy = name.hasSuffix(" heavy")
-        let engineName = allFilters ? String(name.dropLast(" all filters".count))
-            : heavy ? String(name.dropLast(" heavy".count)) : name
+        // Every case name is "<engine>" or "<engine> <variant>".
+        let engineName = String(name.split(separator: " ").first ?? "")
         // QuindarTone is unregistered (the CAPCOM easter egg), so it is not in
         // `SynthEngines.all`; the bench target cannot see TestEngines.
         let engine = try #require((SynthEngines.all + [QuindarTone()]).first { $0.name == engineName })
@@ -136,9 +155,15 @@ struct StreamingBenchmarkTests {
             for t in 0..<tc {
                 trackFX[t].filterOn = true
                 trackFX[t].filterDrive = 0.5
+                if top { trackFX[t].filterRes = 20 }
+                if allLadders { trackFX[t].filterModel = 1; trackFX[t].filterSlope = 1 }
+                if allScreams { trackFX[t].filterModel = 2; trackFX[t].filterVoice = 1; trackFX[t].filterSlope = 1 }
             }
             masterFX.filterOn = true
             masterFX.filterDrive = 0.5
+            if top { masterFX.filterRes = 20 }
+            if allLadders { masterFX.filterModel = 1; masterFX.filterSlope = 1 }
+            if allScreams { masterFX.filterModel = 2; masterFX.filterVoice = 1; masterFX.filterSlope = 1 }
         }
         var fx = TrackFXUIState()
         fx.reverbType = 1
@@ -205,6 +230,17 @@ struct StreamingBenchmarkTests {
         cpuDurations.reserveCapacity(Self.timedBlocks)
 
         for block in 0..<(Self.warmupBlocks + Self.timedBlocks) {
+            if switching && block % 4 == 0 {
+                let model = (block / 4) % 2 == 0 ? 1 : 0
+                for t in 0..<tc { trackFX[t].filterModel = model }
+                masterFX.filterModel = model
+            }
+            if screamSwitching && block % 4 == 0 {
+                let step = (block / 4) % 3  // LADDER, SCREAM CLIP, SCREAM DIODE
+                for t in 0..<tc { trackFX[t].filterModel = step == 0 ? 1 : 2; trackFX[t].filterVoice = step == 2 ? 1 : 0 }
+                masterFX.filterModel = step == 0 ? 1 : 2
+                masterFX.filterVoice = step == 2 ? 1 : 0
+            }
             let t0 = DispatchTime.now().uptimeNanoseconds
             let c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             sequencerRender(

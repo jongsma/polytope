@@ -42,10 +42,12 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
     case synth
     // Filter drive (2026-10-17; appended so existing indices stay)
     case filterDrive
+    // Ladder bass (2026-10-18; appended)
+    case filterBass
 
     /// Literal so it is a compile-time constant (no lazy global init on
     /// the audio thread). `ModTargetTests.countMatches` pins it.
-    static let count = 48
+    static let count = 49
 
     enum Group: String, CaseIterable, Sendable {
         case filter, crush, stutter, delay, reverb, mix, sound
@@ -130,12 +132,13 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .panSpread: return 45
         case .synth: return 46
         case .filterDrive: return 47
+        case .filterBass: return 48
         }
     }
 
     var group: Group {
         switch self {
-        case .filterFreq, .filterRes, .filterDrive: return .filter
+        case .filterFreq, .filterRes, .filterDrive, .filterBass: return .filter
         case .crushRate, .crushBits: return .crush
         case .stutterLen: return .stutter
         case .gain, .pan, .panSpread: return .mix
@@ -169,6 +172,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .filterFreq: return "Filter freq"
         case .filterRes: return "Filter Q"
         case .filterDrive: return "Filter drive"
+        case .filterBass: return "Filter bass"
         case .crushRate: return "Crush rate"
         case .crushBits: return "Crush bits"
         case .stutterLen: return "Stutter length"
@@ -224,6 +228,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .filterFreq: return ModKnob(20...20000, curve: ParamCurve.exponential)
         case .filterRes: return ModKnob(0.5...20)
         case .filterDrive: return ModKnob(0...1)
+        case .filterBass: return ModKnob(0...1)
         case .crushRate: return ModKnob(1...44)
         case .crushBits: return ModKnob(1...16)
         case .stutterLen: return ModKnob(1...16)

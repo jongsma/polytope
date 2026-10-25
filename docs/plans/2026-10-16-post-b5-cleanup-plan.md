@@ -22,7 +22,7 @@
 - **C++ flags:** `-std=c++20 -fno-exceptions -fno-rtti -Wfunction-effects -Werror=function-effects -ffp-contract=off`.
   - Every audio-thread function is `GDSP_NONBLOCKING`, repeated on out-of-line definitions.
   - Setup functions (create, destroy, publish, calibrate, prepare, render_hit, reset) are unmarked and never run on the audio thread.
-- **Audio thread:** no allocation, locks, ObjC bridging, virtual calls or function pointers. All storage is allocated in `gdsp_create`. After this plan the Swift render callback takes no lock either.
+- **Audio thread:** no allocation, locks, ObjC bridging, virtual calls or function pointers. All storage is allocated in `gdsp_create`. After this plan the Swift render callback takes no lock either. (Note 2026-10-20: this claim holds only since `docs/plans/2026-10-20-audio-thread-safety-design.md`; the callback also allocated and locked until then.)
 - **Normalise before saturation:** the calibrated per-voice gain is applied exactly where Swift calls `normalize`.
 - **Engine ids are append-only.** Existing: `GDSP_ENGINE_WAVEGUIDE = 1` ... `GDSP_ENGINE_SCANNED = 14`. New: `GDSP_ENGINE_QUINDAR = 15`.
 - **Seeds and noise:** every streamed trigger and calibration uses seed `0x5EED`. Each independent random source has its own stream `streamRng(seed, k)` / `VoiceRng.stream(seed, k)`; within a stream, draws follow sample order.

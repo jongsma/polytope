@@ -61,6 +61,10 @@ struct SequencerPattern {
     var tracks: [TrackState]
     var bpm: Double
     var grooveOffsets: [Double]
+    /// Groove offsets in samples for this pattern's tempo. Valid only in a
+    /// `PatternHandoff` slot, where it is computed at publish
+    /// (`recomputeGrooveSamples`); on `PatternView.pending` it is stale or
+    /// empty, so do not read it there.
     var grooveOffsetSamples: [Int] = []
     var groove: String
 
@@ -142,7 +146,12 @@ struct SequencerPosition {
         step = 0
         stepsElapsed = 0
         sampleInStep = 0
-        stepSamples = Int(round(Double(Const.sampleRate) * 60.0 / bpm / 4.0))
+        stepSamples = Self.stepSamples(bpm: bpm)
+    }
+
+    /// Samples per sixteenth step at `bpm`, rounded to whole samples.
+    static func stepSamples(bpm: Double) -> Int {
+        Int(round(Double(Const.sampleRate) * 60.0 / bpm / 4.0))
     }
 
     /// Arm for transport start (after `reset(bpm:)`): the first callback

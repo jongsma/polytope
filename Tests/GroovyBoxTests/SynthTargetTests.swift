@@ -38,12 +38,13 @@ struct SynthTargetTests {
         #expect(a != LFOTarget(trackIndex: 1, kind: .synth, param: "wg_mix"))
     }
 
-    @Test("ModTarget indices stay contiguous with filterDrive at 47")
+    @Test("ModTarget indices stay contiguous with filterBass at 48")
     func indices() {
-        #expect(ModTarget.count == 48)
+        #expect(ModTarget.count == 49)
         #expect(ModTarget.synth.index == 46)
         #expect(ModTarget.filterDrive.index == 47)
-        #expect(ModTarget.allCases.count == 48)
+        #expect(ModTarget.filterBass.index == 48)
+        #expect(ModTarget.allCases.count == 49)
     }
 
     @Test("synth offsets accumulate into the synth region only")

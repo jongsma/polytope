@@ -412,4 +412,16 @@ struct AttackRamp {
     }
 };
 
+/// Target small-signal prominence (dB) of a native RES law at RES `q`
+/// (0.5...15): the gain at FREQ minus the passband at FREQ / 10, linear in
+/// RES between the anchors at RES 0.5, 5, 10 and 15 (research 3.5's table;
+/// the RES 0.5 anchor is the engine's prominence at its RES 0.5 k). Each engine's
+/// k is the closed-form inverse of its prominence; above RES 15 k runs
+/// linearly to the oscillation point at RES 16.5, then the quadratic top.
+inline double resLawProminenceDb(double q, double p05, double p5, double p10, double p15) GDSP_NONBLOCKING {
+    if (q <= 5.0) { return p05 + (p5 - p05) * (q - 0.5) / 4.5; }
+    if (q <= 10.0) { return p5 + (p10 - p5) * (q - 5.0) / 5.0; }
+    return p10 + (p15 - p10) * (q - 10.0) / 5.0;
+}
+
 } // namespace gdsp

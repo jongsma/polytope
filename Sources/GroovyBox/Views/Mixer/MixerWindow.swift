@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// Contents of the standalone Mixer window scene. Hosts 6 ChannelStrips +
-/// a MasterStrip. Starts/stops the 30 Hz polling on appear/disappear so
-/// the Timer doesn't run when the window is hidden.
+/// a MasterStrip. The 30 Hz poll (common run-loop modes) is started and
+/// stopped with the transport by `SequencerEngine`; this window only reads
+/// `meterUiState`. The same poll flushes dirty pattern edits and reads the
+/// step indicator.
 struct MixerWindow: View {
     @Bindable var engine: SequencerEngine
 

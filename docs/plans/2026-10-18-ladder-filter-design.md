@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-18
 **Target version:** v0.10
-**Status:** for review
+**Status:** implemented (listening checks pending)
 **Parent spec:** `docs/plans/2026-10-17-track-filter-design.md` (stage 2 outline, shared architecture)
 **Related:** `docs/plans/2026-10-18-filter-drive-design.md` (the DRIVE front end), `docs/plans/2026-10-17-filter-research.md` (sections 2.3-2.9: ladder, nonlinearities, bass loss, multimode, ZDF solving, oversampling), `docs/engines/FILTERS.md`
 
@@ -246,11 +246,14 @@ Results, `docs/testing.md`, `README.md` if it lists filter features.
    documented with numbers. Prefer a method that compensates inside the loop
    (a feedback high-pass) over plain input gain, because plain input gain
    pushes loud input harder into the bars.
-3. **RES feel, as a number.** The ladder's measured peak gain at fc
-   (small signal, BASS 0) at RES 2, 5 and 10 is within 3 dB of the SVF's at
-   the same RES (about 6, 14 and 20 dB). Self-oscillation starts between
-   RES 15 and 20. This replaces "by ear" as the acceptance test for the
-   curve; tuning by ear happens within it.
+3. **RES feel, as a number.** The ladder LP 24's small-signal gain at fc
+   at the default BASS 1, at RES 0.707, 2, 5 and 10, is within 3 dB of the
+   SVF LP 12's at the same RES (about -3, 6, 14 and 20 dB), so a MODEL
+   switch does not jump for material near FREQ. Self-oscillation starts
+   between RES 15 and 20. This replaces "by ear" as the acceptance test for
+   the curve; tuning by ear happens within it. (It replaced a BASS 0
+   wording after review: at BASS 1 the input boost raised the ladder's
+   peak 11-14 dB above the SVF's.)
 4. **Small-signal reference.** The analytic reference is the linear TPT
    ladder at 2x with BASS 0 and DRIVE 0, compared with the rendered output
    through the halfband pair, like the SVF tests compare against RBJ at 2x
@@ -282,3 +285,81 @@ compensation method; which SVF in the 24 dB pair carries the resonance;
 model / slope fade length and whether the new path is primed; the exact
 layout of the menu row. Each choice is documented in `FILTERS.md` with its
 reason.
+
+## Results
+
+> **Superseded in part (2026-10-19):** the filter character pass (`docs/plans/2026-10-19-filter-character-design.md`, see its Results) replaced the SVF-match RES rules and level matching below, the BASS method, and the ladder / SCREAM saturation described here. The Results below record the state before that pass.
+
+Implemented on `feat/ladder-filter` (commits `e0f45c5`, `0fee74e`, `bd0f91f`, `e7e01b0`, and the docs commit). Reference: `docs/engines/FILTERS.md` (Ladder model, SVF at 24 dB, Switching). All numbers below are from test runs and the release benchmark.
+
+### Acceptance targets
+
+| Target | Bar | Measured |
+|---|---|---|
+| RES feel, LP 24 gain at fc, BASS 1, RES 0.707 / 2 / 5 / 10 | within 3 dB of the SVF | difference 0.00 / 0.00 / 0.00 / 0.01 dB |
+| Every type against the SVF at FREQ (RES 0.707...10) | within 3 dB | within 0.27 dB; HP 24 +0.64...+0.67 dB |
+| Oscillation start | RES 15...20 | RES 17.0 (k = 4.020); k = 4 at RES 16.5 |
+| Self-oscillation pitch (RES 20) | 5 cents to 2 kHz, 15 above | +1.23 cents (110, 440 Hz), +1.21 (1760), +0.67 (7040) |
+| Self-oscillation level, drift | -12...-3 dBFS, 1 dB | LP 24 -10.52, LP 12 -10.19, SVF 24 -11.67 dBFS; drift 0.01 dB or less; identical at BASS 0 and 1 |
+| BASS 1 hold, FREQ / 10, RES 0.5...16 | 1.5 dB | worst 0.036 dB (RES 1) |
+| BASS 0 | strictly decreasing | -4.36 / -10.35 / -12.30 / -13.06 dB at RES 0.5 / 2 / 5 / 10 |
+| Bounded kick, RES 20, LP 100 Hz | 2.0 | BASS 0 0.739; BASS 1 0.951 (DRIVE 0), 1.061 (DRIVE 1); SVF 1.884 |
+| Level match at RES 0.707, BASS 1 (12 / 24 dB, against the SVF at the same slope) | 1 dB | LP +0.08 / +0.05, HP -0.25 / -0.65, BP 0.00 / 0.00, NOTCH low +0.14 / +0.16, high +0.02 / +0.02 dB |
+| Notch depth at FREQ | 30 dB | -108 dB |
+| Small signal against the analytic linear TPT ladder | 0.1 dB | within 0.1 dB at every point above -40 dB |
+| SVF 24 against two cascaded RBJ sections | 0.1 dB | 0.0114 dB worst |
+| SVF 24 self-oscillation | window | -11.67 dBFS, +0.32 cents |
+| MODEL / SLOPE switch curvature | 3x | 1.98x...2.71x (RES 6...18; 512 record, 192 gave 2.41x...2.60x) |
+| Retarget during a fade | 1.5x | 1.075x (12), 1.032x (24) (512 record) |
+| Self-oscillating handover, 12 ordered pairs | peak +1 dB, dip -3 dB | +0.00 dB, -1.23 dB worst (512 record; at 192 the 72-pair scream test has worst dip -0.4 dB) |
+| MODEL switch level | 1 dB | +0.047 dB (12), -0.006 dB (24) |
+| BASS ramp curvature | 3x | 1.73x |
+| Pins | unchanged | `bitIdentity` and the three `driveZeroPinned` unchanged; new `ladderBitIdentity` pin (re-pinned once in the RES-feel fix round, 327630669577496872 -> 1198993200177722752, intended) |
+
+SVF 12 is bit-identical outside TYPE fades. Inside a TYPE fade it can differ at the ulp level, because the fade mix formula changed (the generalised fade stack).
+
+### Deviations from the spec
+
+1. **BASS is a loop-input boost, `x (1 + BASS k)`, not the feedback high-pass** the spec preferred (Clarification 2). The high-pass couples the tuning, k and the self-oscillation level to BASS and cannot meet the 1.5 dB bar (analysis in `FILTERS.md`). The boost meets all three priority bars. It does nothing on HP and BP (weight 0) and lifts the NOTCH low side through its numerator.
+2. **RES feel is matched at BASS 1** (Clarification 3, reworded after review). It first used BASS 0; with the boost the peak then sat 11-14 dB above the SVF's. The map is `k = (4 RES - 1) / (1 + RES)` to RES 10, with per-type curves for LP 12 and HP, a `(4 - k)` BP output gain, and an oscillation trim on LP 12 and HP 12.
+3. **Per-type k curves instead of output gains** for LP 12 and HP: at RES 0.707 LP 12 is +3 dB at FREQ against the SVF's -3 dB, and a gain that fixes it breaks the FREQ / 10 level; an HP gain that matches the peak lifts the passband by up to 7 dB at RES 10. As a result, ladder HP at RES 0.707 has more feedback than LP.
+4. **SVF 24 second stage at Q = sqrt(2) RES** (RES-derived Q), so the pair's gain at FREQ equals RES; the resonance is on the second stage (otherwise -14.7 dBFS, outside the window). Cost: a +0.65 dB passband hump at RES 0.707. `FilterChannel` holds one second-stage SVF per type per side (`svf2[4][2]`).
+5. **NOTCH uses a numerator-designed mix** (not the standard tables), so ladder NOTCH 12 and 24 are nearly the same shape.
+6. **Fades.** Nested retarget-from-current-mix fades. Engine changes (MODEL, SVF SLOPE) faded over 512 samples when this stage shipped; TYPE and ladder SLOPE over 192. `kEngineFade` changed to 192 in the SCREAM work (see the benchmark note below). The incoming path is cleared below RES 10 and seeded from the outgoing filter toward RES 16.5. A ladder TYPE change ramps the per-type k over one host block, while the output fade is 192 samples.
+7. **UI layout.** The spec put MODEL and SLOPE with TYPE in a header row; Task 3 put all three after the knobs in the knob row (`TrackFXSections.swift`), keeping the existing section layout, each menu taking one knob slot like TYPE's LabeledMenu. The row is FREQ, RES, DRIVE, MODEL, SLOPE, TYPE, [BASS]; BASS is last so that toggling MODEL does not shift the menus (final review).
+8. **Process.** Task 3's Swift plumbing was implemented before its tests; the tests were added right after and were never seen failing first.
+9. **Debug API.** `gdsp_debug_ladder_feedback(res, type, slope)` and `gdsp_debug_ladder_gain(type, slope, k)` changed signature (test-only); `gdsp_debug_ladder_notch_c` was added. ABI is 6.
+
+### Known behaviours
+
+- Ladder HP self-oscillates 2.7 dB (12) and 4.7 dB (24) above the SVF HP at RES 20. Inside the window; no test.
+- NOTCH upper skirt: at BASS 1 a second dip between 1.5 and 3 x FREQ, worst -3.88 dB (24 dB, RES 5), -3.26 dB (12 dB); at BASS 0 worst -4.37 dB. The SVF's is -0.05 to -0.23 dB. Floored at -5 dB by `notchUpperSkirt`.
+- BASS 0 thins -4.4 dB at RES 0.5 (it is the vintage thinning, and gets worse with RES).
+- The ladder's peak at FREQ is higher at BASS 1 than at BASS 0; MODEL switches are matched at the default BASS 1.
+
+### Benchmark (CPU)
+
+Release, thread CPU, gate 25 % on the max; two runs (mean / p99 / max):
+
+| Case | Run 1 | Run 2 |
+|---|---|---|
+| Waveguide | 5.35 / 7.08 / 10.39 % | 5.31 / 6.92 / 9.83 % |
+| Waveguide all filters (SVF) | 10.00 / 12.67 / 16.18 % | 10.18 / 12.66 / 16.33 % |
+| Waveguide all ladders (LADDER 24, DRIVE 0.5, FREQ LFOs) | 14.32 / 17.47 / 21.12 % | 14.68 / 17.88 / 20.99 % |
+| Waveguide ladders switching (MODEL toggled on all 7 filters every 4 blocks) | 13.86 / 19.48 / 24.79 % | 14.13 / 19.90 / 24.70 % |
+
+All cases are under the gate. The ladder costs about 4.3-4.5 points of mean over the SVF. The switching case is the tight one (0.2-0.3 points of headroom; earlier builds measured 24.0-24.4 % and once 25.65 %). It is a worst case the UI cannot produce, because MODEL and SLOPE are menus and not LFO targets. The engine fade of 512 samples was kept by a controller ruling at this stage; 192 (one constant, `kEngineFade`) measured about 22 %. **It changed to 192 in the SCREAM work** (the spec-approved fallback): with 512 the first DIODE spike missed, "screams switching" at 30.04 % max and "ladders switching" at 27.75 %; at 192 they read 19.1-20.6 % and 20.5-21.6 %. See `docs/engines/FILTERS.md` "Switching". No nonlinearity was cut and the ladder stays at 2x.
+
+### Pending checks (user)
+
+Listening:
+- A KarplusStrong or PitchSweepDrum bassline through LADDER LP 24, FREQ sweep with RES 8-12: Moog bottom end, no thinning at BASS 1, vintage thinning as BASS goes to 0.
+- A kick through LADDER LP 24 at 80-150 Hz with high RES: weight kept.
+- RES 20 on the ladder: a round, playable sine.
+- DRIVE sweep on the ladder: thickens, Model D-like grit at the top.
+- MODEL and SLOPE switches while playing: no clicks, no level jumps.
+- Old sessions sound the same.
+- BASS by ear, since it is the input boost rather than the spec's preferred method.
+
+Manual:
+- The FILTER row on LADDER is seven slots (about 520 pt) inside a horizontal ScrollView. It has not been checked by eye at the 1080 pt minimum window, in TRACK and MASTER views.

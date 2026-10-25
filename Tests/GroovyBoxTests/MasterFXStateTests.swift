@@ -47,6 +47,47 @@ struct MasterFXStateTests {
         #expect(back.crushOn && back.crushBits == 8 && back.stutterOn && back.stutterLen == 2)
     }
 
+    @Test("master ladder survives BYPASS on and off")
+    func masterLadderBypass() {
+        let engine = SequencerEngine()
+        let pv = engine.patternView
+        var m = TrackFXUIState()
+        m.filterOn = true; m.filterModel = 1; m.filterSlope = 1; m.filterBass = 0.4
+        pv.setTrackFX(PatternView.masterFXKey, m)
+        engine.applyAllTrackFX()
+        #expect(engine.testMasterFXState.filterModel == 1)
+        pv.masterFXBypassed = true
+        engine.applyAllTrackFX()
+        #expect(engine.testMasterFXState.filterOn == false)
+        // Bypass keeps the filter tap, so a ladder master does not engine-fade.
+        #expect(engine.testMasterFXState.filterModel == 1 && engine.testMasterFXState.filterSlope == 1)
+        #expect(pv.trackFX(PatternView.masterFXKey).bypassedFXState().filterModel == 1)
+        pv.masterFXBypassed = false
+        engine.applyAllTrackFX()
+        let s = engine.testMasterFXState
+        #expect(s.filterModel == 1 && s.filterSlope == 1 && s.filterBass == 0.4)
+    }
+
+    @Test("master scream voice survives BYPASS on and off")
+    func masterScreamBypass() {
+        let engine = SequencerEngine()
+        let pv = engine.patternView
+        var m = TrackFXUIState()
+        m.filterOn = true; m.filterModel = 2; m.filterVoice = 1
+        pv.setTrackFX(PatternView.masterFXKey, m)
+        engine.applyAllTrackFX()
+        #expect(engine.testMasterFXState.filterModel == 2 && engine.testMasterFXState.filterVoice == 1)
+        pv.masterFXBypassed = true
+        engine.applyAllTrackFX()
+        #expect(engine.testMasterFXState.filterOn == false)
+        #expect(engine.testMasterFXState.filterModel == 2 && engine.testMasterFXState.filterVoice == 1)
+        #expect(pv.trackFX(PatternView.masterFXKey).bypassedFXState().filterVoice == 1)
+        pv.masterFXBypassed = false
+        engine.applyAllTrackFX()
+        let s = engine.testMasterFXState
+        #expect(s.filterOn && s.filterModel == 2 && s.filterVoice == 1)
+    }
+
     @Test("a file without master FX loads the master as all off")
     func oldFileMasterOff() throws {
         let source = SequencerEngine()

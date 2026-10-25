@@ -377,11 +377,7 @@ struct FilterBankTests {
     @Test("hostile params keep the output finite and bounded")
     func hostileParams() {
         let x = renderSine(freq: 200, amp: 0.8, seconds: 10)
-        let bad: [Float] = [.nan, .infinity, -.infinity, 0, 1e9, -1e9]
-        let sched: (Int) -> GDSPFilterParams = { b in
-            GDSPFilterParams(on: 1, model: Int32(b % 5) - 1, type: Int32(b % 9) - 2,
-                             cutoffHz: bad[b % 6], res: bad[(b + 1) % 6], drive: bad[(b + 2) % 6])
-        }
+        let sched: (Int) -> GDSPFilterParams = { b in T.hostileParams(block: b, slope: 0, bass: 1) }
         let y = T.render(x, params: T.params(), schedule: sched)
         #expect(y.allSatisfy { $0.isFinite })
         #expect((y.map { abs($0) }.max() ?? 0) < 10)
@@ -404,9 +400,7 @@ struct FilterBankTests {
         var l = [Float](repeating: 0.1, count: 512), r = l
         gdsp_alloc_counter_begin()
         for b in 0..<2000 {
-            let p = GDSPFilterParams(on: b % 50 == 49 ? 0 : 1, model: 0, type: Int32(b / 20 % 4),
-                                     cutoffHz: Float(100 + (b % 40) * 200), res: Float(0.5 + Double(b % 39) * 0.5),
-                                     drive: Float(b % 11) / 10)
+            let p = T.cyclingParams(block: b)
             bank.process(channel: b % FilterBank.channelCount, left: &l, right: &r, count: 512, params: p)
         }
         #expect(gdsp_alloc_counter_end() == 0)

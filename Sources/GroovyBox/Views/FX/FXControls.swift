@@ -65,6 +65,23 @@ extension PatternView {
             }
         )
     }
+
+    /// MODEL menu binding: writes through `TrackFXUIState.selectingModel`, so
+    /// the SLOPE jump fires from the user's menu choice only.
+    func filterModelBinding(_ track: String) -> Binding<Double> {
+        Binding(
+            get: { self.trackFX(track).filterModel },
+            set: { self.setTrackFX(track, self.trackFX(track).selectingModel($0)) }
+        )
+    }
+
+    /// VOICE menu binding (see `filterModelBinding`).
+    func filterVoiceBinding(_ track: String) -> Binding<Double> {
+        Binding(
+            get: { self.trackFX(track).filterVoice },
+            set: { self.setTrackFX(track, self.trackFX(track).selectingVoice($0)) }
+        )
+    }
 }
 
 extension SequencerEngine {

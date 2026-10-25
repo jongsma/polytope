@@ -1,27 +1,30 @@
 import AVFoundation
 import Foundation
+import GroovyDSP
 
 @Observable
 final class SequencerEngine: @unchecked Sendable {
     private let audioEngine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
 
-    // Double-buffered pattern state
-    private var activePattern = SequencerPattern()
-    private var _needsSwap = false
-
-    private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
+    // State the render callback owns and mutates. `@ObservationIgnored`:
+    // an observed property's `_modify` would run the observation registrar
+    // (a lock) and instantiate a key path (allocates on first use) on the
+    // audio thread. No view observes these.
+    @ObservationIgnored private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
     /// Pre-allocated per-track LFO offset table. The render callback
     /// zeroes it at the top of each block, then enabled LFO bindings add
     /// their offsets into it. See `ModOffsetTable`.
     private let modTable = ModOffsetTable(trackCount: Const.tracks.count)
     /// Per-track mix-modulation ramps, carried across blocks for continuity.
-    private var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
-    private var trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
-    private var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
-    private var masterFX = FXState()
+    @ObservationIgnored private var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
+    @ObservationIgnored private var trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+    @ObservationIgnored private var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
+    @ObservationIgnored private var masterFX = FXState()
     let filterBank = FilterBank(sampleRate: Const.sampleRate)
-    var masterBusChain = MasterBusChain()
+    /// Never reassigned (`rebuildMasterChain` replaces its effects), so not
+    /// observed: the callback reads it without the registrar.
+    @ObservationIgnored var masterBusChain = MasterBusChain()
     /// Global LFO bank for the modulation system. Four fixed instances;
     /// each carries a `bindings` array that maps it to per-track FX
     /// parameters with configurable depth.
@@ -29,17 +32,17 @@ final class SequencerEngine: @unchecked Sendable {
     /// Observation flows through the `LFO` class itself: user-facing
     /// fields are observed; `phase` / `sampleHoldValue` are
     /// `@ObservationIgnored` so the audio thread can mutate them
-    /// without triggering SwiftUI invalidation. The engine's array
-    /// of references doesn't need `@ObservationIgnored` because
-    /// per-element class-property mutations don't fire array-level
-    /// observation.
-    var lfos: [LFO] = (0..<4).map { _ in LFO() }
-    private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
-    private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: 1024) }
-
-    // Scratch buffers for block pipeline
-    private var masterL = [Float](repeating: 0, count: 1024)
-    private var masterR = [Float](repeating: 0, count: 1024)
+    /// without triggering SwiftUI invalidation. The array itself is never
+    /// reassigned, so it is `@ObservationIgnored`: the render callback
+    /// reads it without the observation registrar or a key path.
+    @ObservationIgnored var lfos: [LFO] = (0..<4).map { _ in LFO() }
+    // Scratch buffers for the block pipeline, GDSP_MAX_FRAMES long (what
+    // the C++ voice pool renders per call). `sequencerRender` splits a
+    // longer callback into chunks of this size.
+    @ObservationIgnored private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES)) }
+    @ObservationIgnored private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES)) }
+    @ObservationIgnored private var masterL = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
+    @ObservationIgnored private var masterR = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
 
     // MARK: - Master bus param caches (UI thread only)
     //
@@ -63,6 +66,10 @@ final class SequencerEngine: @unchecked Sendable {
     /// rebuild, instead of resetting to cold defaults.  UI thread only.
     var dynamicsParamsCache: [String: Double] { lastDynamicsParams }
     var analogParamsCache:   [String: Double] { lastAnalogParams }
+
+    /// Choke target per track (-1 = none), built once here off the audio
+    /// thread and passed to the render callback.
+    let chokeTargets = makeChokeTargets()
 
     // Lock-free per-track peak levels published from the audio callback.
     let meterState = MeterState()
@@ -97,8 +104,18 @@ final class SequencerEngine: @unchecked Sendable {
     // UI-side smoothed meter values; observed by MixerWindow.
     let meterUiState: MeterUiState
 
-    // Playback position
-    private var position = SequencerPosition()
+    // Playback position (render callback state).
+    @ObservationIgnored private var position = SequencerPosition()
+
+    /// The step the render callback last played (-1 before the first),
+    /// stored by the callback and read by `pollAudioThread` into
+    /// `currentStep`. Heap-allocated once so the C atomic has a stable
+    /// address.
+    private let renderedStep: UnsafeMutablePointer<GDSPAtomic> = {
+        let p = UnsafeMutablePointer<GDSPAtomic>.allocate(capacity: 1)
+        p.initialize(to: GDSPAtomic(v: -1))
+        return p
+    }()
 
     // Publishes each track's calibrated streamed setup into `streaming`.
     private(set) var setupPublisher: StreamedSetupPublisher?
@@ -111,6 +128,8 @@ final class SequencerEngine: @unchecked Sendable {
     // Public observable state
     let patternView: PatternView
     var isPlaying = false
+    /// The step the UI highlights. Main thread; updated from the render
+    /// callback's `renderedStep` by the 30 Hz poll (`pollAudioThread`).
     var currentStep = -1
     var masterVolume: Float = 0.8 {
         didSet { audioEngine.mainMixerNode.outputVolume = masterVolume }
@@ -133,6 +152,13 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.onDidEdit = { [weak self] in
             self?.finishEdit()
         }
+        meterUiState.onPoll = { [weak self] in
+            self?.pollAudioThread()
+        }
+    }
+
+    deinit {
+        renderedStep.deallocate()
     }
 
     /// Set by the first `initBridge()` call. A reopened main window
@@ -149,20 +175,7 @@ final class SequencerEngine: @unchecked Sendable {
     func initBridge() {
         guard !bridgeInitialized else { return }
         bridgeInitialized = true
-        // Warm lazy static globals here, off the audio thread: lazy global
-        // init can allocate, and the render callback reaches these via
-        // ModTarget.knob/modulated.
-        _ = DelayDivision.all.count
-        _ = ModTarget.implemented.count
-        _ = FXModulation.zero
-        // FDN / Diffusion first read these in process() (their inits do
-        // not), and a size change (now every block under SIZE modulation)
-        // re-reads them there.
-        _ = ReverbPrimes.fdnBaseLengths.count
-        _ = ReverbPrimes.diffusionCombLengths.count
-        _ = ReverbPrimes.diffusionAllpassLengths.count
-        // The callback looks up streamed tonal steps' note indices here.
-        _ = StreamedEngines.noteIndex.count
+        Self.warmAudioThreadGlobals()
         patternView.fillMissingDefaultsFromEngines()
         let publisher = attachSetupPublisher()
         let tracks = patternView.pending.tracks
@@ -173,6 +186,33 @@ final class SequencerEngine: @unchecked Sendable {
                 self?.isReady = true
             }
         }
+    }
+
+    /// Warm lazy static globals off the audio thread: lazy global init can
+    /// allocate, and the render callback reaches these (via
+    /// ModTarget.knob/modulated and the reverbs). `initBridge` calls it;
+    /// tests that drive `sequencerRender` call it too.
+    static func warmAudioThreadGlobals() {
+        _ = DelayDivision.all.count
+        _ = defaultChokeTargets.count
+        _ = ModTarget.implemented.count
+        _ = FXModulation.zero
+        // FDN / Diffusion first read these in process() (their inits do
+        // not), and a size change (now every block under SIZE modulation)
+        // re-reads them there.
+        _ = ReverbPrimes.fdnBaseLengths.count
+        _ = ReverbPrimes.diffusionCombLengths.count
+        _ = ReverbPrimes.diffusionAllpassLengths.count
+        // The callback looks up streamed tonal steps' note indices here.
+        _ = StreamedEngines.noteIndex.count
+        // LFO is @Observable: each observed getter the callback reads
+        // (via `tick` and `accumulateLFOs`) instantiates its key path on
+        // first use, about 100 allocations. Key paths are cached
+        // process-wide, so reading every observed field once here warms
+        // them for every LFO.
+        let lfo = LFO()
+        _ = (lfo.enabled, lfo.rateHz, lfo.shape, lfo.bindings.count, lfo.rateMode,
+             lfo.division, lfo.phaseOffset, lfo.polarity)
     }
 
     /// Create the setup publisher, wired to `streaming`, and make it this
@@ -202,17 +242,80 @@ final class SequencerEngine: @unchecked Sendable {
         }
     }
 
+    /// Transport setup for a start, with the audio callback not running:
+    /// the pattern the first step plays, the position, the voice pool, the
+    /// master chain and the scratch buffers. `start()` calls it; tests call
+    /// it to drive `renderBlock` without an audio device. UI thread only.
+    func prepareTransport(limiterCeiling: Float?) {
+        // The first step plays the latest pending pattern, whatever was
+        // published (or left dirty) while stopped.
+        patternView.resetHandoff()
+        position.reset(bpm: patternView.pending.bpm)
+        resetSyncedLFOPhases()
+        position.armForStart() // force immediate step boundary at grid 0
+        streaming.reset()
+        gdsp_atomic_store(renderedStep, -1)
+        rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
+        // The scratch buffers (trackBufL/R, masterL/R) are allocated at
+        // GDSP_MAX_FRAMES in init and never resized.
+    }
+
+    /// The live render callback body: one callback of `frameCount` frames
+    /// into `bufferList`. Audio thread only (tests call it on their own
+    /// render thread).
+    /// No lock, allocation, free or dispatch: the pattern comes from the
+    /// `PatternHandoff` slots, the step goes out through `renderedStep`.
+    func renderBlock(_ bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
+        var step = Int(gdsp_atomic_load(renderedStep))
+
+        sequencerRender(
+            buffer: bufferList,
+            frameCount: frameCount,
+            position: &position,
+            patterns: patternView.handoff,
+            streaming: streaming,
+            currentStep: &step,
+            trackFX: &trackFX,
+            lfos: lfos,
+            modTable: modTable,
+            mixRamps: &mixRamps,
+            modMonitor: modMonitor,
+            trackDelays: &trackDelays,
+            trackReverbs: &trackReverbs,
+            masterFX: &masterFX,
+            filterBank: filterBank,
+            masterBusChain: masterBusChain,
+            trackBufL: &trackBufL,
+            trackBufR: &trackBufR,
+            masterL: &masterL,
+            masterR: &masterR,
+            meterState: meterState,
+            lfoMonitor: lfoMonitor,
+            chokeTargets: chokeTargets
+        )
+
+        gdsp_atomic_store(renderedStep, Int32(step))
+    }
+
+    /// The UI side of the render-callback hand-off, run by the 30 Hz meter
+    /// poll (`MeterUiState.onPoll`) while playing: publishes an edit that
+    /// had to wait for the callback (`PatternView.flushPublish`) and shows
+    /// the step the callback last played. Main thread (a test's UI thread).
+    func pollAudioThread() {
+        patternView.flushPublish()
+        let step = Int(gdsp_atomic_load(renderedStep))
+        if step != currentStep { currentStep = step }
+    }
+
+    /// The pattern the render callback plays now. Render thread only.
+    var renderedPatternForTesting: SequencerPattern {
+        let handoff = patternView.handoff
+        return handoff.slot(handoff.acknowledged).pointee
+    }
+
     func start() {
         guard isReady, !isPlaying else { return }
 
-        // Copy pending into active
-        activePattern = patternView.pending
-        position.reset(bpm: activePattern.bpm)
-        resetSyncedLFOPhases()
-        activePattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
-        position.armForStart() // force immediate step boundary at grid 0
-        streaming.reset()
-        _needsSwap = false
         // Read the saved safety-clip ceiling from Preferences (main-thread only
         // access -- start() is always called from the UI thread).  Pass it to
         // rebuildMasterChain so the limiter is seeded correctly before the first
@@ -220,70 +323,16 @@ final class SequencerEngine: @unchecked Sendable {
         let prefCeiling = MainActor.assumeIsolated {
             Preferences.shared.safetyClipCeiling
         }
-        rebuildMasterChain(preferenceLimiterCeiling: prefCeiling)
-
-        let maxFrames = 1024
-        for t in 0..<trackBufL.count {
-            if trackBufL[t].count < maxFrames {
-                trackBufL[t] = [Float](repeating: 0, count: maxFrames)
-                trackBufR[t] = [Float](repeating: 0, count: maxFrames)
-            }
-        }
+        prepareTransport(limiterCeiling: prefCeiling)
 
         let format = AVAudioFormat(
             standardFormatWithSampleRate: Double(Const.sampleRate),
             channels: 2
         )!
 
-        let streaming = self.streaming
-
         sourceNode = AVAudioSourceNode(format: format) {
             [weak self] _, _, frameCount, bufferList -> OSStatus in
-
-            guard let self = self else { return noErr }
-
-            // Read swap flag and snapshot atomically
-            var swap = self.patternView.needsSwap
-            let pendingSnapshot = self.patternView.snapshot
-            var step = self.currentStep
-
-            sequencerRender(
-                buffer: bufferList,
-                frameCount: Int(frameCount),
-                position: &self.position,
-                pattern: &self.activePattern,
-                pendingPattern: pendingSnapshot,
-                needsSwap: &swap,
-                streaming: streaming,
-                currentStep: &step,
-                trackFX: &self.trackFX,
-                lfos: self.lfos,
-                modTable: self.modTable,
-                mixRamps: &self.mixRamps,
-                modMonitor: self.modMonitor,
-                trackDelays: &self.trackDelays,
-                trackReverbs: &self.trackReverbs,
-                masterFX: &self.masterFX,
-                filterBank: self.filterBank,
-                masterBusChain: self.masterBusChain,
-                trackBufL: &self.trackBufL,
-                trackBufR: &self.trackBufR,
-                masterL: &self.masterL,
-                masterR: &self.masterR,
-                meterState: self.meterState,
-                lfoMonitor: self.lfoMonitor
-            )
-
-            if !swap {
-                self.patternView.clearSwap()
-            }
-
-            if step != self.currentStep {
-                DispatchQueue.main.async {
-                    self.currentStep = step
-                }
-            }
-
+            self?.renderBlock(bufferList, frameCount: Int(frameCount))
             return noErr
         }
 
@@ -310,6 +359,7 @@ final class SequencerEngine: @unchecked Sendable {
         }
         sourceNode = nil
         currentStep = -1
+        gdsp_atomic_store(renderedStep, -1)
         meterState.resetAll()
     }
 
@@ -404,6 +454,10 @@ final class SequencerEngine: @unchecked Sendable {
         trackFX[index].filterFreq = state.filterFreq
         trackFX[index].filterRes = state.filterRes
         trackFX[index].filterDrive = state.filterDrive
+        trackFX[index].filterModel = state.filterModel
+        trackFX[index].filterSlope = state.filterSlope
+        trackFX[index].filterBass = state.filterBass
+        trackFX[index].filterVoice = state.filterVoice
         trackFX[index].crushOn = state.crushOn
         trackFX[index].crushRate = state.crushRate
         trackFX[index].crushBits = state.crushBits
@@ -440,7 +494,7 @@ final class SequencerEngine: @unchecked Sendable {
         // BYPASS lives on the model: a load must not make the master audible
         // while the button still reads BYPASS.
         setMasterFX(state: patternView.masterFXBypassed
-            ? FXState()
+            ? patternView.trackFX(PatternView.masterFXKey).bypassedFXState()
             : patternView.trackFX(PatternView.masterFXKey).toFXState())
     }
 
@@ -474,6 +528,10 @@ final class SequencerEngine: @unchecked Sendable {
         masterFX.filterFreq = state.filterFreq
         masterFX.filterRes = state.filterRes
         masterFX.filterDrive = state.filterDrive
+        masterFX.filterModel = state.filterModel
+        masterFX.filterSlope = state.filterSlope
+        masterFX.filterBass = state.filterBass
+        masterFX.filterVoice = state.filterVoice
         masterFX.crushOn = state.crushOn
         masterFX.crushRate = state.crushRate
         masterFX.crushBits = state.crushBits
@@ -770,8 +828,11 @@ final class SequencerEngine: @unchecked Sendable {
                                coalesceKey: nil, includesSound: true))
         let was = applyingHistory
         applyingHistory = true
-        applyTrackSound(track: track, clip.sound)
-        patternView.applyTrackPattern(track, clip.pattern)
+        // One publish: the callback gets the new sound and pattern together.
+        patternView.batch {
+            applyTrackSound(track: track, clip.sound)
+            patternView.applyTrackPattern(track, clip.pattern)
+        }
         applyingHistory = was
         rollHistory.bumpPatternRevision(track: track)
         finishEdit()
@@ -812,18 +873,22 @@ final class SequencerEngine: @unchecked Sendable {
                      sounds: Array(entry.sounds.keys))
     }
 
+    /// Restore `entry` as one publish: the callback plays the whole undo
+    /// or redo from the next step boundary, never its length change alone.
     private func apply(_ entry: PatternHistoryEntry) {
         applyingHistory = true
         defer { applyingHistory = false }
-        if entry.stepCount != patternView.stepCount {
-            patternView.setStepCount(entry.stepCount)
-        }
-        for (track, state) in entry.tracks {
-            patternView.applyTrackPattern(track, state)
-            rollHistory.bumpPatternRevision(track: track)
-        }
-        for (track, sound) in entry.sounds {
-            applyTrackSound(track: track, sound)
+        patternView.batch {
+            if entry.stepCount != patternView.stepCount {
+                patternView.setStepCount(entry.stepCount)
+            }
+            for (track, state) in entry.tracks {
+                patternView.applyTrackPattern(track, state)
+                rollHistory.bumpPatternRevision(track: track)
+            }
+            for (track, sound) in entry.sounds {
+                applyTrackSound(track: track, sound)
+            }
         }
     }
 

@@ -34,7 +34,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **5 delay effects** -- Euclidean multi-tap, BBD/PT2399, Per-Band dispersive, Pitch-Shift shimmer, Waveguide resonator
 - **6 reverb effects** -- FDN hall, Spring, Schroeder Diffusion, Granular cloud, Dattorro Plate, Modal resonator
 - **Analog emulation on master bus** -- Tape Machine (hysteresis + wow/flutter), Transformer Saturation (flux model), Valve Amplifier (triode + plate sag), Console Bus (slew + density + air)
-- **Filter** -- a nonlinear state-variable filter (LP / HP / BP / NOTCH) with DRIVE, self-oscillation at the top of RES, on every track and the master
+- **Filter** -- a nonlinear state-variable filter, a Moog-style transistor ladder, or the rough, clipping SCREAM (MODEL; SCREAM has a CLIP Sallen-Key and a DIODE ladder voicing, VOICE), 12 / 24 dB (SLOPE), LP / HP / BP / NOTCH, with DRIVE, a BASS control on the ladder and SCREAM that keeps the low end under resonance, and self-oscillation at the top of RES, on every track and the master
 - **VDSPBiquad** -- C-level block-based biquad for crackle-free sweeps in the delays and reverbs (the filter runs on the C++ filter bank)
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
@@ -114,13 +114,13 @@ That's it. No Python, no venv, no pip install. Don't Panic.
 ### Sequencer Engine
 
 The sequencer runs as an `AVAudioSourceNode` callback directly on the audio thread.
-No buffering lag -- pattern changes take effect on the very next step.
+No buffering lag -- an edit is adopted at the next step boundary, or after one 30 Hz poll plus one step if the previous publish has not been taken yet.
 
 ```
 UI (main thread)                Audio Thread (lock-free)
   |                                |
-  | writes to PendingPattern       | reads ActivePattern
-  | sets needsSwap = true          | swaps at step boundary
+  | edits pending pattern          | renders its current slot
+  | publish() into a free slot     | adopts a new slot at a step boundary
   |                                | triggers streamed C++ voices
   |                                | mixes voices with per-voice pan
   |                                | soft clips output
@@ -128,8 +128,7 @@ UI (main thread)                Audio Thread (lock-free)
   | reads currentStep <------------| publishes step position
 ```
 
-**Double-buffered pattern:** The UI writes to a pending copy. At each step boundary,
-the audio thread swaps it in. No locks, no allocations on the audio thread.
+**Two-slot pattern hand-off:** After every edit the UI calls `publish()`, which copies the pattern into the free one of two pre-allocated slots and publishes its index with a C atomic. The audio thread switches to the new slot at a step boundary and acknowledges it at the end of the callback. If the previous publish is not yet acknowledged, the edit is marked dirty and the 30 Hz poll publishes it later. No locks, no allocations on the audio thread.
 
 **Streamed voices:** Every engine is rendered live by the C++ core (GroovyDSP).
 `StreamedSetupPublisher` calibrates and publishes each track's setup off-thread.
