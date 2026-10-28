@@ -212,11 +212,12 @@ struct LadderState {
     /// sqrt(k - 4): 0.16 at RES 20 (k = 5), measured on the 440 Hz ring;
     /// the sqrt reads 0.073 / 0.128 at RES 17 / 18.5 against the measured
     /// 0.085 / 0.136 (by-ear tuning 2026-10-25). `FilterChannel::seedTap`
-    /// caps the seeded ring's amplitude at it for the DC estimate
-    /// (`ladderRingDc`): a seed louder than the ladder's own ring settles
-    /// to it within milliseconds, while the 8 Hz high-pass would hold the
-    /// excess DC for 20 ms (uncapped, a screaming CLIP 24 -> LADDER HP 24
-    /// handover peaked +1.59 dB over the larger steady peak).
+    /// caps the amplitude of its DC estimate (`ladderRingDc`) at it: a seed
+    /// louder than the ladder's own ring settles to it within milliseconds,
+    /// while the 8 Hz high-pass would hold the excess DC for 20 ms
+    /// (uncapped, a screaming CLIP 24 -> LADDER HP 24 handover peaked +1.59
+    /// dB over the larger steady peak). The seeded ring itself is capped at
+    /// the measured free ring, `ladderFreeRing`.
     static constexpr double kRingAmp = 0.16;
     /// BASS 0 floor b0 (research B3): the share of k that boosts the loop
     /// input at every BASS. (1 + 4 b0) / 5 at k = 4 is -7.6 dB (measured
@@ -345,6 +346,21 @@ inline LadderOut ladderRingDc(double a, double k, double h) GDSP_NONBLOCKING {
     const double m2 = m1 - d1 + w * d2;
     const double m3 = m2 - d2 + w * d3;
     return {mu, m1, m2, m3, m4};
+}
+
+/// Fourth-pole peak amplitude of the free (undriven) ring at feedback k, in
+/// units of H: 0 up to the oscillation point, then sqrt(e) (c0 + c1 e +
+/// c2 e^2), e = k - 4. Fitted to the measured ring (2026-10-28; LP 24,
+/// DRIVE 0, peak |y4| over 0.5 s after 3 s from silence): 0.0854 / 0.1135
+/// / 0.1385 / 0.1639 at RES 17 / 17.6 / 18.5 / 20, the same within 0.3 %
+/// at 110, 440, 1760 and 5000 Hz; the fit is within 2e-5 from RES 16.8 to
+/// 20. `FilterChannel::seedTap` caps a seeded ring at it. (`kRingAmp`'s
+/// sqrt law reads 14 / 6 / 2 % under at RES 17 / 18.5 / 20.)
+inline double ladderFreeRing(double k) GDSP_NONBLOCKING {
+    constexpr double c0 = 0.19291695, c1 = -0.03372775, c2 = 0.00471905;
+    if (k <= 4.0) { return 0.0; }
+    const double e = k - 4.0;
+    return std::sqrt(e) * (c0 + e * (c1 + c2 * e));
 }
 
 /// RES knob (0.5...20) -> ladder feedback k, one law for every type and

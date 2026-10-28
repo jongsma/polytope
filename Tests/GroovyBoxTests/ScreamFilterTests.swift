@@ -886,10 +886,10 @@ struct ScreamFilterTests {
     }
 
     @Test("switching MODEL or VOICE while self-oscillating neither spikes nor drops out",
-          arguments: [Int32(0), Int32(1)].flatMap { s in [lp, hp, bp].map { (s, $0) } })
+          arguments: [Int32(0), Int32(1)].flatMap { s in [lp, hp, bp, notch].map { (s, $0) } })
     func screamModelSwitchWhileOscillating(slope: Int32, type: Int32) {
         // Every ordered pair of SVF / LADDER / SCREAM CLIP / SCREAM DIODE
-        // at one slope and type (LP, HP, BP), RES 20, 440 Hz, switched
+        // at one slope and type (LP, HP, BP, NOTCH), RES 20, 440 Hz, switched
         // after 3 s: the ladder's bars (peak within 1 dB of the larger
         // steady peak, no 10 ms window more than 3 dB below the quieter
         // steady level).

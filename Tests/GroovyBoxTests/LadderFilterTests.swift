@@ -462,13 +462,14 @@ struct LadderFilterTests {
         // of the same type (`ladderRingDc`, by-ear tuning 2026-10-25). The
         // HP 24 mix carries 43 % of the ring's RMS as DC. Peak over the
         // larger steady peak, dB, seeded / with the HP zeroed on the
-        // handover (make-up 1.47): HP from SVF / CLIP / DIODE +0.00 / +1.41,
-        // +0.00 / +0.18, -0.05 / -0.03; NOTCH +0.00 / +5.68, +3.95 / +6.89,
-        // -0.50 / -0.53. The bar is the switching test's +1. CLIP -> LADDER
-        // NOTCH 24 is a known issue: the seed takes it from +6.89 to +3.95,
-        // and neither the uncapped amplitude (+8.82) nor a 1.4 x DC estimate
-        // (+2.43, but SVF -> LADDER HP +0.64) fixes it, so most of it is
-        // not DC; NOTCH is not in `screamModelSwitchWhileOscillating`.
+        // handover (make-up 1.47), before the seed cap: HP from SVF / CLIP /
+        // DIODE +0.00 / +1.41, +0.00 / +0.18, -0.05 / -0.03; NOTCH +0.00 /
+        // +5.68, +3.95 / +6.89, -0.50 / -0.53. The bar is the switching
+        // test's +1. CLIP -> LADDER NOTCH 24 was the outlier: the seed
+        // carried CLIP 24's ring at 1.85 x the ladder's own, and the NOTCH
+        // mix turned the decaying excess into an overshoot. With the seed
+        // capped at the free ring (2026-10-28), seeded: HP +0.00 / -0.00 /
+        // -0.13, NOTCH +0.00 / +0.00 / -0.42.
         let x = [Float](repeating: 0, count: 6 * T.sr)
         let lad = Self.lad(type: type, slope: Self.s24, cutoff: 440, res: 20)
         let froms = [T.params(type: type, cutoff: 440, res: 20, slope: Self.s24),
@@ -476,15 +477,22 @@ struct LadderFilterTests {
                      ScreamFilterTests.scr(ScreamFilterTests.diode, type: type, slope: Self.s24, cutoff: 440, res: 20)]
         for from in froms {
             let over = Self.handoverPeakDb(x, from: from, to: lad)
-            let tag = "type \(type) model \(from.model) voice \(from.voice) -> LADDER: peak \(over) dB"
-            if type == Self.notch && from.model != 0 && from.voice == ScreamFilterTests.clip {
-                withKnownIssue("CLIP 24 -> LADDER NOTCH 24 at RES 20 overshoots (+3.95 dB), mostly not DC") {
-                    #expect(over <= 1, "\(tag)")
-                }
-            } else {
-                #expect(over <= 1, "\(tag)")
-            }
+            #expect(over <= 1, "type \(type) model \(from.model) voice \(from.voice) -> LADDER: peak \(over) dB")
         }
+    }
+
+    @Test("a screaming CLIP into LADDER NOTCH at 110 Hz below RES 20 peaks within +1 dB (seed cap at the free ring)",
+          arguments: [(s24, Float(18.5)), (Int32(0), Float(17.6))])
+    func ladderNotchSeedCapBelowTop(slope: Int32, res: Float) {
+        // The seed cap follows the measured free ring (`ladderFreeRing`).
+        // `kRingAmp`'s sqrt law, 14 / 6 % under the ring at RES 17 / 18.5,
+        // let the seed ring up into NOTCH: CLIP 24 at RES 18.5 +1.24 dB,
+        // CLIP 12 at RES 17.6 +1.02 dB. Uncapped +0.01 / +0.49, capped at
+        // the fit +0.00 / +0.49 (2026-10-28).
+        let x = [Float](repeating: 0, count: 6 * T.sr)
+        let from = ScreamFilterTests.scr(ScreamFilterTests.clip, type: Self.notch, slope: slope, cutoff: 110, res: res)
+        let over = Self.handoverPeakDb(x, from: from, to: Self.lad(type: Self.notch, slope: slope, cutoff: 110, res: res))
+        #expect(over <= 1, "slope \(slope) RES \(res) CLIP -> LADDER NOTCH at 110 Hz: peak \(over) dB")
     }
 
     @Test("a 0 dBFS kick at a handover into a self-oscillating LADDER HP 24 / LP 24 peaks within +1 dB")

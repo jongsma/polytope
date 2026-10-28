@@ -283,19 +283,54 @@ starting points; none was tuned or confirmed by ear.
   the high-pass on the seeded ring's DC instead of 0. `ladderRingDc` estimates it to second
   order: the seed puts the ring at the oscillation point's phase distribution (stage i
   amplitude `a 2^((4 - i) / 2)`); each asymmetric term carries the mean `-tb_i a_i^2 / (2 H)`;
-  each stage balances its input and output terms at DC and u's mean is `-k m4`. The amplitude
-  is capped at the ladder's own free ring, `kRingAmp sqrt(k - 4) H` with `kRingAmp` 0.16
-  (measured at RES 20), since a louder seed settles to it within milliseconds while the HP
-  would hold the excess for 20 ms. u's tanh, which compresses u's DC, is not modelled, and
+  each stage balances its input and output terms at DC and u's mean is `-k m4`. The
+  amplitude is capped at `kRingAmp sqrt(k - 4) H` with `kRingAmp` 0.16 (measured at RES 20),
+  since a louder seed settles to the free ring within milliseconds while the HP would hold
+  the excess for 20 ms. (The seeded ring itself is capped at the measured free ring,
+  `ladderFreeRing`, since 2026-10-28; see "Seed cap" below. The DC estimate keeps the sqrt law
+  it was tuned with, which sits under the free ring below RES 20.) u's tanh, which compresses u's DC, is not modelled, and
   the estimate under-reads (LP 24 / HP 24 -0.0024 / -0.121 against -0.0036 / -0.134 measured
   at RES 20, make-up 1.47), the safe side. The HP 24 mix carries 43 % of the ring's RMS as DC
   (LP 24 1.5 %). Peak over the larger steady peak at RES 20, seeded / zeroed HP, from SVF 24
-  / CLIP 24 / DIODE 24 (`ladderHpSeededOnHandover`, bar +1): HP 24 +0.00 / +1.41, +0.00 /
-  +0.18, -0.05 / -0.03 dB; NOTCH 24 +0.00 / +5.68, **+3.95** / +6.89, -0.50 / -0.53. CLIP ->
-  LADDER NOTCH 24 is a recorded known issue (pre-existing, not in
-  `screamModelSwitchWhileOscillating`): the seed takes it from +6.89 to +3.95 dB, but neither
-  the uncapped amplitude (+8.82) nor a 1.4 x estimate (+2.43, SVF -> HP then +0.64) fixes it,
-  so most of it is not DC. A 0 dBFS kick on the switch into LADDER HP 24 / LP 24 reads -3.19
+  / CLIP 24 / DIODE 24 (`ladderHpSeededOnHandover`, bar +1), before the seed cap: HP 24
+  +0.00 / +1.41, +0.00 / +0.18, -0.05 / -0.03 dB; NOTCH 24 +0.00 / +5.68, +3.95 / +6.89,
+  -0.50 / -0.53. With the cap (seeded HP): HP 24 +0.00 / -0.00 / -0.13, NOTCH 24 +0.00 /
+  +0.00 / -0.42 dB.
+  **Seed cap (2026-10-28).** CLIP 24 -> LADDER NOTCH 24 at +3.95 dB (440 Hz, RES 20) was a
+  known issue, "mostly not DC" because no fixed HP seed fixed it. Root cause: the seed carried
+  the outgoing ring's level, and every scream source is louder than the ladder's free ring
+  (state amplitude at RES 20: free ring 0.197, seeded from SVF 0.251, DIODE 24 0.318, CLIP 24
+  0.355, CLIP 12 0.50). The ladder cannot hold the excess, which decays within about 5 ms,
+  inside the fade, and NOTCH turns it into an overshoot: its mix sums pole outputs some 14 x
+  its own output that cancel the ring at FREQ, so its steady peak is tiny (0.070 ladder, 0.045
+  CLIP 24, against 0.29 / 0.47 on LP 24), and the excess ring's residual and rectified DC (a^2:
+  the pre-HP NOTCH mean read -0.2 to -0.38 in the first period against -0.10 steady, the HP
+  seeded at -0.087) stand well above it. The DC, then, but a decaying DC that tracks the
+  transient, so no fixed HP state could match it. Capped, the incoming ladder starts at its
+  own ring with the outgoing phase. The cap is `ladderFreeRing(k) H`, a fit sqrt(e) (c0 + c1 e
+  + c2 e^2), e = k - 4, to the measured free ring's fourth-pole peak: 0.0854 / 0.1135 / 0.1385
+  / 0.1639 H at RES 17 / 17.6 / 18.5 / 20, identical within 0.3 % at 110, 440, 1760 and 5000
+  Hz (fit error under 2e-5). A first version capped at `kRingAmp`'s sqrt law, 14 / 6 / 2 %
+  under the ring at RES 17 / 18.5 / 20: a seed under the ladder's own level rings up into
+  NOTCH and overshoots (110 Hz CLIP 24 -> NOTCH 24 at RES 18.5 +1.24 dB, CLIP 12 -> NOTCH 12 at
+  RES 17.6 +1.02; `ladderNotchSeedCapBelowTop` pins both). NOTCH is now in
+  `screamModelSwitchWhileOscillating` (96 ordered pairs, 440 Hz RES 20).
+  Measured at 110 and 440 Hz, RES 17 / 17.6 / 18.5 / 20, every source (SVF, CLIP, DIODE) into
+  every ladder type and slope (192 pairs), peak / dip, uncapped -> fitted cap: 440 Hz RES 20
+  NOTCH 24 CLIP +3.95 -> +0.00 dB; 110 Hz RES 20 NOTCH 24 CLIP +6.46 -> +0.00, NOTCH 12 CLIP
+  +4.86 -> -1.86, HP 24 SVF +1.18 -> +0.00, HP 12 SVF +1.45 -> -0.10; 110 Hz RES 18.5 NOTCH 12
+  CLIP +4.07 / -4.19 -> -2.86 / -0.33, NOTCH 24 CLIP +0.01 -> +0.00; 110 Hz RES 17.6 NOTCH 12
+  CLIP +0.49 -> +0.49. The cap adds no failure over the uncapped seed. Narrower margins: 440
+  Hz RES 20 NOTCH 12 SVF +0.16 -> **+0.75** dB (bar +1; the ladder's own NOTCH 12 waveform
+  after a seed, the HP's under-read DC included) and LP 12 SVF dip -0.93 -> **-2.02** dB (bar
+  -3: the ladder LP 12 taps p2, which the seed puts a quarter period ahead of the SVF's LP, so
+  the two rings cross-fade 90 degrees apart; the louder seed hid it). 51 of the 192 pairs miss a
+  bar with or without the cap, all below RES 20 or at 110 Hz, and the cap leaves them as they were:
+  NOTCH ring-ups from a barely ringing source (up to +5.20 dB, 440 Hz SVF 12 RES 18.5; 440 Hz
+  RES 17.6 CLIP 12 -> NOTCH 12 +1.02), SVF -> LADDER dips (to -52.8 dB at 110 Hz RES 18.5, 24
+  dB) and CLIP -> LADDER dips at 110 Hz RES 17 (-23 to -34 dB); all on TODO.md. Below the
+  oscillation point the cap is off (0), so non-oscillating handovers and every steady
+  render (all pins) are unchanged. A 0 dBFS kick on the switch into LADDER HP 24 / LP 24 reads -3.19
   / -2.45 dB (`ladderHpSeededHandoverKick`). Below the oscillation point the seed is 0, so
   every other handover is unchanged.
 - **CPU:** the output pivots y1...y4 use `ladderPivot`, a [7/6] Pade tanh(x)/x that is
@@ -932,9 +967,10 @@ LADDER 12 -> CLIP 12, 1.156x LADDER 24 -> DIODE 24, 1.232x CLIP 12 -> DIODE 12,
 Oscillating handovers (RES 20, 440 Hz; peak against the larger steady peak,
 bar +1 dB; worst 10 ms dip against the quieter steady, bar -3 dB), every
 ordered pair of SVF / LADDER / CLIP / DIODE at both slopes: worst peak +0.12 dB
-(24 dB DIODE -> CLIP), worst dip -0.13 dB; with LP, HP and BP in
-`screamModelSwitchWhileOscillating` (72 ordered pairs) the worst is peak +0.0 dB
-and dip -0.4 dB. VOICE CLIP -> DIODE -> CLIP while oscillating, back mid-fade
+(24 dB DIODE -> CLIP), worst dip -0.13 dB; with LP, HP, BP and NOTCH in
+`screamModelSwitchWhileOscillating` (96 ordered pairs, NOTCH since the ladder seed
+cap, 2026-10-28) the worst is peak +0.75 dB (NOTCH 12 SVF -> LADDER) and dip
+-2.02 dB (LP 12 SVF -> LADDER), at 440 Hz. VOICE CLIP -> DIODE -> CLIP while oscillating, back mid-fade
 (bar +1 / -6 dB): peak +0.06 dB, dip -0.37 dB at worst (CLIP 24 / DIODE 12: peak -0.36 dB, dip -0.37 dB). `clip24TypeWhileOscillating`
 (50 and 440 Hz): HP -> LP peaked +0.97 dB at 50 Hz before the character pass (**0.03 dB under its +1 dB
 bar**; pre-pass figure, not re-measured) (+0.80 dB of it is CLIP 24's own HP / LP mix, present before the seed).
@@ -1076,9 +1112,9 @@ of `docs/plans/2026-10-19-filter-character-design.md`.
   y1 = 2 bp - 2 lp; back lp = y4, bp = y3 - y4; SVF s2 = lp, s1 = bp. The SVF
   24's first stage is not seeded. Over the 12 ordered pairs of SVF 12 / 24 and
   ladder 12 / 24 at RES 20 the worst 10 ms dip was -1.23 dB and the peak stayed
-  +0.00 dB over the larger steady peak (the 512-fade record; at 192 the 72
-  ordered pairs of `screamModelSwitchWhileOscillating` have a worst dip of -0.4
-  dB and peak +0.0 dB).
+  +0.00 dB over the larger steady peak (the 512-fade record; at 192 the 96
+  ordered pairs of `screamModelSwitchWhileOscillating` have a worst dip of -2.02
+  dB and peak +0.75 dB since the ladder seed cap, 2026-10-28; 440 Hz only).
 - **Engine fade and CPU.** `kEngineFade` was 512 through the ladder stage, kept
   on a controller ruling although "ladders switching" was the tightest case
   (24.7-24.8 % against the 25 % gate). **It changed to 192 in the SCREAM work**,

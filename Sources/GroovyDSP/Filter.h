@@ -265,8 +265,9 @@ struct FilterChannel {
     /// more than 0.4 dB under the quieter steady level
     /// (`screamModelSwitchWhileOscillating`).
     /// So a self-oscillating handover starts the incoming filter at the
-    /// outgoing one's level and phase. `amount` scales the seed (0:
-    /// cleared).
+    /// outgoing one's level and phase; a ladder no louder than its own free
+    /// ring (`LadderState::kRingAmp`; see the cap below). `amount` scales
+    /// the seed (0: cleared).
     static constexpr double kSqrt2 = 1.4142135623730951, kInvSqrt2 = 0.70710678118654752;
 
     /// Starts CLIP 24's clean section of `type` on side `s` at the steady
@@ -373,15 +374,37 @@ struct FilterChannel {
             if (te == kEngineLadder) {
                 LadderState &n = ladder[s];
                 n.reset();
-                const double l = lp / ladM[s], b = bp / ladM[s];
+                const double ke = double(k) * kEffScale[s];
+                // The DC estimate's amplitude scale (`kRingAmp`, fitted at
+                // RES 20) and the seed cap, the free ring's measured
+                // amplitude at every RES (`ladderFreeRing`).
+                const double aSs = ladH * LadderState::kRingAmp * std::sqrt(std::fmax(ke - 4.0, 0.0));
+                const double aCap = ladH * ladderFreeRing(ke);
+                // Above the oscillation point the seeded ring is capped at
+                // the ladder's own free ring (`ladderFreeRing`), phase kept:
+                // the ladder cannot hold more, so the excess is a transient
+                // that decays within about 5 ms, inside the fade. NOTCH, a
+                // mix of pole outputs some 14 x its own output that cancels
+                // the ring at FREQ, turns that excess (its rectified DC goes
+                // as a^2) into an overshoot: a screaming CLIP 24 seeds 1.85 x
+                // the free ring, and CLIP 24 -> LADDER NOTCH 24 at RES 20
+                // peaked +3.95 dB over the larger steady peak (now +0.00). A
+                // cap under the free ring overshoots too, as the seed rings
+                // up into NOTCH (the sqrt law, 14 % under at RES 17: 110 Hz
+                // CLIP 24 -> NOTCH 24 at RES 18.5 +1.24 dB). Below the
+                // oscillation point (cap 0) the seed is uncapped.
+                double l = lp / ladM[s], b = bp / ladM[s];
+                const double a = std::sqrt(l * l + b * b);
+                if (aCap > 0.0 && a > aCap) { l *= aCap / a; b *= aCap / a; }
                 n.s[0] = 2.0 * b - 2.0 * l;
                 n.s[1] = 2.0 * b;
                 n.s[2] = l + b;
                 n.s[3] = l;
                 // The 8 Hz output high-pass starts on the seeded ring's
                 // rectified DC (`ladderRingDc`), in the tap's output units.
-                const double ke = double(k) * kEffScale[s];
-                const double aSs = ladH * LadderState::kRingAmp * std::sqrt(std::fmax(ke - 4.0, 0.0));
+                // Its amplitude stays capped at `kRingAmp`'s sqrt law, which
+                // the estimate was tuned with (it under-reads on purpose):
+                // under the seed cap below RES 20, so this fmin still binds.
                 const LadderOut d = ladderRingDc(std::fmin(std::sqrt(l * l + b * b), aSs), ke, ladH);
                 const LadderOut dm = {ladMk[s] * d.u, ladMk[s] * d.p1, ladMk[s] * d.p2, ladMk[s] * d.p3,
                                       ladMk[s] * d.p4};
