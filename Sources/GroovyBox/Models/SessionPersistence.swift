@@ -43,6 +43,27 @@ enum SessionPersistence {
         }
     }
 
+    /// The whole load of a decoded preset into the app: pattern and per-track
+    /// state, LFOs, BPM, track and master FX, master-bus chain. Every load
+    /// path (Open, last session, default preset) runs this one function.
+    /// `limiterCeiling` is the safety-clip preference, used when the file
+    /// carries no limiter ceiling.
+    @MainActor
+    static func applyLoaded(_ preset: GroovyPreset, to engine: SequencerEngine,
+                            limiterCeiling: Float?) {
+        engine.patternView.loadPreset(preset)
+        applyLFOs(from: preset, to: engine)
+        // Re-sync BPM-locked delays after preset load.  loadPreset writes
+        // pending.bpm directly; calling setBPM propagates the new BPM to
+        // resyncBPMLockedDelays so every track whose delay has a dlSync*
+        // flag gets its echo timing updated immediately (idempotent write
+        // + resync). applyAllTrackFX then pushes the restored per-track FX
+        // (FXPanel only pushes for the visible track).
+        engine.setBPM(engine.patternView.bpm)
+        engine.applyAllTrackFX()
+        engine.applyMasterBus(preset.masterBus, preferenceLimiterCeiling: limiterCeiling)
+    }
+
     /// Apply persisted LFO configuration to the engine. Called after
     /// a successful preset decode (both restore-on-launch and
     /// user-triggered "Open" flows).
@@ -102,16 +123,8 @@ enum SessionPersistence {
             do {
                 let dir = try defaultDirectory()
                 let preset = try loadPreset(from: dir)
-                engine.patternView.loadPreset(preset)
-                applyLFOs(from: preset, to: engine)
-                // Re-sync BPM-locked delays after preset load.  loadPreset writes
-                // pending.bpm directly; calling setBPM propagates the new BPM to
-                // resyncBPMLockedDelays so every track whose delay has a dlSync*
-                // flag gets its echo timing updated immediately (idempotent write
-                // + resync). applyAllTrackFX then pushes the restored per-track FX
-                // (FXPanel only pushes for the visible track).
-                engine.setBPM(engine.patternView.bpm)
-                engine.applyAllTrackFX()
+                applyLoaded(preset, to: engine,
+                            limiterCeiling: preferences.safetyClipCeiling)
             } catch {
                 log.info("No last-session file or load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }
@@ -136,18 +149,11 @@ enum SessionPersistence {
                 }
                 let data = try Data(contentsOf: url)
                 let preset = try GroovyPreset.decode(from: data)
-                engine.patternView.loadPreset(preset)
+                applyLoaded(preset, to: engine,
+                            limiterCeiling: preferences.safetyClipCeiling)
                 if engine.patternView.presetName == nil {
                     engine.patternView.presetName = GroovyPreset.displayName(for: url)
                 }
-                applyLFOs(from: preset, to: engine)
-                // Re-sync BPM-locked delays after preset load.  Same reasoning
-                // as the .lastPattern path above: idempotent setBPM write so
-                // every sync-enabled track's delay echo timing follows the
-                // loaded BPM. applyAllTrackFX then pushes the restored per-track FX
-                // (FXPanel only pushes for the visible track).
-                engine.setBPM(engine.patternView.bpm)
-                engine.applyAllTrackFX()
             } catch {
                 log.info("Default preset load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
             }

@@ -71,6 +71,11 @@ struct FXPanel: View {
             .onAppear {
                 analog = MasterAnalogUIState(fromParams: engine.analogParamsCache)
             }
+            // Same after a preset or session load replaced the master bus
+            // while this panel is open.
+            .onChange(of: engine.masterBusLoadGeneration) {
+                analog = MasterAnalogUIState(fromParams: engine.analogParamsCache)
+            }
             // LFO targets are per-track; in MASTER view the FILTER /
             // CRUSH edits push to the master bus instead, so assign-mode
             // forces the TRACK view.

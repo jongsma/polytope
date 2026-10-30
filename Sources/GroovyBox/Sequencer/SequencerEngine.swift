@@ -55,8 +55,9 @@ final class SequencerEngine: @unchecked Sendable {
     // UI-thread (called from start(), which is guarded by the isReady / isPlaying
     // checks that run on the main thread).  No synchronization is needed.
     //
-    // If presets ever gain master-bus params, the load path must route through
-    // these setters or the next transport start reverts the loaded values.
+    // Presets carry these (`GroovyPreset.masterBus`); the load path
+    // (`applyMasterBus`) routes through the setters so the next transport
+    // start keeps the loaded values.
     private var lastDynamicsParams: [String: Double] = [:]
     private var lastAnalogParams:   [String: Double] = [:]
 
@@ -558,6 +559,51 @@ final class SequencerEngine: @unchecked Sendable {
         lastAnalogParams.merge(params) { _, new in new }
         masterBusChain.updateParams(params)
         applyBypassKeys(params, coldStart: false)
+    }
+
+    // MARK: - Master bus persistence
+
+    /// Bumped by every `applyMasterBus`. The master panels hydrate their
+    /// knobs from the caches only on appear, so they also re-read on a
+    /// change of this, or a panel open during a load would show, and on
+    /// the next knob move re-push, the previous pattern's values.
+    var masterBusLoadGeneration = 0
+
+    /// The master-bus state to save (`GroovyPreset.masterBus`): the full
+    /// effective panel state, so a file does not depend on the defaults of
+    /// the build that reads it. `lim_ceiling` only when the user set it.
+    func persistedMasterBus() -> MasterBusPreset {
+        var dynamics = DynamicsUIState(fromParams: lastDynamicsParams).toParams()
+        if lastDynamicsParams["lim_ceiling"] == nil { dynamics["lim_ceiling"] = nil }
+        return MasterBusPreset(
+            dynamics: dynamics,
+            analog: MasterAnalogUIState(fromParams: lastAnalogParams).toParams())
+    }
+
+    /// Applies a loaded preset's master bus (nil: a file before 2026-10-28,
+    /// loads the default master bus). Replaces both caches, so nothing of
+    /// the previous pattern survives the next transport start, and pushes
+    /// through the UI setters. Without a saved `lim_ceiling` the limiter
+    /// takes `preferenceLimiterCeiling` (the safety-clip preference), as
+    /// `rebuildMasterChain` does. UI thread only.
+    func applyMasterBus(_ preset: MasterBusPreset?, preferenceLimiterCeiling: Float?) {
+        let dyn = MasterBusPreset.sanitised(preset?.dynamics ?? [:],
+                                            ranges: MasterBusPreset.dynamicsRanges)
+        let ana = MasterBusPreset.sanitised(preset?.analog ?? [:],
+                                            ranges: MasterBusPreset.analogRanges)
+        // Full state over the defaults, so keys the file lacks reset too.
+        var dynamics = DynamicsUIState(fromParams: dyn).toParams()
+        let hasCeiling = dyn["lim_ceiling"] != nil
+        if !hasCeiling { dynamics["lim_ceiling"] = nil }
+        lastDynamicsParams = [:]
+        lastAnalogParams = [:]
+        setDynamicsParams(dynamics)
+        if !hasCeiling {
+            // Not cached: the next rebuild seeds it from the preference too.
+            masterBusChain.updateParams(["lim_ceiling": Double(preferenceLimiterCeiling ?? -0.3)])
+        }
+        setAnalogParams(MasterAnalogUIState(fromParams: ana).toParams())
+        masterBusLoadGeneration &+= 1
     }
 
     // MARK: - Bypass routing helper

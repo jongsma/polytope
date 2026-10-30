@@ -227,20 +227,13 @@ struct ContentView: View {
         do {
             let data = try Data(contentsOf: url)
             let preset = try GroovyPreset.decode(from: data)
-            engine.patternView.loadPreset(preset)
+            SessionPersistence.applyLoaded(
+                preset, to: engine,
+                limiterCeiling: Preferences.shared.safetyClipCeiling)
             // Older files carry no name; fall back to the file name.
             if engine.patternView.presetName == nil {
                 engine.patternView.presetName = GroovyPreset.displayName(for: url)
             }
-            SessionPersistence.applyLFOs(from: preset, to: engine)
-            // Re-sync BPM-locked delays after preset load.  loadPreset writes
-            // pending.bpm directly; calling setBPM propagates the new BPM to
-            // resyncBPMLockedDelays so every track whose delay has a dlSync* flag
-            // gets its echo timing updated immediately (idempotent write + resync).
-            // applyAllTrackFX then pushes the restored per-track FX (FXPanel only
-            // pushes for the visible track).
-            engine.setBPM(engine.patternView.bpm)
-            engine.applyAllTrackFX()
             engine.rollHistory.clearAll()
             engine.patternHistory.clear()
             engine.republishAll()

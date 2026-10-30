@@ -44,8 +44,16 @@ struct DynamicsUIState: Equatable {
         if let bp = params["comp_bypass"] { bypassed = bp > 0.5 }
     }
 
-    func toParams() -> [String: Double] {
-        [
+    /// What the panel pushes. `lim_ceiling` goes out only when the engine
+    /// already caches one or the CEILING knob left the preference default;
+    /// otherwise a compressor move would cache, and a save would store, the
+    /// saver's safety-clip preference as if it were a patch setting.
+    func panelParams(cached: [String: Double], defaultCeiling: Double) -> [String: Double] {
+        toParams(includeCeiling: cached["lim_ceiling"] != nil || ceiling != defaultCeiling)
+    }
+
+    func toParams(includeCeiling: Bool = true) -> [String: Double] {
+        var params: [String: Double] = [
             "comp_threshold": threshold,
             "comp_ratio": ratio,
             "comp_attack": attack,
@@ -56,6 +64,8 @@ struct DynamicsUIState: Equatable {
             "lim_drive": drive,
             "comp_bypass": bypassed ? 1 : 0
         ]
+        if !includeCeiling { params["lim_ceiling"] = nil }
+        return params
     }
 }
 
@@ -178,6 +188,10 @@ struct DynamicsPanel: View {
         .onChange(of: ceiling) { pushParams() }
         .onChange(of: drive) { pushParams() }
         .onAppear { hydrateFromEngine() }
+        // A preset or session load replaces the engine's master bus while
+        // this panel may be open: re-read it, or the next knob move would
+        // push the previous pattern's values back.
+        .onChange(of: engine.masterBusLoadGeneration) { hydrateFromEngine() }
     }
 
     /// Seed the knobs from the engine's last-pushed dynamics params so a panel
@@ -229,16 +243,17 @@ struct DynamicsPanel: View {
     }
 
     private func pushParams() {
-        onChanged([
-            "comp_threshold": threshold,
-            "comp_ratio": ratio,
-            "comp_attack": attack,
-            "comp_release": release,
-            "comp_makeup": makeup,
-            "comp_mix": mix,
-            "lim_ceiling": ceiling,
-            "lim_drive": drive,
-            "comp_bypass": bypassed ? 1 : 0
-        ])
+        var s = DynamicsUIState(defaultCeiling: defaultLimiterCeiling)
+        s.threshold = threshold
+        s.ratio = ratio
+        s.attack = attack
+        s.release = release
+        s.makeup = makeup
+        s.mix = mix
+        s.ceiling = ceiling
+        s.drive = drive
+        s.bypassed = bypassed
+        onChanged(s.panelParams(cached: engine.dynamicsParamsCache,
+                                defaultCeiling: defaultLimiterCeiling))
     }
 }

@@ -74,6 +74,66 @@ struct GroovyPreset: Codable {
 
     /// Master filter / crush / stutter. nil in files before 2026-10-17 (master loads all off).
     var masterFX: TrackFXUIState? = nil
+
+    /// Master-bus dynamics and analog stages. nil in files before
+    /// 2026-10-28; such a file loads the default master bus.
+    var masterBus: MasterBusPreset? = nil
+}
+
+/// Master-bus chain settings: compressor and limiter (`dynamics`, the
+/// DYNAMICS panel's keys) and tape / transformer / valve / console bus
+/// (`analog`, `MasterAnalogUIState` keys). Stored as the engine-facing
+/// param keys, which are a fixed contract. `lim_ceiling` is present only
+/// when the user moved the CEILING knob; otherwise the listener's
+/// safety-clip ceiling preference holds.
+struct MasterBusPreset: Codable, Equatable {
+    var dynamics: [String: Double]
+    var analog: [String: Double]
+
+    /// Control ranges of the DYNAMICS panel knobs (`DynamicsPanel`).
+    static let dynamicsRanges: [String: ClosedRange<Double>] = [
+        "comp_threshold": -40...0, "comp_ratio": 1...20, "comp_attack": 0.1...30,
+        "comp_release": 0...1200, "comp_makeup": 0...20, "comp_mix": 0...1,
+        "lim_ceiling": -3...0, "lim_drive": 0...12, "comp_bypass": 0...1,
+    ]
+
+    /// Control ranges of the analog sections (`AnalogSections.swift`);
+    /// `valve_tube` has no control yet and spans the engine's tube table.
+    static let analogRanges: [String: ClosedRange<Double>] = [
+        "tape_drive": 0.5...4, "tape_sat_a": 0.1...2, "tape_sat_k": 0.1...5,
+        "tape_head_bump": 0...8, "tape_wow": 0...0.02, "tape_flutter": 0...0.01,
+        "tape_noise": 0...0.05, "tape_mix": 0...1, "tape_speed": 0...2, "tape_bypass": 0...1,
+        "xform_drive": 0.5...4, "xform_sat": 0...1, "xform_hp": 10...120,
+        "xform_resonance": 0...0.3, "xform_harmonic": 0...1, "xform_flux_leak": 0...0.05,
+        "xform_mix": 0...1, "xform_core": 0...3, "xform_bypass": 0...1,
+        "valve_drive": 0.5...6, "valve_bias": 0.3...0.8, "valve_sag_amt": 0...1,
+        "valve_sag_atk": 1...50, "valve_sag_rel": 50...1000, "valve_even": 0...1,
+        "valve_out_gain": 0.1...2, "valve_mix": 0...1, "valve_tube": 0...4, "valve_bypass": 0...1,
+        "bus_slew": 0.85...1, "bus_channels": 8...64, "bus_drive": 1...1.3,
+        "bus_asym": 0...0.3, "bus_density": 0...0.02, "bus_air_freq": 8000...20000,
+        "bus_air_gain": -3...6, "bus_mix": 0...1, "bus_bypass": 0...1,
+    ]
+
+    /// Menu selectors and on/off flags: whole numbers.
+    private static let discreteKeys: Set<String> = [
+        "comp_bypass", "tape_bypass", "xform_bypass", "valve_bypass", "bus_bypass",
+        "tape_speed", "xform_core", "valve_tube",
+    ]
+
+    /// Keeps only known keys with finite values, clamped to their control
+    /// range; discrete keys are rounded. A crafted file cannot push the
+    /// chain outside what the UI can set.
+    static func sanitised(_ params: [String: Double],
+                          ranges: [String: ClosedRange<Double>]) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for (key, value) in params {
+            guard let range = ranges[key], value.isFinite else { continue }
+            var v = min(max(value, range.lowerBound), range.upperBound)
+            if discreteKeys.contains(key) { v = v.rounded() }
+            out[key] = v
+        }
+        return out
+    }
 }
 
 extension GroovyPreset {
@@ -263,7 +323,9 @@ extension GroovyPreset {
             lfos: engine.persistedLFOConfigs(),
             name: patternView.presetName,
             filterCurve: 2,
-            masterFX: patternView.trackFX(PatternView.masterFXKey)
+            masterFX: patternView.trackFX(PatternView.masterFXKey),
+            // Master volume is a monitor level seeded from Preferences, deliberately not saved.
+            masterBus: engine.persistedMasterBus()
         )
     }
 
