@@ -19,6 +19,18 @@ struct LFOPersistedConfig: Codable, Sendable {
 }
 
 extension LFOPersistedConfig {
+    /// Fresh-launch LFO configs, each built from a new `LFO()`.
+    static func defaults(count: Int = 4) -> [LFOPersistedConfig] {
+        (0..<count).map { _ in
+            let lfo = LFO()
+            return LFOPersistedConfig(
+                enabled: lfo.enabled, rateHz: lfo.rateHz, shape: lfo.shape,
+                bindings: lfo.bindings, rateMode: lfo.rateMode,
+                division: lfo.division, phaseOffset: lfo.phaseOffset,
+                polarity: lfo.polarity)
+        }
+    }
+
     /// Forgiving decode: a binding whose target this build does not know
     /// (a file saved by a newer build) is dropped and logged; the rest of
     /// the LFO and the preset still load. Encoding stays synthesized.
@@ -293,6 +305,27 @@ extension GroovyPreset {
     /// state. The `engine` argument is read for LFO config; pattern /
     /// per-track state still comes from `patternView`.
     static func from(patternView: PatternView, engine: SequencerEngine) -> GroovyPreset {
+        from(patternView: patternView,
+             lfos: engine.persistedLFOConfigs(),
+             masterBus: engine.persistedMasterBus())
+    }
+
+    /// The blank pattern: what a fresh launch seeds from `preferences`
+    /// (via `PatternView.applyDefaults`), with four default LFOs and no
+    /// master bus (nil leaves the bus at its launch values), name or
+    /// master FX state.
+    @MainActor
+    static func blank(preferences: Preferences) -> GroovyPreset {
+        let pv = PatternView()
+        pv.applyDefaults(preferences)
+        var preset = from(patternView: pv, lfos: LFOPersistedConfig.defaults(), masterBus: nil)
+        preset.name = nil
+        return preset
+    }
+
+    /// Build a preset from a PatternView and explicit engine-side state.
+    static func from(patternView: PatternView, lfos: [LFOPersistedConfig],
+                     masterBus: MasterBusPreset?) -> GroovyPreset {
         let pattern = patternView.pending
         return GroovyPreset(
             bpm: pattern.bpm,
@@ -320,12 +353,12 @@ extension GroovyPreset {
                     fx: patternView.trackFX(track.name)
                 )
             },
-            lfos: engine.persistedLFOConfigs(),
+            lfos: lfos,
             name: patternView.presetName,
             filterCurve: 2,
             masterFX: patternView.trackFX(PatternView.masterFXKey),
             // Master volume is a monitor level seeded from Preferences, deliberately not saved.
-            masterBus: engine.persistedMasterBus()
+            masterBus: masterBus
         )
     }
 

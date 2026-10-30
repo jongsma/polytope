@@ -579,6 +579,39 @@ struct AudioThreadSafetyTests {
         #expect(engine.currentStep == 0)
     }
 
+    @Test("the first blocks after File > New do not allocate")
+    @MainActor
+    func firstBlockAfterNewNoAlloc() {
+        let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
+        let engine = rig.engine
+        rig.render(samples: 2 * rig.stepSamples)
+        NewPatternTests.dirty(engine)   // LFO with bindings, delay on, ...
+        rig.render(samples: rig.stepSamples)
+        engine.stop()
+
+        let prefs = Preferences.makeForTesting(suiteName: "AudioThreadSafetyTests.new")
+        engine.newPattern(preferences: prefs)
+        engine.setupPublisher?.waitUntilIdle()
+        engine.patternView.setStep(track: Self.kick, step: 0, active: true)
+        engine.patternView.setStep(track: "snare", step: 0, active: true)
+        engine.patternView.setStep(track: "bass", step: 0, active: true)
+        let want = Self.signature(engine.patternView.pending)
+
+        engine.prepareTransport(limiterCeiling: nil)
+        gdsp_malloc_counter_begin()
+        rig.render(frames: 512)
+        let n1 = gdsp_malloc_counter_end()
+        gdsp_malloc_counter_begin()
+        rig.render(frames: 512)
+        let n2 = gdsp_malloc_counter_end()
+        #expect(n1 == 0, "the first block after New allocated or freed \(n1) times")
+        #expect(n2 == 0, "the second block after New allocated or freed \(n2) times")
+        #expect(Self.signature(engine.renderedPatternForTesting) == want, "the blank plays")
+        let kickOut = UnsafeBufferPointer(start: engine.streaming.output(track: Self.kickIndex, channel: 0),
+                                          count: 512)
+        #expect(kickOut.contains { $0 != 0 }, "the kick on step 0 sounds after New")
+    }
+
     @Test("an edit made around an export pause arrives after playback resumes")
     func swapSurvivesPause() {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }

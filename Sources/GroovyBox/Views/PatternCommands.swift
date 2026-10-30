@@ -16,7 +16,8 @@ extension FocusedValues {
 
 /// Whether the Edit menu forwards to the responder chain (a text field is
 /// being edited, or a modal, sheet or panel is key; see
-/// `PatternCommands.forwardsToResponderChain`), kept observable so the Edit menu's enabled state follows
+/// `PatternCommands.forwardsToResponderChain`), and whether File > New
+/// Pattern is blocked, kept observable so the menus' enabled state follows
 /// focus. Refreshed after every window update; it only writes on a change.
 @MainActor
 @Observable
@@ -36,9 +37,17 @@ final class ForwardingWatch {
         }
     }
 
+    /// Whether a modal session runs or a sheet is open, so File > New
+    /// Pattern is disabled (see `FileCommands.newPatternBlocks`). Unlike
+    /// `isForwarding`, a text field being edited (even in a popover, whose
+    /// window is a panel) does not set it.
+    private(set) var newPatternBlocked = false
+
     func refresh() {
         let now = PatternCommands.forwardsToResponderChain()
         if now != isForwarding { isForwarding = now }
+        let blocked = FileCommands.newPatternBlocks()
+        if blocked != newPatternBlocked { newPatternBlocked = blocked }
     }
 }
 
@@ -69,11 +78,24 @@ struct PatternCommands: Commands {
     /// `forwardsToResponderChain` for the app's current state.
     @MainActor
     static func forwardsToResponderChain() -> Bool {
-        let key = NSApp.keyWindow
-        let sheetOrPanel = key.map { $0.isSheet || $0 is NSPanel || $0.sheetParent != nil } ?? false
-        return forwardsToResponderChain(firstResponder: key?.firstResponder,
-                                        modalSessionRunning: NSApp.modalWindow != nil,
-                                        keyWindowIsSheetOrPanel: sheetOrPanel)
+        forwardsToResponderChain(firstResponder: NSApp.keyWindow?.firstResponder,
+                                 modalSessionRunning: modalSessionRunning(),
+                                 keyWindowIsSheetOrPanel: keyWindowIsSheetOrPanel())
+    }
+
+    /// True while a modal session runs (Save / Open panels via `runModal`,
+    /// an app-modal alert).
+    @MainActor
+    static func modalSessionRunning() -> Bool {
+        NSApp.modalWindow != nil
+    }
+
+    /// True when the key window is a sheet (`isSheet`, or it has a
+    /// `sheetParent`: the Export sheet, an alert sheet) or a panel (a
+    /// sandboxed save panel, a popover's window).
+    @MainActor
+    static func keyWindowIsSheetOrPanel() -> Bool {
+        NSApp.keyWindow.map { $0.isSheet || $0 is NSPanel || $0.sheetParent != nil } ?? false
     }
 
     var body: some Commands {

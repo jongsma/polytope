@@ -33,6 +33,11 @@ final class PatternHandoff: @unchecked Sendable {
     /// thread only).
     private(set) var dirty = false
 
+#if DEBUG
+    /// Calls to `publish` (published or left dirty). Tests only.
+    private(set) var publishCountForTesting = 0
+#endif
+
     init(_ pattern: SequencerPattern) {
         slots = .allocate(capacity: 2)
         let ready = Self.withGroove(pattern)
@@ -62,6 +67,9 @@ final class PatternHandoff: @unchecked Sendable {
     /// publish, else mark it dirty. Returns true when published.
     @discardableResult
     func publish(_ pattern: SequencerPattern) -> Bool {
+#if DEBUG
+        publishCountForTesting += 1
+#endif
         guard gdsp_atomic_load(atoms + 1) == uiSeq else {
             dirty = true
             return false

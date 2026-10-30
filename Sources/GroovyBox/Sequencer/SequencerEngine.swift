@@ -448,6 +448,59 @@ final class SequencerEngine: @unchecked Sendable {
         setupPublisher?.publishAll(tracks: patternView.pending.tracks, userParams: patternView.params)
     }
 
+    /// Apply a decoded preset the way File > Open does: load it, fall back
+    /// to `fallbackName` for files that carry no name, then `finishLoad()`.
+    @MainActor
+    func openLoaded(_ preset: GroovyPreset, fallbackName: String?, limiterCeiling: Float?) {
+        SessionPersistence.applyLoaded(preset, to: self, limiterCeiling: limiterCeiling)
+        if patternView.presetName == nil {
+            patternView.presetName = fallbackName
+        }
+        finishLoad()
+    }
+
+    /// Housekeeping after a whole-session load (Open, New): drop the roll
+    /// and undo histories, bump every track's pattern revision (the editor
+    /// keys its algorithm controls on it, so they reload from the loaded
+    /// pattern), and republish every streamed setup.
+    @MainActor
+    func finishLoad() {
+        rollHistory.clearAll()
+        for track in Const.tracks { rollHistory.bumpPatternRevision(track: track) }
+        patternHistory.clear()
+        republishAll()
+    }
+
+    /// File > New: reset the session to a blank launch (the blank seed of
+    /// `preferences`, Startup mode and the default preset ignored). Stops
+    /// the transport, loads `GroovyPreset.blank` through the Open path in
+    /// one `batch` (one publish, so the callback never plays a mix), then
+    /// clears the histories and FX tails. Preferences, `masterVolume` and
+    /// the clipboard are kept. UI thread only.
+    @MainActor
+    func newPattern(preferences: Preferences) {
+        if isPlaying { stop() }
+        modAssign.cancel()
+        // Before the load: `applyAllTrackFX` reads it for the master FX.
+        patternView.masterFXBypassed = false
+        patternView.batch {
+            SessionPersistence.applyLoaded(.blank(preferences: preferences), to: self,
+                                           limiterCeiling: preferences.safetyClipCeiling)
+        }
+        finishLoad()
+        clearFXTails()
+        // LFO running state back to LFO()'s, as at a blank launch
+        // (`applyLFOs` sets only the persisted fields). The render callback
+        // writes these fields; safe here only because the transport is
+        // stopped above, so the callback is not running.
+        let fresh = LFO()
+        for lfo in lfos {
+            lfo.phase = fresh.phase
+            lfo.sampleHoldValue = fresh.sampleHoldValue
+            lfo.lastGridCycles = fresh.lastGridCycles
+        }
+    }
+
     func setTrackFX(index: Int, state: FXState) {
         guard index < trackFX.count else { return }
         trackFX[index].filterOn = state.filterOn
@@ -1000,11 +1053,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// between buffers, and the compressor envelope recovers within one
     /// buffer of live playback.
     private func resetFXState() {
-        for i in 0..<trackFX.count {
-            trackFX[i].stutterCaptureCount = 0
-            trackFX[i].stutterPos = 0
-            trackFX[i].stutterCaptured = false
-        }
+        clearFXTails()
         // Prime (not clear) each filter from its current settings, so live
         // playback after an export starts filtered instead of fading in.
         for i in trackFX.indices {
@@ -1012,6 +1061,19 @@ final class SequencerEngine: @unchecked Sendable {
         }
         filterBank.prime(channel: FilterBank.masterChannel,
                          params: FXProcessor.filterParams(state: masterFX, modulation: nil))
+    }
+
+    /// Silence every FX tail: per-track and master stutter captures, and
+    /// per-track delay and reverb internal state. Filters and the master
+    /// bus chain are left alone. Call only while the render callback is not
+    /// running (stopped or paused, as export does): this writes state the
+    /// callback reads.
+    func clearFXTails() {
+        for i in 0..<trackFX.count {
+            trackFX[i].stutterCaptureCount = 0
+            trackFX[i].stutterPos = 0
+            trackFX[i].stutterCaptured = false
+        }
         masterFX.stutterCaptureCount = 0
         masterFX.stutterPos = 0
         masterFX.stutterCaptured = false

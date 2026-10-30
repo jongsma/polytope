@@ -227,16 +227,10 @@ struct ContentView: View {
         do {
             let data = try Data(contentsOf: url)
             let preset = try GroovyPreset.decode(from: data)
-            SessionPersistence.applyLoaded(
-                preset, to: engine,
+            engine.openLoaded(
+                preset,
+                fallbackName: GroovyPreset.displayName(for: url),
                 limiterCeiling: Preferences.shared.safetyClipCeiling)
-            // Older files carry no name; fall back to the file name.
-            if engine.patternView.presetName == nil {
-                engine.patternView.presetName = GroovyPreset.displayName(for: url)
-            }
-            engine.rollHistory.clearAll()
-            engine.patternHistory.clear()
-            engine.republishAll()
         } catch {
             print("Failed to open preset: \(error)")
         }

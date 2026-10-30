@@ -84,7 +84,10 @@ struct GroovyBoxApp: App {
                 .preferredColorScheme(theme.preferredColorScheme)
         }
         .defaultSize(width: 1300, height: 880)
-        .commands { PatternCommands(engine: engine) }
+        .commands {
+            PatternCommands(engine: engine)
+            FileCommands(engine: engine)
+        }
 
         Window("Mixer", id: "mixer") {
             MixerWindow(engine: engine)

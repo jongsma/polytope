@@ -530,6 +530,11 @@ Window-level shortcuts that sit on `Button`s in the primary UI:
 
 - `Space` (no modifier) -- primary transport action (play/stop). Attached via `.keyboardShortcut(.space, modifiers: [])` on the play `Button`. Text fields retain spacebar for text input when focused; the shortcut only fires when focus is not in a text field.
 - `Cmd+S`, `Cmd+O`, `Cmd+E` -- file actions on their respective buttons. Cmd-modified shortcuts fire even from text fields (standard macOS behaviour).
+- `Cmd+N` -- File > New Pattern. It is a File-menu command (`FileCommands`, replacing the system New Window item), not a toolbar button. It is disabled while a modal session runs or the Export sheet or an app-modal Save / Open panel is open, but stays enabled while a panel such as the track-rename popover is up. From the Mixer or LFO window it brings the main window forward first.
+
+#### Destructive confirmations
+
+Commands that discard the session (File > New Pattern) confirm with an `NSAlert`: a sheet on the main window when it is visible, app-modal otherwise. Cancel is the default button (Return) and Escape also cancels (a scoped key monitor restores it, because making Cancel the Return button drops NSAlert's automatic Escape mapping). The destructive button is named after the action ("New Pattern"), has `hasDestructiveAction`, and carries no key equivalent. The message says to save first when the session cannot be recovered.
 
 Grid-scoped shortcuts that live on `ContentView` via `.onKeyPress` with `@FocusState`-gated routing:
 

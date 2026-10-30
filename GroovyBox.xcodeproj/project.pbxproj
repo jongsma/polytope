@@ -224,6 +224,7 @@
 		F6881879D8869223CA3F4985 /* DSPFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253E99E9A69DA46D59A57EC1 /* DSPFilters.swift */; };
 		FBB5D3ECC910D416AAD20ADC /* PitchSweepDrum.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = E7FD22637461DA099621AA03 /* PitchSweepDrum.h */; };
 		FBE8CBD0C2C27A8F8D4D84FB /* DrunkControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7EFAD81547C28BA87DD4FB /* DrunkControls.swift */; };
+		FC55FA5DA11723F25613E6CA /* FileCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9DF4A9D6AEB5D51D4193F3F /* FileCommands.swift */; };
 		FFFFCFBBA11B277F2343AF67 /* TapeMachine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BE7FD9B5E46A2C1F3440F40 /* TapeMachine.swift */; };
 /* End PBXBuildFile section */
 
@@ -410,6 +411,7 @@
 		A41CC40E71CBCC1AF5BC45D2 /* ReverbSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReverbSection.swift; sourceTree = "<group>"; };
 		A6543896BC0915138CB843D5 /* PatternView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PatternView.swift; sourceTree = "<group>"; };
 		A6543B37920B37880C6F9F57 /* WaveshaperOversampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveshaperOversampler.swift; sourceTree = "<group>"; };
+		A9DF4A9D6AEB5D51D4193F3F /* FileCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileCommands.swift; sourceTree = "<group>"; };
 		AA2D7195A8A7E5B545B99B72 /* GroovyDSP.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = GroovyDSP.cpp; sourceTree = "<group>"; };
 		AA3771E32BEBCC07F4580749 /* Scanned.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Scanned.h; sourceTree = "<group>"; };
 		AAC94839AE5C75B645BF0649 /* BrushStroke.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrushStroke.swift; sourceTree = "<group>"; };
@@ -683,6 +685,7 @@
 				EBC4B2F71A4A5053CDF89B2A /* BPMControl.swift */,
 				2D6A9275566AF8ECB0C19463 /* DynamicsPanel.swift */,
 				7EC64711B159AE9CDD042482 /* EditorPanel.swift */,
+				A9DF4A9D6AEB5D51D4193F3F /* FileCommands.swift */,
 				B625D3074AC47FB6E53B51D9 /* HumanisedName.swift */,
 				1ED0DC8C58661D5644E4FADB /* KnobView.swift */,
 				0D30641AC406C9B606D1C12A /* PatternCommands.swift */,
@@ -1050,6 +1053,7 @@
 				5CC6BD4CC6AD5B06507439C5 /* FXState.swift in Sources */,
 				4F79F7083C25C3C8D209B115 /* FibonacciControls.swift in Sources */,
 				EF24D999BC8088216923ECE2 /* FibonacciGenerator.swift in Sources */,
+				FC55FA5DA11723F25613E6CA /* FileCommands.swift in Sources */,
 				B8496BA3CA3576CB460FC2FA /* FilterBank.swift in Sources */,
 				DED80F9DF3FBBE97CC241541 /* GolombControls.swift in Sources */,
 				246F5DE741B3461EF5160DD1 /* GolombGenerator.swift in Sources */,
