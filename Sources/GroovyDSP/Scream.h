@@ -363,6 +363,19 @@ double diodeKneeScale(double k) GDSP_NONBLOCKING;
 /// voicing's top at RES 20 (the ladder's shape). See Scream.cpp.
 float screamFeedback(int voice, float res) GDSP_NONBLOCKING;
 
+/// Free-ring peak amplitude at RES (filter handover design B, measured
+/// 2026-10-30 at 110 and 440 Hz, identical within 0.1 dB, from the free
+/// ring's RMS): CLIP in its LP 12 output units (a CLIP 24 pair, at the
+/// clean section's output: / sqrt 2), DIODE in y4 state units. 0 at and
+/// below the oscillation point (RES 16.5), the measured points at RES 17 /
+/// 17.6 / 18.5 / 20, linear in RES between them. The handover seed into
+/// CLIP or DIODE is capped at it (`FilterChannel::seedTap`). The CLIP table
+/// holds where `clipOutAtt` is about 1, which is the low-FREQ range it was
+/// measured in (110 / 440 Hz); at high FREQ the attenuation moves the ring
+/// and the cap is only approximate there.
+double clipFreeRing(float res) GDSP_NONBLOCKING;
+double diodeFreeRing(float res) GDSP_NONBLOCKING;
+
 /// How much of BASS's input boost a type takes (the ladder's rule: LP
 /// only; on DIODE the floor and the shelf, on CLIP its full-band boost).
 inline float screamBassWeight(int type) GDSP_NONBLOCKING { return type == GDSP_FILTER_LP ? 1.0f : 0.0f; }

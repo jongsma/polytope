@@ -237,6 +237,11 @@ float gdsp_debug_ladder_notch_c(int32_t slope);
    (GDSP_FILTER_VOICE_*); type and slope are accepted and ignored (one k
    per voice). */
 float gdsp_debug_scream_feedback(int32_t voice, float res, int32_t type, int32_t slope);
+/* The scream's free-ring peak amplitude at RES for one voice
+   (GDSP_FILTER_VOICE_*; filter handover design B): CLIP in LP 12 output
+   units, DIODE in y4 state units, 0 at and below RES 16.5. The handover
+   seed into CLIP or DIODE is capped at it. */
+float gdsp_debug_scream_free_ring(int32_t voice, float res);
 /* The DIODE top-of-RES stage (SCREAM DIODE, RES 17...20): the gain change
    (dB, positive = reduction, the compressor's only, scaled by the stage's
    blend) it applied on the channel's last frame, side 0; and a switch that
@@ -247,6 +252,12 @@ void gdsp_debug_filter_bypass_diode_top(GDSPFilterBank *b, int32_t bypass);
    channel (k_eff == k, the breathing-bypassed reference; ladder warmth
    Task 3). */
 void gdsp_debug_filter_bypass_ladder_breath(GDSPFilterBank *b, int32_t bypass);
+/* A tap's handover phase (degrees): its output's lead over its engine's
+   (lp, bp) seed pair on a ring at the resonance (filter handover design A;
+   model GDSP_FILTER_MODEL_*, voice GDSP_FILTER_VOICE_*, slope
+   GDSP_FILTER_SLOPE_*, type GDSP_FILTER_*). CLIP's HP reads k = the CLIP
+   feedback at `res`. */
+float gdsp_debug_filter_tap_phase(int32_t model, int32_t voice, int32_t slope, int32_t type, float res);
 
 #if defined(__cplusplus)
 }

@@ -408,6 +408,25 @@ float screamFeedback(int voice, float res) GDSP_NONBLOCKING {
 }
 
 namespace {
+/// The free-ring table (design B): RES points, CLIP and DIODE amplitudes.
+constexpr double kRingRes[5] = {16.5, 17.0, 17.6, 18.5, 20.0};
+constexpr double kClipRing[5] = {0.0, 0.076, 0.170, 0.328, 0.662};
+constexpr double kDiodeRing[5] = {0.0, 0.076, 0.172, 0.320, 0.582};
+
+double freeRing(const double *ys, float res) GDSP_NONBLOCKING {
+    const double q = double(res);
+    if (!(q > kRingRes[0])) { return 0.0; }
+    if (q >= kRingRes[4]) { return ys[4]; }
+    int i = 0;
+    while (q > kRingRes[i + 1]) { ++i; }
+    return ys[i] + (q - kRingRes[i]) / (kRingRes[i + 1] - kRingRes[i]) * (ys[i + 1] - ys[i]);
+}
+} // namespace
+
+double clipFreeRing(float res) GDSP_NONBLOCKING { return freeRing(kClipRing, res); }
+double diodeFreeRing(float res) GDSP_NONBLOCKING { return freeRing(kDiodeRing, res); }
+
+namespace {
 /// DIODE NOTCH (s^2 + w_r^2)(s^2 + c s + B) in the stage basis.
 double diodeNotch(const ScreamOut &o, double c, double bassK) GDSP_NONBLOCKING {
     const double w = kDiodeW2;
@@ -470,4 +489,9 @@ float screamSelect(int voice, int slope, int type, const ScreamOut &o, double k,
 // Type and slope are accepted and ignored: one k per voicing (`kIsPerEngine`).
 extern "C" float gdsp_debug_scream_feedback(int32_t voice, float res, int32_t, int32_t) {
     return gdsp::screamFeedback(voice, res);
+}
+
+// Test probe: the free-ring cap for a voice (GDSP_FILTER_VOICE_*) at RES.
+extern "C" float gdsp_debug_scream_free_ring(int32_t voice, float res) {
+    return float(voice == GDSP_FILTER_VOICE_DIODE ? gdsp::diodeFreeRing(res) : gdsp::clipFreeRing(res));
 }

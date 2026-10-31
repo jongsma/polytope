@@ -321,6 +321,58 @@ struct FilterChannel {
                                            double(kClip));
         }
     }
+    /// Phase lead (radians) of tap `t`'s output over its engine's (lp, bp)
+    /// pair on a ring at the resonance (design 2026-10-30 A, research 3.2:
+    /// the linear prototypes, measured at the source within 3 degrees).
+    /// Output gains are positive reals, so only the mixes enter. Ladder,
+    /// P = 1 / (1 + s) at s = j: LP 24 = P^4 u = lp (0), LP 12 = P^2 u =
+    /// 2 bp (+90), HP 24 = (1 - P)^4 u = lp (0), HP 12 = (1 - P)^2 u = -2 bp
+    /// (-90), BP 24 = P^2 (1 - P)^2 u = -lp and BP 12 = P (1 - P) u = -2 lp
+    /// (180). SVF (hp = -lp on a free ring): LP 0, BP +90, HP 180. CLIP 12
+    /// at s = j w0: HP = -c1 y1 + (c1 - w0^2) y2 with y1 = (1 + s) y2, so
+    /// HP / y2 = -w0^2 - j c1 w0, c1 = 2 - (1 - beta) k, w0 = sqrt(1 + beta
+    /// k), k = `kClip` (180 at the oscillation point, where c1 = 0; 156 at
+    /// RES 20); BP = s y2 (+90). CLIP 24's pair sits at the clean
+    /// section's LP output, 90 behind the Sallen-Key's, and the section adds
+    /// LP -90 / BP 0 / HP +90: LP 0, BP 180, HP CLIP 12's HP + 180. DIODE
+    /// at s = j w_r, w_r^2 = 10 / 7: 24 LP 0, BP s^2 (180), HP (s^4 + 3
+    /// s^3) / D -> atan2(-3, w_r) (-68.3); 12 LP 1 + 1.5 s + 0.5 s^2
+    /// (+80.9), HP s^2 (s^2 + 5 s + 1) (274.1), BP s (s^2 + 3 s + 1)
+    /// (186.8). NOTCH carries no fundamental: 0 on every engine (the ring
+    /// is handed over as is).
+    double handoverTapPhase(int t) const GDSP_NONBLOCKING {
+        constexpr double kPiD = 3.14159265358979323846, kHalfPi = 0.5 * kPiD;
+        const int type = t & 3;
+        const bool s24 = ((t >> 2) & 1) == GDSP_FILTER_SLOPE_24;
+        if (type == GDSP_FILTER_NOTCH) { return 0.0; }
+        switch (tapEngine(t)) {
+        case kEngineSvf12:
+        case kEngineSvf24:
+            return type == GDSP_FILTER_LP ? 0.0 : (type == GDSP_FILTER_BP ? kHalfPi : kPiD);
+        case kEngineLadder:
+            if (type == GDSP_FILTER_LP) { return s24 ? 0.0 : kHalfPi; }
+            if (type == GDSP_FILTER_HP) { return s24 ? 0.0 : -kHalfPi; }
+            return kPiD;
+        case kEngineClip: {
+            if (type == GDSP_FILTER_LP) { return 0.0; }
+            if (type == GDSP_FILTER_BP) { return s24 ? kPiD : kHalfPi; }
+            const double kc = double(kClip);
+            const double c1 = 2.0 - (1.0 - ClipState::kBeta) * kc, w0 = std::sqrt(1.0 + ClipState::kBeta * kc);
+            const double hp = std::atan2(-c1 * w0, -w0 * w0);
+            return s24 ? hp + kPiD : hp;
+        }
+        default: {
+            const double w2 = 10.0 / 7.0, w = std::sqrt(w2);
+            if (s24) {
+                if (type == GDSP_FILTER_LP) { return 0.0; }
+                return type == GDSP_FILTER_HP ? std::atan2(-3.0, w) : kPiD;
+            }
+            if (type == GDSP_FILTER_LP) { return std::atan2(1.5 * w, 1.0 - 0.5 * w2); }
+            if (type == GDSP_FILTER_HP) { return kPiD + std::atan2(5.0 * w, 1.0 - w2); }
+            return kHalfPi + std::atan2(3.0 * w, 1.0 - w2);
+        }
+        }
+    }
     void seedTap(int t, int from, double amount) GDSP_NONBLOCKING {
         const int te = tapEngine(t), fe = tapEngine(from);
         for (int s = 0; s < 2; ++s) {
@@ -348,6 +400,28 @@ struct FilterChannel {
         // CLIP's outputs carry its FREQ attenuation above the oscillation
         // point (`clipOutAtt`), at the g the last tick received (`clipG`).
         const double clipA = clipOutAtt(double(kClip), clipG(gLast, double(kClip)));
+        // Tap-phase match (design 2026-10-30 A): the pair is each engine's
+        // LP 24 phase, and the taps sit at fixed phases re it that differ
+        // between engines (`handoverTapPhase`), so an unrotated seed starts
+        // the incoming tap up to 180 degrees off the outgoing one and the
+        // fade passes through a partial or full null (LADDER -> SVF HP 24 at
+        // 110 Hz RES 20 dipped -3.53 dB, SVF -> LADDER LP 12 at 440 Hz
+        // -2.02). Advancing the pair by theta = phi_from - phi_to starts the
+        // incoming tap in the outgoing tap's phase. `from` is the loudest-
+        // weighted tap, so a retarget inside a running fade rotates by the
+        // tap the pair was read from. theta 0 (equal entries) is skipped, so
+        // those seeds stay bit-identical, as is a zero pair (RES 10 and
+        // below, seed amount 0).
+        // Into DIODE at and below RES 16.5 the seed is not rotated: there the
+        // DIODE does not ring on its own, its ring on an input is phase-locked
+        // to that input, and a seed rotated into the free-ring phase cancels
+        // it until the input re-locks (CLIP -> DIODE HP 12 at 110 Hz RES 12:
+        // main -2.9, rotated -13.2 for 20 ms, unrotated -1.0). Above 16.5 the
+        // rotation stays (it wins at 60 and 220 Hz there); unrotated
+        // everywhere into DIODE failed 49 grid cells against 41.
+        const double th = (amount > 0.0 && !(te == kEngineDiode && !(double(res) > 16.5)))
+            ? handoverTapPhase(from) - handoverTapPhase(t) : 0.0;
+        const double thCos = th == 0.0 ? 1.0 : std::cos(th), thSin = th == 0.0 ? 0.0 : std::sin(th);
         for (int s = 0; s < 2; ++s) {
             double lp = 0.0, bp = 0.0;
             if (fe == kEngineLadder) {
@@ -371,6 +445,87 @@ struct FilterChannel {
             }
             lp *= amount;
             bp *= amount;
+            if (th != 0.0 && (lp != 0.0 || bp != 0.0)) {
+                // bp leads lp by a quarter period: an advance by theta.
+                const double l0 = lp, b0 = bp;
+                lp = l0 * thCos + b0 * thSin;
+                bp = b0 * thCos - l0 * thSin;
+            }
+            if (te == kEngineClip || te == kEngineDiode) {
+                // Free-ring cap (design 2026-10-30 B), as the ladder's
+                // `ladderFreeRing` cap below, phase kept: above the
+                // oscillation point a seed into CLIP or DIODE starts at
+                // most at the engine's own free ring. A louder pair is a
+                // transient the incoming engine cannot hold; DIODE's NOTCH
+                // and HP mixes sum it into an overshoot (LADDER -> DIODE
+                // NOTCH 12 at 110 Hz RES 17 +21.4 dB re the steady peak,
+                // HP 12 +3.9). CLIP's cap is in LP 12 output units; a
+                // CLIP 24 pair sits at the clean section's output, 1 /
+                // sqrt 2 of it (capped at the LP 12 ring, DIODE -> CLIP BP
+                // 24 peaked +2.16 dB). Below the oscillation point the
+                // free ring is 0 and the cap is off. `res` is the ramped RES
+                // as read at the seed, which may be mid-ramp on a preset
+                // load, so the cap follows the value then, not the target.
+                const double cap = te == kEngineDiode ? diodeFreeRing(res)
+                                 : clipFreeRing(res) * (((t >> 2) & 1) == GDSP_FILTER_SLOPE_24 ? kInvSqrt2 : 1.0);
+                // DIODE at and below the oscillation point (cap 0): a
+                // ceiling of 0.1 in y4 units (the table's free ring at RES
+                // 17.15). `DiodeState::seed` puts up to 8 x the pair into its
+                // first stage, and a kick body in the source's state (not a
+                // ring) clipped the stages: SVF -> DIODE NOTCH 12 at 60 Hz
+                // RES 15 under a loop reached |y| 21.5. The ceiling binds
+                // only above 0.1: on input-driven switches into DIODE at
+                // RES 12-15 the switched curvature reads 0.49-1.20 x the
+                // unceilinged one (2026-10-30).
+                // Above it the ceiling tapers, linear in RES, from 0.1 at
+                // RES 16.5 to 0.084 at RES 17, and the limit is the larger
+                // of the taper and the free ring: they cross at RES 17.042
+                // (0.0827), and above that the free ring alone binds. A step
+                // from 0.1 to the free ring (0.015 at RES 16.6) deepened the
+                // loop dips into DIODE HP at 110 Hz by up to 19 dB for 50-140
+                // ms (SVF -> HP 24 at RES 16.6 -0.12 shipped, -19.30
+                // stepped, -1.82 tapered); 0.084 at RES 17 keeps a LADDER ->
+                // DIODE HP 12 / 24 free-ring seed at +0.80 / +0.74 dB over
+                // the steady peak (0.1 there read +2.13 / +1.91), and the
+                // loop dips within 3 dB of shipped (2026-10-31).
+                // The ceiling is tuned at 110 Hz and falls with FREQ above
+                // 150 Hz. The DIODE's own level is FREQ-independent (0.119 /
+                // 0.160 / 0.27 / 0.47 y4 at RES 17.3 / 17.6 / 18.5 / 20,
+                // within 3 % from 60 to 5000 Hz), but its recovery rate in
+                // dB/s is proportional to FREQ (RES 16.6: 1.3 / 9.6 / 37 dB/s
+                // at 60 / 440 / 1760 Hz; RES 16.8: 12 / 85 / 170 at 60 / 440 /
+                // 880 Hz). The ceiling the 110 Hz band needs is therefore an
+                // over-seed above a few hundred Hz, which DIODE's HP taps
+                // (5.1 / 4.2 x per unit pair, the ladder's 1.6 / 1.3) turn
+                // into a burst and the loop into a cancellation. So the
+                // ceiling falls as 150 / FREQ (0.068 at 220 Hz, 0.034 at 440,
+                // 0.017 at 880) down to the free ring or the 0.01 floor, and
+                // is bit-identical below 150 Hz (at 150 Hz up to rounding).
+                // It fixes 440 Hz RES
+                // 16.8 SVF -> HP 12 (loop dip -13.3 -> -7.4 dB, main -5.6)
+                // and LADDER -> HP 12 free ring at 880 Hz RES 16.6 (+11.2 ->
+                // +0.4 dB). The floor is 0.01 and binds from about 1.5 kHz
+                // up at every RES at or below 16.5 (the free ring is 0 there and
+                // 0.1 * 150 / FREQ is under 0.01) and just above, to about RES
+                // 16.56; from RES 16.6 the free ring binds (the limit is at least 0.033 at 440 Hz and 0.0165
+                // at 880 Hz at every RES, so no floor below that matters
+                // there); 0.015 fails 42 audible grid cells against 41, the
+                // extra one SVF -> HP 12 at 1760 Hz RES 16.5 under the loop.
+                // `hz` is the ramped FREQ the tick's g uses.
+                constexpr double kDiodeSeedCornerHz = 150.0, kDiodeSeedFloor = 0.01;
+                double lim = cap;
+                if (te == kEngineDiode) {
+                    const double taper = !(double(res) > 16.5) ? 0.1
+                                       : std::fmax(0.0, 0.1 - 0.032 * (double(res) - 16.5));
+                    const double hz = std::exp(double(logHz));
+                    lim = std::fmax(std::fmax(cap, taper * std::fmin(1.0, kDiodeSeedCornerHz / hz)), kDiodeSeedFloor);
+                }
+                const double a = std::sqrt(lp * lp + bp * bp);
+                if (lim > 0.0 && a > lim) {
+                    lp *= lim / a;
+                    bp *= lim / a;
+                }
+            }
             if (te == kEngineLadder) {
                 LadderState &n = ladder[s];
                 n.reset();

@@ -328,7 +328,9 @@ starting points; none was tuned or confirmed by ear.
   bar with or without the cap, all below RES 20 or at 110 Hz, and the cap leaves them as they were:
   NOTCH ring-ups from a barely ringing source (up to +5.20 dB, 440 Hz SVF 12 RES 18.5; 440 Hz
   RES 17.6 CLIP 12 -> NOTCH 12 +1.02), SVF -> LADDER dips (to -52.8 dB at 110 Hz RES 18.5, 24
-  dB) and CLIP -> LADDER dips at 110 Hz RES 17 (-23 to -34 dB); all on TODO.md. Below the
+  dB) and CLIP -> LADDER dips at 110 Hz RES 17 (-23 to -34 dB); all on TODO.md. The two dip
+  classes were reclassified on 2026-10-31 as test artefacts, not dropouts: the source was
+  still ringing up at the switch (see the filter handover design's Results). Below the
   oscillation point the cap is off (0), so non-oscillating handovers and every steady
   render (all pins) are unchanged. A 0 dBFS kick on the switch into LADDER HP 24 / LP 24 reads -3.19
   / -2.45 dB (`ladderHpSeededHandoverKick`). Below the oscillation point the seed is 0, so
@@ -920,7 +922,52 @@ period ahead at equal size:
   tick's g (`FilterChannel::gLast`); `clipHighFreqHandover` (12 and 19 kHz) cannot
   discriminate the raw-g version (the crossfade absorbs the 2.8 dB seed mismatch), so
   the fix is kept for correctness only.
-- **Phase pair for every type is LP's.** A per-type sign (HP negated, as the
+- **Tap-phase rotation and free-ring caps (2026-10-31, filter handover design).**
+  The pair is the loudest-weighted tap's, but each tap's output carries its own
+  phase against the (lp, bp) ring. `seedTap` rotates the pair by
+  `theta = phi_from - phi_to` (`lp' = lp cos theta + bp sin theta`, `bp' = bp cos
+  theta - lp sin theta`; skipped for theta 0 or a zero pair, so RES 10 and below
+  and every zero-angle pair are bit-identical) using `handoverTapPhase`, in
+  degrees: SVF LP 0 / HP 180 / BP +90; LADDER 24 LP 0 / HP 0 / BP 180; LADDER 12
+  LP +90 / HP -90 / BP 180; CLIP 12 LP 0 / BP +90 / HP `atan2(-c1 w0, -w0^2)`
+  (`c1 = 2 - (1 - beta) k`, `w0 = sqrt(1 + beta k)`: 180 at RES 16.5, 156 at RES
+  20); CLIP 24 LP 0 / BP 180 / HP (CLIP 12 HP + 180); DIODE 24 LP 0 / BP 180 /
+  HP -68.3; DIODE 12 LP +80.9 / BP 186.8 / HP 274.1; NOTCH 0 on every engine. A
+  nested retarget rotates by the loudest-weighted tap's phase, not `c.tap`'s.
+  After the rotation a seed into CLIP or DIODE is capped at the engine's free
+  ring (`clipFreeRing`, `diodeFreeRing`: RES 16.5 / 17 / 17.6 / 18.5 / 20 =
+  0 / 0.076 / 0.170 / 0.328 / 0.662 for CLIP in LP 12 output units, a CLIP 24
+  pair / sqrt 2; 0 / 0.076 / 0.172 / 0.320 / 0.582 for DIODE in y4 units; linear
+  in RES; the CLIP table is the 110 / 440 Hz measurement, where `clipOutAtt` is
+  about 1), phase kept. Into DIODE a limit applies that is the larger of three terms:
+  the free ring (`diodeFreeRing`), a taper term `taper(RES) * min(1, 150 / hz)`
+  and a floor of 0.01 (y4 units), where `taper(RES)` is 0.1 at and below RES 16.5
+  and `max(0, 0.1 - 0.032 (RES - 16.5))` above (0.084 at RES 17, zero from RES
+  19.625) and `hz = exp(logHz)` is the ramped FREQ the tick's g uses. The 0.1 ceiling
+  exists because a kick body in the source's state, not a ring, clipped the DIODE
+  stages (SVF -> DIODE NOTCH 12, 60 Hz, RES 15 under the loop reached |y| 21.5). The
+  taper is linear in RES, and the DIODE limit is continuous in RES (the free ring
+  and the taper cross at RES 17.042 at and below 150 Hz); a step to the free ring
+  (0.015 at RES 16.6) made loop dips into DIODE HP up to 19 dB deeper than shipped.
+  The `150 / hz` factor (2026-10-31, `docs/plans/2026-10-31-diode-seed-limit-design.md`)
+  is 1 below 150 Hz (at 150 Hz up to rounding), so a seed there is bit-identical to the RES-only taper
+  (`diodeSeedLowFreqPin`); above it the ceiling falls with FREQ, because the DIODE
+  rings up at a rate proportional to FREQ and a large seed overshoots. At 19 kHz
+  the factor is under 0.008, so the limit is the 0.01 floor or the free ring (the
+  floor binds at every RES at or below 16.5 from about 1.5 kHz up, and to about RES 16.56; at RES 16.8 the free ring, 0.046, is larger). CLIP's
+  limit is unchanged (the free-ring cap). The seed is also unrotated when it enters
+  DIODE at and below RES 16.5 (`th = 0` there; rotated from RES 16.6): below the
+  oscillation point the source's state is a kick body, not a ring, so a tap-phase
+  rotation has nothing to match; leaving it unrotated removed 4 of the 41 failing
+  audible grid cells (`diodeSeedUnrotatedBelowOsc`; research 2.1, `rec+nr`).
+  What the caps, the taper and the rule cost against shipped (a few deeper loop dips
+  at 60-880 Hz, the free-ring LADDER -> DIODE HP bursts at RES 16.6-16.9 left
+  smaller than shipped but not gone) is on TODO.md, filter handovers (a)-(e), and
+  in the handover design Results B3. The cap reads the ramped RES at the seed, which may be mid-ramp on a
+  preset load. Seed-time only; no steady path moved (the five pins are unchanged).
+  The per-type sign tried before (next bullet) was a one-number version of this
+  and measured worse.
+- **Phase pair for every type is LP's (before 2026-10-31).** A per-type sign (HP negated, as the
   SVF's `hp = -lp`) was tried for CLIP 24 and measured worse (CLIP 24 HP ->
   DIODE 24 HP dip -0.8 dB against -0.4, DIODE -> CLIP -0.5 against -0.1). Each
   engine's HP / BP / NOTCH relate to the pair in their own way, so no per-type
@@ -974,6 +1021,47 @@ cap, 2026-10-28) the worst is peak +0.75 dB (NOTCH 12 SVF -> LADDER) and dip
 (bar +1 / -6 dB): peak +0.06 dB, dip -0.37 dB at worst (CLIP 24 / DIODE 12: peak -0.36 dB, dip -0.37 dB). `clip24TypeWhileOscillating`
 (50 and 440 Hz): HP -> LP peaked +0.97 dB at 50 Hz before the character pass (**0.03 dB under its +1 dB
 bar**; pre-pass figure, not re-measured) (+0.80 dB of it is CLIP 24's own HP / LP mix, present before the seed).
+
+Filter handover tests (2026-10-31; figures: `docs/plans/2026-10-30-filter-handover-design.md`
+Results). `handoverBars` replaces the 10 ms windows: the peak reads against the
+larger steady peak after the switch (floored at `peakFloor`, which every caller
+states: -20 dBFS for the new NOTCH / BP bars, 0 for the pre-existing ones), the dip over windows of
+`max(10 ms, one period of FREQ)` against the quieter of the source's level in the
+0.5 s before the switch and the destination's steady level, and an `Issue` is
+recorded if the source is not stationary (a pure 60 Hz sine reads -0.6 dB in a
+10 ms window; a 20 Hz one -6.1). New: `tapPhaseTable`, `clipHpTapPhase`,
+`hp24PhaseMatchedHandover` (LADDER -> SVF HP 24, 110 Hz RES 20: dip -3.53 ->
+-1.81), `lp12PhaseMatchedHandover` (SVF -> LADDER LP 12 440 Hz: -2.02 -> -0.10),
+`handoverSeedPathPins` (fingerprints of the seed path: the zero-angle pairs at RES
+20 and every pair at RES 5 / 10; the RES 20 value was re-recorded when the caps
+landed, since four of its pairs enter CLIP / DIODE), `midFadeRetargetRotated` (SVF HP 24 ->
+LADDER HP 24 -> CLIP HP 24 with the second change inside the fade; a one-period
+sliding window catches a rotation by `c.tap`: -5.1 dB), `screamFreeRingTable`,
+`diodeSeedCapped` (HP 12 / 24 +0.80 / +0.74 dB with the taper, +0.04 at worst before it, NOTCH under the floor),
+`clip24SeedCap` (unfloored; DIODE / LADDER BP 24 -> CLIP BP 24 -0.18 / -2.20,
++2.16 without the / sqrt 2), `diodeSeedBlowUp` (RES 12 / 15 / 16.5 / 16.8 / 17, SVF /
+LADDER / CLIP into DIODE NOTCH, LP, HP at both slopes on the kick-and-hat loop,
+peak under 1.5 x the larger steady peak: worst before 23.68 / 1.09, after 1.0011 x),
+`diodeSeedBandDips` (the tapered DIODE ceiling: SVF / CLIP / LADDER into DIODE HP 12 /
+24 at 110 Hz on the loop, RES 16.6-17.3, dip under both steady renders within 3 dB
+of shipped `a198c40`'s per-case figure; worst margin 0.15 dB at RES 16.9);
+`diodeSeedFreqBand` (the FREQ-aware limit, 2026-10-31: SVF / CLIP / LADDER into DIODE HP 12 / 24
+at 440 / 880 Hz on the loop, RES 16.5-17.3, dip within 3 dB of shipped's per-case figure and
+floored peak within `max(1, shipped's)`; red on `336b202` with 440 Hz RES 16.8 SVF -> HP 12
+-13.30 against a -8.6 bar, tightest green dip 440 Hz RES 16.6 SVF -> HP 12 -2.71 against -3.36),
+`diodeSeedFreeRingBand` (free-ring LADDER -> DIODE HP 12 / 24 at 440-1760 Hz, RES 16.6-17.3, floored
+peak within +1 dB: 880 Hz RES 16.6 +11.19 red, +0.43 green), `diodeSeedUnrotatedBelowOsc` (SVF /
+CLIP into DIODE HP and BP, 12 / 24, at 110 Hz RES 12 / 15, the seed unrotated below RES 16.5;
+red on the six cases the rule fixes, e.g. RES 12 CLIP -> HP 12 -13.16 against a -5.91 bar),
+`diodeSeedLowFreqPin` (seeds into DIODE at 110 Hz RES 16.8 and 60 Hz RES 17 fingerprinted
+before the change, so the FREQ-aware limit is bit-identical to the RES-only taper below
+150 Hz, and at 150 Hz up to rounding) and `diodeSeedTopFreqFinite` (19 kHz, RES 16.5 / 16.8, HP 12 and NOTCH 12: worst 1.05 x the
+larger steady peak, bound 1.5; green before and after). The two band tests and the unrotated test
+assert a -40 dBFS floor per case (`min(srcPreDb, dstEndDb)`; the quietest `diodeSeedUnrotatedBelowOsc` case reads -32.0) and name
+the cells the law leaves outside a bar. `screamSwitchSmooth` at RES 14 (bar 3): combined 1.77 -> 1.43.
+`screamModelSwitchWhileOscillating` now reads peak +0.75 dB (NOTCH 12 SVF ->
+LADDER) and dip -1.16 dB (HP 24 LADDER -> SVF, 440 Hz); it was -2.02 (LP 12 SVF
+-> LADDER). The 180 degree class is narrowed, not closed.
 
 Pins (re-recorded by the character pass: `clipPin` 11840324233866048634, `diodePin` 15598534626916987923 (since re-recorded: 16189696343920220047 after the DIODE top stage); before it 13740001810760567627 / 15059268086310736340), from a
 schedule that cycles TYPE every 8 blocks and steps RES 12...20 past the
@@ -1180,7 +1268,7 @@ character pass (LP 24, FREQ 1000, DRIVE 0 unless stated):
 | `ladderRingSideband` +52 Hz re the ring | -25.7 dB | < -22 |
 | `ladderBreathClean` 2-5 kHz band, RES 20 | -126.4 (bypassed -125.3, SVF 24 -126.3) | relative: bypassed + 0.5, SVF + 1 dB |
 | `ladderPitchSag` early vs settled, 440 Hz, RES 20 | +3.74 cents (0.81 without the sag) | 2...4 |
-| Handover into LADDER HP 24 at RES 20 (SVF / CLIP / DIODE) | +0.85 / +0.84 / -0.04 dB | +1 |
+| Handover into LADDER HP 24 at RES 20 (SVF / CLIP / DIODE) | +0.00 / +0.00 / -0.09 dB (+0.85 / +0.84 / -0.04 before the output HP was seeded, 2026-10-25; -0.13 for DIODE before the tap-phase rotation) | +1 |
 
 Also widened by ladder fatness F2 ("user chose the hotter ladder"): `modelSwitchLevel`
 1 -> 2 dB, `diodeSlopeVsLadder` rematched (ladder RES 4.9) with the shoulder floor -1.8,

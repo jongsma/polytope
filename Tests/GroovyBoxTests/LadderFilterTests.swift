@@ -445,14 +445,17 @@ struct LadderFilterTests {
     }
 
     /// Peak (dB) after a switch from `from` to `to` after 3 s, over the
-    /// larger steady peak of the two on the same input `x` (6 s long).
+    /// larger steady peak of the two on the same input `x` (6 s long):
+    /// `ScreamFilterTests.handoverBars` without the peak floor. The NOTCH
+    /// cases here have steady peaks of 0.003-0.07, so the 0.1 floor would
+    /// read the NOTCH seed-cap regressions these bars caught (+1.02 /
+    /// +1.24 dB) 15 dB under the bar. Every caller reads the same value as
+    /// the inline peak it replaced (2026-10-30).
     static func handoverPeakDb(_ x: [Float], from: GDSPFilterParams, to: GDSPFilterParams) -> Float {
         let blocks = 3 * T.sr / 512
         let sa = T.render(x, params: from), sb = T.render(x, params: to)
         let y = T.render(x, params: from, schedule: { k in k < blocks ? from : to })
-        let tail = (blocks * 512)...
-        let bound = max(ScreamFilterTests.peak(sa[tail]), ScreamFilterTests.peak(sb[tail]))
-        return 20 * log10(ScreamFilterTests.peak(y[tail]) / bound)
+        return ScreamFilterTests.handoverBars(y, a: sa, b: sb, at: blocks * 512, freq: to.cutoffHz, peakFloor: 0).peakDb
     }
 
     @Test("a handover into a self-oscillating LADDER 24 starts its output HP on the ring's DC (HP, NOTCH)",
@@ -469,7 +472,8 @@ struct LadderFilterTests {
         // carried CLIP 24's ring at 1.85 x the ladder's own, and the NOTCH
         // mix turned the decaying excess into an overshoot. With the seed
         // capped at the free ring (2026-10-28), seeded: HP +0.00 / -0.00 /
-        // -0.13, NOTCH +0.00 / +0.00 / -0.42.
+        // -0.13, NOTCH +0.00 / +0.00 / -0.42. Tap-phase-matched (2026-10-30):
+        // HP +0.00 / +0.00 / -0.09, NOTCH unchanged.
         let x = [Float](repeating: 0, count: 6 * T.sr)
         let lad = Self.lad(type: type, slope: Self.s24, cutoff: 440, res: 20)
         let froms = [T.params(type: type, cutoff: 440, res: 20, slope: Self.s24),
@@ -500,6 +504,9 @@ struct LadderFilterTests {
         // The calibrated kick scaled to 0 dBFS, landing on the switch (3 s).
         // Seeded / zeroed HP: HP 24 -3.19 / -2.27 dB, LP 24 -2.45 / -2.46
         // (the kick's own peak through the steady filters sets the bound).
+        // 2026-10-30, seeded: HP 24 -2.57, LP 24 -2.41; tap-phase-matched
+        // HP 24 -1.90 (SVF HP 180 -> LADDER HP 24 0 now rotates), LP 24
+        // -2.41 (both 0, not rotated).
         let k = Self.calKick, pk = k.map { abs($0) }.max() ?? 1
         var x = [Float](repeating: 0, count: 6 * T.sr)
         let at = (3 * T.sr / 512) * 512

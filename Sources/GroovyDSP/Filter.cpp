@@ -758,3 +758,14 @@ extern "C" void gdsp_debug_filter_bypass_diode_top(GDSPFilterBank *b, int32_t by
 extern "C" void gdsp_debug_filter_bypass_ladder_breath(GDSPFilterBank *b, int32_t bypass) {
     if (b) { b->breathBypassed = bypass != 0; }
 }
+
+extern "C" float gdsp_debug_filter_tap_phase(int32_t model, int32_t voice, int32_t slope, int32_t type, float res) {
+    FilterChannel c;
+    c.kClip = screamFeedback(GDSP_FILTER_VOICE_CLIP, res);
+    const int m = (model == GDSP_FILTER_MODEL_LADDER || model == GDSP_FILTER_MODEL_SCREAM) ? int(model)
+                                                                                         : GDSP_FILTER_MODEL_SVF;
+    const int v = voice == GDSP_FILTER_VOICE_DIODE ? GDSP_FILTER_VOICE_DIODE : GDSP_FILTER_VOICE_CLIP;
+    const int s = slope == GDSP_FILTER_SLOPE_24 ? GDSP_FILTER_SLOPE_24 : GDSP_FILTER_SLOPE_12;
+    const int ty = type < 0 ? 0 : (type > 3 ? 3 : int(type));
+    return float(c.handoverTapPhase(filterTap(m, s, ty, v)) * 180.0 / kPi);
+}
