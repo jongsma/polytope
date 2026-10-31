@@ -85,6 +85,7 @@
 		55131A287CAE10A6F908009B /* StartupMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C036250EB119D59D17ACAFA /* StartupMode.swift */; };
 		5605105438B6CCC036DDB362 /* LFOWaveDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1974A02160C1EF62D1B367F /* LFOWaveDisplay.swift */; };
 		573ACA3514A9EEE4523D4740 /* DualOscNoise.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E20FF3D7ED8EEFEDDEA703CC /* DualOscNoise.cpp */; };
+		5778CBFFA86C16AD66B9C39F /* OverflowRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91B5CB4DCF32C549B8992953 /* OverflowRow.swift */; };
 		578A34F5CC788D24800D9BD7 /* GroovyDSP.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = 268CF1874C63D4A020247C9B /* GroovyDSP.h */; };
 		580D172934F33AC493D2251D /* SoundPresetMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 224206066AA05D9A11F7CBEA /* SoundPresetMenu.swift */; };
 		588DB798345BCDB144676677 /* LFOSidebarRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5C630E3DF9F6D852B1C3B1D /* LFOSidebarRow.swift */; };
@@ -396,6 +397,7 @@
 		8FA5527A26E68265A010A7BA /* SoundPreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPreset.swift; sourceTree = "<group>"; };
 		914E67BA773CE97C9911BCFB /* BusCompressor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusCompressor.swift; sourceTree = "<group>"; };
 		91A94ED36EF7E76A53521B9A /* WaveguideDelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveguideDelay.swift; sourceTree = "<group>"; };
+		91B5CB4DCF32C549B8992953 /* OverflowRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverflowRow.swift; sourceTree = "<group>"; };
 		91B8C02F5D0F5A7FAC3151EB /* DSPKarplus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPKarplus.swift; sourceTree = "<group>"; };
 		92216754D12CB097962496B9 /* AksakControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AksakControls.swift; sourceTree = "<group>"; };
 		938800A8C9FF41AA990D19C7 /* Scream.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Scream.h; sourceTree = "<group>"; };
@@ -702,6 +704,7 @@
 				B41A5A0CD00D903A5FB41B6F /* HelpCommands.swift */,
 				B625D3074AC47FB6E53B51D9 /* HumanisedName.swift */,
 				1ED0DC8C58661D5644E4FADB /* KnobView.swift */,
+				91B5CB4DCF32C549B8992953 /* OverflowRow.swift */,
 				0D30641AC406C9B606D1C12A /* PatternCommands.swift */,
 				2312534B0CE385CCB400719A /* PatternToolbar.swift */,
 				6E5DCCF6E9F5CD7E6FEE49BE /* PitchEditor.swift */,
@@ -1112,6 +1115,7 @@
 				3F13921E4F4B3A9DA8CE2C64 /* ModalReverb.swift in Sources */,
 				D664F00C268236AD650A555C /* ModulationAssignState.swift in Sources */,
 				DDAE432ED09826A7E106EBBF /* ModulationMonitorState.swift in Sources */,
+				5778CBFFA86C16AD66B9C39F /* OverflowRow.swift in Sources */,
 				E0EDF946FE27AFC53E891576 /* PanIndicator.swift in Sources */,
 				473B8F5DB8F533FB3C5879C0 /* PanSpreadIndicator.swift in Sources */,
 				24330862A45CA00C1306C17D /* ParamCurve.swift in Sources */,

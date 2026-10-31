@@ -46,11 +46,11 @@ enum ReleaseNotes {
                 "Switching the filter MODEL, or switching into NOTCH, while the filter resonates no longer jumps.",
                 "Choosing the Modal reverb now starts at a usable TONE instead of its lowest setting.",
                 "A damaged or hand-edited preset file can no longer crash Polytope; out-of-range values are clamped on load.",
+                "Knob rows that do not fit, on the Sound and FX tabs, show arrow buttons at the edges when you hover over them: click to see the rest. Trackpad scrolling still works.",
             ],
             knownIssues: [
                 "Exports apply LFOs on Sound knobs only. LFOs on track FX, level, pan and spread play live but not in the exported file, so an exported filter sweep comes out static.",
                 "Exports do not apply choke groups: the closed hi-hat does not cut the open hi-hat in the file.",
-                "On engines with many knobs the Sound row runs past the panel edge. Scroll it sideways with a trackpad or a horizontal scroll wheel to reach the last knobs and LEVEL.",
                 "If you close the editor while assigning an LFO, the grid stays disabled until you press Escape or the X on the banner.",
                 "Both stems of a Phase or Polyrhythm track play the same noise (most audible on Stochastic).",
                 "In the LFO target list, pan does nothing on Phase and Polyrhythm tracks, and pan spread does nothing on other tracks.",

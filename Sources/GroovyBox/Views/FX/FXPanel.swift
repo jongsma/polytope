@@ -94,27 +94,13 @@ struct FXPanel: View {
 
             Divider()
 
-            ScrollView(.horizontal, showsIndicators: true) {
+            // Edge fades and hover arrows page the row when it overflows
+            // (`OverflowRow`); no scroll bar, to match the Sound row.
+            OverflowRow {
                 fxScrollContent
                     .padding(.vertical, 16)
                     .padding(.trailing, 32)
             }
-            // Right-edge fade hints "more →" when content overflows the
-            // viewport. Mask cuts the ScrollView's alpha directly so the
-            // rightmost knob fades smoothly regardless of theme background
-            // colour (theme.mantle is near-transparent on the System theme,
-            // so a fade-to-mantle overlay barely shows there).
-            .mask(
-                HStack(spacing: 0) {
-                    Rectangle().fill(Color.black)
-                    LinearGradient(
-                        colors: [Color.black, Color.clear],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: 48)
-                }
-            )
         }
         // Lock the row's vertical size to its natural content height.
         // Without this, the inner ScrollView's vertical flexibility leaks

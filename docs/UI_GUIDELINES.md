@@ -499,6 +499,16 @@ The detail panel of the LFO window (`Views/Routing/LFODetailView.swift`) establi
 - `KnobView.detents` is for stepped choices (the synced rate's eight divisions). With it, drags and double-click land on a detent, arrow keys move exactly one detent, and the accessibility adjust action does the same.
 - The free rate knob maps its position logarithmically (0.05 to 20 Hz, middle 1 Hz) and shows Hz through `displayLabel`; the panel minimum width is 560 pt.
 
+### Overflowing horizontal rows
+
+Any horizontal row that can be wider than its space (the Sound tab's knob row in `SoundEditor`, the FX row in `FXPanel`, and any new one) wraps its content in `OverflowRow { ... }` (`Sources/GroovyBox/Views/OverflowRow.swift`) instead of a bare `ScrollView(.horizontal)`. Behaviour, as in the Music app's album rows:
+
+- No scroll bar. Trackpad and horizontal-wheel scrolling work as in any scroll view.
+- An edge that hides content fades the content out (48 pt alpha mask on the scroll view): right edge while more is to the right, left edge once scrolled. An edge with nothing hidden has no fade; a row that fits has none.
+- While the pointer is over the row, a compact chevron button (`chevron.left` / `chevron.right`, 20 x 28 pt, `.regularMaterial` rounded rectangle with a hairline `Color.primary` border) fades in at each hiding edge and fades out when the pointer leaves. A click pages about one visible width (90 %), animated (instant under Reduce Motion), clamped to the content ends. The buttons carry the accessibility labels and tooltips "Scroll left" / "Scroll right", and stay usable in LFO assign mode. Only the button itself takes clicks; knobs beside or under the rest of the edge keep theirs.
+- Pinned controls (the Sound row's LEVEL) sit outside the `OverflowRow`, so they never scroll.
+- The decisions (which sides hide content, the page target, a 1 pt epsilon so sub-pixel offsets never flash an arrow) live in `OverflowRowState`, tested in `OverflowRowStateTests`. macOS 14 has no point-based scroll position, so the row lays invisible 8 pt scroll anchors under its content and pages with `ScrollViewReader.scrollTo` to the anchor nearest the target; offset and widths come from `onGeometryChange`.
+
 ### Other panel layouts
 
 *Still to be captured during v0.7 redesign:*

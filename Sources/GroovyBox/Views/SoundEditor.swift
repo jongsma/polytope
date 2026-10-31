@@ -18,7 +18,9 @@ struct SoundEditor: View {
         VStack(spacing: 12) {
             // Parameter knobs + level
             HStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
+                // Overflowing knobs are reached by trackpad, horizontal wheel
+                // or the hover arrows (`OverflowRow`); LEVEL stays outside.
+                OverflowRow {
                     if let params = patternView.params[track] {
                         HStack(spacing: 12) {
                             let grouped = groupedParams(params)
@@ -53,22 +55,6 @@ struct SoundEditor: View {
                             .padding()
                     }
                 }
-                // Right-edge fade hints "more →" when knobs overflow the
-                // viewport. Mask cuts the ScrollView's alpha directly so the
-                // last knob fades out smoothly regardless of theme background
-                // colour (theme.mantle is near-transparent on the System
-                // theme, so an overlay-gradient barely shows there).
-                .mask(
-                    HStack(spacing: 0) {
-                        Rectangle().fill(Color.black)
-                        LinearGradient(
-                            colors: [Color.black, Color.clear],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: 48)
-                    }
-                )
 
                 // Level knob -- always visible, pinned right
                 Divider()
