@@ -512,6 +512,8 @@ The detail panel of the LFO window (`Views/Routing/LFODetailView.swift`) establi
 
 The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example for the broader v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
 
+**Informational windows** (the What's New window is the example) are a standalone `Window` scene opened with `openWindow(id:)`, never modal, with `.regularMaterial` chrome and a trailing Close button bound to `.defaultAction` (Return closes it). Help-menu items use `CommandGroup(replacing: .help)`.
+
 ---
 
 ## Accessibility

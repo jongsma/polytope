@@ -21,11 +21,7 @@ Direction: drop the Catppuccin-first personality. Default chrome follows the OS 
 
 Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta testers need" -- beta infrastructure plus the features and fixes testers will hit first. The remaining v0.8 feature work moved to v0.10.
 
-- [ ] **What's New splash screen** (high priority) -- a window shown at launch that summarises the current build for testers and users: **New** (features), **Changed** (behaviour, sound or UI changes, fixes), and **Known issues** (open bugs and limitations).
-  - "Don't show this again" checkbox. The opt-out is stored per app version (`CFBundleShortVersionString` + build number in UserDefaults), so after an update the splash shows again once with the new notes.
-  - Also reachable on demand from the Help menu ("What's New in Polytope"), regardless of the opt-out.
-  - Content is bundled per version (not fetched), written at release time from the merged features, TODO and beta feedback. User-facing text says "Polytope".
-  - Needs a spec and a plan first (CONTRIBUTING "Design Workflow"). Open questions for the spec: sheet over the main window vs separate window; markdown vs structured JSON for the notes; what to show on the very first launch (welcome text instead of a changelog?).
+- [x] **What's New splash screen** (high priority) -- Done 2026-10-31: a separate `Window` scene shown once per new build (New / Changed / Known issues, cumulative since the last build you opened), reopened from Help > What's New in Polytope. Notes are bundled in `Sources/GroovyBox/Models/ReleaseNotes.swift`. The "Don't show this again" checkbox was replaced by once-per-build, per the design. Design: `docs/plans/2026-10-31-whats-new-design.md`; plan: `docs/plans/2026-10-31-whats-new-plan.md`. The window itself has not been checked by hand yet.
 - [x] TestFlight beta distribution -- archive, sign, upload to App Store Connect
   - Packaging scaffolding and signing are COMPLETE (xcodegen project, icon, entitlements, sandboxed build verified locally, real team ID set). Build 0.8.0 is live for internal and external testers (2026-09-25). Runbook: `docs/TESTFLIGHT.md`.
   - [x] Apple Developer Program enrollment -- active (individual, team `AM3K2TRA8U`, renews 2027-07-01). (2026-09-20)

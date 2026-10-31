@@ -87,6 +87,7 @@ struct GroovyBoxApp: App {
         .commands {
             PatternCommands(engine: engine)
             FileCommands(engine: engine)
+            HelpCommands()
         }
 
         Window("Mixer", id: "mixer") {
@@ -110,6 +111,16 @@ struct GroovyBoxApp: App {
         .defaultSize(width: 880, height: 540)
         .windowResizability(.contentMinSize)
         .keyboardShortcut("l", modifiers: [.command, .shift])
+
+        Window(WhatsNewWindow.title, id: WhatsNewWindow.sceneID) {
+            WhatsNewWindow(presenter: .shared)
+                .environment(\.theme, theme)
+                .environment(\.preferences, preferences)
+                .preferredColorScheme(theme.preferredColorScheme)
+        }
+        .defaultSize(width: 480, height: 560)
+        .defaultPosition(.center)
+        .windowResizability(.contentMinSize)
 
         Settings {
             PreferencesView(preferences: preferences)

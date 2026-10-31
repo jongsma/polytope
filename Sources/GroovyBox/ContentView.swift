@@ -14,6 +14,7 @@ struct ContentView: View {
     @FocusState private var gridFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.theme) private var theme
+    @Environment(\.openWindow) private var openWindow
 
     /// The grid's keyboard shortcuts act only while no text field is being
     /// edited (see `KeyboardNavigation.gridHandlesKeys`).
@@ -180,6 +181,10 @@ struct ContentView: View {
         }
         .onAppear {
             engine.initBridge()
+        }
+        .onChange(of: engine.isReady, initial: true) { _, ready in
+            guard ready, WhatsNewPresenter.shared.launchCheck() else { return }
+            openWindow(id: WhatsNewWindow.sceneID)
         }
         .onKeyPress(.escape) {
             if engine.modAssign.assigningLFO != nil {

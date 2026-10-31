@@ -1,0 +1,60 @@
+import Foundation
+
+// Release notes shown in the What's New window.
+//
+// Rules:
+// - One entry per shipped build, newest first.
+// - Write for users: say "Polytope", never internal names (module, type, branch or test names).
+// - No emojis. Items may use Markdown inline styling (rendered with LocalizedStringKey).
+// - Claude drafts each entry at release time and the user edits it (docs/TESTFLIGHT.md).
+// - Known issues are kept as history, but only the newest shown entry's are displayed.
+
+struct ReleaseNoteEntry: Equatable, Sendable {
+    let build: BuildID
+    /// "YYYY-MM-DD"
+    let date: String
+    let new: [String]
+    let changed: [String]
+    let knownIssues: [String]
+}
+
+enum ReleaseNotes {
+    static let all: [ReleaseNoteEntry] = [
+        // DRAFT: user edits before Archive (docs/TESTFLIGHT.md)
+        ReleaseNoteEntry(
+            build: BuildID(version: [0, 8, 0], build: 3),
+            date: "2026-10-31",
+            new: [
+                "What's New: this window. It opens once the first time you launch a new build and lists what changed since the build you last opened. Reopen it any time from Help > What's New in Polytope.",
+                "Step brush: drag across steps to paint or erase, also across tracks. Clicking a step on a generated track switches it to Manual and keeps its pattern; Phase tracks edit their source pattern instead and stay as they are.",
+                "FILL (4/4, 8ths, 16ths, Offbeat, Backbeat, Clear) and SHIFT < > in the Manual panel. SHIFT replaces ROTATE.",
+                "Mutate, Randomise and Back next to ENGINE and RHYTHM: nudge or re-roll the selected track's sound or pattern, and step back through earlier rolls.",
+                "Sound presets: the SOUND menu next to ENGINE saves a track's engine, knobs and FX, and loads them onto any track.",
+                "Edit menu: Undo and Redo for pattern edits (Cmd+Z, Cmd+Shift+Z), Copy Track and Paste Track (Cmd+C, Cmd+V) and Clear Pattern (Cmd+Delete).",
+                "File > New Pattern (Cmd+N) starts again from a blank pattern, after asking.",
+                "Every synth engine now plays live, so an LFO can sweep a Sound knob within a single hit.",
+                "LFOs can drive every Sound knob, every track FX knob, and the track level, pan and pan spread. Each binding has a signed amount, each LFO has BI / UNI polarity, and a binding can be muted without deleting it.",
+                "A new LFO panel with shape buttons, knobs and a live one-bar display.",
+                "A Tune knob (semitones, -12 to +12) on the tonal engines in place of the old pitch knob, and a new pitch section for KarplusStrong.",
+                "New FILTER models on every track and on the master: LADDER (Moog-style) and the rough SCREAM (CLIP and DIODE voicings), with DRIVE.",
+                "The window title shows the name of the loaded pattern.",
+            ],
+            changed: [
+                "Presets and the last session now keep every track's FX, the MASTER filter, crusher and stutter, and the master bus (compressor, limiter, tape, transformer, valve, console). Older files still open, with defaults for what they did not save.",
+                "Older sessions convert their pitch knobs to Tune and keep their sound.",
+                "Synced LFOs stay locked to the beat instead of slowly drifting.",
+                "Switching the filter MODEL, or switching into NOTCH, while the filter resonates no longer jumps.",
+                "Choosing the Modal reverb now starts at a usable TONE instead of its lowest setting.",
+                "A damaged or hand-edited preset file can no longer crash Polytope; out-of-range values are clamped on load.",
+            ],
+            knownIssues: [
+                "Exports apply LFOs on Sound knobs only. LFOs on track FX, level, pan and spread play live but not in the exported file, so an exported filter sweep comes out static.",
+                "Exports do not apply choke groups: the closed hi-hat does not cut the open hi-hat in the file.",
+                "On engines with many knobs the Sound row runs past the panel edge. Scroll it sideways with a trackpad or a horizontal scroll wheel to reach the last knobs and LEVEL.",
+                "If you close the editor while assigning an LFO, the grid stays disabled until you press Escape or the X on the banner.",
+                "Both stems of a Phase or Polyrhythm track play the same noise (most audible on Stochastic).",
+                "In the LFO target list, pan does nothing on Phase and Polyrhythm tracks, and pan spread does nothing on other tracks.",
+            ]
+        ),
+    ]
+}

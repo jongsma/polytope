@@ -25,6 +25,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Sound presets** -- save a track's engine, parameters and FX chain to a built-in library and load it onto any track from the SOUND menu. Pattern presets now also keep every track's FX and the whole master bus (filter / crush / stutter, compressor, limiter, tape, transformer, valve, console bus).
 - **Mutate, randomise, back** -- per track, nudge or re-roll the sound (synth parameters) or the pattern (the rhythm generator's settings) from buttons next to ENGINE and RHYTHM; Back steps through the last 16 rolls.
 - **Synth engine selector** -- switch any engine to any track, knobs update dynamically
+- **What's New** -- a window shown once per new build with what changed since the build you last opened and the current known issues; Help > What's New in Polytope reopens it
 - **Track rename** -- editable display names per lane
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
 - **Choke groups** -- hihat chokes openhat
@@ -372,6 +373,7 @@ groovy.swift/
 | Undo / Redo (Cmd+Z / Cmd+Shift+Z) | Step back or forward through pattern edits (clicks, strokes, fills, shift, rhythm changes, Mutate, Randomise, Back, note edits, paste, clear); up to 64 steps, cleared when a preset opens or on New Pattern |
 | Copy / Paste Track (Cmd+C / Cmd+V) | Copy the selected track's pattern, generator settings and sound (engine and params), and paste them onto another track; FX, mix, name and colour stay |
 | New Pattern (Cmd+N) | File menu. Stops playback and resets the session to a blank pattern (the preference defaults: steps, rhythm modes, engines, track FX, LFOs and bindings, mixer, master bus, BPM, names, colours); preferences, master volume and the track clipboard stay. Asks first, and the answer defaults to Cancel; save first if you want the old pattern |
+| Help > What's New in Polytope | Show the current build's release notes |
 | Clear Pattern (Cmd+Delete) | Empty the selected track's steps and put it in Manual mode; the sound and FX stay |
 | SHIFT `<` `>` (Manual panel) | Move the row one step earlier / later; velocities and notes move with their hits |
 | Click track name | Select for editing, opens editor panel |

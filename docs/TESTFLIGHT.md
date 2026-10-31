@@ -110,6 +110,8 @@ submission (v1.0), not for internal testing.
 
 ## (c) Archive in Xcode
 
+0. **Release notes first.** Claude drafts the new build's `ReleaseNotes.all` entry (`Sources/GroovyBox/Models/ReleaseNotes.swift`) from the commits merged since the last upload and TODO.md, and the user edits it. Then bump `CURRENT_PROJECT_VERSION` in `project.yml`, `xcodegen generate`, `swift test` (`ReleaseNotesTests` fails if the entry or the regeneration is missing), and commit. For build 3 the entry already exists as a draft: the user edits it and removes the DRAFT comment before Archive; no bump is needed because 3 is unspent. The entry's text can be reused for the "What to Test" field.
+
 1. `open GroovyBox.xcodeproj` -- **not** `Package.swift`. See the trap below.
 2. Set the active scheme to **GroovyBox** and the run destination to
    **My Mac** (Release/"Any Mac" -- Archive always builds Release).
@@ -336,6 +338,8 @@ Before every new Archive:
 - Bump **`CURRENT_PROJECT_VERSION`** in `project.yml` (`1` -> `2` -> ...),
   run `xcodegen generate`, commit. (Bump `MARKETING_VERSION` too when the
   user-visible version changes, e.g. `0.8.0` -> `0.8.1`.)
+- Add the new build's `ReleaseNotes.all` entry first and run `swift test`
+  before Archive (see section (c) step 0).
 
 The build number must strictly increase within a given marketing version; the
 marketing version is what testers see, the build number disambiguates uploads.
