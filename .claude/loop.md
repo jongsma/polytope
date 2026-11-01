@@ -1,0 +1,3 @@
+Run one iteration of the `next-item` skill (Polytope loop: one specced item from the Loop queue in TODO.md, planned, built with subagents, reviewed, verified with `groovy-verify`, squashed onto the loop branch, ticked off, gotcha check; never push, never touch main).
+
+Schedule the next wakeup short (1-3 minutes) as long as there is an item that can be picked up. Stop the loop according to the stop rules in the `next-item` skill: no ready item left, or two blocks in a row. In that case, end with the batch report: what was done, the rulings made, the hand-check list, and what Klaas-Jan needs to decide.

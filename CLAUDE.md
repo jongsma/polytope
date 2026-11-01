@@ -106,6 +106,10 @@ SwiftUI with `@Observable`. `PatternView` is the observable projection the UI bi
 - `docs/testing.md` -- current test-suite coverage map and conventions (Swift Testing).
 - Root: `README.md`, `CONTRIBUTING.md`, `TODO.md`. The engine specs in `MASTER_BUS_EFFECTS.md` / `DELAY_EFFECTS.md` / `REVERB_EFFECTS.md` show the exact protocol shape and which DSP primitives to reuse rather than reinvent -- consult before adding a new effect.
 
+## Loops
+
+New work is specced with the user first (`spec-item`: design in `docs/plans/`, "Done when", an entry in the `TODO.md` "Loop queue"); the loop (`/loop`, skill `next-item`) then plans, builds, reviews and verifies each queue item on a loop branch without asking, and the user tests the batch before it is merged. Skills in `.claude/skills/`; how it works: `docs/loops.md`. The verification gate is `groovy-verify`.
+
 ## Conventions
 
 - Commit prefixes: `feat:`, `fix:`, `refactor:`, `style:`, `docs:`, `chore:`, `test:` (first line <70 chars). Squash-merge feature branches to `main`.
@@ -118,7 +122,7 @@ SwiftUI with `@Observable`. `PatternView` is the observable projection the UI bi
 
 ## Gotchas
 
-Lessons from real mistakes in this repo. Add an entry only for a mistake that actually happened, and only with the user's approval.
+Lessons from real mistakes in this repo. Add an entry only for a mistake that actually happened. The loops (`next-item`, `babysit`, `gotcha-sweep`) add, adjust and prune entries themselves, in the commit that hit the mistake; outside a loop, ask the user first.
 
 - **Param keys are not unique across engines.** `body_freq` exists in Modal, PitchSweepDrum and DualOscNoise. Any rename or migration of param or LFO-binding keys must be engine-aware: an engine-blind rename broke the kick and snare pitch LFO bindings (Tune round, fixed by `ParamMigration.bindingKey(_:engineName:)`).
 - **Key engine tables by the engine type's `name`, never a typed string.** `ParamMigration` was keyed "Vosim" while the engine is "VOSIM", so old VOSIM sessions silently lost their Tune knob. A test now checks every table key against `SynthEngines.all`.

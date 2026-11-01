@@ -1,5 +1,11 @@
 # TODO
 
+## Loop queue
+
+The specced items the loop builds, top to bottom (`docs/loops.md`). An item enters only through `spec-item`: an approved design in `docs/plans/` and a measurable "Done when". Status: `[ ]` open, `[x]` done, `[!]` blocked, `[?]` waiting for Klaas-Jan. Everything below this section is the unspecced backlog.
+
+(empty)
+
 ## v0.7 -- Native UI + Liquid Glass
 
 Direction: drop the Catppuccin-first personality. Default chrome follows the OS (dark/light) with Liquid Glass surfaces on macOS 26+, falling back to `.regularMaterial` / `.ultraThinMaterial` on macOS 14/15. Catppuccin palettes move into an optional theme switcher.

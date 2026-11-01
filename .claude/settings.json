@@ -1,0 +1,51 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(swift build *)",
+      "Bash(swift build)",
+      "Bash(swift test *)",
+      "Bash(swift test)",
+      "Bash(xcodegen generate)",
+      "Bash(git status *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git rev-parse *)",
+      "Bash(git merge *)",
+      "Bash(git switch *)",
+      "Bash(git worktree *)",
+      "Bash(git stash *)",
+      "Bash(git -C /Users/grandcru/git/groovy-box-wt/* status *)",
+      "Bash(git -C /Users/grandcru/git/groovy-box-wt/* log *)",
+      "Bash(git -C /Users/grandcru/git/groovy-box-wt/* diff *)",
+      "Bash(git -C /Users/grandcru/git/groovy-box-wt/* add *)",
+      "Bash(git -C /Users/grandcru/git/groovy-box-wt/* commit *)",
+      "Read(./**)",
+      "Read(//Users/grandcru/git/groovy-box-wt/**)",
+      "Edit(./Sources/**)",
+      "Edit(./Tests/**)",
+      "Edit(./docs/**)",
+      "Edit(./TODO.md)",
+      "Edit(./README.md)",
+      "Edit(./CLAUDE.md)",
+      "Edit(./project.yml)",
+      "Edit(./.claude/skills/**)",
+      "Edit(./.claude/state/**)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/**)",
+      "Write(./Sources/**)",
+      "Write(./Tests/**)",
+      "Write(./docs/**)",
+      "Write(./.claude/state/**)",
+      "Write(//Users/grandcru/git/groovy-box-wt/**)"
+    ],
+    "deny": [
+      "Bash(git * -c *)",
+      "Bash(git *--output*)",
+      "Bash(git *--ext-diff*)",
+      "Bash(git *--upload-pack*)"
+    ]
+  }
+}
