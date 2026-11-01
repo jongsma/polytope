@@ -73,8 +73,9 @@ struct FM4StreamTests {
 
     @Test("smoothing is wired for every target slot")
     func smoothingWired() {
+        let s = StreamedSmoothing.setup(Self.engine)
         for slot in 0..<Int(gdsp_slot_count(Self.kind)) {
-            let d = StreamedSmoothing.difference(Self.engine, slot: slot)
+            let d = StreamedSmoothing.difference(Self.engine, slot: slot, setup: s)
             #expect(d.before == 0, "\(Self.key(slot))")
             #expect(d.after > 0, "\(Self.key(slot))")
         }

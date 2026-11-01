@@ -45,6 +45,33 @@ struct FXState {
         s.stutterOn = false
         return s
     }
+
+    /// Copy the UI-owned controls from `state`, leaving the audio-thread
+    /// state (crush hold, stutter buffers) alone. Resets stutter capture
+    /// when the length changes so the new division takes effect: clear the
+    /// capture count only; never reassign the buffer array from the UI
+    /// thread (that races with the audio callback).
+    mutating func applyControls(from state: FXState) {
+        filterOn = state.filterOn
+        filterType = state.filterType
+        filterFreq = state.filterFreq
+        filterRes = state.filterRes
+        filterDrive = state.filterDrive
+        filterModel = state.filterModel
+        filterSlope = state.filterSlope
+        filterBass = state.filterBass
+        filterVoice = state.filterVoice
+        crushOn = state.crushOn
+        crushRate = state.crushRate
+        crushBits = state.crushBits
+        if state.stutterLen != stutterLen {
+            stutterCaptured = false
+            stutterCaptureCount = 0
+            stutterPos = 0
+        }
+        stutterOn = state.stutterOn
+        stutterLen = state.stutterLen
+    }
 }
 
 /// Read-only view of one track's LFO offsets (normalised knob space,

@@ -282,10 +282,12 @@ struct StreamedKitTests {
     func smoothingIsWired(name: String) throws {
         let e = try #require(TestEngines.named(name))
         let keys = try #require(StreamedEngines.slotKeys(for: e))
+        let base = StreamedSmoothing.setup(e)
         for (slot, key) in keys.enumerated() where StreamedEngines.isTarget(key, engine: e) {
-            let d = StreamedSmoothing.difference(e, slot: slot,
-                                                 note: Self.smoothingNote[name] ?? (e.isTonal ? 7 : -1),
-                                                 params: Self.smoothingParams[name]?[key])
+            let note = Self.smoothingNote[name] ?? (e.isTonal ? 7 : -1)
+            let d = Self.smoothingParams[name]?[key].map {
+                StreamedSmoothing.difference(e, slot: slot, note: note, params: $0)
+            } ?? StreamedSmoothing.difference(e, slot: slot, note: note, setup: base)
             #expect(d.before == 0, "\(name) \(key): renders differ before the first step")
             if Self.unsmoothedByDesign.contains(key) {
                 #expect(d.after == 0, "\(name) \(key): now reaches the smoothing switch; update the list")

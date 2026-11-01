@@ -2,12 +2,6 @@ import Foundation
 import Accelerate
 
 struct BiquadFilter {
-    enum FilterType {
-        case lowpass
-        case highpass
-        case bandpass
-    }
-
     private var b0: Float = 0, b1: Float = 0, b2: Float = 0
     private var a1: Float = 0, a2: Float = 0
     private var x1: Float = 0, x2: Float = 0
@@ -131,117 +125,6 @@ struct BiquadFilter {
     mutating func updateCoefficients(from other: BiquadFilter) {
         b0 = other.b0; b1 = other.b1; b2 = other.b2
         a1 = other.a1; a2 = other.a2
-    }
-}
-
-// MARK: - VDSPBiquad
-
-/// Block-based biquad filter for audio-thread use, backed by vDSP_biquad (C API).
-/// Uses explicit delay arrays so coefficients can be updated without resetting
-/// filter state -- prevents crackle when sweeping filter parameters in real-time.
-final class VDSPBiquad: @unchecked Sendable {
-    private var setup: OpaquePointer
-    private var delays = [Float](repeating: 0, count: 4) // 2*(sections+1) for 1 section
-
-    private init(coefficients: [Double]) {
-        self.setup = vDSP_biquad_CreateSetup(coefficients, 1)!
-    }
-
-    deinit {
-        vDSP_biquad_DestroySetup(setup)
-    }
-
-    private static func coefficients(w0: Float, alpha: Float, cosw0: Float,
-                                      bNum: (Float, Float, Float)) -> [Double] {
-        let a0 = 1 + alpha
-        return [Double(bNum.0 / a0), Double(bNum.1 / a0), Double(bNum.2 / a0),
-                Double((-2 * cosw0) / a0), Double((1 - alpha) / a0)]
-    }
-
-    static func lowpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) -> VDSPBiquad {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
-        let alpha = sin(w0) / (2 * q)
-        let cosw0 = cos(w0)
-        let half = (1 - cosw0) / 2
-        return VDSPBiquad(coefficients: coefficients(w0: w0, alpha: alpha, cosw0: cosw0,
-                                                      bNum: (half, 1 - cosw0, half)))
-    }
-
-    static func highpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) -> VDSPBiquad {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
-        let alpha = sin(w0) / (2 * q)
-        let cosw0 = cos(w0)
-        let half = (1 + cosw0) / 2
-        return VDSPBiquad(coefficients: coefficients(w0: w0, alpha: alpha, cosw0: cosw0,
-                                                      bNum: (half, -(1 + cosw0), half)))
-    }
-
-    static func bandpass(center: Float, bandwidth: Float, sampleRate: Float) -> VDSPBiquad {
-        let w0 = 2 * Float.pi * min(center, sampleRate * Const.nyquistSafety) / sampleRate
-        let bw = max(bandwidth, 10)
-        let q = center / bw
-        let alpha = sin(w0) / (2 * max(q, 0.1))
-        let cosw0 = cos(w0)
-        return VDSPBiquad(coefficients: coefficients(w0: w0, alpha: alpha, cosw0: cosw0,
-                                                      bNum: (alpha, 0, -alpha)))
-    }
-
-    /// Update filter parameters in-place, preserving delay state.
-    func updateLowpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
-        let alpha = sin(w0) / (2 * q)
-        let cosw0 = cos(w0)
-        let a0 = 1 + alpha
-        let half = (1 - cosw0) / 2
-        let coeffs: [Double] = [Double(half / a0), Double((1 - cosw0) / a0), Double(half / a0),
-                                 Double((-2 * cosw0) / a0), Double((1 - alpha) / a0)]
-        vDSP_biquad_DestroySetup(setup)
-        setup = vDSP_biquad_CreateSetup(coeffs, 1)!
-    }
-
-    func updateHighpass(cutoff: Float, sampleRate: Float, q: Float = Const.butterworthQ) {
-        let w0 = 2 * Float.pi * min(cutoff, sampleRate * Const.nyquistSafety) / sampleRate
-        let alpha = sin(w0) / (2 * q)
-        let cosw0 = cos(w0)
-        let a0 = 1 + alpha
-        let half = (1 + cosw0) / 2
-        let coeffs: [Double] = [Double(half / a0), Double(-(1 + cosw0) / a0), Double(half / a0),
-                                 Double((-2 * cosw0) / a0), Double((1 - alpha) / a0)]
-        vDSP_biquad_DestroySetup(setup)
-        setup = vDSP_biquad_CreateSetup(coeffs, 1)!
-    }
-
-    func updateBandpass(center: Float, bandwidth: Float, sampleRate: Float) {
-        let w0 = 2 * Float.pi * min(center, sampleRate * Const.nyquistSafety) / sampleRate
-        let bw = max(bandwidth, 10)
-        let q = center / bw
-        let alpha = sin(w0) / (2 * max(q, 0.1))
-        let cosw0 = cos(w0)
-        let a0 = 1 + alpha
-        let coeffs: [Double] = [Double(alpha / a0), 0, Double(-alpha / a0),
-                                 Double((-2 * cosw0) / a0), Double((1 - alpha) / a0)]
-        vDSP_biquad_DestroySetup(setup)
-        setup = vDSP_biquad_CreateSetup(coeffs, 1)!
-    }
-
-    func process(_ input: [Float], _ output: inout [Float], count: Int) {
-        input.withUnsafeBufferPointer { inBuf in
-            output.withUnsafeMutableBufferPointer { outBuf in
-                vDSP_biquad(setup, &delays,
-                            inBuf.baseAddress!, 1,
-                            outBuf.baseAddress!, 1,
-                            vDSP_Length(count))
-            }
-        }
-    }
-
-    func processInPlace(_ buffer: inout [Float], count: Int) {
-        buffer.withUnsafeMutableBufferPointer { buf in
-            vDSP_biquad(setup, &delays,
-                        buf.baseAddress!, 1,
-                        buf.baseAddress!, 1,
-                        vDSP_Length(count))
-        }
     }
 }
 

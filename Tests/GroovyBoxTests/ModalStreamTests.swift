@@ -65,8 +65,9 @@ struct ModalStreamTests {
 
     @Test("smoothing is wired for every target slot")
     func smoothingWired() {
+        let s = StreamedSmoothing.setup(Self.engine)
         for slot in 0..<Int(gdsp_slot_count(Self.kind)) where gdsp_slot_is_target(Self.kind, Int32(slot)) != 0 {
-            let d = StreamedSmoothing.difference(Self.engine, slot: slot)
+            let d = StreamedSmoothing.difference(Self.engine, slot: slot, setup: s)
             let key = String(cString: gdsp_slot_key(Self.kind, Int32(slot)))
             #expect(d.before == 0, "\(key)")
             #expect(d.after > 0, "\(key)")

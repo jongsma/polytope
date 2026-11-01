@@ -311,7 +311,7 @@ struct FXBypassTests {
     func undoKeepsBypass() {
         let engine = SequencerEngine()
         engine.setFXBypassed(true, scope: .track(Self.kick))
-        engine.toggleStep(track: Self.kick, step: 3)
+        engine.patternView.toggleCell(track: Self.kick, step: 3)
         engine.undo()
         #expect(engine.patternView.isFXBypassed(.track(Self.kick)))
     }

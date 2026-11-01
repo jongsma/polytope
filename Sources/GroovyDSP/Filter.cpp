@@ -560,6 +560,10 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
     const float dcCoef = 1.0f - float(std::exp(-2.0 * kPi * double(kDcHz) / (2.0 * double(sr))));
     const float fadeStep = 1.0f / float(kFade);
     const double piOverOs = kPi / (2.0 * double(sr));
+    // FREQ steady over the block (zero ramp step): c.logHz does not change
+    // below, so the prewarped coefficient is the same every frame.
+    const bool freqRamps = dLog != 0.0f;
+    const double gSteady = freqRamps ? 0.0 : std::tan(piOverOs * std::exp(double(c.logHz)));
     float *io[2] = {left, right};
 
     float w[kFilterTaps];
@@ -597,7 +601,7 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
             c.logHz += dLog; c.r += dR; c.r24 += dR24; c.k += dK; c.bass += dBass;
             c.kClip += dKc; c.kDiode += dKd; c.res += dRes;
             hLad += dhLad;
-            x.g = std::tan(piOverOs * std::exp(double(c.logHz)));
+            x.g = freqRamps ? std::tan(piOverOs * std::exp(double(c.logHz))) : gSteady;
             c.gLast = x.g;
             x.r = double(c.r);
             x.r24 = double(c.r24);

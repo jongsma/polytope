@@ -26,17 +26,13 @@ processed signal at the same length.
 
 Existing DSP primitives (real Swift names from `DSP/`):
 - `BiquadFilter.lowpass/highpass/bandpass(cutoff:sampleRate:q:)` — struct, `processSample(_:)`
-- `VDSPBiquad` — block-based biquad, `processInPlace(_:count:)`
+- `BiquadFilter.processInPlace(_:count:)` — block processing; `updateCoefficients(from:)` swaps coefficients and keeps the state
 - `asymmetricSaturation(_:drive:asymmetry:)` — in-place, `inout [Float]`
 - `waveFold(_:drive:)` — in-place, `inout [Float]`
-- `softClip(_:ceiling:)` — in-place, `inout [Float]`
 - `normalize(_:)` — in-place peak normalise
-- `pinkNoise(sampleCount:)` / `pinkNoise(into:count:)` — pink noise array
-- `whiteNoise(sampleCount:)` / `whiteNoise(into:count:)`
-- `expDecayEnvelope(sampleCount:decay:sampleRate:)` — exponential decay envelope
-- `addInPlace(_:_:level:offset:)` — scaled mix
-- `mixArrays(_:_:level:)` — returns mixed array
-- `ramp(from:to:count:)` — linear ramp
+- `pinkNoise(into:count:)` — pink noise, unseeded; `pinkNoise(into:count:rng:)` / `pinkNoise(sampleCount:rng:)` — seeded with a `VoiceRng`
+- `whiteNoise(into:count:rng:)` / `whiteNoise(sampleCount:rng:)` — seeded with a `VoiceRng`
+- `expDecayEnvelope(into:count:decay:sampleRate:)` — exponential decay envelope
 
 New primitives required are described in the final section.
 
@@ -217,7 +213,7 @@ from a known state rather than wherever it was when bypassed.
 4. Wow + flutter time modulation
 5. Pink noise injection at `noise_floor` level
 6. Output highpass (remove DC introduced by asymmetric saturation)
-7. `softClip` at ceiling 0.98 to catch any overflow
+7. No clip stage in the tape itself; the master's final soft clip (`vvtanhf` at `Const.softClipCeiling`, `SequencerCallback.swift`) is the ceiling guard
 8. Dry/wet mix
 
 **Speed presets:**
@@ -253,7 +249,7 @@ from a known state rather than wherever it was when bypassed.
 - Head bump: use new `BiquadFilter.peak(freq:gain_dB:q:sampleRate:)` primitive.
   Update coefficients only when `speed_preset` or `head_bump_gain` changes.
   Use `.updateCoefficients(from:)` to preserve filter state during live parameter
-  changes — matches the pattern already used in `VDSPBiquad`.
+  changes.
 - Circular buffer for wow/flutter: allocate `Int(sampleRate * 0.5)` samples at init.
   `nominalDelay` = 256 samples (enough headroom for the modulation range). Linear
   interpolation for fractional read position — same as `_interp_linear` in Scanned engine.
@@ -264,7 +260,7 @@ from a known state rather than wherever it was when bypassed.
   follower on the input. Multiply `flutter_depth` by `1.0 + flutter_transient * env`.
   At `flutter_transient = 0` flutter is uniform; at 1.0 transients get extra wobble.
 - Do not use `normalize()` inside this effect — it must preserve the gain structure.
-  Use `softClip` only as a ceiling guard, not as a level correction.
+  The master's final soft clip (`vvtanhf` at `Const.softClipCeiling`, `SequencerCallback.swift`) is the ceiling guard, not a level correction.
 - **Makeup gain (as built: 1.85):** Tape is a LEVEL-DEPENDENT saturator. The
   Jiles-Atherton hysteresis loss scales with signal amplitude AND spectrum, so a
   single scalar makeup cannot be neutral at all levels. The makeup is calibrated for

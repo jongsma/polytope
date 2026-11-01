@@ -14,7 +14,7 @@ struct AudioExporterTests {
     func renderLength() {
         let pattern = SequencerPattern()
         let result = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], dry: true)
-        let samplesPerStep = Int(round(Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0))
+        let samplesPerStep = SequencerPosition.stepSamples(bpm: pattern.bpm)
         let expected = samplesPerStep * 16
         #expect(result.left.count == expected)
         #expect(result.right.count == expected)
@@ -196,7 +196,7 @@ struct AudioExporterTests {
 
     @Test("Separate stem hits mirror each other at drift 0 and diverge with drift")
     func driftSeparateHits() {
-        let sps = Int(round(Double(Const.sampleRate) * 60.0 / 120.0 / 4.0))
+        let sps = SequencerPosition.stepSamples(bpm: 120)
         let window = 8 * sps
         for (drift, shouldMatch) in [(Float(0), true), (Float(0.8), false)] {
             let out = renderDrift(driftPattern(stemA: [0], stemB: [8], drift: drift))
@@ -241,7 +241,7 @@ struct AudioExporterTests {
         var pattern = driftPattern(stemA: [0], stemB: [8], drift: 0)
         pattern.tracks[0].steps[4] = true
         let out = renderDrift(pattern)
-        let sps = Int(round(Double(Const.sampleRate) * 60.0 / 120.0 / 4.0))
+        let sps = SequencerPosition.stepSamples(bpm: 120)
         // Step 0's hit has decayed to silence well before step 4 ends
         // (trimmed tail), so the step 4..8 window only holds step 4 output.
         let peak = out.left[(4 * sps)..<(8 * sps)].map { abs($0) }.max() ?? 0

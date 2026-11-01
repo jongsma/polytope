@@ -61,8 +61,19 @@ enum StreamedSmoothing {
     /// Max |shipped - mutant| before the first step (must be 0) and after it.
     static func difference(_ e: any SynthEngine, slot: Int, note: Int32 = -1,
                            params: [String: Double]? = nil) -> (before: Float, after: Float) {
-        let on = render(e, slot: slot, note: note, smooth: true, params: params)
-        let off = render(e, slot: slot, note: note, smooth: false, params: params)
+        difference(e, slot: slot, note: note, setup: setup(e, params: params))
+    }
+
+    /// The calibrated setup `render` publishes: calibration is the slow part,
+    /// so a test whose params do not depend on the slot computes it once.
+    static func setup(_ e: any SynthEngine, params: [String: Double]? = nil) -> GDSPTrackSetup {
+        StreamedEngines.setup(engine: e, params: params ?? e.defaultParams, drift: 0, trackName: "kick")
+    }
+
+    static func difference(_ e: any SynthEngine, slot: Int, note: Int32 = -1,
+                           setup: GDSPTrackSetup) -> (before: Float, after: Float) {
+        let on = render(e, slot: slot, note: note, smooth: true, setup: setup)
+        let off = render(e, slot: slot, note: note, smooth: false, setup: setup)
         var before: Float = 0, after: Float = 0
         for i in on.indices {
             let d = abs(on[i] - off[i])
@@ -73,10 +84,15 @@ enum StreamedSmoothing {
 
     static func render(_ e: any SynthEngine, slot: Int, note: Int32, smooth: Bool,
                        params: [String: Double]? = nil) -> [Float] {
+        render(e, slot: slot, note: note, smooth: smooth, setup: setup(e, params: params))
+    }
+
+    static func render(_ e: any SynthEngine, slot: Int, note: Int32, smooth: Bool,
+                       setup: GDSPTrackSetup) -> [Float] {
         let h = gdsp_create(44100)!
         defer { gdsp_destroy(h) }
         gdsp_debug_set_smoothing(h, smooth ? 1 : 0)
-        var s = StreamedEngines.setup(engine: e, params: params ?? e.defaultParams, drift: 0, trackName: "kick")
+        var s = setup
         gdsp_publish_track(h, 0, &s)
         var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)
         let tags = gdspRowTags(e.streamKind)

@@ -115,8 +115,9 @@ struct KarplusStreamTests {
 
     @Test("smoothing is wired for every target slot")
     func smoothingWired() {
+        let s = StreamedSmoothing.setup(Self.engine)
         for slot in 0..<Int(gdsp_slot_count(Self.kind)) {
-            let d = StreamedSmoothing.difference(Self.engine, slot: slot, note: Self.ksNote)
+            let d = StreamedSmoothing.difference(Self.engine, slot: slot, note: Self.ksNote, setup: s)
             let key = String(cString: gdsp_slot_key(Self.kind, Int32(slot)))
             #expect(d.before == 0, "\(key)")
             #expect(d.after > 0, "\(key)")

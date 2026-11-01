@@ -125,8 +125,9 @@ struct QuindarStreamTests {
 
     @Test("smoothing is wired for every target slot")
     func smoothingWired() {
+        let s = StreamedSmoothing.setup(Self.engine, params: Self.engine.defaultParams)
         for slot in Self.targetSlots {
-            let d = StreamedSmoothing.difference(Self.engine, slot: slot, params: Self.engine.defaultParams)
+            let d = StreamedSmoothing.difference(Self.engine, slot: slot, setup: s)
             #expect(d.before == 0, "\(Self.key(slot))")
             #expect(d.after > 0, "\(Self.key(slot))")
         }

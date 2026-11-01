@@ -88,10 +88,11 @@ struct ScannedStreamTests {
 
     @Test("smoothing is wired for every in-hit target slot")
     func smoothingWired() {
+        let s = StreamedSmoothing.setup(Self.engine, params: Self.engine.defaultParams)
         for slot in 0..<Int(gdsp_slot_count(Self.kind)) {
             let k = Self.key(slot)
             if Self.structural.contains(k) || Self.atTrigger.contains(k) { continue }
-            let d = StreamedSmoothing.difference(Self.engine, slot: slot, params: Self.engine.defaultParams)
+            let d = StreamedSmoothing.difference(Self.engine, slot: slot, setup: s)
             #expect(d.before == 0, "\(k)")
             #expect(d.after > 0, "\(k)")
         }

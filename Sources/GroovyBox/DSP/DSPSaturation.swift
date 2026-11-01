@@ -49,10 +49,3 @@ func waveFold(_ signal: inout [Float], drive: Float) {
         }
     }
 }
-
-func softClip(_ signal: inout [Float], ceiling: Float = 0.98) {
-    var n = Int32(signal.count)
-    vvtanhf(&signal, signal, &n)
-    var ceil = ceiling
-    vDSP_vsmul(signal, 1, &ceil, &signal, 1, vDSP_Length(signal.count))
-}

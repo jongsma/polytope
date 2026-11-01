@@ -29,3 +29,19 @@ Rulings:
 
 Hand check (batch): none.
 
+### C. Code-audit clean-up, no change in sound (refactor)
+
+Removed the unused DSP helpers (`VDSPBiquad` and the others no app code called) and the docs that recommended them; one shared body for the track and master FX setters; the last step-length copies in tests use `SequencerPosition.stepSamples`; the smoothing tests calibrate once (FM4Op 3.77 s -> 0.28 s); the C++ filter computes its coefficient once per block when FREQ is steady. A new guard test proves four renders (mix, stems, steady filter, filter with a FREQ LFO) are bit-identical to before.
+
+Rulings:
+- The app has no built-in default pattern (`SequencerPattern()` is all steps off), so the guard renders a fixed hit list on all six tracks. Cost if wrong: the guard covers a different pattern than a first launch.
+- The guard stays in the suite permanently. Cost if wrong: re-recording needed after any intended sound change.
+- `setVelocity` kept (only tests call it, but five tests use it as an undo fixture); test hooks, the gdsp debug C API and protocol requirements kept. Cost if wrong: a little dead code stays.
+- Dead-helper scan covered funcs, types, static let/var and extension members; init overloads not scanned by name. Cost if wrong: an unused init stays.
+- Only `tan(exp)` is hoisted in the filter. Cost if wrong: a small speed-up left on the table.
+- Release bench before/after within noise (worst +1.6%); the bench's cpuMax check already fails on three cases on the base code (max-column spikes), unchanged by this work.
+
+Gotcha added: `SequencerPattern()` is silent (the guard's first plan rendered silence; caught in plan review).
+
+Hand check (batch): none beyond normal use; play a pattern with the track filter on, steady and with an LFO on FREQ, and listen that nothing changed.
+

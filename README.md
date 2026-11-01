@@ -36,7 +36,7 @@ A Swift and C++ fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) 
 - **6 reverb effects** -- FDN hall, Spring, Schroeder Diffusion, Granular cloud, Dattorro Plate, Modal resonator
 - **Analog emulation on master bus** -- Tape Machine (hysteresis + wow/flutter), Transformer Saturation (flux model), Valve Amplifier (triode + plate sag), Console Bus (slew + density + air)
 - **Filter** -- a nonlinear state-variable filter, a Moog-style transistor ladder (warm asymmetric stages, a resonance that breathes with the beat above RES 15 and sags in pitch as it rings), or the rough, clipping SCREAM (MODEL; SCREAM has a CLIP Sallen-Key and a DIODE ladder voicing, VOICE), 12 / 24 dB (SLOPE), LP / HP / BP / NOTCH, with DRIVE, a BASS control on the ladder and SCREAM that keeps the low end under resonance, and self-oscillation at the top of RES, on every track and the master
-- **VDSPBiquad** -- C-level block-based biquad for crackle-free sweeps in the delays and reverbs (the filter runs on the C++ filter bank)
+- **Filter bank in C++** -- the track and master filter run in the GroovyDSP filter bank (`FilterBank`), with per-sample coefficient ramps for crackle-free sweeps
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
 - **Catppuccin Mocha theme** -- dark UI with per-track accent colors
@@ -143,9 +143,8 @@ The audio callback uses a 4-pass architecture with pre-allocated scratch buffers
 3. **Per-track FX** -- apply filter, bit crusher, stutter per track (the master has its own filter, crusher and stutter)
 4. **Master bus** -- sum tracks, apply master FX, soft clip output
 
-All DSP uses `vDSP`/Accelerate with zero allocations on the audio thread.
-`VDSPBiquad` provides block-based biquad filtering with explicit delay arrays
-for crackle-free parameter sweeps during live knob changes.
+The Swift DSP uses `vDSP`/Accelerate, and the C++ core is allocation-free on the audio thread.
+The track and master filter run in the C++ filter bank (`FilterBank`), which ramps its coefficients for crackle-free sweeps during live knob changes.
 
 ### SynthEngine Protocol
 
@@ -253,12 +252,12 @@ groovy.swift/
 │   ├── GroovyBoxApp.swift
 │   ├── ContentView.swift
 │   ├── DSP/                             # Shared DSP primitives
-│   │   ├── DSPFilters.swift             # BiquadFilter + VDSPBiquad (block-based)
+│   │   ├── DSPFilters.swift             # BiquadFilter (+ highpassDouble)
 │   │   ├── DSPEnvelope.swift            # Exponential decay (+ inout variant)
 │   │   ├── DSPNoise.swift               # White + pink noise (+ inout variants)
-│   │   ├── DSPSaturation.swift          # Asymmetric sat, wave-fold, clip (vDSP)
+│   │   ├── DSPSaturation.swift          # Asymmetric sat, wave-fold (vDSP)
 │   │   ├── DSPKarplus.swift             # Karplus-Strong synthesis
-│   │   └── DSPUtils.swift               # Normalize, mix, ramp, addInPlace
+│   │   └── DSPUtils.swift               # Normalize
 │   ├── SynthEngines/                    # Pluggable synth engines
 │   │   ├── SynthEngine.swift            # Protocol + registry
 │   │   ├── PitchSweepDrum.swift

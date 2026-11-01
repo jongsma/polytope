@@ -142,7 +142,7 @@ struct PatternUndoTests {
         #expect(engine.patternHistory.undoName == "Edit Note")
     }
 
-    @Test("togglePhaseSource undoes")
+    @Test("toggling a Phase source step undoes")
     func phaseSource() {
         let engine = makeEngine()
         let pv = engine.patternView
@@ -150,8 +150,8 @@ struct PatternUndoTests {
         source[0] = true
         source[3] = true
         pv.setRhythmMode(track: "hihat", mode: .phase(PhaseGenerator(source: source, offset: 1)))
-        roundTrip(engine) { pv.togglePhaseSource(track: "hihat", step: 5) }
-        #expect(engine.patternHistory.undoName == "Edit Phase Source")
+        roundTrip(engine) { pv.toggleCell(track: "hihat", step: 5) }
+        #expect(engine.patternHistory.undoName == "Toggle Step")
     }
 
     @Test("setStepCount 16 -> 8 undo restores truncated steps, velocities and notes")

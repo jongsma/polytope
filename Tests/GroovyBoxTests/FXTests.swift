@@ -80,4 +80,40 @@ struct FXTests {
             #expect(abs(bufL[i] - original[i]) < 1e-6, "Bypass should not alter signal")
         }
     }
+
+    @Test("applyControls copies the controls and keeps the audio-thread state")
+    func applyControlsCopies() {
+        var dst = FXState()
+        dst.crushHoldL = 0.25; dst.crushHoldR = -0.5; dst.crushCounter = 3
+        dst.stutterCaptured = true; dst.stutterCaptureCount = 77; dst.stutterPos = 5
+        dst.stutterBufferL[0] = 0.5
+        var src = FXState()
+        src.filterOn = true; src.filterType = 2; src.filterFreq = 440; src.filterRes = 9
+        src.filterDrive = 0.4; src.filterModel = 2; src.filterSlope = 1; src.filterBass = 0.3
+        src.filterVoice = 1; src.crushOn = true; src.crushRate = 4; src.crushBits = 6
+        src.stutterOn = true
+        src.crushHoldL = 9; src.stutterCaptureCount = 1; src.stutterBufferL[0] = 9
+        dst.applyControls(from: src)
+        #expect(dst.filterOn == true && dst.filterType == 2 && dst.filterFreq == 440)
+        #expect(dst.filterRes == 9 && dst.filterDrive == 0.4 && dst.filterModel == 2)
+        #expect(dst.filterSlope == 1 && dst.filterBass == 0.3 && dst.filterVoice == 1)
+        #expect(dst.crushOn == true && dst.crushRate == 4 && dst.crushBits == 6)
+        #expect(dst.stutterOn == true && dst.stutterLen == src.stutterLen)
+        #expect(dst.crushHoldL == 0.25 && dst.crushHoldR == -0.5 && dst.crushCounter == 3)
+        #expect(dst.stutterCaptured == true && dst.stutterCaptureCount == 77 && dst.stutterPos == 5)
+        #expect(dst.stutterBufferL[0] == 0.5)
+    }
+
+    @Test("applyControls resets the stutter capture only on a length change")
+    func applyControlsStutterReset() {
+        var dst = FXState()
+        dst.stutterCaptured = true; dst.stutterCaptureCount = 77; dst.stutterPos = 5
+        dst.stutterBufferL[0] = 0.5
+        var src = FXState()
+        src.stutterLen = 8
+        dst.applyControls(from: src)
+        #expect(dst.stutterCaptured == false && dst.stutterCaptureCount == 0 && dst.stutterPos == 0)
+        #expect(dst.stutterLen == 8)
+        #expect(dst.stutterBufferL[0] == 0.5)
+    }
 }

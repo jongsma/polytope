@@ -1,15 +1,6 @@
 import Foundation
 
 func karplusStrong(
-    frequency: Float, sampleCount: Int, sampleRate: Int,
-    feedback: Float = 0.99, brightness: Float = 0.75, loopDrive: Float = 0
-) -> [Float] {
-    var rng = VoiceRng(seed: UInt64.random(in: 0...UInt64.max))
-    return karplusStrong(frequency: frequency, sampleCount: sampleCount, sampleRate: sampleRate,
-                         feedback: feedback, brightness: brightness, loopDrive: loopDrive, rng: &rng)
-}
-
-func karplusStrong(
     frequency: Float,
     sampleCount: Int,
     sampleRate: Int,

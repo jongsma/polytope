@@ -61,7 +61,7 @@ struct MasterFXStateTests {
         #expect(engine.testMasterFXState.filterOn == false)
         // Bypass keeps the filter tap, so a ladder master does not engine-fade.
         #expect(engine.testMasterFXState.filterModel == 1 && engine.testMasterFXState.filterSlope == 1)
-        #expect(pv.trackFX(PatternView.masterFXKey).bypassedFXState().filterModel == 1)
+        #expect(pv.trackFX(PatternView.masterFXKey).toFXState().bypassed().filterModel == 1)
         pv.masterFXBypassed = false
         engine.applyAllTrackFX()
         let s = engine.testMasterFXState
@@ -81,7 +81,7 @@ struct MasterFXStateTests {
         engine.applyAllTrackFX()
         #expect(engine.testMasterFXState.filterOn == false)
         #expect(engine.testMasterFXState.filterModel == 2 && engine.testMasterFXState.filterVoice == 1)
-        #expect(pv.trackFX(PatternView.masterFXKey).bypassedFXState().filterVoice == 1)
+        #expect(pv.trackFX(PatternView.masterFXKey).toFXState().bypassed().filterVoice == 1)
         pv.masterFXBypassed = false
         engine.applyAllTrackFX()
         let s = engine.testMasterFXState

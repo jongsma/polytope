@@ -765,19 +765,6 @@ final class PatternView: @unchecked Sendable {
         return pending.tracks[idx].timbreDrift
     }
 
-    /// Toggle a step in Phase mode's source pattern and regenerate.
-    func togglePhaseSource(track: String, step: Int) {
-        guard let idx = pending.trackIndex(for: track) else { return }
-        guard case .phase(var gen) = pending.tracks[idx].rhythmMode else { return }
-        guard step >= 0, step < gen.source.count else { return }
-        edit(PatternEdit(name: "Edit Phase Source", tracks: [track],
-                         coalesceKey: nil, includesSound: false)) {
-            gen.source[step].toggle()
-            pending.tracks[idx].rhythmMode = .phase(gen)
-            regenerateSteps(trackIndex: idx)
-        }
-    }
-
     func stemA(for track: String) -> [Bool]? {
         guard let idx = pending.trackIndex(for: track) else { return nil }
         return pending.tracks[idx].stemA

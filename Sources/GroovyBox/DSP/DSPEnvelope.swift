@@ -1,12 +1,6 @@
 import Foundation
 import Accelerate
 
-func expDecayEnvelope(sampleCount: Int, decay: Float, sampleRate: Int) -> [Float] {
-    var output = [Float](repeating: 0, count: sampleCount)
-    expDecayEnvelope(into: &output, count: sampleCount, decay: decay, sampleRate: sampleRate)
-    return output
-}
-
 func expDecayEnvelope(into output: inout [Float], count: Int, decay: Float, sampleRate: Int) {
     let sr = Float(sampleRate)
     let d = max(decay, Const.minDecay)

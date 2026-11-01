@@ -377,10 +377,6 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.setStep(track: track, step: step, active: active)
     }
 
-    func toggleStep(track: String, step: Int) {
-        patternView.toggleCell(track: track, step: step)
-    }
-
     func setBPM(_ bpm: Double) {
         patternView.bpm = bpm
         // Re-sync BPM-locked delays across ALL tracks whose TrackFXUIState has at
@@ -560,28 +556,7 @@ final class SequencerEngine: @unchecked Sendable {
     func setTrackFX(index: Int, state input: FXState) {
         guard index < trackFX.count else { return }
         let state = gatedTrackFX(index: index, input)
-        trackFX[index].filterOn = state.filterOn
-        trackFX[index].filterType = state.filterType
-        trackFX[index].filterFreq = state.filterFreq
-        trackFX[index].filterRes = state.filterRes
-        trackFX[index].filterDrive = state.filterDrive
-        trackFX[index].filterModel = state.filterModel
-        trackFX[index].filterSlope = state.filterSlope
-        trackFX[index].filterBass = state.filterBass
-        trackFX[index].filterVoice = state.filterVoice
-        trackFX[index].crushOn = state.crushOn
-        trackFX[index].crushRate = state.crushRate
-        trackFX[index].crushBits = state.crushBits
-        // Reset stutter capture when length changes so new division takes
-        // effect. Clear the capture count only; never reassign the buffer
-        // array from the UI thread (that races with the audio callback).
-        if state.stutterLen != trackFX[index].stutterLen {
-            trackFX[index].stutterCaptured = false
-            trackFX[index].stutterCaptureCount = 0
-            trackFX[index].stutterPos = 0
-        }
-        trackFX[index].stutterOn = state.stutterOn
-        trackFX[index].stutterLen = state.stutterLen
+        trackFX[index].applyControls(from: state)
     }
 
     /// `input` as the audio path stores it for track `index`: switched off
@@ -656,25 +631,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// every setting kept (`FXState.bypassed()`).
     func setMasterFX(state input: FXState) {
         let state = gatedMasterFX(input)
-        masterFX.filterOn = state.filterOn
-        masterFX.filterType = state.filterType
-        masterFX.filterFreq = state.filterFreq
-        masterFX.filterRes = state.filterRes
-        masterFX.filterDrive = state.filterDrive
-        masterFX.filterModel = state.filterModel
-        masterFX.filterSlope = state.filterSlope
-        masterFX.filterBass = state.filterBass
-        masterFX.filterVoice = state.filterVoice
-        masterFX.crushOn = state.crushOn
-        masterFX.crushRate = state.crushRate
-        masterFX.crushBits = state.crushBits
-        if state.stutterLen != masterFX.stutterLen {
-            masterFX.stutterCaptured = false
-            masterFX.stutterCaptureCount = 0
-            masterFX.stutterPos = 0
-        }
-        masterFX.stutterOn = state.stutterOn
-        masterFX.stutterLen = state.stutterLen
+        masterFX.applyControls(from: state)
     }
 
     func setDynamicsParams(_ params: [String: Double]) {

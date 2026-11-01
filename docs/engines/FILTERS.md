@@ -943,7 +943,7 @@ period ahead at equal size:
   the free ring (`diodeFreeRing`), a taper term `taper(RES) * min(1, 150 / hz)`
   and a floor of 0.01 (y4 units), where `taper(RES)` is 0.1 at and below RES 16.5
   and `max(0, 0.1 - 0.032 (RES - 16.5))` above (0.084 at RES 17, zero from RES
-  19.625) and `hz = exp(logHz)` is the ramped FREQ the tick's g uses. The 0.1 ceiling
+  19.625) and `hz = exp(logHz)` is the ramped FREQ the tick's g uses. The filter computes g once per block when the block's FREQ step is 0, which is bit-identical to computing it per tick (`gSteady` in `Sources/GroovyDSP/Filter.cpp`). The 0.1 ceiling
   exists because a kick body in the source's state, not a ring, clipped the DIODE
   stages (SVF -> DIODE NOTCH 12, 60 Hz, RES 15 under the loop reached |y| 21.5). The
   taper is linear in RES, and the DIODE limit is continuous in RES (the free ring

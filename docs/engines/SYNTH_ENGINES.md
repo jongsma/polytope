@@ -607,11 +607,9 @@ All DSP is implemented in native Swift in the `DSP/` directory.
 | Function | File | Description |
 |----------|------|-------------|
 | `BiquadFilter.lowpass/highpass/bandpass` | DSPFilters.swift | Biquad IIR filters with configurable cutoff/Q |
-| `expDecayEnvelope` | DSPEnvelope.swift | Exponential decay envelope |
+| `expDecayEnvelope(into:)` | DSPEnvelope.swift | Exponential decay envelope |
 | `whiteNoise` / `pinkNoise` | DSPNoise.swift | Noise generators (Paul Kellet IIR for pink) |
 | `asymmetricSaturation` | DSPSaturation.swift | Asymmetric tanh waveshaping |
 | `waveFold` | DSPSaturation.swift | Soft wave-folding distortion |
-| `softClip` | DSPSaturation.swift | Tanh soft clipper |
 | `karplusStrong` | DSPKarplus.swift | KS delay line synthesis |
 | `normalize` | DSPUtils.swift | Normalize to peak +/-1 |
-| `addInPlace` | DSPUtils.swift | Mix buffer into target at offset |

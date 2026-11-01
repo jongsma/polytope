@@ -429,11 +429,7 @@ struct AudioThreadSafetyTests {
         }
 
         /// Samples per step at the playing pattern's tempo.
-        var stepSamples: Int { Self.stepSamples(bpm: engine.renderedPatternForTesting.bpm) }
-
-        static func stepSamples(bpm: Double) -> Int {
-            Int(round(Double(Const.sampleRate) * 60.0 / bpm / 4.0))
-        }
+        var stepSamples: Int { SequencerPosition.stepSamples(bpm: engine.renderedPatternForTesting.bpm) }
     }
 
     /// Everything about a pattern the audio thread plays, as one
@@ -642,7 +638,7 @@ struct AudioThreadSafetyTests {
         #expect(n == 0, "the preset swap allocated or freed \(n) times")
         let playing = engine.renderedPatternForTesting
         #expect(Self.signature(playing) == after, "the whole preset plays")
-        let S2 = EngineRig.stepSamples(bpm: 133)
+        let S2 = SequencerPosition.stepSamples(bpm: 133)
         #expect(playing.grooveOffsetSamples == playing.grooveOffsets.map { Int($0 * Double(S2)) },
                 "groove samples for the new tempo")
         #expect(rig.stepSamples == S2)

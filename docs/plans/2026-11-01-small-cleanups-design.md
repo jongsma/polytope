@@ -1,6 +1,6 @@
 # Small Cleanups (first loop batch) -- Design
 
-Status: **approved by the user** (2026-11-01; builder check done, its questions settled). Three Loop queue items, chosen by the user as the first run of the loop (`docs/loops.md`): A, C and D from the TODO.md cleanup candidates. B (export off the main thread with a progress bar) is left for its own spec.
+Status: **built** (2026-11-01, loop batch `loop/batch-2026-11-01`: A, D and C done; plans `2026-11-01-export-failures-plan.md`, `2026-11-01-test-tidying-plan.md`, `2026-11-01-audit-cleanup-plan.md`). Three Loop queue items, chosen by the user as the first run of the loop (`docs/loops.md`): A, C and D from the TODO.md cleanup candidates. B (export off the main thread with a progress bar) is left for its own spec.
 
 ## Why
 

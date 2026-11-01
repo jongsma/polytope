@@ -87,7 +87,7 @@ struct StreamedEngineExportTests {
         let pattern = Self.streamedPattern(name)
         let out = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                     setups: Self.setups(name))
-        let samplesPerStep = Int(round(Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0))
+        let samplesPerStep = SequencerPosition.stepSamples(bpm: pattern.bpm)
         #expect(out.left.count == samplesPerStep * 16)
         #expect(out.right.count == out.left.count)
         #expect(Self.peak(out) > 0.01)
