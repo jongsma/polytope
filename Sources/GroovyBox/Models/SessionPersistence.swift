@@ -51,6 +51,9 @@ enum SessionPersistence {
     @MainActor
     static func applyLoaded(_ preset: GroovyPreset, to engine: SequencerEngine,
                             limiterCeiling: Float?) {
+        // Bypass is never saved: every pattern load starts with all lanes live.
+        // Before the push below, which reads the flags.
+        engine.clearAllFXBypass()
         engine.patternView.loadPreset(preset)
         applyLFOs(from: preset, to: engine)
         // Re-sync BPM-locked delays after preset load.  loadPreset writes

@@ -25,6 +25,18 @@ extension DelayEffect {
 class DelayProcessor {
     private(set) var type: Int = 0
     private var effect: DelayEffect?
+    /// The ramped input send (track FX bypass). It belongs to the processor,
+    /// not the effect, so `updateType` keeps it. See `FXSendGate`.
+    let sendGate = FXSendGate()
+
+    /// UI thread: open or close the input send. A closed send lets the
+    /// delay tail ring out while the dry signal passes at unity.
+    func setSendOpen(_ open: Bool) {
+        sendGate.target = open ? 1 : 0
+    }
+
+    var sendTarget: Float { sendGate.target }
+    var sendGain: Float { sendGate.current }
 
     func updateType(_ newType: Int, sampleRate: Int) {
         guard newType != type else { return }
@@ -69,9 +81,24 @@ class DelayProcessor {
     /// Audio thread.
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        guard type > 0, let effect else { return }
+        guard type > 0, let effect else {
+            sendGate.settle()
+            return
+        }
+        if frameCount > sendGate.capacity && !sendGate.isOpenAndSettled {
+            // Export processes a whole file in one call; the callback never
+            // exceeds the gate's scratch. See `FXSendGate.processInChunks`.
+            sendGate.processInChunks(left: &left, right: &right, frameCount: frameCount) { l, r, n in
+                effect.process(left: &l, right: &r, frameCount: n, sampleRate: sampleRate)
+            }
+            return
+        }
+        let gated = sendGate.beginBlock(left: &left, right: &right, frameCount: frameCount)
         effect.process(left: &left, right: &right,
                       frameCount: frameCount, sampleRate: sampleRate)
+        if gated {
+            sendGate.endBlock(left: &left, right: &right, frameCount: frameCount)
+        }
     }
 
     /// Audio thread, before `process`.
@@ -84,5 +111,6 @@ class DelayProcessor {
     /// filter memory, LFO phase). Used before/after offline export.
     func reset() {
         effect?.reset()
+        sendGate.settle()
     }
 }

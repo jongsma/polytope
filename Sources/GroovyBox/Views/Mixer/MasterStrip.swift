@@ -7,6 +7,7 @@ struct MasterStrip: View {
     @Binding var masterVolume: Float
     let leftMeter: MeterUiState.MeterValues
     let rightMeter: MeterUiState.MeterValues
+    let fxBypassed: Bool
 
     var body: some View {
         VStack(spacing: 8) {
@@ -41,6 +42,11 @@ struct MasterStrip: View {
                 .monospacedDigit()
         }
         .frame(minWidth: 60, maxWidth: .infinity)
+        .bypassedLook(
+            fxBypassed,
+            mark: .master,
+            accessibilityLabel: FXBypassText.balloonLabel(.master, displayName: "Master"),
+            stripes: .light)
         .padding(.vertical, 12)
     }
 

@@ -78,6 +78,7 @@
 		47847FBF7980E6BE50CD621B /* PatternHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E752F92BF063B04C752529C4 /* PatternHistory.swift */; };
 		4A09C49FA67C8596D2948E4B /* Quindar.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = C69D55CD054BDA4F9F72A31A /* Quindar.h */; };
 		4F79F7083C25C3C8D209B115 /* FibonacciControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DA55DCC8B2CAA109A35303 /* FibonacciControls.swift */; };
+		51078CBCE8AE20D96B0CAA28 /* FXSendGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B2486D5E4DD1CD44C260E9F /* FXSendGate.swift */; };
 		526745F62E65C4EF1DE6FD39 /* PatternRandomiser.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA950202CC268607E472B691 /* PatternRandomiser.swift */; };
 		52A017D65B49D1744F74EE5F /* MeterUiState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0A75C08898C13E9440E22E9 /* MeterUiState.swift */; };
 		5327E3E52DFEB3E52EFF1948 /* StochasticEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60ABC43815C33064FCC30497 /* StochasticEngine.swift */; };
@@ -107,6 +108,7 @@
 		6DD1AC9DF3A7264B227AEA25 /* BrushStroke.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC94839AE5C75B645BF0649 /* BrushStroke.swift */; };
 		6DFCA106D14905F48217D77B /* MetallicPartials.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A222B4C69B3E22A053B1C474 /* MetallicPartials.cpp */; };
 		700CBE6F9CD6C70004D917EF /* DSPSaturation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FFE2E17A6B89A36EC5224AC /* DSPSaturation.swift */; };
+		71678580C9330D999FDBD83C /* BypassedLook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0E5FBB68406903A5B00B94 /* BypassedLook.swift */; };
 		71AF0B819E7FF497C84E1AC9 /* ModOffsetTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98E35DA1EB9F4E8C365FEB5D /* ModOffsetTable.swift */; };
 		7289DADCF00D1B0205A160B1 /* Materials.swift in Sources */ = {isa = PBXBuildFile; fileRef = B86D00858402A23F61B851B9 /* Materials.swift */; };
 		73E42E83FC2785889D47536C /* SpringReverb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7703AA0324D0109F7EE5A0AA /* SpringReverb.swift */; };
@@ -315,6 +317,7 @@
 		29EB5AE9FD3A92E8A6B9565A /* KarplusStrong.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = KarplusStrong.h; sourceTree = "<group>"; };
 		2A829CDFFD4DA9E3F7FA2CF3 /* DelaySection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelaySection.swift; sourceTree = "<group>"; };
 		2A871B796071AA70BCED7DBE /* BusLimiter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusLimiter.swift; sourceTree = "<group>"; };
+		2B2486D5E4DD1CD44C260E9F /* FXSendGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FXSendGate.swift; sourceTree = "<group>"; };
 		2B27F3F226EA70AA42309FFB /* BlockRamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockRamp.swift; sourceTree = "<group>"; };
 		2BF8B3DC3B19AC9F6C601D7F /* DelayEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayEffect.swift; sourceTree = "<group>"; };
 		2D58DBBAC11EE1DF4A759810 /* SequencerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequencerEngine.swift; sourceTree = "<group>"; };
@@ -351,6 +354,7 @@
 		5B2CE866C952E9AB0A466200 /* MeterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeterView.swift; sourceTree = "<group>"; };
 		5D0DCF8E84664BCA2B3BE570 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5DD5CCF269938D0FF982D977 /* DualOscNoise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DualOscNoise.swift; sourceTree = "<group>"; };
+		5F0E5FBB68406903A5B00B94 /* BypassedLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BypassedLook.swift; sourceTree = "<group>"; };
 		60ABC43815C33064FCC30497 /* StochasticEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StochasticEngine.swift; sourceTree = "<group>"; };
 		6160DE6F25CDF061DE99EBB0 /* ValveAmplifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValveAmplifier.swift; sourceTree = "<group>"; };
 		61C95ACBAA8BA39881B4E5B1 /* LFOShapePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFOShapePicker.swift; sourceTree = "<group>"; };
@@ -698,6 +702,7 @@
 			isa = PBXGroup;
 			children = (
 				EBC4B2F71A4A5053CDF89B2A /* BPMControl.swift */,
+				5F0E5FBB68406903A5B00B94 /* BypassedLook.swift */,
 				2D6A9275566AF8ECB0C19463 /* DynamicsPanel.swift */,
 				7EC64711B159AE9CDD042482 /* EditorPanel.swift */,
 				A9DF4A9D6AEB5D51D4193F3F /* FileCommands.swift */,
@@ -749,6 +754,7 @@
 				D45A7541E628B076EBA4FE0B /* DSPUtils.swift */,
 				81EBFFF0D7F0095837CFEFF1 /* EuclideanDelay.swift */,
 				C84C172F576E92F1FEEF85A8 /* FDNReverb.swift */,
+				2B2486D5E4DD1CD44C260E9F /* FXSendGate.swift */,
 				F7B47E778919C6304C164E8C /* GranularReverb.swift */,
 				3905981E1B766EA5DB96C315 /* LFO.swift */,
 				4E53C28CC7CF32824CF1B531 /* LFOPreview.swift */,
@@ -1038,6 +1044,7 @@
 				B994FAAB4F874D5F8436E371 /* BuildID.swift in Sources */,
 				BB35138A7BCEE0C3ADA6B51B /* BusCompressor.swift in Sources */,
 				982BD7EEF65A784E43AE51FC /* BusLimiter.swift in Sources */,
+				71678580C9330D999FDBD83C /* BypassedLook.swift in Sources */,
 				8076831E4D4FC17A55691093 /* CellularControls.swift in Sources */,
 				08C9FA0148F7B9F2E6006A36 /* CellularGenerator.swift in Sources */,
 				102D73C31D0DA76DB4067D58 /* ChannelStrip.swift in Sources */,
@@ -1069,6 +1076,7 @@
 				54E4757D99A2096456863AE6 /* FM4OpEngine.swift in Sources */,
 				2751906E502FDBE6C8E4455A /* FXControls.swift in Sources */,
 				8318EE5B27A60D4E9ED6FE84 /* FXPanel.swift in Sources */,
+				51078CBCE8AE20D96B0CAA28 /* FXSendGate.swift in Sources */,
 				5CC6BD4CC6AD5B06507439C5 /* FXState.swift in Sources */,
 				4F79F7083C25C3C8D209B115 /* FibonacciControls.swift in Sources */,
 				EF24D999BC8088216923ECE2 /* FibonacciGenerator.swift in Sources */,

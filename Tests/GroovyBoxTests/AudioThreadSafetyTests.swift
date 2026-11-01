@@ -440,6 +440,43 @@ struct AudioThreadSafetyTests {
         }
     }
 
+    @Test("bypassing and un-bypassing a track with delay and reverb does not allocate")
+    @MainActor
+    func bypassToggleNoAlloc() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 4) { pv.setStep(track: Self.kick, step: s, active: true) }
+            var ui = pv.trackFX(Self.kick)
+            ui.filterOn = true
+            ui.delayType = 1
+            ui.reverbType = 1
+            pv.setTrackFX(Self.kick, ui)
+        }
+        let engine = rig.engine
+        engine.applyAllTrackFX()
+        rig.render(samples: 2 * rig.stepSamples)
+
+        // Bypass, un-bypass, bypass: each count covers a ramp and a settled
+        // (closed or open) stretch.
+        for (round, bypass) in [true, false, true].enumerated() {
+            engine.setFXBypassed(bypass, scope: .track(Self.kick))
+            gdsp_malloc_counter_begin()
+            rig.render(samples: rig.stepSamples)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "round \(round) (bypass \(bypass)): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "round \(round)")
+        }
+
+        // Closed, then toggled between every block so a ramp runs on most.
+        for block in 0..<24 {
+            if block % 2 == 0 { engine.setFXBypassed(block % 4 == 0, scope: .track(Self.kick)) }
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "toggling block \(block): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "toggling block \(block)")
+        }
+    }
+
     @Test("a burst of edits from another thread: the last one plays")
     func editBurstNotLost() {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }

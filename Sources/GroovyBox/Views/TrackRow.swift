@@ -60,6 +60,10 @@ struct TrackRow: View {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(isSelected ? trackColor : Color.clear)
                 )
+                .bypassedLook(
+                    patternView.isFXBypassed(.track(track)),
+                    mark: .track,
+                    accessibilityLabel: FXBypassText.balloonLabel(.track(track), displayName: label))
             }
             .buttonStyle(.plain)
             .tooltip("\(label) -- click to select, double-click or right-click to edit identity")

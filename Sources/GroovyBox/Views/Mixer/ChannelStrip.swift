@@ -105,6 +105,12 @@ struct ChannelStrip: View {
                 .notMappable()
         }
         .frame(minWidth: 60, maxWidth: .infinity)
+        .bypassedLook(
+            patternView.isFXBypassed(.track(trackId)),
+            mark: .track,
+            accessibilityLabel: FXBypassText.balloonLabel(
+                .track(trackId), displayName: patternView.displayName(for: trackId)),
+            stripes: .light)
         .padding(.vertical, 12)
     }
 

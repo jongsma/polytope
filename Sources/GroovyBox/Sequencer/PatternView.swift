@@ -115,6 +115,13 @@ final class PatternHandoff: @unchecked Sendable {
     private static func slotIndex(_ seq: Int32) -> Int { Int(seq & 1) }
 }
 
+/// One FX lane that can be bypassed: the master's filter / crush / stutter,
+/// or one track's whole FX chain, keyed by track id (e.g. "kick").
+enum FXBypassScope: Hashable {
+    case master
+    case track(String)
+}
+
 @Observable
 final class PatternView: @unchecked Sendable {
     private(set) var pending: SequencerPattern
@@ -147,10 +154,28 @@ final class PatternView: @unchecked Sendable {
     /// Not a track name; only those three groups are used.
     static let masterFXKey = "__master"
 
-    /// The FX panel's master BYPASS button. Not persisted: a loaded preset or
-    /// session always starts un-bypassed in the file, but while this is true
-    /// `applyAllTrackFX` keeps the master bus clean.
+    /// The master lane's FX bypass (filter, crush, stutter). Not persisted.
+    /// Change it through `SequencerEngine.setFXBypassed(_:scope: .master)`,
+    /// which re-pushes; while it is true `SequencerEngine.setMasterFX`
+    /// stores the state with those three switched off, so no push path makes
+    /// the master audible. Read by UI-thread engine setters only, never by
+    /// the render callback.
     var masterFXBypassed = false
+
+    /// Track ids (e.g. "kick", never display labels) whose FX lane is
+    /// bypassed. Not persisted. Change it through
+    /// `SequencerEngine.setFXBypassed(_:scope:)`, which re-pushes; the engine
+    /// setters gate every push for these lanes. Read by UI-thread engine
+    /// setters only, never by the render callback.
+    var fxBypassedTracks: Set<String> = []
+
+    /// Whether `scope`'s FX lane is bypassed.
+    func isFXBypassed(_ scope: FXBypassScope) -> Bool {
+        switch scope {
+        case .master: return masterFXBypassed
+        case .track(let id): return fxBypassedTracks.contains(id)
+        }
+    }
 
     /// Called with the track name when an input to its timbre-drifted
     /// stem-B samples changes: the drift amount on a multi-stem track, or

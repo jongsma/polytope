@@ -31,7 +31,8 @@ struct MixerWindow: View {
                     set: { engine.masterVolume = $0 }
                 ),
                 leftMeter: engine.meterUiState.masterLeft,
-                rightMeter: engine.meterUiState.masterRight
+                rightMeter: engine.meterUiState.masterRight,
+                fxBypassed: engine.patternView.masterFXBypassed
             )
             .notMappable()
         }

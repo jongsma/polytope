@@ -23,7 +23,8 @@ struct StreamingBenchmarkTests {
                       "Waveguide all filters", "Waveguide all ladders", "Waveguide ladders switching",
                       "Waveguide all screams", "Waveguide screams switching",
                       "Waveguide all screams top", "Waveguide screams switching top",
-                      "Waveguide all ladders top", "Waveguide ladders switching top"])
+                      "Waveguide all ladders top", "Waveguide ladders switching top",
+                      "Waveguide sends", "Waveguide sends switching"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // The real callback runs on a real-time audio thread. Time it at
@@ -58,6 +59,12 @@ struct StreamingBenchmarkTests {
         // "... top": the same at RES 20 on every filter, so the DIODE
         // top-of-RES stage (compressor and clipper) runs; at the default
         // RES it is skipped.
+        // "Waveguide sends": every track runs a delay (type 1) and a reverb
+        // (type 1) with the send open. "... sends switching": every 4 blocks
+        // every processor's send toggles, so a ramp or a closed send runs on
+        // most blocks.
+        let sendsSwitching = name == "Waveguide sends switching"
+        let sends = name == "Waveguide sends" || sendsSwitching
         let top = name.hasSuffix(" top")
         let base = top ? String(name.dropLast(4)) : name
         let switching = base.hasSuffix(" ladders switching")
@@ -174,6 +181,18 @@ struct StreamingBenchmarkTests {
             trackReverbs[t].updateParams(fx.reverbParams)
         }
 
+        if sends {
+            var sfx = TrackFXUIState()
+            sfx.delayType = 1
+            sfx.reverbType = 1
+            for t in 0..<tc {
+                trackDelays[t].updateType(Int(sfx.delayType), sampleRate: Const.sampleRate)
+                trackDelays[t].updateParams(sfx.delayParams(bpm: pattern.bpm))
+                trackReverbs[t].updateType(Int(sfx.reverbType), sampleRate: Const.sampleRate)
+                trackReverbs[t].updateParams(sfx.reverbParams)
+            }
+        }
+
         // Synth LFOs on 2 tracks: Waveguide keeps B1's brightness on bass
         // and damping on clap; percussion binds its first two LFO targets.
         let lfoKeys = name == "Waveguide" ? ["wg_brightness", "wg_damping"] : Array(keys.prefix(2))
@@ -241,6 +260,10 @@ struct StreamingBenchmarkTests {
                 for t in 0..<tc { trackFX[t].filterModel = step == 0 ? 1 : 2; trackFX[t].filterVoice = step == 2 ? 1 : 0 }
                 masterFX.filterModel = step == 0 ? 1 : 2
                 masterFX.filterVoice = step == 2 ? 1 : 0
+            }
+            if sendsSwitching && block % 4 == 0 {
+                let open = (block / 4) % 2 == 1
+                for t in 0..<tc { trackDelays[t].setSendOpen(open); trackReverbs[t].setSendOpen(open) }
             }
             let t0 = DispatchTime.now().uptimeNanoseconds
             let c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)

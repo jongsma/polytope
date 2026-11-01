@@ -47,6 +47,7 @@ enum ReleaseNotes {
                 "Choosing the Modal reverb now starts at a usable TONE instead of its lowest setting.",
                 "A damaged or hand-edited preset file can no longer crash Polytope; out-of-range values are clamped on load.",
                 "Knob rows that do not fit, on the Sound and FX tabs, show arrow buttons at the edges when you hover over them: click to see the rest. Trackpad scrolling still works.",
+                "BYPASS now acts on the FX you are viewing: the selected track's in TRACK view, the master's in MASTER view. A bypassed track or master shows stripes and a small balloon in the FX panel, on the track name in the grid and in the Mixer, and delay and reverb tails ring out when you bypass a track. Bypass is not saved: opening a pattern or starting a new one clears it.",
             ],
             knownIssues: [
                 "Exports apply LFOs on Sound knobs only. LFOs on track FX, level, pan and spread play live but not in the exported file, so an exported filter sweep comes out static.",

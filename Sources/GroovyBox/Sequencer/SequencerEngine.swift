@@ -259,6 +259,15 @@ final class SequencerEngine: @unchecked Sendable {
         rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
         // The scratch buffers (trackBufL/R, masterL/R) are allocated at
         // GDSP_MAX_FRAMES in init and never resized.
+        settleFXSends()
+    }
+
+    /// Snap every delay and reverb send onto its target, so a bypass set
+    /// while stopped is silent from the first block instead of ramping in.
+    /// Only while the callback is not running.
+    private func settleFXSends() {
+        for d in trackDelays { d.sendGate.settle() }
+        for r in trackReverbs { r.sendGate.settle() }
     }
 
     /// The live render callback body: one callback of `frameCount` frames
@@ -481,8 +490,6 @@ final class SequencerEngine: @unchecked Sendable {
     func newPattern(preferences: Preferences) {
         if isPlaying { stop() }
         modAssign.cancel()
-        // Before the load: `applyAllTrackFX` reads it for the master FX.
-        patternView.masterFXBypassed = false
         patternView.batch {
             SessionPersistence.applyLoaded(.blank(preferences: preferences), to: self,
                                            limiterCeiling: preferences.safetyClipCeiling)
@@ -501,8 +508,64 @@ final class SequencerEngine: @unchecked Sendable {
         }
     }
 
-    func setTrackFX(index: Int, state: FXState) {
+    // MARK: - FX bypass
+
+    /// Bypass or restore one FX lane, then re-push it so the gate in the
+    /// setters below applies. A track re-pushes everything through
+    /// `applyTrackFX(index:)` (filter / crush / stutter off or back, the
+    /// delay and reverb sends closed or open); the master pushes its UI state
+    /// through `setMasterFX`. Writes no `TrackFXUIState`, so un-bypass
+    /// restores the settings exactly. A no-op if unchanged; an unknown track
+    /// id is ignored. UI thread only.
+    func setFXBypassed(_ bypassed: Bool, scope: FXBypassScope) {
+        guard patternView.isFXBypassed(scope) != bypassed else { return }
+        switch scope {
+        case .master:
+            patternView.masterFXBypassed = bypassed
+            setMasterFX(state: patternView.trackFX(PatternView.masterFXKey).toFXState())
+        case .track(let id):
+            guard let index = Const.tracks.firstIndex(of: id) else { return }
+            if bypassed {
+                patternView.fxBypassedTracks.insert(id)
+            } else {
+                patternView.fxBypassedTracks.remove(id)
+            }
+            applyTrackFX(index: index)
+        }
+    }
+
+    /// Clear every FX bypass: all tracks and the master, with every delay
+    /// and reverb send reopened. Bypass is never saved, so a pattern load
+    /// (`SessionPersistence.applyLoaded`) starts from here. It pushes no FX:
+    /// the load's `applyAllTrackFX` does that. UI thread only.
+    func clearAllFXBypass() {
+        patternView.fxBypassedTracks.removeAll()
+        patternView.masterFXBypassed = false
+        for d in trackDelays { d.setSendOpen(true) }
+        for r in trackReverbs { r.setSendOpen(true) }
+    }
+
+    /// Flip one lane's bypass (see `setFXBypassed`).
+    func toggleFXBypass(_ scope: FXBypassScope) {
+        setFXBypassed(!patternView.isFXBypassed(scope), scope: scope)
+    }
+
+    /// The single per-track gate: true while the track at `index` (the
+    /// `Const.tracks` order `applyTrackFX` uses) is bypassed. Every track FX
+    /// setter consults it, so no push path (FX panel knobs, Mixer pills,
+    /// LFO assign auto-enable, BPM resync, loads) can make a bypassed lane
+    /// audible.
+    private func isLaneBypassed(index: Int) -> Bool {
+        guard index >= 0 && index < Const.tracks.count else { return false }
+        return patternView.isFXBypassed(.track(Const.tracks[index]))
+    }
+
+    /// Store a track's filter / crush / stutter state for the audio path.
+    /// While the lane is bypassed, the three are stored off with every
+    /// setting kept (`FXState.bypassed()`).
+    func setTrackFX(index: Int, state input: FXState) {
         guard index < trackFX.count else { return }
+        let state = isLaneBypassed(index: index) ? input.bypassed() : input
         trackFX[index].filterOn = state.filterOn
         trackFX[index].filterType = state.filterType
         trackFX[index].filterFreq = state.filterFreq
@@ -545,17 +608,18 @@ final class SequencerEngine: @unchecked Sendable {
         for index in Const.tracks.indices {
             applyTrackFX(index: index)
         }
-        // BYPASS lives on the model: a load must not make the master audible
-        // while the button still reads BYPASS.
-        setMasterFX(state: patternView.masterFXBypassed
-            ? patternView.trackFX(PatternView.masterFXKey).bypassedFXState()
-            : patternView.trackFX(PatternView.masterFXKey).toFXState())
+        // `setMasterFX` gates it: a load never makes a bypassed master audible.
+        setMasterFX(state: patternView.trackFX(PatternView.masterFXKey).toFXState())
     }
 
+    /// Set a track's delay type and params. The type and params always
+    /// update; the input send follows the lane's bypass, so a bypassed lane
+    /// keeps its delay silent (its tail rings out) whatever the push path.
     func setTrackDelay(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackDelays.count else { return }
         trackDelays[index].updateType(type, sampleRate: Const.sampleRate)
         trackDelays[index].updateParams(params)
+        trackDelays[index].setSendOpen(!isLaneBypassed(index: index))
     }
 
     /// Internal test accessor: exposes the per-track delay processors so that
@@ -570,13 +634,23 @@ final class SequencerEngine: @unchecked Sendable {
     /// Internal test accessor: the master FX state the audio path reads.
     var testMasterFXState: FXState { masterFX }
 
+    /// Internal test accessor: the per-track reverb processors.
+    var testReverbProcessors: [ReverbProcessor] { trackReverbs }
+
+    /// Set a track's reverb type and params; the send follows the lane's
+    /// bypass, as in `setTrackDelay`.
     func setTrackReverb(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackReverbs.count else { return }
         trackReverbs[index].updateType(type, sampleRate: Const.sampleRate)
         trackReverbs[index].updateParams(params)
+        trackReverbs[index].setSendOpen(!isLaneBypassed(index: index))
     }
 
-    func setMasterFX(state: FXState) {
+    /// Store the master's filter / crush / stutter state for the audio
+    /// path. While the master is bypassed, the three are stored off with
+    /// every setting kept (`FXState.bypassed()`).
+    func setMasterFX(state input: FXState) {
+        let state = patternView.masterFXBypassed ? input.bypassed() : input
         masterFX.filterOn = state.filterOn
         masterFX.filterType = state.filterType
         masterFX.filterFreq = state.filterFreq

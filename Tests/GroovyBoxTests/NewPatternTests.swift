@@ -199,6 +199,7 @@ struct NewPatternTests {
         master.crushBits = 6
         pv.setTrackFX(PatternView.masterFXKey, master)
         pv.masterFXBypassed = true
+        engine.setFXBypassed(true, scope: .track("kick"))
         engine.applyAllTrackFX()
         var dyn = DynamicsUIState()
         dyn.threshold = -24; dyn.ratio = 10; dyn.ceiling = -2
@@ -253,6 +254,7 @@ struct NewPatternTests {
         #expect(b.dynamicsParamsCache["lim_ceiling"] == nil, "no ceiling cached: the preference holds")
         #expect(b.patternView.windowTitle == "Polytope")
         #expect(b.patternView.masterFXBypassed == a.patternView.masterFXBypassed)
+        #expect(b.patternView.fxBypassedTracks == a.patternView.fxBypassedTracks)
         #expect(chainBypasses(a, ceiling: prefs.safetyClipCeiling)
                 == chainBypasses(b, ceiling: prefs.safetyClipCeiling))
     }
@@ -311,12 +313,14 @@ struct NewPatternTests {
         e.attachSetupPublisher()
         Self.dirty(e)
         #expect(e.patternView.masterFXBypassed)
+        #expect(e.patternView.fxBypassedTracks.contains("kick"))
         #expect(e.modAssign.assigningLFO == 1)
         #expect(e.patternHistory.canUndo)
         #expect(e.rollHistory.canPopPattern(track: "kick"))
         let before = Const.tracks.map { e.rollHistory.patternRevision(track: $0) }
         e.newPattern(preferences: prefs)
         #expect(!e.patternView.masterFXBypassed)
+        #expect(e.patternView.fxBypassedTracks.isEmpty)
         #expect(e.modAssign.assigningLFO == nil)
         #expect(!e.patternHistory.canUndo)
         #expect(!e.patternHistory.canRedo)

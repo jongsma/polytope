@@ -303,6 +303,17 @@ Color rules:
 
 Lives in `Sources/GroovyBox/Views/FX/FXControls.swift`.
 
+### Bypassed look
+
+One shared look marks a bypassed FX lane everywhere it appears: `View.bypassedLook(_:mark:accessibilityLabel:dims:cornerRadius:)` in `Sources/GroovyBox/Views/BypassedLook.swift`. Do not draw a second style.
+
+- **Stripes.** `BypassStripes`: 45 degree lines, 1.5 pt wide every 6 pt, `theme.destructive` at 0.22 opacity, clipped to the host's corner radius, `allowsHitTesting(false)`. Low opacity so knob labels stay readable. The Mixer strips use the `.light` weight (`BypassStripeWeight`: 1 pt every 8 pt at 0.12), because the standard stripes overpower a whole strip.
+- **Balloon.** `BypassedBalloon`: a 16 pt circle in `theme.destructive`, offset (+6, -6) from the host's top-right corner, holding "M" (`BypassedMark.master`, for the master) or the SF Symbol `nosign` (`BypassedMark.track`), both `.mono(.caption2, weight: .bold)` in hard-coded `.black` (the destructive fill is bright; see "Foreground contrast on themed fills"). It carries an accessibility label from `FXBypassText.balloonLabel` ("Master FX bypassed", "\(name) FX bypassed", using `patternView.displayName(for:)`); hidden from accessibility while not bypassed. The offset reaches outside the host, so leave padding for it and do not put the host inside a clipping ancestor or scroll view.
+- **Dimming only in the FX panel.** `dims: true` (content at 0.45 opacity) is used only on the FX panel's sections. The grid name cell and the Mixer strips pass no dimming, so a bypassed track never reads as muted. Dimmed is not disabled: every knob and pill stays usable, and edits change only the stored setting.
+- **Stable identity.** The stripes and balloon are always present and only their opacity switches, so toggling bypass never rebuilds the knobs underneath.
+- **Where.** FX panel: FILTER, CRUSH and STUTTER (plus DELAY and REVERB in TRACK view) as one group, "M" for the master, `nosign` for a track; the master's Dynamics and analog sections get no look because they keep processing. The MASTER button carries an "M" balloon whenever the master is bypassed, in both views. Grid: the track name pill in `TrackRow`. Mixer: the whole `ChannelStrip` (apply the modifier after the `.frame`, so it spans the whole strip) and the whole `MasterStrip`.
+- **Copy.** `FXBypassText.buttonTooltip`: "Bypass the master FILTER, CRUSH and STUTTER" / "Enable ..." for the master, "Bypass all \(name) FX" / "Enable all \(name) FX" for a track.
+
 ### LabeledMenu
 
 A menu picker paired with an uppercase mono caption below it. Used for discrete parameters inside FX sections where the type name is too long or the options list is too deep for a chip row (delay chip selection, filter type, reverb modes, tape speed, transformer core, etc.).
@@ -582,6 +593,7 @@ Rules:
 - Master controls stay `@State` on the master view. They do not belong in per-track view state.
 - The master view's FILTER / CRUSH / STUTTER are the exception: they bind to `trackFXUIState[PatternView.masterFXKey]` (not the selected track) and are saved as `GroovyPreset.masterFX`. Master-view knobs pass `showsModulation: false` to `ModKnobView` (no LFO halo, not assign targets). The FILTER section has FREQ, RES and DRIVE knobs, MODEL (SVF / LADDER / SCREAM), SLOPE and TYPE menus (LP / HP / BP / NOTCH) then, last, a BASS knob (shown while MODEL is LADDER or SCREAM) and a VOICE menu (CLIP / DIODE, shown while MODEL is SCREAM), at the end of the row so that toggling MODEL never moves the menus; the master-view rule applies to all of them (MODEL, SLOPE and VOICE are not LFO targets). Switching MODEL may change level and resonance (each model has its own RES law and character; nothing is matched to the SVF). Picking a model in the MODEL menu or a voice in the VOICE menu jumps SLOPE to the native slope (LADDER and DIODE 24, CLIP 12, SVF unchanged) through `TrackFXUIState.selectingModel(_:)` / `selectingVoice(_:)`, bound only by `filterModelBinding` / `filterVoiceBinding` in `FXControls.swift`; that jump belongs to the user's menu choice and must never run on preset load, session restore, sound-preset paste, pattern paste or undo. The SLOPE menu's tooltip reads "12 / 24 dB; LADDER and DIODE are natively 24, CLIP 12".
 - UI writes go to `pending`; the audio thread swaps `activePattern` at the next step boundary.
+- **FX bypass is per lane and follows the FX panel's view.** The BYPASS button acts on the lane shown: in TRACK view the selected track (`PatternView.fxBypassedTracks`, keyed by track id), in MASTER view the master (`masterFXBypassed`). Read it with `isFXBypassed(_:)` and change it only through `SequencerEngine.toggleFXBypass(_:)` / `setFXBypassed(_:scope:)`, which re-push the lane; never flip the flags from a view. It is session-only UI state, not in `GroovyPreset` or `SessionPersistence`: every pattern load (File > Open, last session, default preset, New Pattern) clears it, a sound preset load and undo / redo keep it. The engine setters gate every push (knobs, pills, LFO, loads), so a bypassed lane never turns audible by itself. See "Bypassed look".
 
 ### FX panel layout convention
 
@@ -589,7 +601,8 @@ FX panel views live under `Sources/GroovyBox/Views/FX/`. The directory contains:
 
 | File | Contents |
 |---|---|
-| `FXPanel.swift` | Shell: mode buttons, scroll layout, three equality-gated `onChange` handlers, four `push*State()` functions |
+| `FXPanel.swift` | Shell: mode buttons, scroll layout, three equality-gated `onChange` handlers, four `push*State()` functions. The BYPASS button follows the view (TRACK: selected track, MASTER: master) through `engine.toggleFXBypass`; the master gate lives in the engine (`setMasterFX`), not in `pushMasterState`. The FX sections get the bypassed look; the MASTER button carries the "M" balloon |
+| `../BypassedLook.swift` | The shared bypassed look (`bypassedLook`, `BypassStripes`, `BypassedBalloon`, `FXBypassText`); also used by `TrackRow` and the Mixer strips |
 | `FXControls.swift` | `FXPillButton`, `LabeledMenu`, `PatternView.fxBinding(_:_:)`, `PatternView.filterModelBinding(_:)` / `filterVoiceBinding(_:)`, `SequencerEngine.modulationLookup(trackIndex:kind:)` (takes a `ModTarget`), `ModKnobView` |
 | `TrackFXSections.swift` | `FilterSection`, `CrushSection`, `StutterSection` |
 | `DelaySection.swift` | `DelaySection` -- type chip, per-type knob banks, sync controls |

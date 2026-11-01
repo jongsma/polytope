@@ -110,6 +110,9 @@ struct MasterFXStateTests {
     }
 }
 
+/// Pins the gate on the load push path (`loadPreset` + `applyAllTrackFX`).
+/// `SessionPersistence.applyLoaded` itself clears every bypass first
+/// (`FXBypassTests.openClearsEveryBypass`).
 @Suite("Master BYPASS on load")
 @MainActor
 struct MasterBypassLoadTests {

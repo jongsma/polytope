@@ -33,6 +33,18 @@ struct FXState {
     var stutterCaptureCount: Int = 0
     var stutterPos: Int = 0
     var stutterCaptured: Bool = false
+
+    /// This state with filter, crush and stutter switched off and every
+    /// setting kept (filter model, slope, bass and voice included, so a
+    /// ladder or scream filter does not engine-fade on un-bypass). The
+    /// engine stores this for a bypassed lane.
+    func bypassed() -> FXState {
+        var s = self
+        s.filterOn = false
+        s.crushOn = false
+        s.stutterOn = false
+        return s
+    }
 }
 
 /// Read-only view of one track's LFO offsets (normalised knob space,

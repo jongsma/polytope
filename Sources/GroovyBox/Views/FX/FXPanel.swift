@@ -32,6 +32,10 @@ struct FXPanel: View {
         theme.trackColor(track, custom: patternView.customColor(for: track))
     }
 
+    /// BYPASS follows the view: MASTER bypasses the master FILTER / CRUSH /
+    /// STUTTER, TRACK bypasses every FX of the selected track.
+    private var bypassScope: FXBypassScope { showMaster ? .master : .track(track) }
+
     private var fxTrack: String { showMaster ? PatternView.masterFXKey : track }
 
     var body: some View {
@@ -144,27 +148,40 @@ struct FXPanel: View {
             }
             .buttonStyle(.plain)
             .notMappable()
+            // Shows whenever the master is bypassed, in both views.
+            .overlay(alignment: .topTrailing) {
+                BypassedBalloon(mark: .master)
+                    .offset(x: 6, y: -6)
+                    .opacity(patternView.masterFXBypassed ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(FXBypassText.balloonLabel(
+                        .master, displayName: patternView.displayName(for: track)))
+                    .accessibilityHidden(!patternView.masterFXBypassed)
+            }
 
+            let bypassed = patternView.isFXBypassed(bypassScope)
+            let bypassTip = FXBypassText.buttonTooltip(
+                bypassScope, displayName: patternView.displayName(for: track), bypassed: bypassed)
             Button {
-                patternView.masterFXBypassed.toggle()
-                if patternView.masterFXBypassed {
-                    onMasterFXChanged(patternView.trackFX(PatternView.masterFXKey).bypassedFXState())
-                } else {
-                    pushMasterState()
-                }
+                engine.toggleFXBypass(bypassScope)
             } label: {
                 Text("BYPASS")
                     .font(.mono(.subheadline, weight: .bold))
-                    .foregroundStyle(patternView.masterFXBypassed ? .black : Color.secondary)
+                    .foregroundStyle(bypassed ? .black : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
                     .background(
                         RoundedRectangle(cornerRadius: 8)
-                            .fill(patternView.masterFXBypassed ? theme.destructive : Color.primary.opacity(0.08))
+                            .fill(bypassed ? theme.destructive : Color.primary.opacity(0.08))
                     )
             }
             .buttonStyle(.plain)
+            .notMappable()
+            .tooltip(bypassTip)
+            .accessibilityLabel(bypassTip)
+            .accessibilityAddTraits(bypassed ? .isSelected : [])
         }
         .fixedSize()
     }
@@ -176,31 +193,41 @@ struct FXPanel: View {
         // sections (e.g. delay or reverb set to Off) don't collapse toward
         // the middle of the row.
         HStack(alignment: .top, spacing: 24) {
-            FilterSection(track: fxTrack, trackIndex: trackIndex,
-                          patternView: patternView, engine: engine, color: color,
-                          isMasterView: showMaster)
-            Divider()
-            CrushSection(track: fxTrack, trackIndex: trackIndex,
-                         patternView: patternView, engine: engine, color: color,
-                         isMasterView: showMaster)
-            Divider()
-            StutterSection(track: fxTrack, trackIndex: trackIndex,
-                           patternView: patternView, engine: engine, color: color,
-                           isMasterView: showMaster)
-            if !showMaster {
-                Divider()
-                DelaySection(track: track, trackIndex: trackIndex,
-                             patternView: patternView, engine: engine, color: color,
-                             assigning: !showMaster,
-                             lastDelayType: $lastDelayType)
-            }
-            if !showMaster {
-                Divider()
-                ReverbSection(track: track, trackIndex: trackIndex,
+            // The bypassable group. The look sits inside the row's padding,
+            // so the balloon's (+6, -6) offset is not clipped by the scroll view.
+            HStack(alignment: .top, spacing: 24) {
+                FilterSection(track: fxTrack, trackIndex: trackIndex,
                               patternView: patternView, engine: engine, color: color,
-                              assigning: !showMaster,
-                              lastReverbType: $lastReverbType)
+                              isMasterView: showMaster)
+                Divider()
+                CrushSection(track: fxTrack, trackIndex: trackIndex,
+                             patternView: patternView, engine: engine, color: color,
+                             isMasterView: showMaster)
+                Divider()
+                StutterSection(track: fxTrack, trackIndex: trackIndex,
+                               patternView: patternView, engine: engine, color: color,
+                               isMasterView: showMaster)
+                if !showMaster {
+                    Divider()
+                    DelaySection(track: track, trackIndex: trackIndex,
+                                 patternView: patternView, engine: engine, color: color,
+                                 assigning: !showMaster,
+                                 lastDelayType: $lastDelayType)
+                }
+                if !showMaster {
+                    Divider()
+                    ReverbSection(track: track, trackIndex: trackIndex,
+                                  patternView: patternView, engine: engine, color: color,
+                                  assigning: !showMaster,
+                                  lastReverbType: $lastReverbType)
+                }
             }
+            .bypassedLook(
+                patternView.isFXBypassed(bypassScope),
+                mark: showMaster ? .master : .track,
+                accessibilityLabel: FXBypassText.balloonLabel(
+                    bypassScope, displayName: patternView.displayName(for: track)),
+                dims: true)
             if showMaster {
                 Divider()
                 DynamicsPanel(
@@ -239,7 +266,7 @@ struct FXPanel: View {
     }
 
     private func pushMasterState() {
-        guard !patternView.masterFXBypassed else { return }
+        // setMasterFX gates on the bypass flag; no view-level guard.
         onMasterFXChanged(patternView.trackFX(PatternView.masterFXKey).toFXState())
     }
 }

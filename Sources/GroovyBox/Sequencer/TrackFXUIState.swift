@@ -99,20 +99,17 @@ struct TrackFXUIState: Equatable {
 // MARK: - Audio-thread state conversion
 
 extension TrackFXUIState {
+    /// The state while BYPASS is on, for any lane (track or master): filter,
+    /// crusher and stutter off, the filter's model / slope / bass kept so
+    /// bypass never changes the filter tap (an `FXState()` would fade the
+    /// ladder to a cleared SVF). Delegates to `FXState.bypassed()`.
+    func bypassedFXState() -> FXState {
+        toFXState().bypassed()
+    }
+
     /// Build the audio-thread `FXState` for filter / crusher / stutter from
     /// the current UI snapshot. Used by both `FXPanel` and `ChannelStrip` to
     /// push bypass changes without duplicating the conversion.
-    /// The master state while BYPASS is on: filter, crusher and stutter off,
-    /// the filter's model / slope / bass kept so bypass never changes the
-    /// filter tap (an `FXState()` would fade the ladder to a cleared SVF).
-    func bypassedFXState() -> FXState {
-        var s = toFXState()
-        s.filterOn = false
-        s.crushOn = false
-        s.stutterOn = false
-        return s
-    }
-
     func toFXState() -> FXState {
         var s = FXState()
         s.filterOn = filterOn
