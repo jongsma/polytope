@@ -26,7 +26,7 @@ struct OfflineRenderTests {
     static func makeRig(hits: [String: [Int]], stepCount: Int = 16,
                         setup: (SequencerEngine) -> Void = { _ in }) -> EngineRig {
         let rig = EngineRig { pv in
-            pv.setStepCount(stepCount)
+            pv.setAllLengths(stepCount)
             pv.clearAll()
             for (track, steps) in hits {
                 for s in steps { pv.setStep(track: track, step: s, active: true) }

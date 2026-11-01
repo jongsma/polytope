@@ -7,6 +7,7 @@ struct ContentView: View {
     @State private var selectedTrack = "kick"
     @State private var showEditor = false
     @State private var showExport = false
+    /// Keyboard cursor column (0...15) on the grid's visible page.
     @State private var cursorStep: Int = 0
     /// Hosting window, captured via `WindowAccessor` so LFO assign-mode
     /// can raise it. Held weakly (see `WeakWindowRef`).
@@ -61,21 +62,27 @@ struct ContentView: View {
                             current: selectedTrack, delta: 1, tracks: Const.tracks)
                         return .handled
                     }
+                    // The cursor is a column on the visible page (R15):
+                    // Left / Right cross page borders and flip the page,
+                    // except during playback with FOLLOW on, where they
+                    // wrap inside the page (`GridPaging.moveCursor`).
                     .onKeyPress(.leftArrow) {
                         guard gridOwnsKeys else { return .ignored }
-                        cursorStep = KeyboardNavigation.wrappedIndex(
-                            current: cursorStep, delta: -1, count: Const.steps)
+                        cursorStep = engine.moveCursor(column: cursorStep, delta: -1)
                         return .handled
                     }
                     .onKeyPress(.rightArrow) {
                         guard gridOwnsKeys else { return .ignored }
-                        cursorStep = KeyboardNavigation.wrappedIndex(
-                            current: cursorStep, delta: 1, count: Const.steps)
+                        cursorStep = engine.moveCursor(column: cursorStep, delta: 1)
                         return .handled
                     }
                     .onKeyPress(.return) {
                         guard gridOwnsKeys else { return .ignored }
-                        engine.patternView.toggleCell(track: selectedTrack, step: cursorStep)
+                        let length = engine.patternView.masterLength
+                        let paging = engine.paging.clamped(masterLength: length)
+                        let column = paging.clampedColumn(cursorStep, masterLength: length)
+                        engine.patternView.toggleCell(
+                            track: selectedTrack, step: paging.absoluteStep(column: column))
                         return .handled
                     }
 
@@ -189,6 +196,11 @@ struct ContentView: View {
         // (`initial` also resyncs a main window reopened after a change).
         .onChange(of: preferences.chokeSameStep, initial: true) { _, rule in
             engine.patternView.setChokeLowerWins(rule == .lowerWins)
+        }
+        // "Default track length" (R20): a change applies to the next new or
+        // cleared track only, never to the open session's tracks.
+        .onChange(of: preferences.defaultStepCount, initial: true) { _, length in
+            engine.patternView.setDefaultTrackLength(length)
         }
         .onChange(of: engine.isReady, initial: true) { _, ready in
             guard ready, WhatsNewPresenter.shared.launchCheck() else { return }

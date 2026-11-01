@@ -38,7 +38,7 @@ struct DrunkControls: View {
             }
             .buttonStyle(.plain)
 
-            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.length(for: track) - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
@@ -48,7 +48,7 @@ struct DrunkControls: View {
     }
 
     private func applyGenerator() {
-        let gen = DrunkGenerator(density: Float(density), totalSteps: patternView.stepCount)
+        let gen = DrunkGenerator(density: Float(density), totalSteps: patternView.length(for: track))
         patternView.setRhythmMode(track: track, mode: .drunk(gen))
     }
 

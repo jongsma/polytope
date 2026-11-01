@@ -27,9 +27,9 @@ struct EuclideanControls: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack(spacing: 12) {
-                KnobView(label: "BEATS (K)", value: $k, range: 0...Double(patternView.stepCount), color: color)
+                KnobView(label: "BEATS (K)", value: $k, range: 0...Double(patternView.length(for: track)), color: color)
                 KnobView(label: "STEPS (N)", value: $n, range: 1...Double(Const.maxSteps), color: color)
-                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.length(for: track) - 1), color: color)
             }
 
             HStack(spacing: 6) {

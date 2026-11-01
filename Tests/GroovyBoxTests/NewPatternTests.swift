@@ -144,7 +144,7 @@ struct NewPatternTests {
                                  params: fx.delayParams(bpm: engine.patternView.bpm))
             rig.render(samples: 30_000)
             // Stopped: swap in an empty pattern, as New does.
-            for s in 0..<engine.patternView.stepCount {
+            for s in 0..<engine.patternView.masterLength {
                 engine.patternView.setStep(track: "kick", step: s, active: false)
             }
             if clearing { engine.clearFXTails() }
@@ -169,7 +169,7 @@ struct NewPatternTests {
     /// Every row of the spec's reset table set to a non-default value.
     static func dirty(_ engine: SequencerEngine) {
         let pv = engine.patternView
-        pv.setStepCount(24)
+        pv.setAllLengths(24)
         for s in stride(from: 0, to: 24, by: 3) { pv.setStep(track: "kick", step: s, active: true) }
         pv.setStep(track: "snare", step: 4, active: true)
         pv.setRhythmMode(track: "hihat", mode: .euclidean(EuclideanGenerator(k: 5, n: 24)))
@@ -278,7 +278,7 @@ struct NewPatternTests {
         e.newPattern(preferences: prefs)
 
         #expect(e.patternView.bpm == 97)
-        #expect(e.patternView.stepCount == 32)
+        #expect(e.patternView.masterLength == 32)
         #expect(e.masterVolume == 0.42)
         #expect(e.canPaste)
         // The live limiter holds the preference ceiling (-1 dB), not the

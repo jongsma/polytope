@@ -29,7 +29,7 @@ struct FibonacciControls: View {
     /// Generator for the current fields at the live step count; drives
     /// the resolved-positions readout.
     private var generator: FibonacciGenerator {
-        FibonacciGenerator(begin: begin, end: end, wrap: wrap, totalSteps: patternView.stepCount)
+        FibonacciGenerator(begin: begin, end: end, wrap: wrap, totalSteps: patternView.length(for: track))
     }
 
     var body: some View {
@@ -49,7 +49,7 @@ struct FibonacciControls: View {
                     .accessibilityLabel("Wrap Fibonacci numbers past the step length")
             }
 
-            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.length(for: track) - 1), color: color)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("STEPS " + positionsText)
@@ -121,7 +121,7 @@ struct FibonacciControls: View {
     /// Values past the step length: "value:step" when wrapped so the
     /// fold is visible, bare values when dropped.
     private var overflowText: String {
-        let steps = patternView.stepCount
+        let steps = patternView.length(for: track)
         guard steps > 0 else { return "" }
         return generator.overflow
             .map { wrap ? "\($0):\($0 % steps)" : "\($0)" }

@@ -3,10 +3,10 @@ import Foundation
 /// A restorable state of the edited tracks, taken before an edit.
 /// `sounds` is empty unless the edit touched sounds. `chokeGroups` holds
 /// the edited tracks' choke groups; it is kept apart from
-/// `TrackPatternState` so copy / paste does not carry the group.
+/// `TrackPatternState` so copy / paste does not carry the group. Track
+/// lengths live in `TrackPatternState` (R7).
 struct PatternHistoryEntry: Equatable {
     var name: String
-    var stepCount: Int
     var tracks: [String: TrackPatternState]
     var sounds: [String: TrackSound]
     var chokeGroups: [String: Int] = [:]
@@ -44,6 +44,9 @@ final class PatternHistory: @unchecked Sendable {
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
     var undoName: String? { undoStack.last?.name }
+    /// The newest undo step: during a coalesced edit, the state from
+    /// before its first change.
+    var lastUndo: PatternHistoryEntry? { undoStack.last }
     var redoName: String? { redoStack.last?.name }
 
     /// False when the edit folds into the last undo step: same non-nil key,

@@ -9,7 +9,7 @@ extension SequencerEngine {
     }
 }
 
-/// One-shot seed of pattern-shaped defaults: BPM, groove, step count,
+/// One-shot seed of pattern-shaped defaults: BPM, groove, track length,
 /// per-track engine overrides, and the global gain / spread / drift
 /// values. Idempotent. Called exactly once at app launch from
 /// `GroovyBoxApp.init()`. The `restoreOrSeed` flow in
@@ -24,8 +24,11 @@ extension PatternView {
         batch {
             bpm = preferences.defaultBPM
             setGroove(preferences.defaultGrooveStyle)
-            if preferences.defaultStepCount != pending.stepCount {
-                setStepCount(preferences.defaultStepCount)
+            // New and cleared tracks take this length (R20); every track
+            // starts at it.
+            setDefaultTrackLength(preferences.defaultStepCount)
+            for track in pending.tracks.map({ $0.name }) {
+                setLength(defaultTrackLength, for: track)
             }
 
             for track in pending.tracks.map({ $0.name }) {

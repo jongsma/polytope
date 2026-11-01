@@ -392,6 +392,18 @@ raw.
 
 ---
 
+### Step grid: pages and FOLLOW
+
+A track can be up to 64 steps; the grid, the PITCH editor and the mini lane show 16 at a time (`GridPaging`, session-only state on `SequencerEngine`; never saved).
+
+- The page bar (buttons titled "1-16", "17-32", ... plus a FOLLOW toggle) shows only when some track is longer than 16 (`GridPaging.showsPages`). Every row shows the same page; a short last page shows only the columns inside the master length.
+- FOLLOW is on by default for each session. It flips the page only when the playhead crosses into a different page than at the previous poll (and back to page 1 when the master wraps). A page picked by hand therefore stays until the next crossing. The page is held for the length of a brush drag, so a stroke never lands on a page the pointer did not start on.
+- The current page and FOLLOW are UI state: not in `GroovyPreset`, not in `SessionPersistence`, not undoable.
+
+### Step grid: past-end cells
+
+A cell whose absolute step is at or past its track's length is *past the end*. It is drawn as an empty cell under diagonal stripes (`.pastEndStripes`, the same stripe look as "Bypassed look") in neutral `Color.primary`, never in the track colour. It is not editable: no hover, no balloon, no accessibility action, and the brush skips it. The keyboard cursor still shows on it, and Return there does nothing. VoiceOver reads "KICK step 9, past the end". Hidden steps keep their data, so lengthening a track shows them again.
+
 ## Section and panel layouts
 
 ### Section row (reference pattern)
@@ -536,6 +548,10 @@ Any horizontal row that can be wider than its space (the Sound tab's knob row in
 - Pinned controls (the Sound row's LEVEL) sit outside the `OverflowRow`, so they never scroll.
 - The decisions (which sides hide content, the page target, a 1 pt epsilon so sub-pixel offsets never flash an arrow) live in `OverflowRowState`, tested in `OverflowRowStateTests`. macOS 14 has no point-based scroll position, so the row lays invisible 8 pt scroll anchors under its content and pages with `ScrollViewReader.scrollTo` to the anchor nearest the target; offset and widths come from `onGeometryChange`.
 
+### TRACK tab
+
+The TRACK tab of the editor (`TrackPanel`) holds the selected track's own settings in one section row: LENGTH (a 1-64 knob, double-click resets to the default track length), the reset choice as two pills (KEEP RUNNING / RESET AT MASTER, grouped for VoiceOver as "Track reset") and CHOKE (moved here from the pulldown row above the RHYTHM panel). Nothing on it is an LFO target, so the panel is `.notMappable()`.
+
 ### Other panel layouts
 
 *Still to be captured during v0.7 redesign:*
@@ -606,6 +622,7 @@ Two state lifetimes live in the UI:
 Rules:
 
 - New per-track controls must bind to `patternView.pending` or a per-track dict, never to `@State` on a row view. State bled across tracks once before (see `Done (post-v0.5)` in `TODO.md`); do not re-introduce it.
+- Track length and the reset choice are per-track state (`TrackState.length`, `resetAtMaster`) and are saved in presets and the last session. Grid paging and FOLLOW are session UI state and are not saved.
 - Master controls stay `@State` on the master view. They do not belong in per-track view state.
 - The master view's FILTER / CRUSH / STUTTER are the exception: they bind to `trackFXUIState[PatternView.masterFXKey]` (not the selected track) and are saved as `GroovyPreset.masterFX`. Master-view knobs pass `showsModulation: false` to `ModKnobView` (no LFO halo, not assign targets). The FILTER section has FREQ, RES and DRIVE knobs, MODEL (SVF / LADDER / SCREAM), SLOPE and TYPE menus (LP / HP / BP / NOTCH) then, last, a BASS knob (shown while MODEL is LADDER or SCREAM) and a VOICE menu (CLIP / DIODE, shown while MODEL is SCREAM), at the end of the row so that toggling MODEL never moves the menus; the master-view rule applies to all of them (MODEL, SLOPE and VOICE are not LFO targets). Switching MODEL may change level and resonance (each model has its own RES law and character; nothing is matched to the SVF). Picking a model in the MODEL menu or a voice in the VOICE menu jumps SLOPE to the native slope (LADDER and DIODE 24, CLIP 12, SVF unchanged) through `TrackFXUIState.selectingModel(_:)` / `selectingVoice(_:)`, bound only by `filterModelBinding` / `filterVoiceBinding` in `FXControls.swift`; that jump belongs to the user's menu choice and must never run on preset load, session restore, sound-preset paste, pattern paste or undo. The SLOPE menu's tooltip reads "12 / 24 dB; LADDER and DIODE are natively 24, CLIP 12".
 - UI writes go to `pending`; the audio thread swaps `activePattern` at the next step boundary.

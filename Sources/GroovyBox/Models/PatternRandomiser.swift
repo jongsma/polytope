@@ -1,8 +1,8 @@
 import Foundation
 
 /// Pure randomiser for a track's pattern. Keeps the rhythm mode and the
-/// pattern length; rolls the generator's own settings within musical
-/// bounds (see docs/plans/2026-10-09-randomise-design.md for the table).
+/// track length (steps past it stay); rolls the generator's own settings
+/// within musical bounds (see docs/plans/2026-10-09-randomise-design.md for the table).
 enum PatternRandomiser {
     /// Cellular rules that give interesting rhythms (no all-on / all-off
     /// / trivial-shift rules).
@@ -27,7 +27,8 @@ enum PatternRandomiser {
         switch s.mode {
         case .manual:
             let density = Double.random(in: 0.20...0.45, using: &rng)
-            let row = randomRow(count: n, density: density, using: &rng)
+            // Steps past the length stay (hidden) for a later lengthening.
+            let row = randomRow(count: n, density: density, using: &rng) + tail(s.steps, from: n)
             out.steps = row
             out.manualSteps = row
             out.offset = 0
@@ -70,6 +71,7 @@ enum PatternRandomiser {
         switch s.mode {
         case .manual:
             let row = flip(resized(s.steps, to: n), count: int(1, min(3, n), &rng), using: &rng)
+                + tail(s.steps, from: n)
             out.steps = row
             out.manualSteps = row
             out.offset = 0
@@ -141,6 +143,12 @@ enum PatternRandomiser {
 
     private static func nearestIndex(of value: Int, in list: [Int]) -> Int {
         list.indices.min { abs(list[$0] - value) < abs(list[$1] - value) } ?? 0
+    }
+
+    /// The entries of `row` past the first `n` (hidden steps of a Manual
+    /// row shorter than its storage); empty when there are none.
+    private static func tail(_ row: [Bool], from n: Int) -> [Bool] {
+        row.count > n ? Array(row[n...]) : []
     }
 
     private static func resized(_ row: [Bool], to n: Int) -> [Bool] {

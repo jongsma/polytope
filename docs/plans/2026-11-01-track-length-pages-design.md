@@ -1,6 +1,6 @@
 # Track Length, Pages and Follow -- Design
 
-Status: **approved by the user** (2026-11-01; builder check done, its questions settled with the user).
+Status: **built** (2026-11-02, loop batch `loop/batch-2026-11-02`; plan `docs/plans/2026-11-02-track-length-pages-plan.md`).
 
 ## Why
 

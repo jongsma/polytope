@@ -71,7 +71,7 @@ struct AksakControls: View {
                 }
             }
 
-            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.length(for: track) - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
@@ -85,7 +85,7 @@ struct AksakControls: View {
     }
 
     private func applyGenerator() {
-        let gen = AksakGenerator(groups: groups, totalSteps: patternView.stepCount)
+        let gen = AksakGenerator(groups: groups, totalSteps: patternView.length(for: track))
         patternView.setRhythmMode(track: track, mode: .aksak(gen))
     }
 

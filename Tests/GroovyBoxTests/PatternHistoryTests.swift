@@ -7,7 +7,7 @@ struct PatternHistoryTests {
     private let t0 = Date(timeIntervalSince1970: 1_000)
 
     private func entry(_ name: String, steps: Int = 16) -> PatternHistoryEntry {
-        PatternHistoryEntry(name: name, stepCount: steps, tracks: [:], sounds: [:])
+        PatternHistoryEntry(name: name, tracks: [:], sounds: [:])
     }
 
     private func edit(_ key: String?) -> PatternEdit {

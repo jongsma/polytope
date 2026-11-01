@@ -33,22 +33,32 @@ struct TrackState {
     /// undoable, but not part of `TrackPatternState`, so paste does not
     /// carry it and Clear Pattern keeps it.
     var chokeGroup: Int
+    /// How many of the `Const.maxSteps` entries play (1...`Const.maxSteps`).
+    /// Shortening hides steps, lengthening brings them back (R1).
+    var length: Int
+    /// True: the track restarts at the master length's step 0 (plays
+    /// `masterStep % length`); false (keep running): it plays
+    /// `stepsElapsed % length` (R2).
+    var resetAtMaster: Bool
 
     var label: String {
         if let dn = displayName, !dn.isEmpty { return dn }
         return Const.trackLabels[name] ?? name.uppercased()
     }
 
-    init(name: String, stepCount: Int) {
+    /// Every per-step array is `Const.maxSteps` long; `length` (clamped to
+    /// 1...`Const.maxSteps`) says how many play.
+    init(name: String, length: Int = Const.steps) {
+        let count = Const.maxSteps
         self.name = name
-        self.steps = [Bool](repeating: false, count: stepCount)
-        self.velocities = [Float](repeating: 1.0, count: stepCount)
+        self.steps = [Bool](repeating: false, count: count)
+        self.velocities = [Float](repeating: 1.0, count: count)
         self.gain = 1.0
         self.muted = false
         self.soloed = false
         self.rhythmMode = .manual
         self.engine = SynthEngines.defaultEngines[name] ?? PitchSweepDrum()
-        self.manualSteps = [Bool](repeating: false, count: stepCount)
+        self.manualSteps = [Bool](repeating: false, count: count)
         self.panSpread = 0.6
         self.pan = 0
         self.timbreDrift = 0.15
@@ -57,15 +67,19 @@ struct TrackState {
         self.patternOffset = 0
         self.displayName = nil
         self.customColor = nil
-        self.notes = [String](repeating: "C2", count: stepCount)
+        self.notes = [String](repeating: "C2", count: count)
         self.chokeGroup = ChokeGroups.defaultGroup(forTrack: name)
+        self.length = min(max(length, 1), Const.maxSteps)
+        self.resetAtMaster = false
     }
 }
 
 struct SequencerPattern {
-    var stepCount: Int
     var tracks: [TrackState]
     var bpm: Double
+    /// Groove offsets as fractions of a step, always `Const.maxSteps`
+    /// entries (the style repeated, R6). The callback indexes it by
+    /// `stepsElapsed % Const.maxSteps` (plan review 2).
     var grooveOffsets: [Double]
     /// Groove offsets in samples for this pattern's tempo. Valid only in a
     /// `PatternHandoff` slot, where it is computed at publish
@@ -78,43 +92,73 @@ struct SequencerPattern {
     /// Mirrors the app-wide `Preferences.chokeSameStep`, pushed in by
     /// `PatternView.setChokeLowerWins`; not saved in presets.
     var chokeLowerWins: Bool = false
+    /// `max(1, masterLength)` as of the last `recomputeGrooveSamples`, i.e.
+    /// at publish. The callback reads only this (plan review 6); on
+    /// `PatternView.pending` it may be stale.
+    var publishedMasterLength: Int = Const.steps
 
-    init(stepCount: Int = 16) {
-        self.stepCount = stepCount
-        self.tracks = Const.tracks.map { TrackState(name: $0, stepCount: stepCount) }
+    /// A pattern whose tracks all have length `trackLength`.
+    init(trackLength: Int = Const.steps) {
+        self.tracks = Const.tracks.map { TrackState(name: $0, length: trackLength) }
         self.bpm = 120.0
-        self.grooveOffsets = Const.grooveStyles["Swing 65%"]
-            ?? [Double](repeating: 0.0, count: stepCount)
+        self.grooveOffsets = []
         self.groove = "Swing 65%"
+        setGroove("Swing 65%")
+        self.publishedMasterLength = max(1, masterLength)
     }
 
-    /// Recompute groove offset sample counts for the current BPM.
-    /// Call after BPM changes or groove style changes.
+    /// The longest track's length (at least 1). Index loop, no allocation.
+    var masterLength: Int {
+        var m = 1
+        for i in 0..<tracks.count where tracks[i].length > m { m = tracks[i].length }
+        return m
+    }
+
+    /// Recompute groove offset sample counts for the current BPM, and the
+    /// master length the callback reads. `PatternHandoff` (at publish) and
+    /// `OfflineRender` call it.
     mutating func recomputeGrooveSamples(stepSamples: Int) {
         grooveOffsetSamples = grooveOffsets.map { Int($0 * Double(stepSamples)) }
+        publishedMasterLength = max(1, masterLength)
     }
 
-    mutating func setStepCount(_ count: Int) {
-        let clamped = min(max(count, 1), Const.maxSteps)
-        stepCount = clamped
-        for i in 0..<tracks.count {
-            tracks[i].steps = resized(tracks[i].steps, to: clamped, default: false)
-            tracks[i].velocities = resized(tracks[i].velocities, to: clamped, default: 1.0)
-            tracks[i].notes = resized(tracks[i].notes, to: clamped, default: "C2")
-            // Kept in step so a later switch to Manual (and undo) sees a
-            // row of the pattern's length.
-            tracks[i].manualSteps = resized(tracks[i].manualSteps, to: clamped, default: false)
-        }
-        grooveOffsets = resized(grooveOffsets, to: clamped, default: 0.0)
-    }
-
+    /// Fill `grooveOffsets` from the style over `Const.maxSteps` entries.
     mutating func setGroove(_ name: String) {
         groove = name
-        if let offsets = Const.grooveStyles[name] {
-            grooveOffsets = (0..<stepCount).map { offsets[$0 % offsets.count] }
+        if let offsets = Const.grooveStyles[name], !offsets.isEmpty {
+            grooveOffsets = (0..<Const.maxSteps).map { offsets[$0 % offsets.count] }
         } else {
-            grooveOffsets = [Double](repeating: 0.0, count: stepCount)
+            grooveOffsets = [Double](repeating: 0.0, count: Const.maxSteps)
         }
+    }
+
+    /// This pattern with every track's length cut to at most `steps` (the
+    /// export "cut to steps" rule, R10 / plan review 9).
+    func clampingLengths(to steps: Int) -> SequencerPattern {
+        var p = self
+        let cap = max(1, steps)
+        for i in 0..<p.tracks.count where p.tracks[i].length > cap {
+            p.tracks[i].length = cap
+        }
+        return p
+    }
+
+    /// The step a track of `length` plays at a master step: `-1` while
+    /// stopped (`masterStep < 0`) or for an empty length; a resetting
+    /// track plays `masterStep % length`, a keep-running one
+    /// `stepsElapsed % length` (R2). Allocation-free (audio thread).
+    static func trackStep(length: Int, resetAtMaster: Bool, masterStep: Int,
+                          stepsElapsed: Int) -> Int {
+        guard masterStep >= 0, length >= 1 else { return -1 }
+        let base = resetAtMaster ? masterStep : stepsElapsed
+        guard base >= 0 else { return -1 }
+        return base % length
+    }
+
+    /// `trackStep` for track index `t`.
+    func trackStep(_ t: Int, masterStep: Int, stepsElapsed: Int) -> Int {
+        Self.trackStep(length: tracks[t].length, resetAtMaster: tracks[t].resetAtMaster,
+                       masterStep: masterStep, stepsElapsed: stepsElapsed)
     }
 
     func trackIndex(for name: String) -> Int? {

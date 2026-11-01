@@ -44,6 +44,9 @@ struct KnobView: View {
     var accessibilityUsesDisplayLabel: Bool = false
     /// Opt-in: spoken label when it must differ from the visible `label`.
     var accessibilityLabelOverride: String? = nil
+    /// Opt-in: the value a double-click resets to, instead of the middle
+    /// of the range (TRACK LENGTH resets to the default track length).
+    var resetValue: Double? = nil
 
     /// True when the knob must redraw at display refresh: only a target
     /// bound to at least one LFO shows a halo. Unbound knobs (and knobs
@@ -154,7 +157,7 @@ struct KnobView: View {
         )
         .onTapGesture(count: 2) {
             guard Preferences.shared.doubleClickResetEnabled else { return }
-            let mid = (range.lowerBound + range.upperBound) / 2
+            let mid = resetValue ?? (range.lowerBound + range.upperBound) / 2
             if detents == nil {
                 value = mid
             } else {

@@ -61,10 +61,10 @@ struct StreamedEngineExportTests {
         var pattern = SequencerPattern()
         pattern.bpm = 120
         for t in pattern.tracks.indices {
-            pattern.tracks[t].steps = [Bool](repeating: false, count: pattern.stepCount)
+            pattern.tracks[t].steps = [Bool](repeating: false, count: Const.maxSteps)
         }
         pattern.tracks[bassIdx].engine = WaveguideEngine()
-        for s in stride(from: 0, to: pattern.stepCount, by: 4) {
+        for s in stride(from: 0, to: pattern.masterLength, by: 4) {
             pattern.tracks[bassIdx].steps[s] = true
             pattern.tracks[bassIdx].velocities[s] = 0.9
         }

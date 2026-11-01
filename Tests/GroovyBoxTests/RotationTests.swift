@@ -27,7 +27,7 @@ struct RotationTests {
 
     @Test("TrackState has patternOffset defaulting to 0")
     func trackStateHasOffset() {
-        let track = TrackState(name: "kick", stepCount: 8)
+        let track = TrackState(name: "kick", length: 8)
         #expect(track.patternOffset == 0)
     }
 

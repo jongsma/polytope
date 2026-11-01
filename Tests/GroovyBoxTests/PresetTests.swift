@@ -420,3 +420,126 @@ struct PresetFXPersistenceTests {
         #expect(engine.patternView.trackFX("snare") == TrackFXUIState())
     }
 }
+
+@Suite("Track length persistence")
+@MainActor
+struct TrackLengthPersistenceTests {
+    static func load(_ json: Data) throws -> PatternView {
+        let preset = try GroovyPreset.decode(from: json)
+        let pv = PatternView()
+        pv.loadPreset(preset)
+        return pv
+    }
+
+    static func track(_ pv: PatternView, _ name: String) -> TrackState {
+        pv.pending.tracks[pv.pending.trackIndex(for: name)!]
+    }
+
+    static func reopen(_ pv: PatternView) throws -> PatternView {
+        let data = try GroovyPreset.from(patternView: pv, lfos: [], masterBus: nil).encode()
+        return try load(data)
+    }
+
+    @Test func oldFileEveryTrackAtStepCount() throws {
+        for (json, n) in [(TrackLengthIdentityTests.old16(), 16), (TrackLengthIdentityTests.old32(), 32)] {
+            let pv = try Self.load(json)
+            for t in pv.pending.tracks {
+                #expect(t.length == n)
+                #expect(t.resetAtMaster == false)
+                #expect(t.steps.count == 64 && t.velocities.count == 64)
+                #expect(t.notes.count == 64 && t.manualSteps.count == 64)
+            }
+        }
+    }
+
+    @Test func oldMismatchedEuclidOpensManual() throws {
+        let pv = try Self.load(TrackLengthIdentityTests.old16())
+        let t = Self.track(pv, "openhat")
+        #expect(t.rhythmMode == .manual)
+        let want = TrackLengthIdentityTests.padded(EuclideanGenerator(k: 3, n: 7).generate(), to: 16)
+        #expect(Array(t.steps.prefix(16)) == want)
+        #expect(t.length == 16)
+        #expect(t.patternOffset == 0)
+    }
+
+    @Test func oldMismatchedPolyKeepsStems() throws {
+        let pv = try Self.load(TrackLengthIdentityTests.old16())
+        let t = Self.track(pv, "clap")
+        #expect(t.rhythmMode == .manual)
+        let r = PolyrhythmGenerator(k1: 3, n1: 8, k2: 2, n2: 6).generateMultiStem()
+        let a = TrackLengthIdentityTests.padded(r.stemA, to: 64)
+        let b = TrackLengthIdentityTests.padded(r.stemB, to: 64)
+        #expect(t.stemA == a && t.stemB == b)
+        #expect(t.panSpread == 0.5)
+        let again = try Self.reopen(pv)
+        let t2 = Self.track(again, "clap")
+        #expect(t2.rhythmMode == .manual)
+        #expect(t2.stemA == a && t2.stemB == b)
+        again.toggleCell(track: "clap", step: 1)
+        let t3 = Self.track(again, "clap")
+        #expect(t3.stemA == nil && t3.stemB == nil)
+    }
+
+    @Test func oldPhaseKeepsMode() throws {
+        let pv = try Self.load(TrackLengthIdentityTests.old16())
+        let t = Self.track(pv, "snare")
+        guard case .phase(let g) = t.rhythmMode else { Issue.record("not phase"); return }
+        #expect(g.offset == 3)
+    }
+
+    @Test func swungOld32SwingsLateSteps() throws {
+        let json = TrackLengthIdentityTests.oldSessionJSON(
+            stepCount: 32, groove: "Swing 65%",
+            tracks: [TrackLengthIdentityTests.manual("kick", stepCount: 32, on: [0])])
+        let engine = SequencerEngine()
+        engine.patternView.applyDefaults(Preferences.shared)
+        engine.patternView.loadPreset(try GroovyPreset.decode(from: json))
+        #expect(engine.patternView.pending.grooveOffsets[17] == 0.12)
+    }
+
+    @Test func oldMatchingEuclidKeepsGenerator() throws {
+        let p16 = try Self.load(TrackLengthIdentityTests.old16())
+        #expect(Self.track(p16, "hihat").rhythmMode == .euclidean(EuclideanGenerator(k: 5, n: 16)))
+        #expect(Self.track(p16, "hihat").patternOffset == 2)
+        let p32 = try Self.load(TrackLengthIdentityTests.old32())
+        #expect(Self.track(p32, "kick").rhythmMode == .euclidean(EuclideanGenerator(k: 7, n: 32)))
+    }
+
+    @Test func roundTripKeepsLengthsAndHiddenSteps() throws {
+        let pv = PatternView()
+        pv.setLength(32, for: "kick")
+        pv.toggleCell(track: "kick", step: 20)
+        pv.setLength(16, for: "kick")
+        pv.setLength(7, for: "clap")
+        pv.setResetsAtMaster(true, for: "clap")
+        let preset = GroovyPreset.from(patternView: pv, lfos: [], masterBus: nil)
+        #expect(preset.stepCount == pv.pending.masterLength)
+        let back = try Self.load(preset.encode())
+        #expect(Self.track(back, "kick").length == 16)
+        #expect(Self.track(back, "kick").steps[20] == true)
+        #expect(Self.track(back, "clap").length == 7)
+        #expect(Self.track(back, "clap").resetAtMaster == true)
+    }
+
+    @Test func craftedLengthClamped() throws {
+        let json = TrackLengthIdentityTests.oldSessionJSON(
+            stepCount: 16, groove: "Straight",
+            tracks: [TrackLengthIdentityTests.manual("kick", stepCount: 16, on: [0]),
+                     TrackLengthIdentityTests.manual("snare", stepCount: 16, on: [0]),
+                     TrackLengthIdentityTests.manual("hihat", stepCount: 16, on: [0])])
+        var root = try JSONSerialization.jsonObject(with: json) as! [String: Any]
+        var tracks = root["tracks"] as! [[String: Any]]
+        tracks[0]["length"] = 0
+        tracks[1]["length"] = 99
+        tracks[2]["steps"] = [true, false, true]
+        tracks[2]["velocities"] = [1.0, 0.5, 1.0]
+        tracks[2]["notes"] = ["C2", "C2", "C2"]
+        root["tracks"] = tracks
+        let pv = try Self.load(JSONSerialization.data(withJSONObject: root))
+        #expect(Self.track(pv, "kick").length == 1)
+        #expect(Self.track(pv, "snare").length == 64)
+        let h = Self.track(pv, "hihat")
+        #expect(h.steps.count == 64 && h.velocities.count == 64 && h.notes.count == 64)
+        #expect(h.steps[2] == true)
+    }
+}

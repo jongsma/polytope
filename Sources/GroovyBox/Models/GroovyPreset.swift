@@ -185,13 +185,24 @@ struct TrackPreset: Codable {
     /// not carry it; decoding fills in `ChokeGroups.defaultGroup` of the
     /// track id (not the display name), so old files keep the hats choke.
     var chokeGroup: Int?
+    /// Own length (1...64) and reset choice. nil in files before
+    /// per-track length: the track plays the file's `stepCount`, keeps
+    /// running.
+    var length: Int?
+    var resetAtMaster: Bool?
+    /// Stems of a Manual track that still carries them (a migrated old
+    /// Polyrhythm) so they survive save and reopen. nil otherwise.
+    var stemA: [Bool]?
+    var stemB: [Bool]?
 
     init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
          soloed: Bool = false, notes: [String] = [], patternOffset: Int,
          panSpread: Float, pan: Float = 0, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
          engineName: String, displayName: String? = nil, customColor: String? = nil,
-         fx: TrackFXUIState? = nil, chokeGroup: Int? = nil) {
+         fx: TrackFXUIState? = nil, chokeGroup: Int? = nil,
+         length: Int? = nil, resetAtMaster: Bool? = nil,
+         stemA: [Bool]? = nil, stemB: [Bool]? = nil) {
         self.name = name
         self.steps = steps
         self.velocities = velocities
@@ -210,6 +221,10 @@ struct TrackPreset: Codable {
         self.customColor = customColor
         self.fx = fx
         self.chokeGroup = chokeGroup
+        self.length = length
+        self.resetAtMaster = resetAtMaster
+        self.stemA = stemA
+        self.stemB = stemB
     }
 
     init(from decoder: Decoder) throws {
@@ -236,6 +251,10 @@ struct TrackPreset: Codable {
         fx = try c.decodeIfPresent(TrackFXUIState.self, forKey: .fx)
         chokeGroup = try c.decodeIfPresent(Int.self, forKey: .chokeGroup)
             ?? ChokeGroups.defaultGroup(forTrack: name)
+        length = try c.decodeIfPresent(Int.self, forKey: .length)
+        resetAtMaster = try c.decodeIfPresent(Bool.self, forKey: .resetAtMaster)
+        stemA = try c.decodeIfPresent([Bool].self, forKey: .stemA)
+        stemB = try c.decodeIfPresent([Bool].self, forKey: .stemB)
     }
 }
 
@@ -337,7 +356,7 @@ extension GroovyPreset {
         return GroovyPreset(
             bpm: pattern.bpm,
             groove: pattern.groove,
-            stepCount: pattern.stepCount,
+            stepCount: pattern.masterLength,
             bassNotes: nil,
             tracks: pattern.tracks.map { track in
                 TrackPreset(
@@ -358,7 +377,11 @@ extension GroovyPreset {
                     displayName: track.displayName,
                     customColor: track.customColor,
                     fx: patternView.trackFX(track.name),
-                    chokeGroup: track.chokeGroup
+                    chokeGroup: track.chokeGroup,
+                    length: track.length,
+                    resetAtMaster: track.resetAtMaster,
+                    stemA: keepsManualStems(track) ? track.stemA : nil,
+                    stemB: keepsManualStems(track) ? track.stemB : nil
                 )
             },
             lfos: lfos,
@@ -368,6 +391,12 @@ extension GroovyPreset {
             // Master volume is a monitor level seeded from Preferences, deliberately not saved.
             masterBus: masterBus
         )
+    }
+
+    /// True for a Manual track still carrying stems (plan review 1).
+    private static func keepsManualStems(_ track: TrackState) -> Bool {
+        if case .manual = track.rhythmMode { return track.stemA != nil && track.stemB != nil }
+        return false
     }
 
     /// Encode to pretty-printed JSON data.

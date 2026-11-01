@@ -30,44 +30,47 @@ enum MIDIExporter {
         return drumMap[trackName] ?? 60
     }
 
-    /// Generate MIDI events for a single track
+    /// Generate MIDI events for a single track: one continuous run of
+    /// `steps * repetitions` steps on the master clock, the track playing
+    /// its own step (`SequencerPattern.trackStep`) as the callback does.
+    /// A run shorter than the master length cuts longer tracks to `steps`
+    /// (plan review 9).
     static func generateEvents(
-        pattern: SequencerPattern,
+        pattern source: SequencerPattern,
         trackIndex: Int,
         steps: Int,
         repetitions: Int
     ) -> [MIDIEvent] {
+        let pattern = steps < source.masterLength ? source.clampingLengths(to: steps) : source
         let track = pattern.tracks[trackIndex]
+        let masterLength = max(1, pattern.masterLength)
         let ticksPerStep = ticksPerQuarter / 4  // 16th notes
         var events: [MIDIEvent] = []
 
-        for rep in 0..<repetitions {
-            let repOffset = rep * steps * ticksPerStep
-            for step in 0..<steps {
-                let stepIdx = step % track.steps.count
-                if !track.steps[stepIdx] { continue }
+        for e in 0..<(max(0, steps) * max(0, repetitions)) {
+            let master = e % masterLength
+            let stepIdx = pattern.trackStep(trackIndex, masterStep: master, stepsElapsed: e)
+            guard stepIdx >= 0, stepIdx < track.steps.count, track.steps[stepIdx] else { continue }
 
-                let tick = repOffset + step * ticksPerStep
-                let velocity = UInt8(max(1, min(127, Int(track.velocities[stepIdx] * 127))))
+            let tick = e * ticksPerStep
+            let velocity = UInt8(max(1, min(127, Int(track.velocities[stepIdx] * 127))))
 
-                // Determine MIDI note
-                let noteHz: Double?
-                if track.engine.isTonal {
-                    let noteIdx = step % track.notes.count
-                    noteHz = Const.bassNotes[track.notes[noteIdx]]
-                } else {
-                    noteHz = nil
-                }
-                let note = midiNote(for: track.name, noteHz: noteHz)
-
-                // Channel: 10 (0x09) for percussion, 1 (0x00) for tonal
-                let channel: UInt8 = track.engine.isTonal ? 0x00 : 0x09
-
-                // Note on
-                events.append(MIDIEvent(tick: tick, status: 0x90 | channel, data1: note, data2: velocity))
-                // Note off (just before next step)
-                events.append(MIDIEvent(tick: tick + ticksPerStep - 1, status: 0x80 | channel, data1: note, data2: 0))
+            // Determine MIDI note
+            let noteHz: Double?
+            if track.engine.isTonal, stepIdx < track.notes.count {
+                noteHz = Const.bassNotes[track.notes[stepIdx]]
+            } else {
+                noteHz = nil
             }
+            let note = midiNote(for: track.name, noteHz: noteHz)
+
+            // Channel: 10 (0x09) for percussion, 1 (0x00) for tonal
+            let channel: UInt8 = track.engine.isTonal ? 0x00 : 0x09
+
+            // Note on
+            events.append(MIDIEvent(tick: tick, status: 0x90 | channel, data1: note, data2: velocity))
+            // Note off (just before next step)
+            events.append(MIDIEvent(tick: tick + ticksPerStep - 1, status: 0x80 | channel, data1: note, data2: 0))
         }
 
         return events.sorted()

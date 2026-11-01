@@ -62,4 +62,29 @@ struct KeyboardNavigationTests {
         #expect(KeyboardNavigation.gridHandlesKeys(firstResponder: NSView()))
         #expect(KeyboardNavigation.gridHandlesKeys(firstResponder: nil))
     }
+
+    /// The grid's arrow keys go through `SequencerEngine.moveCursor` (R15).
+    @Test("Arrow keys cross page borders while stopped and flip the page")
+    @MainActor
+    func cursorCrossesPagesWhileStopped() {
+        let engine = SequencerEngine()
+        engine.patternView.loadDefaultsFromEngines()
+        engine.patternView.setLength(35, for: "bass")
+        var column = engine.moveCursor(column: 15, delta: 1)
+        #expect(column == 0 && engine.paging.page == 1)
+        column = engine.moveCursor(column: 15, delta: 1)
+        #expect(column == 0 && engine.paging.page == 2)
+        column = engine.moveCursor(column: 2, delta: 1)
+        #expect(column == 0 && engine.paging.page == 0)
+    }
+
+    @Test("With every track at 16 the arrow keys wrap the 16 columns as before")
+    @MainActor
+    func cursorSixteenSteps() {
+        let engine = SequencerEngine()
+        engine.patternView.loadDefaultsFromEngines()
+        #expect(engine.moveCursor(column: 15, delta: 1) == 0)
+        #expect(engine.moveCursor(column: 0, delta: -1) == 15)
+        #expect(engine.paging.page == 0)
+    }
 }

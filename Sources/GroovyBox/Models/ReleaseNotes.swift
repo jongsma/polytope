@@ -39,8 +39,13 @@ enum ReleaseNotes {
                 "New FILTER models on every track and on the master: LADDER (Moog-style) and the rough SCREAM (CLIP and DIODE voicings), with DRIVE.",
                 "The window title shows the name of the loaded pattern.",
                 "Choke groups: put sounds in group 1, 2 or 3 and they cut each other off.",
+                "Track length: give every track its own length from 1 to 64 steps on the new TRACK tab, and let it loop on its own or restart with the longest track. Page buttons show steps 17-64, and FOLLOW turns the page with the playhead.",
             ],
             changed: [
+                "CHOKE moved to the TRACK tab.",
+                "Export: STEPS is now LENGTH, Longest track or Full cycle (until every track lines up again; empty tracks are ignored and the length is capped at 10 minutes, REPEAT included).",
+                "FOLLOW turns the page only when the playhead crosses into a page, so a page you pick by hand stays until the next crossing. It is on by default each session.",
+                "Shortening and then lengthening a generated Euclidean or Polyrhythm track does not bring back its old beat count (undo does).",
                 "Presets and the last session now keep every track's FX, the MASTER filter, crusher and stutter, and the master bus (compressor, limiter, tape, transformer, valve, console). Older files still open, with defaults for what they did not save.",
                 "Older sessions convert their pitch knobs to Tune and keep their sound.",
                 "Synced LFOs stay locked to the beat instead of slowly drifting.",

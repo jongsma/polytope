@@ -39,7 +39,7 @@ struct PolyrhythmControls: View {
                         .font(.mono(.callout, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     HStack(spacing: 12) {
-                        KnobView(label: "K1", value: $k1, range: 0...Double(patternView.stepCount), color: color)
+                        KnobView(label: "K1", value: $k1, range: 0...max(1, Double(n1.rounded())), color: color)
                         KnobView(label: "N1", value: $n1, range: 1...Double(Const.maxSteps), color: color)
                     }
                 }
@@ -49,7 +49,7 @@ struct PolyrhythmControls: View {
                         .font(.mono(.callout, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
                     HStack(spacing: 12) {
-                        KnobView(label: "K2", value: $k2, range: 0...Double(patternView.stepCount), color: color)
+                        KnobView(label: "K2", value: $k2, range: 0...max(1, Double(n2.rounded())), color: color)
                         KnobView(label: "N2", value: $n2, range: 1...Double(Const.maxSteps), color: color)
                     }
                 }
@@ -58,7 +58,7 @@ struct PolyrhythmControls: View {
             HStack(spacing: 12) {
                 KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
                 KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
-                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.length(for: track) - 1), color: color)
             }
         }
         .padding(.horizontal, 24)

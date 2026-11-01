@@ -141,7 +141,6 @@ struct StreamingBenchmarkTests {
         position.armForStart()
         pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
         var needsSwap = false
-        var currentStep = -1
         var trackFX = (0..<tc).map { _ in FXState() }
         var masterFX = FXState()
         let filterBank = FilterBank(sampleRate: Const.sampleRate)
@@ -272,7 +271,7 @@ struct StreamingBenchmarkTests {
                 position: &position, pattern: &pattern,
                 pendingPattern: pattern, needsSwap: &needsSwap,
                 streaming: streaming,
-                currentStep: &currentStep, trackFX: &trackFX,
+                trackFX: &trackFX,
                 lfos: allLFOs, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: &trackDelays, trackReverbs: &trackReverbs,

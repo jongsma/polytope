@@ -31,7 +31,6 @@ struct AudioThreadSafetyTests {
         var sumMask: [Bool]?
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         let publisher = StreamedSetupPublisher()
-        var currentStep = -1
         var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
         let lfos: [LFO] = (0..<4).map { _ in LFO() }
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
@@ -117,7 +116,7 @@ struct AudioThreadSafetyTests {
                 buffer: abl, frameCount: frames,
                 position: &position, pattern: &pattern,
                 pendingPattern: pendingPattern ?? pattern, needsSwap: &needsSwap,
-                streaming: streaming, currentStep: &currentStep,
+                streaming: streaming,
                 trackFX: &trackFX, lfos: lfos, modTable: modTable,
                 mixRamps: &mixRamps, modMonitor: modMonitor,
                 trackDelays: &trackDelays, trackReverbs: &trackReverbs,
@@ -241,7 +240,7 @@ struct AudioThreadSafetyTests {
         rig.render(frames: 512)
         let first = gdsp_malloc_counter_end()
         #expect(first == 0, "first block allocated \(first) times")
-        #expect(rig.currentStep == 0)
+        #expect(rig.position.step == 0)
 
         // And two bars of further blocks (each step boundary, the choke on
         // the next bar's step 0).
@@ -435,7 +434,7 @@ struct AudioThreadSafetyTests {
     /// Everything about a pattern the audio thread plays, as one
     /// comparable value.
     static func signature(_ p: SequencerPattern) -> [String] {
-        ["bpm \(p.bpm) steps \(p.stepCount) groove \(p.groove) \(p.grooveOffsets)"]
+        ["bpm \(p.bpm) lengths \(p.tracks.map(\.length)) \(p.tracks.map(\.resetAtMaster)) groove \(p.groove) \(p.grooveOffsets)"]
             + p.tracks.map {
                 "\($0.name) \($0.engine.name) \($0.steps) \($0.velocities) \($0.notes) "
                     + "g\($0.gain) m\($0.muted) s\($0.soloed) p\($0.pan) "
@@ -567,7 +566,7 @@ struct AudioThreadSafetyTests {
         // Pattern k: every track has gain k/1000 and the bits of k on its
         // first steps, so a mix of two patterns shows up per track.
         func bits(_ k: Int, _ n: Int) -> [Bool] { (0..<n).map { ($0 < 8) && (k >> $0) & 1 == 1 } }
-        let n = engine.patternView.stepCount
+        let n = engine.patternView.masterLength
         let presets: [GroovyPreset] = (1...60).map { k in
             var p = GroovyPreset.from(patternView: engine.patternView, engine: engine)
             for t in p.tracks.indices {
@@ -597,7 +596,7 @@ struct AudioThreadSafetyTests {
             if p.tracks[0].gain == 1.0 { continue }   // the starting pattern
             seen.insert(k)
             for t in 0..<tc where p.tracks[t].gain != p.tracks[0].gain
-                || p.tracks[t].steps != bits(k, n) {
+                || p.tracks[t].steps != bits(k, Const.maxSteps) {
                 torn += 1
             }
         }
@@ -752,9 +751,37 @@ struct AudioThreadSafetyTests {
             let n = gdsp_malloc_counter_end()
             #expect(n == 0, "step \(expected): the block allocated or freed \(n) times")
             engine.pollAudioThread()
-            #expect(engine.currentStep == expected % engine.patternView.stepCount,
+            #expect(engine.currentStep == expected % engine.patternView.masterLength,
                     "after step \(expected) the indicator shows \(engine.currentStep)")
         }
+    }
+
+    @Test("mixed track lengths, a reset track and a mid-run length change do not allocate")
+    func mixedLengthsAllocationFree() {
+        let rig = EngineRig { pv in
+            pv.setGroove("Swing 65%")
+            for (track, length) in [("kick", 7), ("snare", 16), ("bass", 35), ("clap", 7)] {
+                pv.setLength(length, for: track)
+                for s in 0..<length where s % 3 == 0 { pv.setStep(track: track, step: s, active: true) }
+            }
+            pv.setResetsAtMaster(true, for: "clap")
+        }
+        let engine = rig.engine
+        let S = rig.stepSamples
+        rig.render(samples: 256)                  // first block outside the count
+        for round in 0..<3 {
+            if round == 1 {
+                engine.patternView.setLength(20, for: "bass")   // master 35 -> 20, one publish
+                engine.pollAudioThread()
+            }
+            gdsp_malloc_counter_begin()
+            rig.render(samples: 40 * S)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "round \(round): the render allocated or freed \(n) times")
+            engine.pollAudioThread()
+        }
+        #expect(engine.renderedPatternForTesting.publishedMasterLength == 20)
+        #expect(engine.currentStep == engine.currentStepsElapsed % 20)
     }
 
     @Test("swapping to a shorter pattern past its end wraps the step, on both render paths")
@@ -769,7 +796,7 @@ struct AudioThreadSafetyTests {
         rig.render(samples: 13 * S + S / 2)   // inside step 13
         engine.pollAudioThread()
         #expect(engine.currentStep == 13)
-        engine.patternView.setStepCount(8)        // one publish
+        engine.patternView.setAllLengths(8)       // one publish
         let want = Self.signature(engine.patternView.pending)
 
         gdsp_malloc_counter_begin()
@@ -786,21 +813,21 @@ struct AudioThreadSafetyTests {
             steps.append(engine.currentStep)
         }
         #expect(steps == [7, 0, 1, 2, 3, 4, 5, 6, 7, 0])
-        #expect(engine.renderedPatternForTesting.tracks[Self.kickIndex].steps
+        #expect(Array(engine.renderedPatternForTesting.tracks[Self.kickIndex].steps.prefix(8))
                 == [true, true, true, true, true, true, false, true])
 
         // By-value path (tests and tools).
         var long = SequencerPattern()
         long.setGroove("Straight")
         var short = long
-        short.setStepCount(8)
+        short.setTrackLengths(8)
         let r = Rig(pattern: long)
         r.render(samples: 13 * S + S / 2)
         r.needsSwap = true
         r.pendingPattern = short
         r.render(samples: S)
         #expect(r.position.step == 14 % 8)
-        #expect(r.pattern.stepCount == 8)
+        #expect(r.pattern.masterLength == 8)
     }
 
     @Test("a compound edit publishes once: the next step plays its final state, never an intermediate")
@@ -818,12 +845,12 @@ struct AudioThreadSafetyTests {
 
         // 1. Undo across a length change. Shrink, let the callback take it,
         //    then undo: the length and every track row change in one go.
-        pv.setStepCount(8)
+        pv.setAllLengths(8)
         rig.render(samples: S)                    // adopts and acknowledges the 8-step pattern
-        #expect(engine.renderedPatternForTesting.stepCount == 8)
+        #expect(engine.renderedPatternForTesting.masterLength == 8)
         engine.undo()
         let afterUndo = Self.signature(pv.pending)
-        #expect(pv.stepCount == 16)
+        #expect(pv.masterLength == 16)
         gdsp_malloc_counter_begin()
         rig.render(samples: S)                    // next step boundary, no poll in between
         let n1 = gdsp_malloc_counter_end()
@@ -834,9 +861,9 @@ struct AudioThreadSafetyTests {
 
         // 2. A brush onto a Euclidean row converts it to Manual and sets
         //    the cell; both land in the same publish.
-        pv.setRhythmMode(track: "snare", mode: .euclidean(EuclideanGenerator(k: 3, n: pv.stepCount)))
+        pv.setRhythmMode(track: "snare", mode: .euclidean(EuclideanGenerator(k: 3, n: pv.masterLength)))
         rig.render(samples: S)                    // adopts and acknowledges the Euclidean row
-        let cell = (0..<pv.stepCount).first { !pv.isStepActive(track: "snare", step: $0) }!
+        let cell = (0..<pv.masterLength).first { !pv.isStepActive(track: "snare", step: $0) }!
         pv.applyBrush(track: "snare", step: cell, active: true)
         let afterBrush = Self.signature(pv.pending)
         gdsp_malloc_counter_begin()

@@ -34,6 +34,16 @@ final class StreamingVoices: @unchecked Sendable {
     private let blockEvents: UnsafeMutablePointer<GDSPEvent>
     private let ramps: UnsafeMutablePointer<GDSPMixRamp>
 
+#if DEBUG
+    /// Debug trigger tap (plan review 8): every queued trigger is copied
+    /// here while `tapCount < tapCapacity`. Fixed storage allocated by
+    /// `enableTriggerTap` on the test thread; no Swift array on the audio
+    /// side.
+    private var tap: UnsafeMutablePointer<GDSPEvent>?
+    private var tapCount = 0
+    private var tapCapacity = 0
+#endif
+
     private let setupLock = OSAllocatedUnfairLock()
     private var setups: [GDSPTrackSetup]
 
@@ -53,6 +63,9 @@ final class StreamingVoices: @unchecked Sendable {
     }
 
     deinit {
+#if DEBUG
+        tap?.deallocate()
+#endif
         gdsp_destroy(handle)
         events.deallocate()
         deferred.deallocate()
@@ -93,6 +106,31 @@ final class StreamingVoices: @unchecked Sendable {
         deferredCount = 0
     }
 
+#if DEBUG
+    // MARK: - Trigger tap (tests)
+
+    /// Start recording queued triggers, up to `capacity` between drains.
+    /// Test thread only, while the callback is not running on another one.
+    func enableTriggerTap(capacity: Int) {
+        tap?.deallocate()
+        let cap = max(1, capacity)
+        let p = UnsafeMutablePointer<GDSPEvent>.allocate(capacity: cap)
+        p.initialize(repeating: GDSPEvent(), count: cap)
+        tap = p
+        tapCount = 0
+        tapCapacity = cap
+    }
+
+    /// The triggers recorded since the last drain, in queue order (offsets
+    /// relative to the start of the block that queued them). Test thread.
+    func drainTriggerTap() -> [GDSPEvent] {
+        guard let tap else { return [] }
+        let out = Array(UnsafeBufferPointer(start: tap, count: tapCount))
+        tapCount = 0
+        return out
+    }
+#endif
+
     // MARK: - Audio thread
 
     func beginBlock() {
@@ -109,6 +147,12 @@ final class StreamingVoices: @unchecked Sendable {
             type: Int32(GDSP_EVENT_TRIGGER), track: Int32(clamping: track),
             offset: Int32(clamping: offset), noteIndex: Int32(clamping: noteIndex),
             velocity: velocity, gain: gain, pan: pan, panRole: panRole, stemB: stemB)
+#if DEBUG
+        if let tap, tapCount < tapCapacity {
+            tap[tapCount] = events[eventCount]
+            tapCount += 1
+        }
+#endif
         eventCount += 1
     }
 

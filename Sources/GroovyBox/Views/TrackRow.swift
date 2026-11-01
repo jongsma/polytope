@@ -4,8 +4,14 @@ struct TrackRow: View {
     let track: String
     let patternView: PatternView
     let isSelected: Bool
-    let currentStep: Int
+    /// The page every row shows; cell `column` is step
+    /// `paging.absoluteStep(column:)`.
+    let paging: GridPaging
+    /// The step this row plays now (`PatternView.trackStep`), -1 when
+    /// stopped. Each row wraps at its own length.
+    let playingStep: Int
     let onSelect: () -> Void
+    /// Cursor column on the visible page.
     let cursorStep: Int
     let cursorVisible: Bool
     let onCellClick: (Int) -> Void
@@ -105,31 +111,41 @@ struct TrackRow: View {
             }
 
             HStack(spacing: 4) {
-                ForEach(0..<Const.steps, id: \.self) { step in
-                    let isActive = patternView.isStepActive(track: track, step: step)
-                    let velocity = patternView.velocity(track: track, step: step)
-                    let stemAOn = stemASteps.map { step < $0.count && $0[step] } ?? false
-                    let stemBOn = stemBSteps.map { step < $0.count && $0[step] } ?? false
-                    let isMultiStem = stemASteps != nil
+                let length = patternView.length(for: track)
+                ForEach(0..<GridPaging.pageSize, id: \.self) { column in
+                    let step = paging.absoluteStep(column: column)
+                    if paging.isPastEnd(column: column, length: length) {
+                        PastEndCell(
+                            isBeat: column % 4 == 0,
+                            showsCursor: isSelected && column == cursorStep && cursorVisible,
+                            cursorColor: theme.accent,
+                            accessibilityText: "\(label) step \(step + 1), past the end")
+                    } else {
+                        let isActive = patternView.isStepActive(track: track, step: step)
+                        let velocity = patternView.velocity(track: track, step: step)
+                        let stemAOn = stemASteps.map { step < $0.count && $0[step] } ?? false
+                        let stemBOn = stemBSteps.map { step < $0.count && $0[step] } ?? false
+                        let isMultiStem = stemASteps != nil
 
-                    MultiStepCell(
-                        isActive: isActive,
-                        velocity: velocity,
-                        isCurrent: step == currentStep,
-                        isBeat: step % 4 == 0,
-                        color: trackColor,
-                        isMultiStem: isMultiStem,
-                        stemAOn: stemAOn,
-                        stemBOn: stemBOn,
-                        isCursor: isSelected && step == cursorStep,
-                        cursorVisible: cursorVisible,
-                        cursorColor: theme.accent,
-                        accessibilityText: "\(label) step \(step + 1), \(isActive ? "on" : "off")",
-                        onActivate: {
-                            patternView.toggleCell(track: track, step: step)
-                            onCellClick(step)
-                        }
-                    )
+                        MultiStepCell(
+                            isActive: isActive,
+                            velocity: velocity,
+                            isCurrent: step == playingStep,
+                            isBeat: column % 4 == 0,
+                            color: trackColor,
+                            isMultiStem: isMultiStem,
+                            stemAOn: stemAOn,
+                            stemBOn: stemBOn,
+                            isCursor: isSelected && column == cursorStep,
+                            cursorVisible: cursorVisible,
+                            cursorColor: theme.accent,
+                            accessibilityText: "\(label) step \(step + 1), \(isActive ? "on" : "off")",
+                            onActivate: {
+                                patternView.toggleCell(track: track, step: step)
+                                onCellClick(column)
+                            }
+                        )
+                    }
                 }
             }
             .contentShape(Rectangle())
@@ -242,6 +258,32 @@ struct MultiStepCell: View {
         if isCurrent { return 2.5 }
         if isMultiStem && isActive { return 1.5 }
         return 0
+    }
+}
+
+/// A cell past its track's end (R16): an empty cell under the FX-bypass
+/// stripes, standard weight, in neutral `Color.primary`. Not editable: no
+/// hover, no balloon, no accessibility action, and the brush skips it
+/// (the model rejects past-end steps). The keyboard cursor still shows
+/// on it, so the user sees where it is; Return there does nothing.
+struct PastEndCell: View {
+    let isBeat: Bool
+    let showsCursor: Bool
+    let cursorColor: Color
+    /// VoiceOver label, e.g. "KICK step 9, past the end".
+    let accessibilityText: String
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(isBeat ? Color.primary.opacity(0.16) : Color.primary.opacity(0.08))
+            .pastEndStripes(cornerRadius: 8)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(showsCursor ? cursorColor : Color.clear, lineWidth: 1.5)
+            )
+            .allowsHitTesting(false)
+            .accessibilityElement()
+            .accessibilityLabel(accessibilityText)
     }
 }
 

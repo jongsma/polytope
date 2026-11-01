@@ -361,7 +361,7 @@ struct DelayWiringTests {
         let loadedPreset = GroovyPreset(
             bpm: bpmNew,
             groove: "Straight",
-            stepCount: engine.patternView.pending.stepCount,
+            stepCount: engine.patternView.pending.masterLength,
             bassNotes: nil,
             tracks: presetTracks
         )

@@ -315,12 +315,12 @@ struct RhythmGeneratorTests {
     @Test("PatternView wraps the Fibonacci range against the live step count")
     func fibonacciUsesLiveStepCount() {
         let pv = PatternView()
-        pv.setStepCount(32)
+        pv.setAllLengths(32)
         // Generator built for 16 steps; 89 % 32 = 25 (would be 9 on 16).
         pv.setRhythmMode(track: "kick",
                          mode: .fibonacci(FibonacciGenerator(begin: 89, end: 89, wrap: true, totalSteps: 16)))
         let steps = pv.steps(for: "kick")
-        #expect(steps.count == 32)
+        #expect(steps.count == Const.maxSteps)
         #expect(steps.indices.filter { steps[$0] } == [25])
     }
 
@@ -533,7 +533,7 @@ struct RhythmGeneratorTests {
 
     @Test("Manual mode preserved after algorithm switch and back")
     func manualStepsPreserved() {
-        var track = TrackState(name: "kick", stepCount: 8)
+        var track = TrackState(name: "kick", length: 8)
         track.steps = [true, false, true, false, true, false, true, false]
         track.manualSteps = track.steps
         track.rhythmMode = .euclidean(EuclideanGenerator(k: 3, n: 8))

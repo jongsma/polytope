@@ -1,7 +1,8 @@
 import Foundation
 
 /// One track's pattern as undo/redo and copy/paste see it: the rhythm
-/// settings plus the per-step data the grid edits.
+/// settings plus the per-step data the grid edits, and the track's
+/// length and reset choice (R7), so undo and paste carry both.
 struct TrackPatternState: Equatable {
     var mode: RhythmMode
     var offset: Int
@@ -9,6 +10,8 @@ struct TrackPatternState: Equatable {
     var manualSteps: [Bool]
     var velocities: [Float]
     var notes: [String]
+    var length: Int = Const.steps
+    var resetAtMaster: Bool = false
 }
 
 /// One track's sound at a point in history: the engine and its params.

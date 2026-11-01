@@ -84,8 +84,9 @@ struct ReviewFixTests {
         preset.tracks[i].notes = ["C3"]
         engine.patternView.loadPreset(try roundTrip(preset))
         let t = engine.patternView.pending.tracks[try #require(engine.patternView.pending.trackIndex(for: "kick"))]
-        let n = engine.patternView.pending.stepCount
-        #expect(n == 16)
+        let n = Const.maxSteps
+        #expect(engine.patternView.pending.masterLength == 16)
+        #expect(t.length == 16)
         #expect(t.steps.count == n)
         #expect(t.velocities.count == n)
         #expect(t.notes.count == n)
@@ -99,10 +100,14 @@ struct ReviewFixTests {
         let engine = SequencerEngine()
         var preset = basePreset(engine)
         preset.stepCount = 1_000_000
+        // An old file: no per-track lengths, so the file's count rules.
+        for i in preset.tracks.indices { preset.tracks[i].length = nil }
         engine.patternView.loadPreset(preset)
-        let n = engine.patternView.pending.stepCount
-        #expect(n == Const.maxSteps)
-        for t in engine.patternView.pending.tracks { #expect(t.steps.count == n) }
+        #expect(engine.patternView.pending.masterLength == Const.maxSteps)
+        for t in engine.patternView.pending.tracks {
+            #expect(t.length == Const.maxSteps)
+            #expect(t.steps.count == Const.maxSteps)
+        }
     }
 
     @Test("SoundPreset decodes without version")

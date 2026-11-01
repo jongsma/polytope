@@ -28,10 +28,10 @@ struct PhaseControls: View {
     var body: some View {
         HStack(spacing: 12) {
             KnobView(label: "OFFSET", value: $offset,
-                     range: 0...Double(patternView.stepCount - 1), color: color)
+                     range: 0...Double(patternView.length(for: track) - 1), color: color)
             KnobView(label: "PAN SPREAD", value: $panSpread, range: 0...1, color: color)
             KnobView(label: "TIMBRE DRIFT", value: $timbreDrift, range: 0...1, color: color)
-            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+            KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.length(for: track) - 1), color: color)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
@@ -53,7 +53,7 @@ struct PhaseControls: View {
         if case .phase(let existing) = patternView.rhythmMode(for: track) {
             source = existing.source
         } else {
-            source = patternView.steps(for: track)
+            source = Array(patternView.steps(for: track).prefix(patternView.length(for: track)))
         }
         let gen = PhaseGenerator(source: source, offset: Int(offset))
         patternView.setRhythmMode(track: track, mode: .phase(gen))

@@ -104,11 +104,12 @@ final class SequencerEngine: @unchecked Sendable {
     // Playback position (render callback state).
     @ObservationIgnored private var position = SequencerPosition()
 
-    /// The step the render callback last played (-1 before the first),
-    /// stored by the callback and read by `pollAudioThread` into
-    /// `currentStep`. Heap-allocated once so the C atomic has a stable
-    /// address.
-    private let renderedStep: UnsafeMutablePointer<GDSPAtomic> = {
+    /// `stepsElapsed` of the step the render callback last played (-1
+    /// before the first), truncated to Int32, stored by the callback and
+    /// read by `pollAudioThread` into `currentStepsElapsed` and
+    /// `currentStep` (plan review 7). Heap-allocated once so the C atomic
+    /// has a stable address.
+    private let renderedElapsed: UnsafeMutablePointer<GDSPAtomic> = {
         let p = UnsafeMutablePointer<GDSPAtomic>.allocate(capacity: 1)
         p.initialize(to: GDSPAtomic(v: -1))
         return p
@@ -125,9 +126,25 @@ final class SequencerEngine: @unchecked Sendable {
     // Public observable state
     let patternView: PatternView
     var isPlaying = false
-    /// The step the UI highlights. Main thread; updated from the render
-    /// callback's `renderedStep` by the 30 Hz poll (`pollAudioThread`).
+    /// The master step the UI highlights (-1 when stopped). Main thread;
+    /// derived from `currentStepsElapsed` by the 30 Hz poll
+    /// (`pollAudioThread`) with the pending master length.
     var currentStep = -1
+    /// Absolute steps since transport start of the step the callback last
+    /// played (-1 when stopped). Rows derive their own step from it with
+    /// `PatternView.trackStep`. Main thread; set by the poll.
+    var currentStepsElapsed = -1
+    /// Which 16 steps the grid, the PITCH editor and the mini lane show,
+    /// and FOLLOW (R14). Session-only UI state; the poll drives Follow.
+    var paging = GridPaging()
+    /// The page the master playhead was on at the last poll (nil while
+    /// stopped); Follow flips when it changes. Not observed, so a
+    /// crossing with FOLLOW off redraws nothing.
+    @ObservationIgnored private var playheadPage: Int?
+    /// True while a brush drag is live: the page holds (Follow waits),
+    /// so a stroke never paints steps on a page the user cannot see. The
+    /// first poll after release flips to the playing page.
+    @ObservationIgnored var holdsPage = false
     var masterVolume: Float = 0.8 {
         didSet { audioEngine.mainMixerNode.outputVolume = masterVolume }
     }
@@ -149,13 +166,16 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.onDidEdit = { [weak self] in
             self?.finishEdit()
         }
+        patternView.coalescedBaseMode = { [weak self] track in
+            self?.patternHistory.lastUndo?.tracks[track]?.mode
+        }
         meterUiState.onPoll = { [weak self] in
             self?.pollAudioThread()
         }
     }
 
     deinit {
-        renderedStep.deallocate()
+        renderedElapsed.deallocate()
     }
 
     /// Set by the first `initBridge()` call. A reopened main window
@@ -250,7 +270,7 @@ final class SequencerEngine: @unchecked Sendable {
         resetSyncedLFOPhases()
         position.armForStart() // force immediate step boundary at grid 0
         streaming.reset()
-        gdsp_atomic_store(renderedStep, -1)
+        gdsp_atomic_store(renderedElapsed, -1)
         rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
         // The scratch buffers (trackBufL/R, masterL/R) are allocated at
         // GDSP_MAX_FRAMES in init and never resized.
@@ -269,17 +289,15 @@ final class SequencerEngine: @unchecked Sendable {
     /// into `bufferList`. Audio thread only (tests call it on their own
     /// render thread).
     /// No lock, allocation, free or dispatch: the pattern comes from the
-    /// `PatternHandoff` slots, the step goes out through `renderedStep`.
+    /// `PatternHandoff` slots, the position goes out through
+    /// `renderedElapsed`.
     func renderBlock(_ bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
-        var step = Int(gdsp_atomic_load(renderedStep))
-
         sequencerRender(
             buffer: bufferList,
             frameCount: frameCount,
             position: &position,
             patterns: patternView.handoff,
             streaming: streaming,
-            currentStep: &step,
             trackFX: &trackFX,
             lfos: lfos,
             modTable: modTable,
@@ -298,17 +316,62 @@ final class SequencerEngine: @unchecked Sendable {
             lfoMonitor: lfoMonitor
         )
 
-        gdsp_atomic_store(renderedStep, Int32(step))
+        gdsp_atomic_store(renderedElapsed, Int32(truncatingIfNeeded: position.stepsElapsed))
     }
 
     /// The UI side of the render-callback hand-off, run by the 30 Hz meter
     /// poll (`MeterUiState.onPoll`) while playing: publishes an edit that
     /// had to wait for the callback (`PatternView.flushPublish`) and shows
-    /// the step the callback last played. Main thread (a test's UI thread).
+    /// the step the callback last played. One source (`renderedElapsed`),
+    /// so the master step and the elapsed count cannot tear (plan review
+    /// 7). Main thread (a test's UI thread).
     func pollAudioThread() {
         patternView.flushPublish()
-        let step = Int(gdsp_atomic_load(renderedStep))
+        let elapsed = Int(gdsp_atomic_load(renderedElapsed))
+        let step = elapsed >= 0 ? elapsed % max(1, patternView.masterLength) : -1
+        if elapsed != currentStepsElapsed { currentStepsElapsed = elapsed }
         if step != currentStep { currentStep = step }
+        syncPaging(masterStep: step)
+    }
+
+    /// Show page `index` (page buttons).
+    func selectPage(_ index: Int) {
+        var next = paging
+        next.select(index, masterLength: patternView.masterLength)
+        if next != paging { paging = next }
+    }
+
+    /// FOLLOW toggle.
+    func toggleFollow() {
+        paging.follow.toggle()
+        // On: flip to the playing page at once.
+        if paging.follow { playheadPage = nil }
+        if isPlaying { syncPaging(masterStep: currentStep) }
+    }
+
+    /// Move the grid's keyboard cursor column (R15); flips the page when
+    /// it crosses a border. Returns the new column.
+    func moveCursor(column: Int, delta: Int) -> Int {
+        var next = paging
+        let column = next.moveCursor(column: column, delta: delta,
+                                     masterLength: patternView.masterLength,
+                                     playing: isPlaying)
+        if next != paging { paging = next }
+        return column
+    }
+
+    /// Clamp the page to the master length and let Follow flip it. Writes
+    /// the observed `paging` only when it changes, so a poll inside one
+    /// page re-renders nothing.
+    func syncPaging(masterStep: Int) {
+        let length = patternView.masterLength
+        var next = paging
+        next.clamp(masterLength: length)
+        if !holdsPage || masterStep < 0 {
+            next.followPlayhead(masterStep: masterStep, masterLength: length,
+                                playheadPage: &playheadPage)
+        }
+        if next != paging { paging = next }
     }
 
     /// The pattern the render callback plays now. Render thread only.
@@ -363,7 +426,9 @@ final class SequencerEngine: @unchecked Sendable {
         }
         sourceNode = nil
         currentStep = -1
-        gdsp_atomic_store(renderedStep, -1)
+        currentStepsElapsed = -1
+        gdsp_atomic_store(renderedElapsed, -1)
+        syncPaging(masterStep: -1)
         meterState.resetAll()
     }
 
@@ -900,7 +965,8 @@ final class SequencerEngine: @unchecked Sendable {
 
     func rollPattern<R: RandomNumberGenerator>(track: String, kind: RollKind, using rng: inout R) {
         guard let snapshot = patternView.patternSnapshot(track: track) else { return }
-        let rolled = PatternRandomiser.roll(kind, snapshot, stepCount: patternView.stepCount, using: &rng)
+        let rolled = PatternRandomiser.roll(kind, snapshot, stepCount: patternView.length(for: track),
+                                            using: &rng)
         rollHistory.pushPattern(snapshot, track: track)
         patternView.restorePattern(track: track, rolled,
                                    editName: kind == .mutate ? "Mutate" : "Randomise")
@@ -1021,8 +1087,8 @@ final class SequencerEngine: @unchecked Sendable {
         for track in tracks where patternView.pending.trackIndex(for: track) != nil {
             groups[track] = patternView.chokeGroup(for: track)
         }
-        return PatternHistoryEntry(name: name, stepCount: patternView.stepCount,
-                                   tracks: patterns, sounds: trackSounds, chokeGroups: groups)
+        return PatternHistoryEntry(name: name, tracks: patterns, sounds: trackSounds,
+                                   chokeGroups: groups)
     }
 
     /// The current state of what `entry` restores, for the other stack.
@@ -1037,9 +1103,6 @@ final class SequencerEngine: @unchecked Sendable {
         applyingHistory = true
         defer { applyingHistory = false }
         patternView.batch {
-            if entry.stepCount != patternView.stepCount {
-                patternView.setStepCount(entry.stepCount)
-            }
             for (track, state) in entry.tracks {
                 patternView.applyTrackPattern(track, state)
                 rollHistory.bumpPatternRevision(track: track)

@@ -17,9 +17,16 @@ import GroovyDSP
 /// Const.softClipCeiling`, sample by sample, so the same as clipping the
 /// finished stem); stems never pass the master.
 ///
-/// Length `N = stepSamples(bpm) * steps * repetitions`. Each repetition
-/// replays steps `0..<steps`: a pattern longer than `steps` is cut to
-/// `steps` (as the old export did), a shorter one wraps as in playback.
+/// Length `N = stepSamples(bpm) * steps * repetitions`, one continuous run
+/// on the master clock (R9): a keep-running track shorter than `steps`
+/// carries on across repetitions as in playback. A track longer than
+/// `steps` is cut to `steps` (R10). The export sheet passes a LENGTH
+/// choice (`ExportLength`), which is never shorter than the master length.
+///
+/// LOOP memory: a pass longer than `loopWarmUpCapSeconds` warms up once
+/// and is not kept, so the peak is one recording of the export (at the
+/// 10-minute Full cycle cap about 212 MB for the mix, about 1.27 GB for
+/// six stems), up to double while `buffers()` hands it over.
 ///
 /// Blocks are `blockSize` frames on one grid counted from the start of
 /// the render, as callbacks of that size from Play would be, so the
@@ -98,6 +105,16 @@ enum OfflineRender {
 
     enum Output { case mix, stems }
 
+    /// `render(steps:)` for the export sheet's LENGTH choice:
+    /// `ExportLength.steps(length, snapshot.pattern)` steps, REPEAT times,
+    /// as one continuous run (R9).
+    static func render(_ snapshot: ExportSnapshot, trackIndices: [Int], length: ExportLengthChoice,
+                       repetitions: Int, tail: ExportTail, output: Output) -> [StereoBuffer] {
+        render(snapshot, trackIndices: trackIndices,
+               steps: ExportLength.steps(length, snapshot.pattern),
+               repetitions: repetitions, tail: tail, output: output)
+    }
+
     /// Mix: one buffer named "mix". Stems: one buffer per selected track, in
     /// `trackIndices` order, named `pattern.tracks[i].name`.
     /// The snapshot is consumed (single use).
@@ -120,8 +137,10 @@ enum OfflineRender {
         }
 
         var pattern = snapshot.pattern
-        if steps < pattern.stepCount {
-            pattern.setStepCount(steps)
+        // R10: a render shorter than the master length cuts every longer
+        // track to `steps`.
+        if steps < pattern.masterLength {
+            pattern = pattern.clampingLengths(to: steps)
         }
         pattern.recomputeGrooveSamples(stepSamples: stepSamples)
 
@@ -152,7 +171,6 @@ enum OfflineRender {
         var pendingPattern: SequencerPattern
         var needsSwap = false
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        var currentStep = -1
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
@@ -255,18 +273,29 @@ enum OfflineRender {
                 warmed += length
                 restart()
                 phase = laterPhase
-                let current = (l: recordedL, r: recordedR)
-                for i in recordedL.indices {
-                    recordedL[i].removeAll(keepingCapacity: true)
-                    recordedR[i].removeAll(keepingCapacity: true)
+                // Past the cap the pass ends warm-up whatever the compare
+                // says, so stop before building `current`: a long pass (a
+                // Full cycle) is then never copied (plan review 5).
+                if warmed >= cap {
+                    clearRecordings()
+                    break
                 }
+                let current = (l: recordedL, r: recordedR)
+                clearRecordings()
                 if let previous, Self.maxDiff(previous, current) < OfflineRender.loopSteadyTolerance {
                     break
                 }
-                if warmed >= cap { break }
                 previous = current
             }
             loopPass(length: length, phase: phase, endsSilent: false)
+        }
+
+        /// Empty the recordings, keeping their capacity.
+        func clearRecordings() {
+            for i in recordedL.indices {
+                recordedL[i].removeAll(keepingCapacity: true)
+                recordedR[i].removeAll(keepingCapacity: true)
+            }
         }
 
         /// One LOOP pass of `length`, recorded, its first block starting
@@ -367,7 +396,6 @@ enum OfflineRender {
                 pendingPattern: pendingPattern,
                 needsSwap: &needsSwap,
                 streaming: streaming,
-                currentStep: &currentStep,
                 trackFX: &snapshot.trackFX,
                 lfos: snapshot.lfos,
                 modTable: modTable,

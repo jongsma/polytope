@@ -87,4 +87,32 @@ struct PreferencesExtendedTests {
             #expect(engines?["kick"] == "PitchSweepDrum")
         }
     }
+
+    @Test("A stored default length outside 16/32/64 snaps to the nearest")
+    func defaultLengthSnaps() {
+        let expected: [Int: Int] = [1: 16, 20: 16, 24: 16, 25: 32, 40: 32, 48: 32, 50: 64, 128: 64, 32: 32]
+        for (stored, snapped) in expected {
+            let suite = "test.prefs.snap.\(stored)"
+            let store = UserDefaults(suiteName: suite)!
+            store.removePersistentDomain(forName: suite)
+            store.set(stored, forKey: Preferences.defaultStepCountKey)
+            let prefs = Preferences.makeForTesting(seededDefaults: store)
+            #expect(prefs.defaultStepCount == snapped, "stored \(stored)")
+        }
+    }
+
+    @Test("Default track length keeps the old step-count key and default 16")
+    func defaultLengthKeyUnchanged() {
+        #expect(Preferences.defaultStepCountKey.hasSuffix("defaultStepCount"))
+        let suite = "test.prefs.defaultLength"
+        let prefs = Preferences.makeForTesting(suiteName: suite)
+        #expect(prefs.defaultStepCount == 16)
+        prefs.defaultStepCount = 64
+        #expect(UserDefaults(suiteName: suite)!.integer(forKey: Preferences.defaultStepCountKey) == 64)
+    }
+
+    @Test("Default track length offers 16, 32 and 64")
+    func defaultLengthOptions() {
+        #expect(Preferences.defaultTrackLengthOptions == [16, 32, 64])
+    }
 }

@@ -21,7 +21,6 @@ struct SyncedLFOGridTests {
         var pending = SequencerPattern()
         var needsSwap = false
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        var currentStep = -1
         var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
         let lfos: [LFO]
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
@@ -84,7 +83,7 @@ struct SyncedLFOGridTests {
                 position: &position, pattern: &pattern,
                 pendingPattern: pending, needsSwap: &needsSwap,
                 streaming: streaming,
-                currentStep: &currentStep, trackFX: &trackFX,
+                trackFX: &trackFX,
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: &trackDelays, trackReverbs: &trackReverbs,
@@ -188,7 +187,7 @@ struct SyncedLFOGridTests {
     func barPositionFollowsGridOnTwelveSteps() {
         let lfo = Self.syncedLFO(.bars1)
         let h = Harness(bpm: 120, lfos: [lfo])
-        h.pattern.setStepCount(12)
+        h.pattern.setTrackLengths(12)
         h.pending = h.pattern
         // 10 loops of 12 steps, in 512-frame blocks.
         let total = 10 * 12 * h.position.stepSamples

@@ -5,6 +5,8 @@ Each is a struct conforming to `RhythmGenerator` and wrapped by the `RhythmMode`
 
 ## Algorithms
 
+Every generator runs over the track's own length (1-64 steps), not a fixed 16. When a track's length changes, or a mode is set, `RhythmMode.fitted(to:)` fits the generator to it: Euclidean STEPS = LENGTH (and `k` is clamped to it), Polyrhythm's larger N = LENGTH (the other N is cut to it, both when equal, and each K is clamped to its N), Phase's source is cut or padded to LENGTH, and the step-count generators (Aksak, Golomb, Drunk, Fibonacci, Cellular) get `totalSteps = LENGTH`. Manual is unchanged. Fills and SHIFT also cover the track length. Shortening and then lengthening a generated Euclidean or Polyrhythm track does not restore its old beat count (the fit clamped it); undo does.
+
 ### Manual
 
 Steps are entered directly: click, drag to paint or erase (across rows),
@@ -30,7 +32,7 @@ Return on the keyboard cursor, or VoiceOver activate.
 Distributes `k` beats as evenly as possible across `n` steps using the Bjorklund algorithm.
 Produces patterns matching many traditional world music rhythms.
 
-- **Parameters:** k (beats), n (steps)
+- **Parameters:** k (beats), n (steps); STEPS follows the track LENGTH
 - **Presets:** Clave E(3,8), Son E(5,8), Aksak E(4,9), Bossa E(5,16), Samba E(7,16)
 - **UI:** Two knobs + preset buttons
 - **File:** `EuclideanGenerator.swift`, `AlgorithmControls/EuclideanControls.swift`
@@ -50,7 +52,7 @@ with a hit followed by rests. Used in Balkan, Turkish, and flamenco music.
 Overlays two independent Euclidean patterns. Each stem gets its own voice with
 configurable pan spread. The combined output is the OR of both stems.
 
-- **Parameters:** k1/n1 (Stem A), k2/n2 (Stem B), pan spread, timbre drift
+- **Parameters:** k1/n1 (Stem A), k2/n2 (Stem B), pan spread, timbre drift. The larger N is the track LENGTH; each K knob runs up to its own N
 - **UI:** Dual knob pairs + pan/drift knobs
 - **Multi-stem:** Yes -- two voices per step with per-stem panning; stem B
   gets a drifted timbre (see [Timbre Drift](#timbre-drift))
@@ -61,7 +63,7 @@ configurable pan spread. The combined output is the OR of both stems.
 Takes a source pattern and overlays it with a time-shifted copy. Inspired by
 Steve Reich's phase music. The source is preserved across offset changes.
 
-- **Parameters:** source pattern (from manual steps), offset (0 to stepCount-1)
+- **Parameters:** source pattern (from manual steps), offset (0 to track LENGTH - 1); the source is fitted to the track LENGTH
 - **UI:** Offset knob + pan/drift knobs. Editor shows SOURCE, SHIFT, RESULT rows
 - **Multi-stem:** Yes -- source panned left, shifted panned right; the shifted
   stem gets a drifted timbre (see [Timbre Drift](#timbre-drift))
@@ -106,9 +108,9 @@ existing hit merge into one.
   and 7 -- 7 is new, so the toggle is audible out of the box. Note that WRAP
   can legitimately change nothing when every folded value lands on an existing
   hit; the readout shows where each one went.
-- **Step count:** the generator is re-targeted to the live step count on every
-  regenerate (`PatternView.regenerateSteps`), so changing length re-evaluates
-  what is dropped or folded.
+- **Step count:** the generator is fitted to the track LENGTH on every
+  regenerate (`PatternView.regenerateSteps`, `RhythmMode.fitted(to:)`), so
+  changing LENGTH re-evaluates what is dropped or folded.
 - **UI:** BEGIN / END integer fields that snap to Fibonacci numbers and whose
   steppers jump to the adjacent one (BEGIN capped at END, END floored at BEGIN), WRAP switch,
   ROTATE knob, and a readout of the resolved steps plus the dropped values or

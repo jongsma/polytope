@@ -148,7 +148,6 @@ func sequencerRender(
     position: inout SequencerPosition,
     patterns: PatternHandoff,
     streaming: StreamingVoices?,
-    currentStep: inout Int,
     trackFX: inout [FXState],
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
@@ -176,7 +175,7 @@ func sequencerRender(
             seq = newest
             return patterns.slot(newest)
         },
-        streaming: streaming, currentStep: &currentStep,
+        streaming: streaming,
         trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
         modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
         masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
@@ -202,7 +201,6 @@ func sequencerRender(
     pendingPattern: SequencerPattern,
     needsSwap: inout Bool,
     streaming: StreamingVoices?,
-    currentStep: inout Int,
     trackFX: inout [FXState],
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
@@ -233,7 +231,7 @@ func sequencerRender(
                     stepSamples: SequencerPosition.stepSamples(bpm: p.pointee.bpm))
                 return p
             },
-            streaming: streaming, currentStep: &currentStep,
+            streaming: streaming,
             trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
             modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
@@ -256,7 +254,6 @@ private func sequencerRenderChunks(
     slot: inout UnsafeMutablePointer<SequencerPattern>,
     swapAtBoundary: () -> UnsafeMutablePointer<SequencerPattern>?,
     streaming: StreamingVoices?,
-    currentStep: inout Int,
     trackFX: inout [FXState],
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
@@ -293,7 +290,7 @@ private func sequencerRenderChunks(
         sequencerRenderChunk(
             leftPtr: leftPtr + done, rightPtr: rightPtr + done, frameCount: n,
             position: &position, slot: &slot, swapAtBoundary: swapAtBoundary,
-            streaming: streaming, currentStep: &currentStep,
+            streaming: streaming,
             trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
             modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
@@ -312,7 +309,6 @@ private func sequencerRenderChunk(
     slot: inout UnsafeMutablePointer<SequencerPattern>,
     swapAtBoundary: () -> UnsafeMutablePointer<SequencerPattern>?,
     streaming: StreamingVoices?,
-    currentStep: inout Int,
     trackFX: inout [FXState],
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
@@ -349,32 +345,38 @@ private func sequencerRenderChunk(
 
         if position.sampleInStep >= position.stepSamples {
             position.sampleInStep = 0
-            position.step = (position.step + 1) % slot.pointee.stepCount
             position.stepsElapsed += 1
 
             // A new pattern plays from this boundary; its groove samples
-            // are already computed for its tempo.
+            // and master length are already computed at publish.
             if let next = swapAtBoundary() {
                 slot = next
                 position.stepSamples = SequencerPosition.stepSamples(bpm: slot.pointee.bpm)
-                // The step advanced by the old length; a shorter new
-                // pattern wraps it (unchanged when it fits).
-                position.step %= slot.pointee.stepCount
             }
 
-            currentStep = position.step
+            // One master clock (R2): the master step and every track's
+            // step derive from `stepsElapsed`, so a length change never
+            // leaves a step past the end.
+            let elapsed = position.stepsElapsed
+            position.step = elapsed % max(1, slot.pointee.publishedMasterLength)
             let triggerFrame = samplesProcessed
+            // Groove follows time, not the master step (plan review 2).
+            let grooveIndex = elapsed % Const.maxSteps
+            let offsetSamples = grooveIndex < slot.pointee.grooveOffsetSamples.count
+                ? slot.pointee.grooveOffsetSamples[grooveIndex] : 0
 
             for trackIdx in 0..<slot.pointee.tracks.count {
                 let track = slot.pointee.tracks[trackIdx]
                 if !slot.pointee.isAudible(track) { continue }
-                if !track.steps[position.step] { continue }
+                let s = SequencerPattern.trackStep(length: track.length,
+                                                   resetAtMaster: track.resetAtMaster,
+                                                   masterStep: position.step,
+                                                   stepsElapsed: elapsed)
+                if s < 0 || s >= track.steps.count || !track.steps[s] { continue }
 
                 // Every voice lives in the C++ pool. A track whose engine
                 // does not stream has no setup and plays nothing.
                 guard track.engine.streamKind != 0, let streaming else { continue }
-                let offsetSamples = position.step < slot.pointee.grooveOffsetSamples.count
-                    ? slot.pointee.grooveOffsetSamples[position.step] : 0
                 let offset = triggerFrame + offsetSamples
                 // Per track: its chokes, then its trigger (queue order is
                 // what the same-step rule relies on).
@@ -382,7 +384,7 @@ private func sequencerRenderChunk(
                     chokeGroup(of: trackIdx, group: track.chokeGroup, offset: offset,
                                pattern: slot, streaming: streaming)
                 }
-                triggerStreamed(track: track, trackIdx: trackIdx, step: position.step,
+                triggerStreamed(track: track, trackIdx: trackIdx, step: s,
                                 offset: offset, streaming: streaming)
             }
         }

@@ -6,6 +6,8 @@ import SwiftUI
 /// / etc. depending on which lane is selected.
 struct PitchEditor: View {
     @Bindable var patternView: PatternView
+    /// Read for `paging`: the editor shows the grid's visible page.
+    let engine: SequencerEngine
     let track: String
     @State private var selectedOctave = 2
 
@@ -80,6 +82,8 @@ struct PitchEditor: View {
             // 16 columns line up with the step lane above and the main
             // sequencer grid up top.
             let notes = patternView.notes(for: track)
+            let length = patternView.length(for: track)
+            let paging = engine.paging.clamped(masterLength: patternView.masterLength)
             HStack(spacing: 4) {
                 VStack(spacing: 0) {
                     ForEach(noteNames.reversed(), id: \.self) { note in
@@ -91,22 +95,34 @@ struct PitchEditor: View {
                 }
                 .frame(width: 56)
 
-                ForEach(0..<Const.steps, id: \.self) { step in
-                    let isActive = patternView.isStepActive(track: track, step: step)
-                    let noteName = step < notes.count ? notes[step] : "C2"
-                    PitchSlider(
-                        noteName: noteName,
-                        isActive: isActive,
-                        octave: selectedOctave,
-                        noteNames: noteNames,
-                        trackColor: trackColor,
-                        onNoteOn: { newNote in
-                            noteOn(step: step, note: newNote)
-                        },
-                        onDeactivate: {
-                            patternView.setStep(track: track, step: step, active: false)
-                        }
-                    )
+                ForEach(0..<GridPaging.pageSize, id: \.self) { column in
+                    let step = paging.absoluteStep(column: column)
+                    if paging.isPastEnd(column: column, length: length) {
+                        // Past the track's end (R16): not editable.
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(Color.primary.opacity(0.08))
+                            .opacity(0.3)
+                            .pastEndStripes(cornerRadius: 10)
+                            .allowsHitTesting(false)
+                            .accessibilityElement()
+                            .accessibilityLabel("\(trackLabel) step \(step + 1), past the end")
+                    } else {
+                        let isActive = patternView.isStepActive(track: track, step: step)
+                        let noteName = step < notes.count ? notes[step] : "C2"
+                        PitchSlider(
+                            noteName: noteName,
+                            isActive: isActive,
+                            octave: selectedOctave,
+                            noteNames: noteNames,
+                            trackColor: trackColor,
+                            onNoteOn: { newNote in
+                                noteOn(step: step, note: newNote)
+                            },
+                            onDeactivate: {
+                                patternView.setStep(track: track, step: step, active: false)
+                            }
+                        )
+                    }
                 }
             }
             .padding(.horizontal, 24)
@@ -128,14 +144,16 @@ struct PitchEditor: View {
     }
 
     private func fillAllWithLastNote() {
+        // Over the track's whole length, not just the visible page.
         let notes = patternView.notes(for: track)
-        guard let firstActive = (0..<Const.steps).first(where: {
+        let length = min(patternView.length(for: track), notes.count)
+        guard let firstActive = (0..<length).first(where: {
             patternView.isStepActive(track: track, step: $0)
         }), firstActive < notes.count else { return }
         let note = notes[firstActive]
         patternView.edit(PatternEdit(name: "Edit Note", tracks: [track],
                                      coalesceKey: nil, includesSound: false)) {
-            for i in 0..<Const.steps {
+            for i in 0..<length {
                 if patternView.isStepActive(track: track, step: i) {
                     patternView.setNote(track: track, step: i, note: note)
                 }

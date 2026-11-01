@@ -7,7 +7,7 @@ import GroovyDSP
 struct StreamingIntegrationTests {
 
     static func waveguideTrack(_ name: String = "bass") -> TrackState {
-        var t = TrackState(name: name, stepCount: 16)
+        var t = TrackState(name: name, length: 16)
         t.engine = WaveguideEngine()
         return t
     }

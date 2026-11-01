@@ -26,7 +26,7 @@ struct CellularControls: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 KnobView(label: "RULE \(Int(rule))", value: $rule, range: 0...255, color: color)
-                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.stepCount - 1), color: color)
+                KnobView(label: "ROTATE", value: $rotate, range: 0...Double(patternView.length(for: track) - 1), color: color)
             }
 
             HStack(spacing: 6) {
@@ -48,7 +48,7 @@ struct CellularControls: View {
     }
 
     private func applyGenerator() {
-        let gen = CellularGenerator(rule: Int(rule), totalSteps: patternView.stepCount)
+        let gen = CellularGenerator(rule: Int(rule), totalSteps: patternView.length(for: track))
         patternView.setRhythmMode(track: track, mode: .cellular(gen))
     }
 

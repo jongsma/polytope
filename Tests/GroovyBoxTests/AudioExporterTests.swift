@@ -71,8 +71,8 @@ struct AudioExporterTests {
         pattern.bpm = 120
         let idx = pattern.trackIndex(for: "snare") ?? 1
         pattern.tracks[idx].engine = PitchSweepDrum()
-        pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
-        pattern.tracks[idx].velocities = [Float](repeating: velocity, count: pattern.stepCount)
+        pattern.tracks[idx].steps = [Bool](repeating: true, count: Const.maxSteps)
+        pattern.tracks[idx].velocities = [Float](repeating: velocity, count: Const.maxSteps)
         return (pattern, idx)
     }
 
@@ -157,7 +157,7 @@ struct AudioExporterTests {
     /// a multi-stem track, groove zeroed so hits land exactly on the step grid.
     private func driftPattern(stemA: [Int], stemB: [Int], drift: Float) -> SequencerPattern {
         var pattern = SequencerPattern()
-        pattern.grooveOffsets = [Double](repeating: 0, count: pattern.stepCount)
+        pattern.grooveOffsets = [Double](repeating: 0, count: Const.maxSteps)
         var t = pattern.tracks[0]
         t.engine = PitchSweepDrum()
         t.timbreDrift = drift
@@ -255,7 +255,7 @@ struct AudioExporterTests {
     /// Kick as a single-stem track (no stems) with one hit at step 0.
     private func pannedPattern(pan: Float) -> SequencerPattern {
         var pattern = SequencerPattern()
-        pattern.grooveOffsets = [Double](repeating: 0, count: pattern.stepCount)
+        pattern.grooveOffsets = [Double](repeating: 0, count: Const.maxSteps)
         var t = pattern.tracks[0]
         t.engine = PitchSweepDrum()
         t.pan = pan

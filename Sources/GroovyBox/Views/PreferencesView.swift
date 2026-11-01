@@ -229,15 +229,16 @@ private struct SessionPreferences: View {
             }
 
             Section {
-                Picker("Step count", selection: $preferences.defaultStepCount) {
-                    Text("16").tag(16)
-                    // 32 / 64 light up when v0.8 ships the editor UI.
+                Picker("Default track length", selection: $preferences.defaultStepCount) {
+                    ForEach(Preferences.defaultTrackLengthOptions, id: \.self) { length in
+                        Text("\(length)").tag(length)
+                    }
                 }
                 .pickerStyle(.menu)
             } header: {
-                Text("Pattern length")
+                Text("Track length")
             } footer: {
-                Text("32 and 64 step patterns ship in a future release.")
+                Text("Sets the length of new and cleared tracks.")
             }
 
             Section {

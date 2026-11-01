@@ -116,10 +116,15 @@ final class Preferences {
         didSet { defaults.set(defaultGrooveStyle, forKey: Self.defaultGrooveStyleKey) }
     }
 
-    /// Default step count for new patterns. Factory default: 16.
+    /// "Default track length": the length of new and cleared tracks, never
+    /// applied to the open session's tracks. Factory default: 16. Kept
+    /// under the old `defaultStepCount` key.
     var defaultStepCount: Int {
         didSet { defaults.set(defaultStepCount, forKey: Self.defaultStepCountKey) }
     }
+
+    /// The lengths the "Default track length" picker offers.
+    static let defaultTrackLengthOptions = [16, 32, 64]
 
     /// Default master volume (0...1). Factory default: 0.8.
     var defaultMasterVolume: Float {
@@ -244,7 +249,11 @@ final class Preferences {
             ?? "Swing 65%"
 
         let steps = defaults.integer(forKey: Self.defaultStepCountKey)
-        defaultStepCount = steps > 0 ? steps : 16
+        // The picker offers 16, 32 and 64; snap any other stored value
+        // to the nearest of them (ties go to the lower).
+        defaultStepCount = steps > 0
+            ? [16, 32, 64].min { abs($0 - steps) < abs($1 - steps) } ?? 16
+            : 16
 
         if defaults.object(forKey: Self.defaultMasterVolumeKey) == nil {
             defaultMasterVolume = 0.8
@@ -327,6 +336,11 @@ final class Preferences {
         let suite = UserDefaults(suiteName: suiteName)!
         suite.removePersistentDomain(forName: suiteName)
         return Preferences(defaults: suite)
+    }
+
+    /// Test factory over a store the test already seeded (not wiped).
+    static func makeForTesting(seededDefaults: UserDefaults) -> Preferences {
+        Preferences(defaults: seededDefaults)
     }
 #endif
 }

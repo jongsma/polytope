@@ -7,7 +7,7 @@ import Foundation
 struct PatternUndoTests {
 
     private struct State: Equatable {
-        var stepCount: Int
+        var masterLength: Int
         var tracks: [String: TrackPatternState]
     }
 
@@ -23,7 +23,7 @@ struct PatternUndoTests {
         for name in pv.pending.tracks.map(\.name) {
             tracks[name] = pv.trackPattern(name)
         }
-        return State(stepCount: pv.stepCount, tracks: tracks)
+        return State(masterLength: pv.masterLength, tracks: tracks)
     }
 
     /// Runs `action` from a clean history, then checks it changed the
@@ -45,7 +45,7 @@ struct PatternUndoTests {
 
     private func euclidean(_ engine: SequencerEngine, _ track: String, k: Int = 3) {
         let pv = engine.patternView
-        pv.setRhythmMode(track: track, mode: .euclidean(EuclideanGenerator(k: k, n: pv.stepCount)))
+        pv.setRhythmMode(track: track, mode: .euclidean(EuclideanGenerator(k: k, n: pv.masterLength)))
     }
 
     @Test("toggleCell undoes and redoes")
@@ -154,18 +154,19 @@ struct PatternUndoTests {
         #expect(engine.patternHistory.undoName == "Toggle Step")
     }
 
-    @Test("setStepCount 16 -> 8 undo restores truncated steps, velocities and notes")
-    func stepCount() throws {
+    @Test("setLength 16 -> 8 undo restores the length; hidden steps, velocities and notes stay")
+    func trackLength() throws {
         let engine = makeEngine()
         let pv = engine.patternView
-        pv.setStepCount(16)
+        pv.setAllLengths(16)
         pv.setRhythmMode(track: "bass", mode: .manual)
         pv.setStep(track: "bass", step: 12, active: true)
         pv.setVelocity(track: "bass", step: 12, velocity: 0.3)
         pv.setNote(track: "bass", step: 12, note: "E2")
-        roundTrip(engine) { pv.setStepCount(8) }
+        roundTrip(engine) { pv.setLength(8, for: "bass") }
+        #expect(engine.patternHistory.undoName == "Track Length")
         engine.undo()
-        #expect(pv.stepCount == 16)
+        #expect(pv.length(for: "bass") == 16)
         #expect(pv.steps(for: "bass")[12])
         #expect(pv.velocities(for: "bass")[12] == 0.3)
         #expect(pv.notes(for: "bass")[12] == "E2")
@@ -176,7 +177,7 @@ struct PatternUndoTests {
         let engine = makeEngine()
         let pv = engine.patternView
         pv.setRhythmMode(track: "openhat",
-                         mode: .drunk(DrunkGenerator(density: 0.5, totalSteps: pv.stepCount)))
+                         mode: .drunk(DrunkGenerator(density: 0.5, totalSteps: pv.masterLength)))
         roundTrip(engine) { pv.setPatternOffset(track: "openhat", offset: 2) }
         roundTrip(engine) { pv.toggleCell(track: "openhat", step: 1) }
     }

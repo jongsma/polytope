@@ -1,14 +1,20 @@
 import SwiftUI
 
 enum EditorTab: String, CaseIterable {
+    /// The selected track's own settings: LENGTH, reset choice, CHOKE (R17).
+    /// First case; drawn as its own button before PITCH and RHYTHM.
+    case track = "TRACK"
     case sound = "SOUND"
     case fx = "FX"
 
+    /// SOUND and FX: the tabs the trailing `ForEach` draws after RHYTHM.
+    static var trailingTabs: [EditorTab] { allCases.filter { $0 != .track } }
+
     /// The tab shown when LFO assign mode starts. Sound and FX both hold
-    /// targets, so the open tab stays; the pitch editor and the
-    /// rhythm-algorithm view hold none, so they give way to Sound.
+    /// targets, so the open tab stays; the TRACK tab, the pitch editor and
+    /// the rhythm-algorithm view hold none, so they give way to Sound.
     static func onAssignStart(current: EditorTab, showingPitch: Bool, showingAlgorithm: Bool) -> EditorTab {
-        showingPitch || showingAlgorithm ? .sound : current
+        showingPitch || showingAlgorithm || current == .track ? .sound : current
     }
 }
 
@@ -114,6 +120,13 @@ struct EditorPanel: View {
                 Spacer()
 
                 HStack(spacing: 6) {
+                    // TRACK tab: the track's own settings (LENGTH, reset,
+                    // CHOKE). First in the row; exclusive with RHYTHM, so
+                    // the algorithm controls reload their N after a
+                    // LENGTH change. No LFO targets, so not mappable.
+                    tabButton(EditorTab.track)
+                        .notMappable()
+
                     // PITCH tab visible whenever the selected track runs a
                     // tonal engine. The pitch editor reads/writes the
                     // track's per-step `notes` array so any tonal engine
@@ -160,29 +173,8 @@ struct EditorPanel: View {
                     .buttonStyle(.plain)
                     .notMappable()
 
-                    ForEach(EditorTab.allCases, id: \.self) { tab in
-                        Button {
-                            activeTab = tab
-                            showPitch = false
-                            showAlgorithm = false
-                        } label: {
-                            Text(tab.rawValue)
-                                .font(.mono(.subheadline, weight: .bold))
-                                .foregroundStyle(
-                                    activeTab == tab && !showPitch && !showAlgorithm
-                                    ? .black
-                                    : Color.secondary
-                                )
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(activeTab == tab && !showPitch && !showAlgorithm
-                                              ? theme.trackColor(selectedTrack, custom: patternView.customColor(for: selectedTrack))
-                                              : Color.primary.opacity(0.08))
-                                )
-                        }
-                        .buttonStyle(.plain)
+                    ForEach(EditorTab.trailingTabs, id: \.self) { tab in
+                        tabButton(tab)
                     }
                 }
             }
@@ -192,7 +184,6 @@ struct EditorPanel: View {
             // Rhythm + engine selection pulldowns
             HStack(spacing: 8) {
                 rhythmMenu
-                chokeMenu
                 PatternToolbar(engine: engine, track: selectedTrack)
                 engineMenu
                 RollButtons(
@@ -222,7 +213,7 @@ struct EditorPanel: View {
 
             // Tab content
             if showPitch && patternView.isTonalEngine(for: selectedTrack) {
-                PitchEditor(patternView: patternView, track: selectedTrack)
+                PitchEditor(patternView: patternView, engine: engine, track: selectedTrack)
                     .notMappable()
                     .frame(height: 300)
             } else if showAlgorithm {
@@ -232,6 +223,8 @@ struct EditorPanel: View {
                     .id("\(selectedTrack)-\(engine.rollHistory.patternRevision(track: selectedTrack))")
             } else {
                 switch activeTab {
+                case .track:
+                    TrackPanel(patternView: patternView, track: selectedTrack)
                 case .sound:
                     SoundEditor(
                         patternView: patternView,
@@ -270,6 +263,30 @@ struct EditorPanel: View {
             showPitch = false
             showAlgorithm = false
         }
+    }
+
+    /// A TRACK / SOUND / FX tab button: selected when it is the active
+    /// tab and neither PITCH nor RHYTHM is showing.
+    private func tabButton(_ tab: EditorTab) -> some View {
+        let isActive = activeTab == tab && !showPitch && !showAlgorithm
+        return Button {
+            activeTab = tab
+            showPitch = false
+            showAlgorithm = false
+        } label: {
+            Text(tab.rawValue)
+                .font(.mono(.subheadline, weight: .bold))
+                .foregroundStyle(isActive ? .black : Color.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isActive
+                              ? theme.trackColor(selectedTrack, custom: patternView.customColor(for: selectedTrack))
+                              : Color.primary.opacity(0.08))
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -334,29 +351,9 @@ struct EditorPanel: View {
 
     private func editorStepRow(label: String, steps: [Bool], color: Color,
                                opacity: Double, editable: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(label)
-                .font(.mono(.caption, weight: .bold))
-                .foregroundStyle(Color.secondary.opacity(0.6 * opacity))
-                .frame(width: 56, alignment: .trailing)
-
-            ForEach(0..<min(steps.count, Const.steps), id: \.self) { step in
-                let isOn = steps[step]
-                Button {
-                    if editable {
-                        patternView.toggleCell(track: selectedTrack, step: step)
-                    }
-                } label: {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(isOn
-                              ? color.opacity(0.4 * opacity + 0.6 * opacity)
-                              : Color.primary.opacity(0.08 * (0.5 + 0.5 * opacity)))
-                        .frame(height: 20)
-                }
-                .buttonStyle(.plain)
-                .disabled(!editable)
-            }
-        }
+        MiniLaneRow(patternView: patternView, engine: engine, track: selectedTrack,
+                    label: label, steps: steps, color: color,
+                    opacity: opacity, editable: editable)
     }
 
     private func shortLabel(_ track: String) -> String {
@@ -414,35 +411,6 @@ struct EditorPanel: View {
         .fixedSize()
         .accessibilityLabel("Select rhythm generator")
         .tooltip("Select rhythm generator")
-    }
-
-    /// The selected track's choke group: None, 1, 2 or 3.
-    @ViewBuilder
-    private var chokeMenu: some View {
-        let current = patternView.chokeGroup(for: selectedTrack)
-        Menu {
-            ForEach(0...ChokeGroups.count, id: \.self) { group in
-                Button {
-                    patternView.setChokeGroup(group, for: selectedTrack)
-                } label: {
-                    Label {
-                        Text(ChokeChipText.menuTitle(group: group))
-                    } icon: {
-                        if group == current {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            pulldownLabel(prefix: "CHOKE",
-                          value: ChokeChipText.menuTitle(group: current))
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .fixedSize()
-        .accessibilityLabel("Choke group")
-        .tooltip("Sounds in the same choke group cut each other off")
     }
 
     @ViewBuilder
@@ -558,7 +526,7 @@ struct EditorPanel: View {
     }
 
     private var rhythmOptions: [RhythmOption] {
-        let steps = patternView.stepCount
+        let steps = patternView.length(for: selectedTrack)
         return [
             RhythmOption(id: "manual", label: "Manual", mode: .manual),
             RhythmOption(id: "euclidean", label: "Euclidean",
@@ -567,7 +535,7 @@ struct EditorPanel: View {
                          mode: .aksak(AksakGenerator(groups: [3, 2, 2], totalSteps: steps))),
             RhythmOption(id: "phase", label: "Phase",
                          mode: .phase(PhaseGenerator(
-                            source: patternView.steps(for: selectedTrack),
+                            source: Array(patternView.steps(for: selectedTrack).prefix(steps)),
                             offset: 0))),
             RhythmOption(id: "poly", label: "Poly",
                          mode: .polyrhythm(PolyrhythmGenerator(
@@ -581,5 +549,57 @@ struct EditorPanel: View {
             RhythmOption(id: "cell", label: "Cell",
                          mode: .cellular(CellularGenerator(rule: 90, totalSteps: steps))),
         ]
+    }
+}
+
+/// One row of the editor's mini step lane. Shows the grid's visible page
+/// (its own view, so a Follow page flip re-renders the lane, not the
+/// whole editor panel and its open menus). Cells past the track's end
+/// get the past-end stripes and are not editable.
+private struct MiniLaneRow: View {
+    let patternView: PatternView
+    let engine: SequencerEngine
+    let track: String
+    let label: String
+    let steps: [Bool]
+    let color: Color
+    let opacity: Double
+    let editable: Bool
+
+    var body: some View {
+        let paging = engine.paging.clamped(masterLength: patternView.masterLength)
+        let length = patternView.length(for: track)
+        HStack(spacing: 4) {
+            Text(label)
+                .font(.mono(.caption, weight: .bold))
+                .foregroundStyle(Color.secondary.opacity(0.6 * opacity))
+                .frame(width: 56, alignment: .trailing)
+
+            ForEach(0..<GridPaging.pageSize, id: \.self) { column in
+                let step = paging.absoluteStep(column: column)
+                if paging.isPastEnd(column: column, length: length) || step >= steps.count {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color.primary.opacity(0.08 * (0.5 + 0.5 * opacity)))
+                        .frame(height: 20)
+                        .pastEndStripes(cornerRadius: 4)
+                        .accessibilityHidden(true)
+                } else {
+                    let isOn = steps[step]
+                    Button {
+                        if editable {
+                            patternView.toggleCell(track: track, step: step)
+                        }
+                    } label: {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isOn
+                                  ? color.opacity(0.4 * opacity + 0.6 * opacity)
+                                  : Color.primary.opacity(0.08 * (0.5 + 0.5 * opacity)))
+                            .frame(height: 20)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!editable)
+                }
+            }
+        }
     }
 }

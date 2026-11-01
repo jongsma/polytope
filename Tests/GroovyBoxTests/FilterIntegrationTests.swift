@@ -78,8 +78,8 @@ struct FilterIntegrationTests {
         pattern.bpm = 120
         let idx = pattern.trackIndex(for: "snare") ?? 1
         pattern.tracks[idx].engine = DualOscNoise()
-        pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
-        pattern.tracks[idx].velocities = [Float](repeating: 0.8, count: pattern.stepCount)
+        pattern.tracks[idx].steps = [Bool](repeating: true, count: Const.maxSteps)
+        pattern.tracks[idx].velocities = [Float](repeating: 0.8, count: Const.maxSteps)
         let length = SequencerPosition.stepSamples(bpm: pattern.bpm) * 16
         func render(filterOn: Bool) -> [Float] {
             let out = ExportTestSupport.mix(pattern: pattern, trackIndices: [idx], dry: false,

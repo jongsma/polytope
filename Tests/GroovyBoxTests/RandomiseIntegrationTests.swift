@@ -29,7 +29,7 @@ struct RandomiseIntegrationTests {
     func patternRoundTrip() throws {
         let engine = makeEngine()
         let pv = engine.patternView
-        pv.setRhythmMode(track: "kick", mode: .euclidean(EuclideanGenerator(k: 3, n: pv.stepCount)))
+        pv.setRhythmMode(track: "kick", mode: .euclidean(EuclideanGenerator(k: 3, n: pv.masterLength)))
         pv.setPatternOffset(track: "kick", offset: 2)
         let before = try #require(pv.patternSnapshot(track: "kick"))
         var rng = SplitMix64(seed: 22)
@@ -117,7 +117,7 @@ struct RandomiseIntegrationTests {
     func drunkBackIsExact() throws {
         let engine = makeEngine()
         let pv = engine.patternView
-        pv.setRhythmMode(track: "kick", mode: .drunk(DrunkGenerator(density: 0.5, totalSteps: pv.stepCount)))
+        pv.setRhythmMode(track: "kick", mode: .drunk(DrunkGenerator(density: 0.5, totalSteps: pv.masterLength)))
         let before = try #require(pv.patternSnapshot(track: "kick"))
         var rng = SplitMix64(seed: 31)
         engine.rollPattern(track: "kick", kind: .randomise, using: &rng)
@@ -129,7 +129,7 @@ struct RandomiseIntegrationTests {
     func multiStemBackIsExact() throws {
         let engine = makeEngine()
         let pv = engine.patternView
-        let n = pv.stepCount
+        let n = pv.masterLength
         let row = (0..<n).map { $0 % 4 == 0 }
         let modes: [RhythmMode] = [
             .polyrhythm(PolyrhythmGenerator(k1: 3, n1: n, k2: 2, n2: 5)),

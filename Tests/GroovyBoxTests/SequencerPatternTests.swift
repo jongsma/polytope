@@ -7,7 +7,7 @@ struct SequencerPatternTests {
     @Test("Default pattern has 16 steps and 6 tracks")
     func defaultPattern() {
         let pattern = SequencerPattern()
-        #expect(pattern.stepCount == 16)
+        #expect(pattern.masterLength == 16)
         #expect(pattern.tracks.count == 6)
         #expect(pattern.bpm == 120.0)
     }
@@ -28,16 +28,71 @@ struct SequencerPatternTests {
         }
     }
 
-    @Test("Step count can be changed to 32")
-    func changeStepCount() {
+    @Test("Every track's length can be changed to 32; storage stays 64")
+    func changeTrackLength() {
         var pattern = SequencerPattern()
-        pattern.setStepCount(32)
-        #expect(pattern.stepCount == 32)
+        pattern.setTrackLengths(32)
+        #expect(pattern.masterLength == 32)
         for track in pattern.tracks {
-            #expect(track.steps.count == 32)
-            #expect(track.velocities.count == 32)
-            #expect(track.notes.count == 32)
+            #expect(track.length == 32)
+            #expect(track.steps.count == Const.maxSteps)
+            #expect(track.velocities.count == Const.maxSteps)
+            #expect(track.notes.count == Const.maxSteps)
         }
-        #expect(pattern.grooveOffsets.count == 32)
+        #expect(pattern.grooveOffsets.count == Const.maxSteps)
+    }
+
+    // MARK: - Per-track length (track length plan, Task 2)
+
+    @Test func trackStepKeepRunning() {
+        #expect(SequencerPattern.trackStep(length: 7, resetAtMaster: false,
+                                           masterStep: 23 % 16, stepsElapsed: 23) == 2)
+    }
+
+    @Test func trackStepReset() {
+        // Master 35: elapsed 67 is master step 32.
+        #expect(SequencerPattern.trackStep(length: 7, resetAtMaster: true,
+                                           masterStep: 32, stepsElapsed: 67) == 4)
+        #expect(SequencerPattern.trackStep(length: 7, resetAtMaster: true,
+                                           masterStep: 0, stepsElapsed: 35) == 0)
+    }
+
+    @Test func trackStepStopped() {
+        #expect(SequencerPattern.trackStep(length: 7, resetAtMaster: false,
+                                           masterStep: -1, stepsElapsed: -1) == -1)
+        #expect(SequencerPattern.trackStep(length: 7, resetAtMaster: true,
+                                           masterStep: -1, stepsElapsed: 5) == -1)
+    }
+
+    @Test func masterLengthIsLongest() {
+        var p = SequencerPattern()
+        p.tracks[0].length = 7
+        p.tracks[1].length = 16
+        p.tracks[2].length = 35
+        #expect(p.masterLength == 35)
+        p.recomputeGrooveSamples(stepSamples: 1000)
+        #expect(p.publishedMasterLength == 35)
+        #expect(p.clampingLengths(to: 16).masterLength == 16)
+        #expect(p.clampingLengths(to: 16).tracks[0].length == 7)
+    }
+
+    @Test func arraysAreMaxSteps() {
+        let p = SequencerPattern()
+        for t in p.tracks {
+            #expect(t.steps.count == 64)
+            #expect(t.velocities.count == 64)
+            #expect(t.notes.count == 64)
+            #expect(t.manualSteps.count == 64)
+            #expect(t.length == 16)
+            #expect(!t.resetAtMaster)
+        }
+    }
+
+    @Test func grooveFillsMaxSteps() {
+        var p = SequencerPattern()
+        p.setGroove("Swing 65%")
+        #expect(p.grooveOffsets.count == 64)
+        #expect(p.grooveOffsets[17] == 0.12)
+        #expect(p.grooveOffsets[16] == 0)
     }
 }

@@ -88,10 +88,13 @@ struct PatternViewBrushTests {
         #expect(pv.steps(for: "kick") == before)
     }
 
+    /// The source is fitted to the track length (R8), so a short source
+    /// means a short track: cells past it are past the end.
     @Test("toggleCell past a short Phase source is a no-op")
     func phaseToggleOutOfRangeIsNoOp() {
         let pv = PatternView()
         let source = [Bool](repeating: false, count: 8)
+        pv.setLength(8, for: "kick")
         pv.setRhythmMode(track: "kick", mode: .phase(PhaseGenerator(source: source, offset: 1)))
         let before = pv.steps(for: "kick")
         pv.toggleCell(track: "kick", step: 12)
@@ -129,6 +132,7 @@ struct PatternViewBrushTests {
     func phaseOutOfRangeIsNoOp() {
         let pv = PatternView()
         let source = [Bool](repeating: false, count: 8)
+        pv.setLength(8, for: "kick")
         pv.setRhythmMode(track: "kick", mode: .phase(PhaseGenerator(source: source, offset: 1)))
         let before = pv.steps(for: "kick")
         #expect(pv.brushState(track: "kick", step: 12) == false)
@@ -167,7 +171,7 @@ struct PatternViewBrushTests {
     @Test("A fill covers the full pattern length, not just the visible 16")
     func fillCoversFullLength() {
         let pv = PatternView()
-        pv.setStepCount(32)
+        pv.setAllLengths(32)
         pv.applyFill(track: "kick", .fourOnFloor)
         #expect(hits(pv.steps(for: "kick")) == [0, 4, 8, 12, 16, 20, 24, 28])
     }
@@ -206,7 +210,7 @@ struct PatternViewBrushTests {
     @Test("Shift wraps over the full length at 32 steps")
     func shiftWrapsAt32() {
         let pv = PatternView()
-        pv.setStepCount(32)
+        pv.setAllLengths(32)
         pv.applyBrush(track: "kick", step: 31, active: true)
         pv.shiftManual(track: "kick", by: 1)
         #expect(hits(pv.steps(for: "kick")) == [0])
@@ -250,7 +254,8 @@ struct PatternViewBrushTests {
         let pv = PatternView()
         pv.loadPreset(preset)
 
-        #expect(pv.steps(for: "kick") == steps)
+        #expect(pv.length(for: "kick") == 16)
+        #expect(Array(pv.steps(for: "kick").prefix(16)) == steps)
         #expect(pv.patternOffset(for: "kick") == 0)
 
         // No compounding: one shift moves every hit exactly one step.

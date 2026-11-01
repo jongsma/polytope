@@ -198,6 +198,12 @@ final class PatternView: @unchecked Sendable {
     /// wires this to `finishEdit`.
     @ObservationIgnored var onDidEdit: (() -> Void)?
 
+    /// `track`'s rhythm mode as the undo step of the edit in progress
+    /// saved it: for a coalesced edit (one LENGTH drag), the mode from
+    /// before its first change. SequencerEngine wires this to the newest
+    /// undo step; nil without a history.
+    @ObservationIgnored var coalescedBaseMode: ((String) -> RhythmMode?)?
+
     /// Coalesce key of the brush stroke in progress, set by the grid at
     /// stroke start and cleared at its end; one stroke is one undo step.
     @ObservationIgnored var strokeKey: String? {
@@ -266,7 +272,80 @@ final class PatternView: @unchecked Sendable {
 
     // MARK: - Read accessors for UI binding
 
-    var stepCount: Int { pending.stepCount }
+    /// The longest track's length.
+    var masterLength: Int { pending.masterLength }
+
+    /// Length new and cleared tracks get (R20); seeded by `applyDefaults`,
+    /// kept current by `setDefaultTrackLength`.
+    var defaultTrackLength: Int = Const.steps
+
+    /// Follow the "Default track length" preference: only the next new or
+    /// cleared track takes it, the open session's lengths stay. Clamped to
+    /// 1...`Const.maxSteps`.
+    func setDefaultTrackLength(_ n: Int) {
+        let clamped = min(max(n, 1), Const.maxSteps)
+        if defaultTrackLength != clamped { defaultTrackLength = clamped }
+    }
+
+    /// How many of `track`'s steps play.
+    func length(for track: String) -> Int {
+        guard let idx = pending.trackIndex(for: track) else { return Const.steps }
+        return pending.tracks[idx].length
+    }
+
+    /// True when `track` restarts with the master length.
+    func resetsAtMaster(_ track: String) -> Bool {
+        guard let idx = pending.trackIndex(for: track) else { return false }
+        return pending.tracks[idx].resetAtMaster
+    }
+
+    /// The step `track` plays at a master step (-1 when stopped).
+    func trackStep(_ track: String, masterStep: Int, stepsElapsed: Int) -> Int {
+        guard let idx = pending.trackIndex(for: track) else { return -1 }
+        return pending.trackStep(idx, masterStep: masterStep, stepsElapsed: stepsElapsed)
+    }
+
+    /// Set `track`'s length (clamped to 1...`Const.maxSteps`) as one undo
+    /// step; repeated changes coalesce per track. Steps past the new length
+    /// stay stored (hidden). A generated track is fitted to the new length
+    /// (`RhythmMode.fitted(to:)`, R8) and regenerated; Manual keeps its
+    /// arrays but drops stems kept from a migrated Polyrhythm.
+    func setLength(_ n: Int, for track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        let clamped = min(max(n, 1), Const.maxSteps)
+        guard pending.tracks[idx].length != clamped else { return }
+        edit(PatternEdit(name: "Track Length", tracks: [track],
+                         coalesceKey: "length-\(track)", includesSound: false)) {
+            pending.tracks[idx].length = clamped
+            if isManual(trackIndex: idx) {
+                let hadStems = dropKeptStems(trackIndex: idx)
+                publish()
+                if hadStems { onDriftInputsChanged?(track) }
+            } else {
+                // Fit from the mode the drag started with, so dragging
+                // below Euclid K (or Polyrhythm's smaller N) and back
+                // within one coalesced edit restores it.
+                let current = pending.tracks[idx].rhythmMode
+                if editDepth == 1, let base = coalescedBaseMode?(track), base.name == current.name {
+                    pending.tracks[idx].rhythmMode = base.fitted(to: clamped)
+                }
+                regenerateSteps(trackIndex: idx)
+            }
+        }
+    }
+
+    /// Choose whether `track` restarts with the master length, as one undo
+    /// step. No-op when unchanged.
+    func setResetsAtMaster(_ on: Bool, for track: String) {
+        guard let idx = pending.trackIndex(for: track),
+              pending.tracks[idx].resetAtMaster != on else { return }
+        edit(PatternEdit(name: "Track Reset", tracks: [track],
+                         coalesceKey: nil, includesSound: false)) {
+            pending.tracks[idx].resetAtMaster = on
+            publish()
+        }
+    }
+
     /// BPM value; changes trigger pattern swap but do NOT resync BPM-locked delays.
     /// App code changing tempo should go through SequencerEngine.setBPM, which also
     /// resyncs delay times. Direct writes to this property skip the resync.
@@ -285,7 +364,7 @@ final class PatternView: @unchecked Sendable {
 
     func setNote(track: String, step: Int, note: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
-        guard step >= 0 && step < pending.tracks[idx].notes.count else { return }
+        guard isPlayedStep(trackIndex: idx, step: step) else { return }
         guard pending.tracks[idx].notes[step] != note else { return }
         edit(PatternEdit(name: "Edit Note", tracks: [track],
                          coalesceKey: "pitch-\(track)", includesSound: false)) {
@@ -316,27 +395,31 @@ final class PatternView: @unchecked Sendable {
         let t = pending.tracks[idx]
         return TrackPatternState(mode: t.rhythmMode, offset: t.patternOffset,
                                  steps: t.steps, manualSteps: t.manualSteps,
-                                 velocities: t.velocities, notes: t.notes)
+                                 velocities: t.velocities, notes: t.notes,
+                                 length: t.length, resetAtMaster: t.resetAtMaster)
     }
 
     /// Write `state` to `track` exactly: the row is not regenerated, so
     /// unseeded generators (Drunk) get their old row back. Stems are
-    /// rebuilt from the mode. Arrays are fitted to the current length.
-    /// Does not record; undo applies through this.
+    /// rebuilt from the mode over the state's length. Arrays are kept at
+    /// `Const.maxSteps`. Does not record; undo applies through this.
     func applyTrackPattern(_ track: String, _ state: TrackPatternState) {
         guard let idx = pending.trackIndex(for: track) else { return }
         let wasMultiStem = isMultiStem(trackIndex: idx)
-        let n = pending.stepCount
+        let n = min(max(state.length, 1), Const.maxSteps)
+        let m = Const.maxSteps
         let offset = max(0, min(n - 1, state.offset))
+        pending.tracks[idx].length = n
+        pending.tracks[idx].resetAtMaster = state.resetAtMaster
         pending.tracks[idx].rhythmMode = state.mode
         pending.tracks[idx].patternOffset = offset
-        pending.tracks[idx].steps = pending.resized(state.steps, to: n, default: false)
-        pending.tracks[idx].manualSteps = pending.resized(state.manualSteps, to: n, default: false)
-        pending.tracks[idx].velocities = pending.resized(state.velocities, to: n, default: 1.0)
-        pending.tracks[idx].notes = pending.resized(state.notes, to: n, default: "C2")
+        pending.tracks[idx].steps = pending.resized(state.steps, to: m, default: false)
+        pending.tracks[idx].manualSteps = pending.resized(state.manualSteps, to: m, default: false)
+        pending.tracks[idx].velocities = pending.resized(state.velocities, to: m, default: 1.0)
+        pending.tracks[idx].notes = pending.resized(state.notes, to: m, default: "C2")
         if let multi = state.mode.multiStemResult() {
-            pending.tracks[idx].stemA = rotated(padded(multi.stemA, to: n), by: offset)
-            pending.tracks[idx].stemB = rotated(padded(multi.stemB, to: n), by: offset)
+            pending.tracks[idx].stemA = generatedRow(multi.stemA, length: n, offset: offset)
+            pending.tracks[idx].stemB = generatedRow(multi.stemB, length: n, offset: offset)
         } else {
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
@@ -346,24 +429,52 @@ final class PatternView: @unchecked Sendable {
     }
 
     /// Empty `track`'s pattern: Manual mode, no steps, full velocities,
-    /// C2 notes, no offset. Engine and params stay.
+    /// C2 notes, no offset, the default length and keep running (R19).
+    /// Engine, params and choke group stay.
     func clearPattern(_ track: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
         edit(PatternEdit(name: "Clear Pattern", tracks: [track],
                          coalesceKey: nil, includesSound: false)) {
-            let wasMultiStem = isMultiStem(trackIndex: idx)
-            let n = pending.stepCount
-            pending.tracks[idx].rhythmMode = .manual
-            pending.tracks[idx].patternOffset = 0
-            pending.tracks[idx].steps = Array(repeating: false, count: n)
-            pending.tracks[idx].manualSteps = Array(repeating: false, count: n)
-            pending.tracks[idx].velocities = Array(repeating: 1.0, count: n)
-            pending.tracks[idx].notes = Array(repeating: "C2", count: n)
-            pending.tracks[idx].stemA = nil
-            pending.tracks[idx].stemB = nil
+            let wasMultiStem = clearRow(trackIndex: idx)
             publish()
             if wasMultiStem { onDriftInputsChanged?(track) }
         }
+    }
+
+    /// Reset one row the way Clear does; returns true when it had stems
+    /// (the caller tells `onDriftInputsChanged` after publishing).
+    private func clearRow(trackIndex idx: Int) -> Bool {
+        let wasMultiStem = isMultiStem(trackIndex: idx)
+        let n = Const.maxSteps
+        pending.tracks[idx].rhythmMode = .manual
+        pending.tracks[idx].patternOffset = 0
+        pending.tracks[idx].length = min(max(defaultTrackLength, 1), Const.maxSteps)
+        pending.tracks[idx].resetAtMaster = false
+        pending.tracks[idx].steps = Array(repeating: false, count: n)
+        pending.tracks[idx].manualSteps = Array(repeating: false, count: n)
+        pending.tracks[idx].velocities = Array(repeating: 1.0, count: n)
+        pending.tracks[idx].notes = Array(repeating: "C2", count: n)
+        pending.tracks[idx].stemA = nil
+        pending.tracks[idx].stemB = nil
+        return wasMultiStem
+    }
+
+    /// Drop the stems a Manual row still carries (a migrated Polyrhythm,
+    /// plan review 1), because the edit in progress writes the row.
+    /// Returns true when it had some; the caller then calls
+    /// `onDriftInputsChanged` after publishing.
+    private func dropKeptStems(trackIndex idx: Int) -> Bool {
+        guard isManual(trackIndex: idx), pending.tracks[idx].stemA != nil
+                || pending.tracks[idx].stemB != nil else { return false }
+        pending.tracks[idx].stemA = nil
+        pending.tracks[idx].stemB = nil
+        return true
+    }
+
+    /// True when `step` is one of the steps `track` plays (`0..<length`).
+    /// Edits to cells past the end are ignored.
+    private func isPlayedStep(trackIndex idx: Int, step: Int) -> Bool {
+        step >= 0 && step < pending.tracks[idx].length && step < pending.tracks[idx].steps.count
     }
 
     // MARK: - Track accessors
@@ -396,7 +507,8 @@ final class PatternView: @unchecked Sendable {
     // MARK: - Mutations (each ends with publish(); once per outermost edit)
 
     func setStep(track: String, step: Int, active: Bool) {
-        guard let idx = pending.trackIndex(for: track) else { return }
+        guard let idx = pending.trackIndex(for: track),
+              isPlayedStep(trackIndex: idx, step: step) else { return }
         guard pending.tracks[idx].steps[step] != active else { return }
         edit(PatternEdit(name: "Edit Step", tracks: [track],
                          coalesceKey: "step-\(track)", includesSound: false)) {
@@ -441,9 +553,13 @@ final class PatternView: @unchecked Sendable {
             if !isManual(trackIndex: idx) {
                 convertToManual(track: track)
             }
+            // A migrated Manual row may still carry stems; this edit
+            // writes the row, so they go (plan review 1).
+            let hadStems = dropKeptStems(trackIndex: idx)
             pending.tracks[idx].steps[step] = active
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
             publish()
+            if hadStems { onDriftInputsChanged?(track) }
         }
     }
 
@@ -474,14 +590,15 @@ final class PatternView: @unchecked Sendable {
         }
     }
 
-    /// True when `step` is a cell the brush can set on this row: the
-    /// Phase source for Phase rows, the step row otherwise.
+    /// True when `step` is a cell the brush can set on this row: a played
+    /// step (`0..<length`; cells past the end are inert), and for Phase
+    /// rows also inside the source.
     private func isBrushCell(trackIndex idx: Int, step: Int) -> Bool {
-        guard step >= 0 else { return false }
+        guard isPlayedStep(trackIndex: idx, step: step) else { return false }
         if case .phase(let gen) = pending.tracks[idx].rhythmMode {
             return step < gen.source.count
         }
-        return step < pending.tracks[idx].steps.count
+        return true
     }
 
     /// Current pattern state of `track`, for randomise rolls and Back.
@@ -513,48 +630,66 @@ final class PatternView: @unchecked Sendable {
     private func applySnapshot(track: String, _ snapshot: PatternSnapshot, exactSteps: Bool) {
         guard let idx = pending.trackIndex(for: track) else { return }
         let wasMultiStem = isMultiStem(trackIndex: idx)
-        let n = pending.stepCount
-        pending.tracks[idx].manualSteps = pending.resized(snapshot.manualSteps, to: n, default: false)
+        // A generator with its own step count sets the length (R8), so
+        // Back after a length change restores both.
+        if let own = snapshot.mode.ownLength {
+            pending.tracks[idx].length = min(max(own, 1), Const.maxSteps)
+        }
+        let n = pending.tracks[idx].length
+        let m = Const.maxSteps
+        pending.tracks[idx].manualSteps = pending.resized(snapshot.manualSteps, to: m, default: false)
         pending.tracks[idx].rhythmMode = snapshot.mode
         pending.tracks[idx].patternOffset = max(0, min(n - 1, snapshot.offset))
         if case .manual = snapshot.mode {
-            pending.tracks[idx].steps = pending.resized(snapshot.steps, to: n, default: false)
+            pending.tracks[idx].steps = pending.resized(snapshot.steps, to: m, default: false)
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
             publish()
             if wasMultiStem { onDriftInputsChanged?(track) }
         } else {
             regenerateSteps(trackIndex: idx)
-            if exactSteps, !isMultiStem(trackIndex: idx) {
-                pending.tracks[idx].steps = pending.resized(snapshot.steps, to: n, default: false)
+            // Only when the snapshot was taken at this length; otherwise
+            // the regenerated row over the current length stands.
+            if exactSteps, !isMultiStem(trackIndex: idx), snapshot.mode.fitted(to: n) == snapshot.mode {
+                pending.tracks[idx].steps = pending.resized(snapshot.steps, to: m, default: false)
                 publish()
             }
         }
     }
 
-    /// Replace the row's on/off steps with `fill` over the full pattern
-    /// length. Velocities and notes stay where they are.
+    /// Replace the row's on/off steps with `fill` over the track's length;
+    /// steps past it stay as they are. Velocities and notes stay where
+    /// they are.
     func applyFill(track: String, _ fill: StepFill) {
         guard let idx = pending.trackIndex(for: track) else { return }
         edit(PatternEdit(name: "Fill", tracks: [track], coalesceKey: nil, includesSound: false)) {
             if !isManual(trackIndex: idx) { convertToManual(track: track) }
-            pending.tracks[idx].steps = fill.pattern(count: pending.stepCount)
+            let hadStems = dropKeptStems(trackIndex: idx)
+            let n = pending.tracks[idx].length
+            var row = pending.resized(pending.tracks[idx].steps, to: Const.maxSteps, default: false)
+            row.replaceSubrange(0..<n, with: fill.pattern(count: n).prefix(n))
+            pending.tracks[idx].steps = row
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
             publish()
+            if hadStems { onDriftInputsChanged?(track) }
         }
     }
 
-    /// Rotate the row by `amount` steps (positive = later). Velocities
-    /// and notes move with their hits.
+    /// Rotate the row's first `length` steps by `amount` (positive =
+    /// later); steps past the length stay put (R4). Velocities and notes
+    /// move with their hits.
     func shiftManual(track: String, by amount: Int) {
         guard let idx = pending.trackIndex(for: track) else { return }
         edit(PatternEdit(name: "Shift", tracks: [track], coalesceKey: nil, includesSound: false)) {
             if !isManual(trackIndex: idx) { convertToManual(track: track) }
-            pending.tracks[idx].steps = rotated(pending.tracks[idx].steps, by: amount)
-            pending.tracks[idx].velocities = rotated(pending.tracks[idx].velocities, by: amount)
-            pending.tracks[idx].notes = rotated(pending.tracks[idx].notes, by: amount)
+            let hadStems = dropKeptStems(trackIndex: idx)
+            let n = pending.tracks[idx].length
+            pending.tracks[idx].steps = rotatedWithin(pending.tracks[idx].steps, length: n, by: amount)
+            pending.tracks[idx].velocities = rotatedWithin(pending.tracks[idx].velocities, length: n, by: amount)
+            pending.tracks[idx].notes = rotatedWithin(pending.tracks[idx].notes, length: n, by: amount)
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
             publish()
+            if hadStems { onDriftInputsChanged?(track) }
         }
     }
 
@@ -564,7 +699,8 @@ final class PatternView: @unchecked Sendable {
     }
 
     func setVelocity(track: String, step: Int, velocity: Float) {
-        guard let idx = pending.trackIndex(for: track) else { return }
+        guard let idx = pending.trackIndex(for: track),
+              isPlayedStep(trackIndex: idx, step: step) else { return }
         guard pending.tracks[idx].velocities[step] != velocity else { return }
         edit(PatternEdit(name: "Edit Velocity", tracks: [track],
                          coalesceKey: "velocity-\(track)", includesSound: false)) {
@@ -618,29 +754,28 @@ final class PatternView: @unchecked Sendable {
         publish()
     }
 
-    func setStepCount(_ count: Int) {
-        guard min(max(count, 1), Const.maxSteps) != pending.stepCount else { return }
-        edit(PatternEdit(name: "Change Length", tracks: allTrackNames,
-                         coalesceKey: "length", includesSound: false)) {
-            pending.setStepCount(count)
-            publish()
-        }
-    }
-
+    /// Turn every step of `track` off (all 64); length, mode and the rest
+    /// stay (R19). Drops stems a Manual row kept from a migrated file.
     func clearTrack(_ track: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
         edit(PatternEdit(name: "Clear", tracks: [track], coalesceKey: nil, includesSound: false)) {
-            pending.tracks[idx].steps = [Bool](repeating: false, count: pending.stepCount)
+            let hadStems = dropKeptStems(trackIndex: idx)
+            pending.tracks[idx].steps = [Bool](repeating: false, count: Const.maxSteps)
             publish()
+            if hadStems { onDriftInputsChanged?(track) }
         }
     }
 
+    /// Clear every track the way Clear Pattern clears one: empty Manual
+    /// rows at the default length, keep running; choke groups stay (R19).
     func clearAll() {
         edit(PatternEdit(name: "Clear", tracks: allTrackNames, coalesceKey: nil, includesSound: false)) {
-            for i in 0..<pending.tracks.count {
-                pending.tracks[i].steps = [Bool](repeating: false, count: pending.stepCount)
+            var changed: [String] = []
+            for i in 0..<pending.tracks.count where clearRow(trackIndex: i) {
+                changed.append(pending.tracks[i].name)
             }
             publish()
+            for track in changed { onDriftInputsChanged?(track) }
         }
     }
 
@@ -673,6 +808,11 @@ final class PatternView: @unchecked Sendable {
         }
 
         pending.tracks[idx].rhythmMode = mode
+        // A generator with its own step count (Euclid STEPS, Polyrhythm
+        // N1 / N2) sets the track length (R8).
+        if let own = mode.ownLength {
+            pending.tracks[idx].length = min(max(own, 1), Const.maxSteps)
+        }
 
         // Restore manual steps when switching to manual
         if case .manual = mode {
@@ -689,29 +829,32 @@ final class PatternView: @unchecked Sendable {
         regenerateSteps(trackIndex: idx)
     }
 
+    /// Test hook: regenerate one row from its stored mode. Writes the
+    /// fitted mode and offset, so it runs as one `batch` publish; the
+    /// app's own paths go through `edit`.
     func regenerateSteps(track: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
-        regenerateSteps(trackIndex: idx)
+        batch { regenerateSteps(trackIndex: idx) }
     }
 
+    /// Generate the row from the mode fitted to the track's length (R8);
+    /// the fitted mode and an offset inside the length are stored.
     private func regenerateSteps(trackIndex idx: Int) {
         let wasMultiStem = isMultiStem(trackIndex: idx)
-        let mode = pending.tracks[idx].rhythmMode
-        let offset = pending.tracks[idx].patternOffset
+        let len = pending.tracks[idx].length
+        let mode = pending.tracks[idx].rhythmMode.fitted(to: len)
+        pending.tracks[idx].rhythmMode = mode
+        let offset = max(0, min(len - 1, pending.tracks[idx].patternOffset))
+        pending.tracks[idx].patternOffset = offset
 
         if let multiResult = mode.multiStemResult() {
-            let len = pending.stepCount
-            pending.tracks[idx].steps = rotated(padded(multiResult.combined, to: len), by: offset)
-            pending.tracks[idx].stemA = rotated(padded(multiResult.stemA, to: len), by: offset)
-            pending.tracks[idx].stemB = rotated(padded(multiResult.stemB, to: len), by: offset)
+            pending.tracks[idx].steps = generatedRow(multiResult.combined, length: len, offset: offset)
+            pending.tracks[idx].stemA = generatedRow(multiResult.stemA, length: len, offset: offset)
+            pending.tracks[idx].stemB = generatedRow(multiResult.stemB, length: len, offset: offset)
         } else {
-            var result = mode.generate()
-            if case .fibonacci(var gen) = mode {
-                gen.totalSteps = pending.stepCount
-                result = gen.generate()
-            }
+            let result = mode.generate()
             if !result.isEmpty {
-                pending.tracks[idx].steps = rotated(padded(result, to: pending.stepCount), by: offset)
+                pending.tracks[idx].steps = generatedRow(result, length: len, offset: offset)
             }
             pending.tracks[idx].stemA = nil
             pending.tracks[idx].stemB = nil
@@ -788,12 +931,27 @@ final class PatternView: @unchecked Sendable {
         return Array(arr.suffix(s) + arr.prefix(n - s))
     }
 
+    /// `arr` with its first `length` entries rotated by `amount`; entries
+    /// past `length` are left as they are (R4).
+    func rotatedWithin<T>(_ arr: [T], length: Int, by amount: Int) -> [T] {
+        let n = min(max(length, 0), arr.count)
+        guard n > 0 else { return arr }
+        return rotated(Array(arr.prefix(n)), by: amount) + arr.dropFirst(n)
+    }
+
+    /// A generated row (or stem) for a track of `length`: the generator's
+    /// result cut or padded to `length`, rotated by `offset` within it,
+    /// then padded to `Const.maxSteps` with `false` (R1, R4).
+    private func generatedRow(_ result: [Bool], length: Int, offset: Int) -> [Bool] {
+        padded(rotated(padded(result, to: length), by: offset), to: Const.maxSteps)
+    }
+
     func setPatternOffset(track: String, offset: Int) {
         guard let idx = pending.trackIndex(for: track) else { return }
         if case .manual = pending.tracks[idx].rhythmMode { return }
         edit(PatternEdit(name: "Rotate", tracks: [track],
                          coalesceKey: "generator-\(track)", includesSound: false)) {
-            pending.tracks[idx].patternOffset = max(0, min(pending.stepCount - 1, offset))
+            pending.tracks[idx].patternOffset = max(0, min(pending.tracks[idx].length - 1, offset))
             regenerateSteps(trackIndex: idx)
         }
     }
@@ -814,8 +972,20 @@ final class PatternView: @unchecked Sendable {
         pending.bpm = preset.bpm.isFinite
             ? min(max(preset.bpm, 40), 300) : 120
         pending.setGroove(preset.groove)
-        pending.setStepCount(preset.stepCount)
-        let stepCount = pending.stepCount
+        // A file without per-track lengths: every track plays the file's
+        // step count; arrays are stored at `Const.maxSteps` (R1).
+        let fileLength = min(max(preset.stepCount, 1), Const.maxSteps)
+        let storage = Const.maxSteps
+        for i in 0..<pending.tracks.count {
+            pending.tracks[i].length = fileLength
+            pending.tracks[i].resetAtMaster = false
+            pending.tracks[i].steps = pending.resized(pending.tracks[i].steps, to: storage, default: false)
+            pending.tracks[i].velocities = pending.resized(
+                pending.tracks[i].velocities, to: storage, default: 1.0)
+            pending.tracks[i].notes = pending.resized(pending.tracks[i].notes, to: storage, default: "C2")
+            pending.tracks[i].manualSteps = pending.resized(
+                pending.tracks[i].manualSteps, to: storage, default: false)
+        }
 
         for trackPreset in preset.tracks {
             guard let idx = pending.trackIndex(for: trackPreset.name) else { continue }
@@ -837,18 +1007,31 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].pan = trackPreset.pan
             pending.tracks[idx].timbreDrift = trackPreset.timbreDrift
             pending.tracks[idx].manualSteps = trackPreset.steps
-            // Crafted files may carry arrays shorter (or longer) than the
-            // step count; the audio callback indexes them by step.
+            // Files carry arrays of the file's step count (crafted ones
+            // shorter or longer); storage is always `Const.maxSteps`.
             pending.tracks[idx].steps = pending.resized(
-                pending.tracks[idx].steps, to: stepCount, default: false)
+                pending.tracks[idx].steps, to: storage, default: false)
             pending.tracks[idx].velocities = pending.resized(
-                pending.tracks[idx].velocities, to: stepCount, default: 1.0)
+                pending.tracks[idx].velocities, to: storage, default: 1.0)
             pending.tracks[idx].notes = pending.resized(
-                pending.tracks[idx].notes, to: stepCount, default: "C2")
+                pending.tracks[idx].notes, to: storage, default: "C2")
             pending.tracks[idx].manualSteps = pending.resized(
-                pending.tracks[idx].manualSteps, to: stepCount, default: false)
+                pending.tracks[idx].manualSteps, to: storage, default: false)
 
-            let mode = trackPreset.rhythmMode.toRhythmMode()
+            var mode = trackPreset.rhythmMode.toRhythmMode()
+            let length = min(max(trackPreset.length ?? fileLength, 1), Const.maxSteps)
+            pending.tracks[idx].length = length
+            pending.tracks[idx].resetAtMaster = trackPreset.resetAtMaster ?? false
+            // R5: an old file's generator with its own step count that
+            // differs from the file's opens as Manual with the steps it
+            // played (stems, if any, are kept below; plan review 1).
+            let mismatched = trackPreset.length == nil
+                && mode.ownLength != nil && mode.ownLength != fileLength
+            let builtMode = mode
+            if mismatched {
+                mode = .manual
+                pending.tracks[idx].patternOffset = 0
+            }
             pending.tracks[idx].rhythmMode = mode
             // Presets save `steps` as displayed (rotation applied). Manual
             // has no offset of its own any more, so drop a legacy one --
@@ -857,12 +1040,15 @@ final class PatternView: @unchecked Sendable {
                 pending.tracks[idx].patternOffset = 0
             }
 
-            // Restore stems for multi-stem modes
-            if let multiResult = mode.multiStemResult() {
-                let len = pending.stepCount
+            // Restore stems for multi-stem modes; a Manual row keeps saved
+            // stems (a mismatched old Polyrhythm, plan review 1).
+            if let multiResult = builtMode.multiStemResult(), mismatched || mode.isMultiStem {
                 let offset = trackPreset.patternOffset
-                pending.tracks[idx].stemA = rotated(padded(multiResult.stemA, to: len), by: offset)
-                pending.tracks[idx].stemB = rotated(padded(multiResult.stemB, to: len), by: offset)
+                pending.tracks[idx].stemA = generatedRow(multiResult.stemA, length: length, offset: offset)
+                pending.tracks[idx].stemB = generatedRow(multiResult.stemB, length: length, offset: offset)
+            } else if case .manual = mode, let a = trackPreset.stemA, let b = trackPreset.stemB {
+                pending.tracks[idx].stemA = pending.resized(a, to: storage, default: false)
+                pending.tracks[idx].stemB = pending.resized(b, to: storage, default: false)
             } else {
                 pending.tracks[idx].stemA = nil
                 pending.tracks[idx].stemB = nil

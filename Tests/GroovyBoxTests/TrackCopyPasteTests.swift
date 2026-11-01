@@ -33,7 +33,7 @@ struct TrackCopyPasteTests {
     func pasteCopiesPatternAndSound() {
         let engine = makeEngine()
         let pv = engine.patternView
-        pv.setRhythmMode(track: "bass", mode: .euclidean(EuclideanGenerator(k: 5, n: pv.stepCount)))
+        pv.setRhythmMode(track: "bass", mode: .euclidean(EuclideanGenerator(k: 5, n: pv.masterLength)))
         pv.setNote(track: "bass", step: 0, note: "E2")
         pv.setGain(track: "clap", gain: 0.4)
         pv.setPan(track: "clap", pan: 0.3)
@@ -103,7 +103,7 @@ struct TrackCopyPasteTests {
         let engine = makeEngine()
         let pv = engine.patternView
         engine.setEngine(track: "clap", engine: WaveguideEngine())
-        pv.setRhythmMode(track: "bass", mode: .euclidean(EuclideanGenerator(k: 5, n: pv.stepCount)))
+        pv.setRhythmMode(track: "bass", mode: .euclidean(EuclideanGenerator(k: 5, n: pv.masterLength)))
         engine.setEngine(track: "bass", engine: PitchSweepDrum())
         let name = pv.engineName(for: "clap")
         let params = pv.params["clap"]
@@ -149,7 +149,7 @@ struct TrackCopyPasteTests {
 
     private func checkCleared(_ engine: SequencerEngine, _ track: String) {
         let pv = engine.patternView
-        let n = pv.stepCount
+        let n = Const.maxSteps
         let t = pv.pending.tracks[pv.pending.trackIndex(for: track)!]
         #expect(t.rhythmMode == .manual)
         #expect(t.steps == Array(repeating: false, count: n))
@@ -166,7 +166,7 @@ struct TrackCopyPasteTests {
         let pv = engine.patternView
         let modes: [RhythmMode] = [
             .manual,
-            .euclidean(EuclideanGenerator(k: 5, n: pv.stepCount)),
+            .euclidean(EuclideanGenerator(k: 5, n: pv.masterLength)),
             .polyrhythm(PolyrhythmGenerator(k1: 3, n1: 8, k2: 4, n2: 8)),
         ]
         var drifted: [String] = []

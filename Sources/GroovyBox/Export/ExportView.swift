@@ -9,7 +9,7 @@ struct ExportView: View {
 
     @State private var selectedTracks: Set<Int> = Set(0..<Const.tracks.count)
     @State private var format: String
-    @State private var steps: Int = 16
+    @State private var lengthChoice: ExportLengthChoice = .longestTrack
     @State private var repetitions: Int = 1
     @State private var exportMode: String
     @State private var bypassFX: Bool
@@ -50,8 +50,26 @@ struct ExportView: View {
     /// pan LFOs still jump at the seam). Never for MIDI.
     private var lfoFitNotes: [String] {
         guard format != "MIDI", bypassFX || tail == .loop else { return [] }
-        return ExportLFOFit.notes(lfos: engine.lfos, exportSteps: steps * repetitions)
+        return ExportLFOFit.notes(lfos: engine.lfos, exportSteps: exportSteps * repetitions)
     }
+
+    /// The chosen LENGTH, or Longest track when Full cycle is over the cap
+    /// (the `onChange` fallback normally switches the picker already).
+    private var effectiveLength: ExportLengthChoice {
+        ExportLength.resolved(lengthChoice, patternView.pending, repetitions: repetitions)
+    }
+
+    /// One pass of the chosen LENGTH, in steps, for the pattern as it is now.
+    private var exportSteps: Int {
+        ExportLength.steps(effectiveLength, patternView.pending)
+    }
+
+    /// Full cycle fits the 10-minute cap at this tempo and REPEAT (R11).
+    private var fullCycleAvailable: Bool {
+        ExportLength.isAvailable(.fullCycle, patternView.pending, repetitions: repetitions)
+    }
+
+    static let fullCycleCapNote = "Full cycle is over 10 minutes at this tempo"
 
     var body: some View {
         VStack(spacing: 16) {
@@ -116,17 +134,24 @@ struct ExportView: View {
                     .frame(width: 120)
                 }
 
-                // Steps
+                // Length: Longest track or Full cycle (R12: Full cycle is
+                // disabled past the 10-minute cap, with a note below).
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("STEPS")
+                    Text("LENGTH")
                         .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
-                    Picker("", selection: $steps) {
-                        Text("16").tag(16)
-                        Text("32").tag(32)
-                        Text("64").tag(64)
+                    Picker("", selection: $lengthChoice) {
+                        ForEach(ExportLengthChoice.allCases, id: \.self) { choice in
+                            Text("\(choice.displayName) (\(ExportLength.steps(choice, patternView.pending)) steps)")
+                                .tag(choice)
+                                .disabled(choice == .fullCycle && !fullCycleAvailable)
+                                .selectionDisabled(choice == .fullCycle && !fullCycleAvailable)
+                        }
                     }
-                    .frame(width: 70)
+                    .frame(width: 170)
+                }
+                .onChange(of: fullCycleAvailable) {
+                    lengthChoice = effectiveLength
                 }
 
                 // Repetitions
@@ -179,6 +204,13 @@ struct ExportView: View {
                         Preferences.shared.defaultExportTail = newValue
                     }
                 }
+            }
+
+            if !fullCycleAvailable {
+                Text("\(Self.fullCycleCapNote) (\(ExportLength.fullCycleSteps(patternView.pending)) steps)")
+                    .font(.mono(.footnote))
+                    .foregroundStyle(Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             // LFOs whose cycle does not fit a LOOP export.
@@ -251,7 +283,7 @@ struct ExportView: View {
             // the export matches what the user last heard.
             publisher.waitUntilIdle()
             let snapshot = engine.makeExportSnapshot(dry: bypassFX)
-            return OfflineRender.render(snapshot, trackIndices: indices, steps: steps,
+            return OfflineRender.render(snapshot, trackIndices: indices, length: effectiveLength,
                                         repetitions: repetitions, tail: tail, output: output)
         }
 
@@ -291,6 +323,7 @@ struct ExportView: View {
     }
 
     private func exportMIDI(indices: [Int]) {
+        let steps = exportSteps
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "mid")!]
         panel.nameFieldStringValue = "export.mid"

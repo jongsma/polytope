@@ -61,6 +61,22 @@ struct BypassStripes: Shape {
     }
 }
 
+extension View {
+    /// Steps past a track's end (R16): the bypass stripes at standard
+    /// weight in neutral `Color.primary`, not the destructive red, since a
+    /// short track is not an error. Grid, mini lane and PITCH editor.
+    func pastEndStripes(cornerRadius: CGFloat) -> some View {
+        let weight = BypassStripeWeight.standard
+        return overlay {
+            BypassStripes(spacing: weight.spacing)
+                .stroke(Color.primary.opacity(weight.opacity), lineWidth: weight.lineWidth)
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct BypassedBalloon: View {
     let mark: BypassedMark
     @Environment(\.theme) private var theme
