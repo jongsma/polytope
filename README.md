@@ -1,13 +1,13 @@
 # Polytope - Drum Machine & Synthesizer
 
-**Polytope** is a native macOS drum machine and synthesizer built with SwiftUI.
+**Polytope** is a native macOS drum machine and synthesizer built with SwiftUI and a C++20 real-time audio core.
 Every sound is synthesized from scratch -- no samples, no loops, no external dependencies.
 
 Internally the project is still called **GroovyBox**; on the Apple side (App
 Store, TestFlight, the app you launch) it is **Polytope**. See
 [Naming](#naming) below.
 
-A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneFreak Digital.
+A Swift and C++ fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneFreak Digital.
 
 ---
 
@@ -40,7 +40,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **Native DSP** -- biquad filters, Karplus-Strong, pink noise, saturation, wave-folding
 - **Accessibility** -- VoiceOver labels, adjustable actions, Reduce Motion support
 - **Catppuccin Mocha theme** -- dark UI with per-track accent colors
-- **No external dependencies** -- pure Swift, no Python, no PythonKit
+- **No external dependencies** -- Swift for the app, C++20 for the real-time render core (GroovyDSP), no Python, no PythonKit
 
 ---
 
@@ -104,7 +104,7 @@ swift test
 ### Requirements
 
 - macOS 14.0 or newer
-- Xcode 16+ (for Swift 6)
+- Xcode 16+ (for Swift 6 and its C++20 compiler; nothing else to install)
 
 That's it. No Python, no venv, no pip install. Don't Panic.
 
