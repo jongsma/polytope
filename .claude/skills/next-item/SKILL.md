@@ -6,11 +6,11 @@ description: One iteration of the Polytope loop. Picks the next specced item fro
 # next-item: one specced item, one iteration, one commit on the loop branch
 
 The loop works in its own worktree on a loop branch, never on `main`:
-`/Users/grandcru/git/groovy-box-wt/loop`, branch `loop/<batch-name>` (for example `loop/batch-2026-11-01`). Klaas-Jan tests the whole batch in the app, then says when to merge it into `main` and push. The loop never pushes and never changes `main`.
+`../groovy-box-wt/loop`, branch `loop/<batch-name>` (for example `loop/batch-2026-11-01`). The user tests the whole batch in the app, then says when to merge it into `main` and push. The loop never pushes and never changes `main`.
 
 ## 1. Refresh the state (always first)
 Never work from what you remember of a previous iteration; read again:
-- Does the loop worktree exist? If not, create it from `main`: `git worktree add /Users/grandcru/git/groovy-box-wt/loop -b loop/batch-<YYYY-MM-DD> main`, and start `.claude/state/batch-report.md` on it (heading, branch, base commit).
+- Does the loop worktree exist? If not, create it from `main`: `git worktree add ../groovy-box-wt/loop -b loop/batch-<YYYY-MM-DD> main`, and start `.claude/state/batch-report.md` on it (heading, branch, base commit).
 - In the loop worktree: `git status`, `git log --oneline -5`.
 - Has `main` moved since the loop branch was last updated (new specs in the queue)? `git merge main` into the loop branch first (a conflict in `TODO.md` is resolved by keeping both: main's new queue items and the loop's ticks).
 - `TODO.md` "Loop queue", the "Gotchas" section in `CLAUDE.md`, `docs/loops.md`.
@@ -19,12 +19,12 @@ Working tree not clean, or an `item/*` branch or a `.superpowers/sdd/` workspace
 
 ## 2. Pick the item
 - The first `[ ]` in "Loop queue" (top to bottom). Skip `[x]`, `[!]` and `[?]`.
-- It must have a `Spec:` link to an approved design in `docs/plans/` and a `Done when:`. Missing either? Don't pick it up: set it to `[?]` with "spec or Done when missing" and go to the next one. Never write or change the design yourself: specs are made with Klaas-Jan (`spec-item`).
+- It must have a `Spec:` link to an approved design in `docs/plans/` and a `Done when:`. Missing either? Don't pick it up: set it to `[?]` with "spec or Done when missing" and go to the next one. Never write or change the design yourself: specs are made with the user (`spec-item`).
 
 ## 3. Plan (no human approval needed)
 - `superpowers:writing-plans` from the design: plan in `docs/plans/<YYYY-MM-DD>-<topic>-plan.md` (never under `docs/superpowers/`).
 - Plan review: dispatch one fresh reviewer (most capable model) with the design and the plan: does every requirement have a task, are interfaces consistent, do the tests prove the "Done when", anything that breaks the audio-thread rules in CLAUDE.md? Fix the plan from its findings once. Record anything you decided in the SDD ledger as a `Ruling:` line.
-- A question only Klaas-Jan can answer (it changes what gets built, and the design does not settle it): don't guess. Set the item to `[?]` with the concrete question in one line, commit `TODO.md` on the loop branch (`docs: <item> waiting for a decision`) and go to the next item.
+- A question only the user can answer (it changes what gets built, and the design does not settle it): don't guess. Set the item to `[?]` with the concrete question in one line, commit `TODO.md` on the loop branch (`docs: <item> waiting for a decision`) and go to the next item.
 
 ## 4. Build
 - Branch `item/<topic>` from the loop branch, in its own worktree.
@@ -55,4 +55,4 @@ Item · VERIFY result · rulings count · gotchas updated or not · next ready i
 In a self-paced `/loop`, end the loop (no new wakeup) when:
 - there is no ready item left in the queue (everything `[x]`, `[!]` or `[?]`), or
 - two iterations in a row blocked an item.
-The last report is the batch report from `.claude/state/batch-report.md`: what was done, every ruling, the `Check: hand` list as short steps to try in the app, the `[?]` questions and `[!]` blocks, and that the batch is on `loop/<batch-name>` waiting for Klaas-Jan's test before it is merged.
+The last report is the batch report from `.claude/state/batch-report.md`: what was done, every ruling, the `Check: hand` list as short steps to try in the app, the `[?]` questions and `[!]` blocks, and that the batch is on `loop/<batch-name>` waiting for the user's test before it is merged.

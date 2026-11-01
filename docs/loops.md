@@ -1,13 +1,13 @@
 # Working with loops in Polytope
 
-Adapted from the NALLS loop setup (Boris Cherny's "write loops that prompt Claude"): recurring work is a skill, `/loop` repeats it, and a hard verification gate lets Claude check its own work. In Polytope the spec stays a conversation with Klaas-Jan; everything after the approved spec runs on its own.
+Adapted from the NALLS loop setup (Boris Cherny's "write loops that prompt Claude"): recurring work is a skill, `/loop` repeats it, and a hard verification gate lets Claude check its own work. In Polytope the spec stays a conversation with the user; everything after the approved spec runs on its own.
 
 ## The flow
 
 1. **Spec together** (`/spec-item`). A new piece of work gets a design conversation, an approved design in `docs/plans/`, a measurable "Done when", and only then an entry in the **Loop queue** at the top of `TODO.md`. Nothing unspecced is ever picked up. The rest of `TODO.md` is the unspecced backlog.
-2. **The loop builds** (`/loop`, which runs `next-item`). One queue item per iteration: plan written and reviewed by an agent (no approval needed), built with a subagent per task and a reviewer per task, a final whole-branch review, `groovy-verify`, one squashed commit on the loop branch, ticked off. Decisions it has to make go into the commit as "Rulings"; questions only Klaas-Jan can answer become `[?]` with the question.
-3. **Klaas-Jan tests the batch.** When the loop stops, its batch report lists what was done, every ruling, and a short hand-check list. Only items marked `Check: hand` (a new engine, an FX rewrite, a screen redesign) get their own steps; small items are covered by using the app.
-4. **Merge on his word.** The loop branch is merged into `main` and pushed to origin only when he says so.
+2. **The loop builds** (`/loop`, which runs `next-item`). One queue item per iteration: plan written and reviewed by an agent (no approval needed), built with a subagent per task and a reviewer per task, a final whole-branch review, `groovy-verify`, one squashed commit on the loop branch, ticked off. Decisions it has to make go into the commit as "Rulings"; questions only the user can answer become `[?]` with the question.
+3. **The user tests the batch.** When the loop stops, its batch report lists what was done, every ruling, and a short hand-check list. Only items marked `Check: hand` (a new engine, an FX rewrite, a screen redesign) get their own steps; small items are covered by using the app.
+4. **Merge on the user's word.** The loop branch is merged into `main` and pushed to origin only when they say so.
 
 ## Where things live
 
@@ -15,7 +15,7 @@ Adapted from the NALLS loop setup (Boris Cherny's "write loops that prompt Claud
 | --- | --- |
 | Loop queue | `TODO.md`, section "Loop queue" (top) |
 | Designs and plans | `docs/plans/YYYY-MM-DD-<topic>-design.md` / `-plan.md` |
-| Loop branch | `loop/batch-<date>` in the worktree `/Users/grandcru/git/groovy-box-wt/loop` |
+| Loop branch | `loop/batch-<date>` in the worktree `../groovy-box-wt/loop` |
 | Item branches | `item/<topic>` from the loop branch, one worktree each, removed after the squash |
 | Batch report | `.claude/state/batch-report.md` on the loop branch |
 | Gotcha sweep state | `.claude/state/last-gotcha-sweep` |
@@ -27,7 +27,7 @@ Adapted from the NALLS loop setup (Boris Cherny's "write loops that prompt Claud
 - [ ] <Title>. Spec: `docs/plans/<date>-<topic>-design.md`. Done when: <verifiable outcome>. [Check: hand]
 ```
 
-Status: `[ ]` open, `[x]` done (with the date), `[!]` blocked (failure in one line, the item branch kept), `[?]` waiting for a decision by Klaas-Jan (the question in one line). Only Klaas-Jan adds items (through `spec-item`); the loop may tick, block and ask, never rewrite a spec.
+Status: `[ ]` open, `[x]` done (with the date), `[!]` blocked (failure in one line, the item branch kept), `[?]` waiting for a decision by the user (the question in one line). Only the user adds items (through `spec-item`); the loop may tick, block and ask, never rewrite a spec.
 
 ## The loops
 
@@ -46,7 +46,7 @@ Status: `[ ]` open, `[x]` done (with the date), `[!]` blocked (failure in one li
 /goal Every ready item in the TODO.md Loop queue is [x], [!] or [?]
 /loop
 ```
-Check `git -C /Users/grandcru/git/groovy-box-wt/loop log --oneline` and `.claude/state/batch-report.md` in between.
+Check `git -C ../groovy-box-wt/loop log --oneline` and `.claude/state/batch-report.md` in between.
 
 **Add work:** "add X to the TODO" runs `spec-item`: the conversation, the design, the queue entry.
 
@@ -57,12 +57,12 @@ Check `git -C /Users/grandcru/git/groovy-box-wt/loop log --oneline` and `.claude
 - **One item per iteration, one commit per item** on the loop branch: every item is reviewable and revertible.
 - **No progress = stop.** The same failure three times: the item becomes `[!]`, the next one goes. Two blocks in a row: the loop stops.
 - **Always re-read the state** at the start of an iteration (git, the queue, the Gotchas). The loop merges `main` in first, so new specs and fixes arrive.
-- **Never push, never touch `main`** from a loop. These are rules in the skills, not settings denies, so a normal session can still push when Klaas-Jan says "merge and push".
-- **Specs stay with Klaas-Jan.** The loop never writes or changes a design; what the design does not settle and only he can answer becomes `[?]`.
+- **Never push, never touch `main`** from a loop. These are rules in the skills, not settings denies, so a normal session can still push when the user says "merge and push".
+- **Specs stay with the user.** The loop never writes or changes a design; what the design does not settle and only the user can answer becomes `[?]`.
 - **Gotchas:** the loop adds and prunes CLAUDE.md Gotchas itself, in the commit that hit the mistake.
 - **Lifetime.** A `/loop` only lives as long as the session is open; recurring tasks expire after 7 days. Stop a self-paced loop with `Esc` while it waits; a fixed-interval one by asking Claude to cancel it.
 
 ## Sources
 
-- The NALLS loop setup (`/Users/grandcru/git/nalls/docs/loops.md`) this is adapted from.
+- The NALLS loop setup (`docs/loops.md` in the NALLS repo) this is adapted from.
 - Claude Code documentation, [Run prompts on a schedule](https://code.claude.com/docs/en/scheduled-tasks): `/loop`, `loop.md`, stopping, 7-day expiry.

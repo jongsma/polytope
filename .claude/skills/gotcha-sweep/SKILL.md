@@ -7,7 +7,7 @@ description: Go through the commits since the previous sweep looking for lessons
 
 Every corrected mistake should become a lasting lesson (in CLAUDE.md or in a skill), so the next session doesn't make it again. This sweep catches what slipped through.
 
-Run it on the loop branch when a loop is active (`/Users/grandcru/git/groovy-box-wt/loop`), otherwise on a short `chore/gotcha-sweep` branch from `main` (never commit on `main` directly).
+Run it on the loop branch when a loop is active (`../groovy-box-wt/loop`), otherwise on a short `chore/gotcha-sweep` branch from `main` (never commit on `main` directly).
 
 1. **Determine the range:** read the hash in `.claude/state/last-gotcha-sweep` (missing: take the last 20 commits). Look at `git log --stat <hash>..HEAD`. No new commits: report "nothing to sweep" and stop.
 2. **Look for lessons** in those commits:

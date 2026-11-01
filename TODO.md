@@ -2,7 +2,7 @@
 
 ## Loop queue
 
-The specced items the loop builds, top to bottom (`docs/loops.md`). An item enters only through `spec-item`: an approved design in `docs/plans/` and a measurable "Done when". Status: `[ ]` open, `[x]` done, `[!]` blocked, `[?]` waiting for Klaas-Jan. Everything below this section is the unspecced backlog.
+The specced items the loop builds, top to bottom (`docs/loops.md`). An item enters only through `spec-item`: an approved design in `docs/plans/` and a measurable "Done when". Status: `[ ]` open, `[x]` done, `[!]` blocked, `[?]` waiting for the user. Everything below this section is the unspecced backlog.
 
 (empty)
 

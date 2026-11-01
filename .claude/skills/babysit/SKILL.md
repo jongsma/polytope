@@ -1,14 +1,14 @@
 ---
 name: babysit
-description: Keep Polytope healthy while Klaas-Jan or a loop is working. Runs the gate on main and on the loop branch, fixes only deterministic small things on the loop branch, reports the rest. Meant for /loop 30m /babysit.
+description: Keep Polytope healthy while the user or a loop is working. Runs the gate on main and on the loop branch, fixes only deterministic small things on the loop branch, reports the rest. Meant for /loop 30m /babysit.
 ---
 
 # babysit: keep the branches green
 
 Small and careful. Meant to run alongside manual work or the `next-item` loop.
 
-1. **Refresh:** for `main` (`/Users/grandcru/git/groovy-box`) and the loop worktree (`/Users/grandcru/git/groovy-box-wt/loop`, if it exists): `git status`, `git log --oneline -3`.
-   - Uncommitted changes in a checkout? Someone is working there (Klaas-Jan, a loop or a subagent). **Touch nothing** in that checkout; report "working tree busy, skipped".
+1. **Refresh:** for `main` (the main checkout) and the loop worktree (`../groovy-box-wt/loop`, if it exists): `git status`, `git log --oneline -3`.
+   - Uncommitted changes in a checkout? Someone is working there (the user, a loop or a subagent). **Touch nothing** in that checkout; report "working tree busy, skipped".
 2. **Gate:** `swift build` and `swift test` in each clean checkout.
 3. **`main` is report-only.** Never commit on `main`. Red on `main`: report the first failure and the last commit that touched it.
 4. **On the loop branch, only fix what is deterministic and small:**
