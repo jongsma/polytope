@@ -31,21 +31,33 @@
       "Edit(./TODO.md)",
       "Edit(./README.md)",
       "Edit(./CLAUDE.md)",
-      "Edit(./project.yml)",
-      "Edit(./.claude/skills/**)",
       "Edit(./.claude/state/**)",
-      "Edit(//Users/grandcru/git/groovy-box-wt/**)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/*/Sources/**)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/*/Tests/**)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/*/docs/**)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/*/TODO.md)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/*/README.md)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/*/CLAUDE.md)",
+      "Edit(//Users/grandcru/git/groovy-box-wt/*/.claude/state/**)",
       "Write(./Sources/**)",
       "Write(./Tests/**)",
       "Write(./docs/**)",
       "Write(./.claude/state/**)",
-      "Write(//Users/grandcru/git/groovy-box-wt/**)"
+      "Write(//Users/grandcru/git/groovy-box-wt/*/Sources/**)",
+      "Write(//Users/grandcru/git/groovy-box-wt/*/Tests/**)",
+      "Write(//Users/grandcru/git/groovy-box-wt/*/docs/**)",
+      "Write(//Users/grandcru/git/groovy-box-wt/*/.claude/state/**)"
     ],
     "deny": [
       "Bash(git * -c *)",
       "Bash(git *--output*)",
       "Bash(git *--ext-diff*)",
-      "Bash(git *--upload-pack*)"
+      "Bash(git *--upload-pack*)",
+      "Bash(git *--git-dir*)",
+      "Bash(git *--work-tree*)",
+      "Bash(git *--exec-path*)",
+      "Bash(git *--config-env*)",
+      "Bash(git *--namespace*)"
     ]
   }
 }
