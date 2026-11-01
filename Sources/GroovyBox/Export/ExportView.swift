@@ -13,6 +13,7 @@ struct ExportView: View {
     @State private var repetitions: Int = 1
     @State private var exportMode: String
     @State private var bypassFX: Bool
+    @State private var tail: ExportTail
 
     init(patternView: PatternView,
          setupPublisher: StreamedSetupPublisher?,
@@ -20,7 +21,8 @@ struct ExportView: View {
          isPresented: Binding<Bool>,
          defaultFormat: String = "WAV 16-bit",
          defaultMode: String = "Mix",
-         defaultBypassFX: Bool = false) {
+         defaultBypassFX: Bool = false,
+         defaultTail: ExportTail = .loop) {
         self.patternView = patternView
         self.setupPublisher = setupPublisher
         self.engine = engine
@@ -28,12 +30,27 @@ struct ExportView: View {
         self._format = State(initialValue: defaultFormat)
         self._exportMode = State(initialValue: defaultMode)
         self._bypassFX = State(initialValue: defaultBypassFX)
+        self._tail = State(initialValue: defaultTail)
     }
 
     @Environment(\.theme) private var theme
 
     private let formats = ["WAV 16-bit", "WAV 24-bit", "AIFF 16-bit", "AIFF 24-bit", "MIDI"]
     private let modes = ["Mix", "Stems"]
+
+    static let tailHelp = """
+        LOOP: the file loops seamlessly; it starts with the echoes of the previous pass
+        RING OUT: the file keeps going until the delay and reverb have died away
+        """
+
+    /// The LFO fit note (export-matches-playback Behaviour 6), measured
+    /// over the whole file: for an audio export that loops, i.e. LOOP with
+    /// FX, or any dry export (BYPASS FX ignores TAIL and its Sound / level /
+    /// pan LFOs still jump at the seam). Never for MIDI.
+    private var lfoFitNotes: [String] {
+        guard format != "MIDI", bypassFX || tail == .loop else { return [] }
+        return ExportLFOFit.notes(lfos: engine.lfos, exportSteps: steps * repetitions)
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -143,7 +160,37 @@ struct ExportView: View {
                             .toggleStyle(.switch)
                             .labelsHidden()
                     }
+
+                    // Tail: greyed out while BYPASS FX is on (no FX tails).
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("TAIL")
+                            .font(.mono(.footnote, weight: .bold))
+                            .foregroundStyle(Color.secondary.opacity(0.6))
+                        Picker("", selection: $tail) {
+                            ForEach(ExportTail.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                        }
+                        .frame(width: 110)
+                        .disabled(bypassFX)
+                        // Outside `.disabled`, so it still explains a greyed-out TAIL.
+                        .tooltip(Self.tailHelp)
+                    }
+                    .onChange(of: tail) { _, newValue in
+                        Preferences.shared.defaultExportTail = newValue
+                    }
                 }
+            }
+
+            // LFOs whose cycle does not fit a LOOP export.
+            let notes = lfoFitNotes
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(notes, id: \.self) { line in
+                        Text(line)
+                            .font(.mono(.footnote))
+                            .foregroundStyle(Color.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             // Buttons
@@ -187,8 +234,20 @@ struct ExportView: View {
         default: audioFormat = .wav16
         }
 
+        // Every export renders through the live pipeline with a private
+        // snapshot of the current settings (`OfflineRender`): the live
+        // engine is never paused or reset. Stems carry their track FX
+        // unless BYPASS FX is on.
+        func render(_ output: OfflineRender.Output) -> [StereoBuffer] {
+            // Let queued setup publishes (knob drags, timbre drift) land so
+            // the export matches what the user last heard.
+            publisher.waitUntilIdle()
+            let snapshot = engine.makeExportSnapshot(dry: bypassFX)
+            return OfflineRender.render(snapshot, trackIndices: indices, steps: steps,
+                                        repetitions: repetitions, tail: tail, output: output)
+        }
+
         if exportMode == "Stems" {
-            // Stems are always dry regardless of bypassFX.
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
@@ -196,19 +255,8 @@ struct ExportView: View {
             panel.title = "Choose Export Folder"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let folder = panel.url else { return }
-            // Let queued setup publishes (knob drags, timbre drift) land so
-            // the export matches what the user last heard.
-            publisher.waitUntilIdle()
 
-            let stems = AudioExporter.renderStems(
-                pattern: patternView.pending,
-                trackIndices: indices,
-                steps: steps,
-                repetitions: repetitions,
-                setups: engine.streaming.lastSetups,
-                lfoConfigs: engine.persistedLFOConfigs()
-            )
-            for stem in stems {
+            for stem in render(.stems) {
                 let url = folder.appendingPathComponent("\(stem.name).\(audioFormat.fileExtension)")
                 try? AudioExporter.write(buffer: stem, to: url, format: audioFormat)
             }
@@ -219,29 +267,10 @@ struct ExportView: View {
             panel.title = "Export Audio"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            // Let queued setup publishes (knob drags, timbre drift) land so
-            // the export matches what the user last heard.
-            publisher.waitUntilIdle()
 
-            let buffer: StereoBuffer
-            if bypassFX {
-                buffer = AudioExporter.render(
-                    pattern: patternView.pending,
-                    trackIndices: indices,
-                    steps: steps,
-                    repetitions: repetitions,
-                    setups: engine.streaming.lastSetups,
-                    lfoConfigs: engine.persistedLFOConfigs()
-                )
-            } else {
-                buffer = engine.offlineRenderWithFX(
-                    pattern: patternView.pending,
-                    trackIndices: indices,
-                    steps: steps,
-                    repetitions: repetitions
-                )
+            if let mix = render(.mix).first {
+                try? AudioExporter.write(buffer: mix, to: url, format: audioFormat)
             }
-            try? AudioExporter.write(buffer: buffer, to: url, format: audioFormat)
         }
 
         isPresented = false

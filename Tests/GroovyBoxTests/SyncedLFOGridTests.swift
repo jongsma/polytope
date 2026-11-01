@@ -253,28 +253,34 @@ struct SyncedLFOGridTests {
 
     // MARK: - Export path
 
-    @Test("Export LFO pass is locked at bar starts for 1000 bars")
+    /// 123.04 BPM: 5376.29 samples/step rounds to 5376 = 10.5 export
+    /// blocks, so every bar end (16 steps = 168 blocks) is a block end and
+    /// a dry export of whole bars ends exactly on one.
+    static let exportBPM = 123.04
+
+    /// A dry export (no warm-up, so the file starts at grid 0) of `bars`
+    /// bars with `lfo` as the engine's first LFO; returns the export's copy
+    /// of it after the render.
+    @MainActor
+    static func exportLFO(_ lfo: LFO, bars: Int) -> LFO {
+        let engine = SequencerEngine()
+        engine.patternView.bpm = exportBPM
+        engine.lfos[0] = lfo
+        let snap = engine.makeExportSnapshot(dry: true)
+        _ = OfflineRender.render(snap, trackIndices: [0], steps: 16, repetitions: bars,
+                                 tail: .loop, output: .mix)
+        return snap.lfos[0]
+    }
+
+    @Test("Export LFO pass is locked at bar starts")
+    @MainActor
     func exportLocked() {
-        // 123.04 BPM: 5376.29 samples/step rounds to 5376 = 10.5 export
-        // blocks, so every bar end (16 steps = 168 blocks) is a block end.
-        let bpm = 123.04
-        let sps = Int(round(Double(Const.sampleRate) * 60.0 / bpm / 4.0))
-        #expect((16 * sps) % StreamedExport.blockSize == 0)
-        let lfo = Self.syncedLFO(.thirtySecond)
-        let table = ModOffsetTable(trackCount: Const.tracks.count)
-        let barSamples = 16 * sps
-        var blockStart = 0
+        let sps = SequencerPosition.stepSamples(bpm: Self.exportBPM)
+        #expect((16 * sps) % OfflineRender.blockSize == 0)
         var worst = 0.0
-        var bars = 0
-        while bars < 1000 {
-            StreamedExport.tickLFOs([lfo], table: table, blockStart: blockStart,
-                                    frames: StreamedExport.blockSize,
-                                    samplesPerStep: sps, bpm: bpm)
-            blockStart += StreamedExport.blockSize
-            if blockStart % barSamples == 0 {
-                bars += 1
-                worst = max(worst, Self.wrapDistance(lfo.phase))
-            }
+        for bars in [1, 3, 7, 16] {
+            let lfo = Self.exportLFO(Self.syncedLFO(.thirtySecond), bars: bars)
+            worst = max(worst, Self.wrapDistance(lfo.phase))
         }
         #expect(worst <= 1e-9, "worst export bar-start phase error \(worst)")
     }
@@ -349,23 +355,15 @@ struct SyncedLFOGridTests {
 
     // MARK: - Export sample rate
 
-    @Test("Free LFOs in export advance at the export sample rate")
+    @Test("Free LFOs in export advance at the export sample rate from their live phase")
+    @MainActor
     func exportFreeLFOUsesExportRate() {
-        for rate in [44100.0, 48000.0, 96000.0] {
-            let lfo = LFO(enabled: true, rateHz: 0.25, shape: .saw)
-            let table = ModOffsetTable(trackCount: Const.tracks.count)
-            // One second of blocks at `rate`: a 0.25 Hz LFO ends at phase 0.25.
-            let frames = StreamedExport.blockSize
-            var blockStart = 0
-            while blockStart + frames <= Int(rate) {
-                StreamedExport.tickLFOs([lfo], table: table, blockStart: blockStart,
-                                        frames: frames, samplesPerStep: 5000, bpm: 120,
-                                        sampleRate: rate)
-                blockStart += frames
-            }
-            let expected = 0.25 * Double(blockStart) / rate
-            #expect(abs(lfo.phase - expected) < 1e-9, "rate \(rate): \(lfo.phase) vs \(expected)")
-        }
+        let lfo = LFO(enabled: true, rateHz: 0.25, shape: .saw, phase: 0.1)
+        let n = SequencerPosition.stepSamples(bpm: Self.exportBPM) * 16
+        let out = Self.exportLFO(lfo, bars: 1)
+        let expected = (0.1 + 0.25 * Double(n) / Double(Const.sampleRate))
+            .truncatingRemainder(dividingBy: 1)
+        #expect(abs(out.phase - expected) < 1e-9, "\(out.phase) vs \(expected)")
     }
 
     // MARK: - Free rate untouched

@@ -48,10 +48,11 @@ enum ReleaseNotes {
                 "A damaged or hand-edited preset file can no longer crash Polytope; out-of-range values are clamped on load.",
                 "Knob rows that do not fit, on the Sound and FX tabs, show arrow buttons at the edges when you hover over them: click to see the rest. Trackpad scrolling still works.",
                 "BYPASS now acts on the FX you are viewing: the selected track's in TRACK view, the master's in MASTER view. A bypassed track or master shows stripes and a small balloon in the FX panel, on the track name in the grid and in the Mixer, and delay and reverb tails ring out when you bypass a track. Bypass is not saved: opening a pattern or starting a new one clears it.",
+                "Exports now sound like playback: LFOs on FX, level and pan, choke and solo are in the file.",
+                "Stems carry their track FX unless BYPASS FX is on.",
+                "New TAIL choice when exporting: LOOP for a seamless loop, RING OUT to let the echoes die away.",
             ],
             knownIssues: [
-                "Exports apply LFOs on Sound knobs only. LFOs on track FX, level, pan and spread play live but not in the exported file, so an exported filter sweep comes out static.",
-                "Exports do not apply choke groups: the closed hi-hat does not cut the open hi-hat in the file.",
                 "If you close the editor while assigning an LFO, the grid stays disabled until you press Escape or the X on the banner.",
                 "Both stems of a Phase or Polyrhythm track play the same noise (most audible on Stochastic).",
                 "In the LFO target list, pan does nothing on Phase and Polyrhythm tracks, and pan spread does nothing on other tracks.",

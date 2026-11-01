@@ -364,3 +364,8 @@ class WaveguideDelay: DelayEffect {
         return x * (27 + x2) / (27 + 9 * x2)
     }
 }
+
+extension WaveguideDelay {
+    /// One period of the resonator loop.
+    var longestDelaySamples: Int { Int(Float(Const.sampleRate) / Float(freqParam)) }
+}

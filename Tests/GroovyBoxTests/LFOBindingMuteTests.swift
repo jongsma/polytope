@@ -107,12 +107,25 @@ struct LFOBindingMuteTests {
 
     @Test("export ignores a muted binding")
     func exportSkipsMuted() {
-        let lfo = LFO(enabled: true, rateHz: 1, shape: .square)
-        lfo.bindings = [LFOBinding(target: Self.fx, amount: 0.5, enabled: false)]
-        let table = ModOffsetTable(trackCount: Const.tracks.count)
-        StreamedExport.tickLFOs([lfo], table: table, blockStart: 0,
-                                frames: StreamedExport.blockSize, samplesPerStep: 5000, bpm: 120)
-        #expect(table.offset(track: 0, target: .filterFreq) == 0)
+        let kick = "kick"
+        // nil: no binding; otherwise a filter FREQ binding, on or muted.
+        func export(_ enabled: Bool?) -> StereoBuffer {
+            let rig = OfflineRenderTests.makeRig(hits: [kick: [0, 4, 8, 12]]) { e in
+                OfflineRenderTests.editFX(e, kick) { $0.filterOn = true; $0.filterFreq = 800 }
+                guard let enabled else { return }
+                let lfo = e.lfos[0]
+                lfo.enabled = true
+                lfo.rateMode = .sync
+                lfo.division = .bars1
+                lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: OfflineRenderTests.index(kick),
+                                                             kind: .filterFreq),
+                                           amount: 0.5, enabled: enabled)]
+            }
+            return OfflineRenderTests.export(rig, tail: .loop)[0]
+        }
+        let none = export(nil), muted = export(false), on = export(true)
+        #expect(muted.left == none.left && muted.right == none.right)
+        #expect(OfflineRenderTests.maxDiff(on, none) > 1e-3, "the binding itself moves the export")
     }
 
     // MARK: - Halo

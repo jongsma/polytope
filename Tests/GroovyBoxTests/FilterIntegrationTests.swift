@@ -63,11 +63,16 @@ struct FilterIntegrationTests {
     }
 
     @Test("export applies the track filter")
+    @MainActor
     func exportFilters() { exportHF(head: nil) }
 
     @Test("export starts filtered, with no fade-in at the head")
+    @MainActor
     func exportHeadIsFiltered() { exportHF(head: 256) }
 
+    /// RING OUT starts cold (no warm-up pass), so its head shows whether the
+    /// filter starts at its settings. Compared over the pattern length.
+    @MainActor
     func exportHF(head: Int?) {
         var pattern = SequencerPattern()
         pattern.bpm = 120
@@ -75,21 +80,17 @@ struct FilterIntegrationTests {
         pattern.tracks[idx].engine = DualOscNoise()
         pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
         pattern.tracks[idx].velocities = [Float](repeating: 0.8, count: pattern.stepCount)
-        pattern.recomputeGrooveSamples(stepSamples: 0)
-        let setups = AudioExporterTests().makeStreamedSetups(pattern: pattern)
+        let length = SequencerPosition.stepSamples(bpm: pattern.bpm) * 16
         func render(filterOn: Bool) -> [Float] {
-            var trackFX = (0..<pattern.tracks.count).map { _ in FXState() }
-            trackFX[idx].filterOn = filterOn
-            trackFX[idx].filterFreq = 300
-            trackFX[idx].filterRes = 0.707
-            var masterFX = FXState()
-            let chain = MasterBusChain()
-            return AudioExporter.renderWithFX(
-                pattern: pattern, trackIndices: [idx], steps: 16, repetitions: 1, setups: setups,
-                trackFX: &trackFX,
-                trackDelays: (0..<pattern.tracks.count).map { _ in DelayProcessor() },
-                trackReverbs: (0..<pattern.tracks.count).map { _ in ReverbProcessor() },
-                masterFX: &masterFX, masterBusChain: chain, sampleRate: Const.sampleRate).left
+            let out = ExportTestSupport.mix(pattern: pattern, trackIndices: [idx], dry: false,
+                                            tail: .ringOut) { engine in
+                var ui = engine.patternView.trackFX("snare")
+                ui.filterOn = filterOn
+                ui.filterFreq = 300
+                ui.filterRes = 0.707
+                engine.patternView.setTrackFX("snare", ui)
+            }
+            return Array(out.left.prefix(length))
         }
         let open = render(filterOn: false), closed = render(filterOn: true)
         // High-frequency energy (first difference) drops with an LP at 300 Hz.

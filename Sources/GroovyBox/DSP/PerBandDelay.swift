@@ -359,3 +359,8 @@ class PerBandDelay: DelayEffect {
         if mixRamping { mixRamp.land() }
     }
 }
+
+extension PerBandDelay {
+    /// The slowest band: base plus the full spread.
+    var longestDelaySamples: Int { Int((baseMs + spreadMs) * Float(Const.sampleRate) / 1000) }
+}

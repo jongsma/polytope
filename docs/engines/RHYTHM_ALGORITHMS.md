@@ -168,8 +168,9 @@ by up to +/-(drift x 25%) of that param's range, clamped to the range.
   (`StreamedSetupPublisher`), so stem B plays the drifted voice from the first
   hit after a publish. Moving the drift knob or switching engine republishes
   the whole setup.
-- Helper: `DSP/TimbreDrift.swift`. Offline export (`AudioExporter`) mixes
-  stems exactly like the live callback, including the stem-B swap.
+- Helper: `DSP/TimbreDrift.swift`. Offline export (`OfflineRender`) runs the
+  live render pipeline, so it mixes stems exactly like the live callback,
+  including the stem-B swap.
 
 ## Design Spec
 

@@ -179,10 +179,11 @@ final class FXSendGate {
 
     /// Offline only (export): runs `effect` over `frameCount` frames in
     /// chunks of at most `capacity`, gating each chunk, for a call longer
-    /// than the scratch while the send is not open and settled.
-    /// `AudioExporter.renderWithFX` processes a whole file in one call; the
-    /// render callback never does, so this never runs on the audio thread.
-    /// Allocates its chunk buffers.
+    /// than the scratch while the send is not open and settled. Export
+    /// renders in 512-frame blocks (`OfflineRender`), so nothing calls this
+    /// path today; it stays as a safety net for a whole-file call. The
+    /// render callback never makes one, so this never runs on the audio
+    /// thread. Allocates its chunk buffers.
     func processInChunks(left: inout [Float], right: inout [Float], frameCount: Int,
                          effect: (inout [Float], inout [Float], Int) -> Void) {
         let total = min(frameCount, left.count, right.count)

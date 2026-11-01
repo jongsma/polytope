@@ -555,7 +555,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// setter consults it, so no push path (FX panel knobs, Mixer pills,
     /// LFO assign auto-enable, BPM resync, loads) can make a bypassed lane
     /// audible.
-    private func isLaneBypassed(index: Int) -> Bool {
+    func isLaneBypassed(index: Int) -> Bool {
         guard index >= 0 && index < Const.tracks.count else { return false }
         return patternView.isFXBypassed(.track(Const.tracks[index]))
     }
@@ -565,7 +565,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// setting kept (`FXState.bypassed()`).
     func setTrackFX(index: Int, state input: FXState) {
         guard index < trackFX.count else { return }
-        let state = isLaneBypassed(index: index) ? input.bypassed() : input
+        let state = gatedTrackFX(index: index, input)
         trackFX[index].filterOn = state.filterOn
         trackFX[index].filterType = state.filterType
         trackFX[index].filterFreq = state.filterFreq
@@ -588,6 +588,19 @@ final class SequencerEngine: @unchecked Sendable {
         }
         trackFX[index].stutterOn = state.stutterOn
         trackFX[index].stutterLen = state.stutterLen
+    }
+
+    /// `input` as the audio path stores it for track `index`: switched off
+    /// with every setting kept (`FXState.bypassed()`) while the lane is
+    /// bypassed. Shared by `setTrackFX` and the export snapshot.
+    func gatedTrackFX(index: Int, _ input: FXState) -> FXState {
+        isLaneBypassed(index: index) ? input.bypassed() : input
+    }
+
+    /// `input` as the audio path stores it for the master (see
+    /// `gatedTrackFX`).
+    func gatedMasterFX(_ input: FXState) -> FXState {
+        patternView.masterFXBypassed ? input.bypassed() : input
     }
 
     /// Push one track's UI FX state (filter / crusher / stutter, delay,
@@ -617,9 +630,8 @@ final class SequencerEngine: @unchecked Sendable {
     /// keeps its delay silent (its tail rings out) whatever the push path.
     func setTrackDelay(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackDelays.count else { return }
-        trackDelays[index].updateType(type, sampleRate: Const.sampleRate)
-        trackDelays[index].updateParams(params)
-        trackDelays[index].setSendOpen(!isLaneBypassed(index: index))
+        trackDelays[index].configure(type: type, params: params,
+                                     sendOpen: !isLaneBypassed(index: index))
     }
 
     /// Internal test accessor: exposes the per-track delay processors so that
@@ -641,16 +653,15 @@ final class SequencerEngine: @unchecked Sendable {
     /// bypass, as in `setTrackDelay`.
     func setTrackReverb(index: Int, type: Int, params: [String: Double]) {
         guard index >= 0 && index < trackReverbs.count else { return }
-        trackReverbs[index].updateType(type, sampleRate: Const.sampleRate)
-        trackReverbs[index].updateParams(params)
-        trackReverbs[index].setSendOpen(!isLaneBypassed(index: index))
+        trackReverbs[index].configure(type: type, params: params,
+                                      sendOpen: !isLaneBypassed(index: index))
     }
 
     /// Store the master's filter / crush / stutter state for the audio
     /// path. While the master is bypassed, the three are stored off with
     /// every setting kept (`FXState.bypassed()`).
     func setMasterFX(state input: FXState) {
-        let state = patternView.masterFXBypassed ? input.bypassed() : input
+        let state = gatedMasterFX(input)
         masterFX.filterOn = state.filterOn
         masterFX.filterType = state.filterType
         masterFX.filterFreq = state.filterFreq
@@ -677,7 +688,7 @@ final class SequencerEngine: @unchecked Sendable {
         // UI thread only -- no synchronization needed.
         lastDynamicsParams.merge(params) { _, new in new }
         masterBusChain.updateParams(params)
-        applyBypassKeys(params, coldStart: false)
+        Self.applyBypassKeys(params, coldStart: false, to: masterBusChain)
     }
 
     func setAnalogParams(_ params: [String: Double]) {
@@ -685,7 +696,7 @@ final class SequencerEngine: @unchecked Sendable {
         // UI thread only -- no synchronization needed.
         lastAnalogParams.merge(params) { _, new in new }
         masterBusChain.updateParams(params)
-        applyBypassKeys(params, coldStart: false)
+        Self.applyBypassKeys(params, coldStart: false, to: masterBusChain)
     }
 
     // MARK: - Master bus persistence
@@ -742,8 +753,9 @@ final class SequencerEngine: @unchecked Sendable {
     /// dynamics default active -- matching `MasterAnalogUIState` cold state).
     /// Effects that have no `bypassParamKey` (the safety limiter) are never
     /// touched regardless of `coldStart`.
-    private func applyBypassKeys(_ params: [String: Double], coldStart: Bool) {
-        for effect in masterBusChain.effects {
+    private static func applyBypassKeys(_ params: [String: Double], coldStart: Bool,
+                                        to chain: MasterBusChain) {
+        for effect in chain.effects {
             guard let key = effect.bypassParamKey else { continue }
             let wasBypassed = effect.bypass
             if let v = params[key] {
@@ -766,24 +778,39 @@ final class SequencerEngine: @unchecked Sendable {
 
     // MARK: - Master bus chain rebuild
 
-    /// Rebuild the master bus effects array with fresh instances, then re-apply
-    /// any params that were previously pushed via setDynamicsParams /
-    /// setAnalogParams (the `lastDynamicsParams` / `lastAnalogParams` caches).
+    /// Rebuild the live master bus with fresh effect instances
+    /// (`makeMasterBusChain`), carrying every param previously pushed via
+    /// setDynamicsParams / setAnalogParams. The chain object itself is kept
+    /// (the callback holds it); only its effects are replaced.
     ///
     /// Called from start() on every transport start.  Also called directly from
     /// tests (hence `internal` rather than `private`) so the rebuild path is
     /// testable without an AVAudioEngine session.
     ///
-    /// `preferenceLimiterCeiling`: when non-nil, used to seed the limiter ceiling
-    /// if no `lim_ceiling` key exists in the dynamics cache (i.e. the user has
-    /// never touched a dynamics knob).  Callers on the main thread should pass
-    /// `Preferences.shared.safetyClipCeiling`.  Tests pass their own isolated
-    /// value.  Defaults to `nil`, which applies -0.3 dBFS (the factory default)
-    /// when no cached value exists.
+    /// `preferenceLimiterCeiling`: see `makeMasterBusChain`. Callers on the
+    /// main thread should pass `Preferences.shared.safetyClipCeiling`; tests
+    /// pass their own isolated value.
     ///
     /// UI thread only.
     func rebuildMasterChain(preferenceLimiterCeiling: Float? = nil) {
-        masterBusChain.effects = [
+        masterBusChain.effects = makeMasterBusChain(
+            preferenceLimiterCeiling: preferenceLimiterCeiling).effects
+    }
+
+    /// A new master bus chain with fresh effect instances, configured from
+    /// the `lastDynamicsParams` / `lastAnalogParams` caches: the chain the
+    /// next transport start plays. `rebuildMasterChain` installs its effects
+    /// live; export renders through its own (`makeExportSnapshot`).
+    ///
+    /// `preferenceLimiterCeiling`: when non-nil, used to seed the limiter ceiling
+    /// if no `lim_ceiling` key exists in the dynamics cache (i.e. the user has
+    /// never touched a dynamics knob).  Nil applies -0.3 dBFS (the factory
+    /// default) when no cached value exists.
+    ///
+    /// UI thread only.
+    func makeMasterBusChain(preferenceLimiterCeiling: Float?) -> MasterBusChain {
+        let chain = MasterBusChain()
+        chain.effects = [
             BusCompressor(),
             TapeMachine(sampleRate: Const.sampleRate),
             TransformerSaturation(sampleRate: Const.sampleRate),
@@ -801,7 +828,7 @@ final class SequencerEngine: @unchecked Sendable {
             dynamicsToApply["lim_ceiling"] = Double(ceiling)
         }
         if !dynamicsToApply.isEmpty {
-            masterBusChain.updateParams(dynamicsToApply)
+            chain.updateParams(dynamicsToApply)
         }
 
         // Re-apply bypass state from both caches using the cold-start path so
@@ -809,12 +836,13 @@ final class SequencerEngine: @unchecked Sendable {
         // (dynamics active, analog stages bypassed -- matching MasterAnalogUIState
         // cold state).  The limiter has no bypassParamKey and is never touched.
         let mergedBypassParams = lastDynamicsParams.merging(lastAnalogParams) { _, new in new }
-        applyBypassKeys(mergedBypassParams, coldStart: true)
+        Self.applyBypassKeys(mergedBypassParams, coldStart: true, to: chain)
 
         // Re-apply cached analog params if any have been set.
         if !lastAnalogParams.isEmpty {
-            masterBusChain.updateParams(lastAnalogParams)
+            chain.updateParams(lastAnalogParams)
         }
+        return chain
     }
 
     /// Switch synth engine for a track and re-render its sample.
@@ -1065,47 +1093,8 @@ final class SequencerEngine: @unchecked Sendable {
         }
     }
 
-    // MARK: - Offline render (export with FX)
-
-    /// Render selected tracks with the full live FX chain applied.
-    /// Pauses the audio engine around the offline DSP so the live
-    /// render callback does not race on shared processor state; resets
-    /// per-track / master FX state before and after so any live
-    /// artifacts do not bleed into the export and playback restarts
-    /// clean.
-    ///
-    /// The caller is responsible for restarting playback (via `start()`)
-    /// if desired. Audio remains paused on return.
-    func offlineRenderWithFX(
-        pattern: SequencerPattern,
-        trackIndices: [Int],
-        steps: Int,
-        repetitions: Int
-    ) -> StereoBuffer {
-        audioEngine.pause()
-        resetFXState()
-
-        let buffer = AudioExporter.renderWithFX(
-            pattern: pattern,
-            trackIndices: trackIndices,
-            steps: steps,
-            repetitions: repetitions,
-            setups: streaming.lastSetups,
-            lfoConfigs: persistedLFOConfigs(),
-            trackFX: &trackFX,
-            trackDelays: trackDelays,
-            trackReverbs: trackReverbs,
-            masterFX: &masterFX,
-            masterBusChain: masterBusChain,
-            sampleRate: Const.sampleRate
-        )
-
-        resetFXState()
-        return buffer
-    }
-
     /// The LFO bank as presets persist it (no phase / sample-and-hold
-    /// state). Used by `GroovyPreset.from` and by export.
+    /// state). Used by `GroovyPreset.from`.
     func persistedLFOConfigs() -> [LFOPersistedConfig] {
         lfos.map { lfo in
             LFOPersistedConfig(
@@ -1121,26 +1110,10 @@ final class SequencerEngine: @unchecked Sendable {
         }
     }
 
-    /// Reset per-track and master FX state (stutter buffers; filters are
-    /// primed to their current settings, not cleared) and per-track delay / reverb internal state. Master bus
-    /// chain state is left intact -- its effects are mostly stateless
-    /// between buffers, and the compressor envelope recovers within one
-    /// buffer of live playback.
-    private func resetFXState() {
-        clearFXTails()
-        // Prime (not clear) each filter from its current settings, so live
-        // playback after an export starts filtered instead of fading in.
-        for i in trackFX.indices {
-            filterBank.prime(channel: i, params: FXProcessor.filterParams(state: trackFX[i], modulation: nil))
-        }
-        filterBank.prime(channel: FilterBank.masterChannel,
-                         params: FXProcessor.filterParams(state: masterFX, modulation: nil))
-    }
-
     /// Silence every FX tail: per-track and master stutter captures, and
     /// per-track delay and reverb internal state. Filters and the master
     /// bus chain are left alone. Call only while the render callback is not
-    /// running (stopped or paused, as export does): this writes state the
+    /// running (stopped, as New Pattern does): this writes state the
     /// callback reads.
     func clearFXTails() {
         for i in 0..<trackFX.count {

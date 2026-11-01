@@ -190,7 +190,7 @@ func sequencerRender(
         modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
         masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
         trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
-        meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets)
+        meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets, sumMask: nil)
     patterns.acknowledge(seq)
 }
 
@@ -202,6 +202,9 @@ func sequencerRender(
 ///
 /// `chokeTargets` is `SequencerEngine.chokeTargets`; the default is the
 /// same table for `Const.tracks`, built once (`defaultChokeTargets`).
+/// `sumMask[t] == false` renders track `t` (FX, choke, meter) but leaves it
+/// out of the master sum; its post-FX audio stays in `trackBufL/R[t]`. nil,
+/// or an index past the end, sums.
 func sequencerRender(
     buffer: UnsafeMutablePointer<AudioBufferList>,
     frameCount: Int,
@@ -227,7 +230,8 @@ func sequencerRender(
     masterR: inout [Float],
     meterState: MeterState,
     lfoMonitor: LFOMonitorState? = nil,
-    chokeTargets: [Int] = defaultChokeTargets
+    chokeTargets: [Int] = defaultChokeTargets,
+    sumMask: [Bool]? = nil
 ) {
     withUnsafeMutablePointer(to: &pattern) { p in
         var slot = p
@@ -246,7 +250,7 @@ func sequencerRender(
             modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
-            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets)
+            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets, sumMask: sumMask)
     }
 }
 
@@ -281,7 +285,8 @@ private func sequencerRenderChunks(
     masterR: inout [Float],
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?,
-    chokeTargets: [Int]
+    chokeTargets: [Int],
+    sumMask: [Bool]?
 ) {
     let ablPointer = UnsafeMutableAudioBufferListPointer(buffer)
     guard ablPointer.count >= 2 else { return }
@@ -306,7 +311,8 @@ private func sequencerRenderChunks(
             modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
-            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets)
+            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets,
+            sumMask: sumMask)
         done += n
     }
 }
@@ -337,7 +343,8 @@ private func sequencerRenderChunk(
     masterR: inout [Float],
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?,
-    chokeTargets: [Int]
+    chokeTargets: [Int],
+    sumMask: [Bool]?
 ) {
     // -- LFO pass: offsets for this block (mix targets need them before
     //    voice render, FX targets before pass 3) --
@@ -479,6 +486,10 @@ private func sequencerRenderChunk(
             vDSP_maxmgv(buf.baseAddress!, 1, &rPeak, vDSP_Length(frameCount))
         }
         meterState.writePeak(index: t, value: max(lPeak, rPeak))
+
+        // A masked track (offline export) keeps its post-FX audio in the
+        // track buffers but stays out of the master sum. Live passes nil.
+        if let sumMask, t < sumMask.count, !sumMask[t] { continue }
 
         trackBufL[t].withUnsafeBufferPointer { src in
             masterL.withUnsafeMutableBufferPointer { dst in

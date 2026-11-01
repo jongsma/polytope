@@ -196,7 +196,7 @@ struct FXSendGateTests {
 
     @Test("a closed send gates a call longer than its scratch (whole-file export)", arguments: allCases)
     func closedSendGatesOversizedCall(_ c: Case) {
-        // AudioExporter.renderWithFX processes a whole file in one call.
+        // A caller may process a whole file in one call (export once did).
         let x = Self.sine(seconds: 0.5)
         #expect(x.count > Int(GDSP_MAX_FRAMES))
         let p = Self.processor(c)

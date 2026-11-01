@@ -484,3 +484,7 @@ class BBDDelay: DelayEffect {
     }
 
 }
+
+extension BBDDelay {
+    var longestDelaySamples: Int { Int(delayMs * Float(Const.sampleRate) / 1000) }
+}

@@ -16,10 +16,15 @@ protocol ReverbEffect: AnyObject {
     /// from its `updateParams` bases. Must not allocate, lock or rebuild
     /// topology. Effects not yet migrated use the no-op default.
     func applyModulation(_ mod: FXModulation)
+
+    /// The pre-delay at the current params, in samples at
+    /// `Const.sampleRate`; 0 for types without one. UI thread.
+    var predelaySamples: Int { get }
 }
 
 extension ReverbEffect {
     func applyModulation(_ mod: FXModulation) {}
+    var predelaySamples: Int { 0 }
 }
 
 class ReverbProcessor {
@@ -37,6 +42,13 @@ class ReverbProcessor {
 
     var sendTarget: Float { sendGate.target }
     var sendGain: Float { sendGate.current }
+
+    /// The active effect's pre-delay in samples; 0 with no type or a
+    /// closed send. UI thread (export).
+    var predelaySamples: Int {
+        guard type > 0, sendTarget > 0, let effect else { return 0 }
+        return effect.predelaySamples
+    }
 
     func updateType(_ newType: Int, sampleRate: Int) {
         guard newType != type else { return }
@@ -60,6 +72,15 @@ class ReverbProcessor {
         }
         // Single assignment after full construction.
         effect = newEffect
+    }
+
+    /// UI thread: set the type and params, and open or close the send
+    /// (closed for a bypassed lane). The engine's setter and the export
+    /// snapshot both configure a reverb through this.
+    func configure(type: Int, params: [String: Double], sendOpen: Bool) {
+        updateType(type, sampleRate: Const.sampleRate)
+        updateParams(params)
+        setSendOpen(sendOpen)
     }
 
     /// UI thread: push a params dict into the active effect.

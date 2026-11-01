@@ -3,14 +3,17 @@ import Foundation
 @testable import GroovyBox
 import GroovyDSP
 
-@Suite("Streamed export")
-struct StreamedExportTests {
+/// Every streamed engine exports through `makeExportSnapshot` +
+/// `OfflineRender.render` (`ExportTestSupport`), with its Sound-knob LFOs.
+@Suite("Streamed engine export")
+@MainActor
+struct StreamedEngineExportTests {
 
     static let bassIdx = Const.tracks.firstIndex(of: "bass")!
     static let kickIdx = Const.tracks.firstIndex(of: "kick")!
 
     /// Every streamed engine, by name (the registry).
-    static let streamedNames = StreamedEngines.registry.map(\.name)
+    nonisolated static let streamedNames = StreamedEngines.registry.map(\.name)
 
     static func engine(named name: String) -> any SynthEngine {
         TestEngines.named(name)!
@@ -38,14 +41,18 @@ struct StreamedExportTests {
     }
 
     /// A 3 Hz sine on the bass track: `wg_brightness` for Waveguide (B1),
-    /// the engine's first LFO target for percussion.
-    static func synthLFO(_ name: String, polarity: LFOPolarity? = nil) -> [LFOPersistedConfig] {
+    /// the engine's first LFO target for percussion. The synth slot is
+    /// resolved against `pattern`, as the app does when it binds.
+    static func synthLFO(_ name: String, pattern: SequencerPattern,
+                         polarity: LFOPolarity = .bipolar) -> [LFO] {
         let key = name == "Waveguide" ? "wg_brightness" : StreamedEngines.targetKeys(for: engine(named: name))!.first!
-        return [LFOPersistedConfig(
-            enabled: true, rateHz: 3, shape: .sine,
-            bindings: [LFOBinding(target: LFOTarget(trackIndex: bassIdx, kind: .synth, param: key),
-                                  amount: 1)],
-            rateMode: .free, division: .quarter, phaseOffset: 0, polarity: polarity)]
+        var target = LFOTarget(trackIndex: bassIdx, kind: .synth, param: key)
+        StreamedEngines.resolve(&target, in: pattern)
+        let lfo = LFO(enabled: true, rateHz: 3, shape: .sine)
+        lfo.rateMode = .free
+        lfo.polarity = polarity
+        lfo.bindings = [LFOBinding(target: target, amount: 1)]
+        return [lfo]
     }
 
     /// Pattern with a sine-burst Waveguide bass (deterministic exciter)
@@ -64,36 +71,11 @@ struct StreamedExportTests {
         return pattern
     }
 
-    static func setups() -> [GDSPTrackSetup] {
-        var s = [GDSPTrackSetup](repeating: GDSPTrackSetup(), count: Int(GDSP_MAX_TRACKS))
-        s[bassIdx] = StreamedEngines.setup(engine: WaveguideEngine(),
-                                           params: StreamingIntegrationTests.sineBurst,
-                                           drift: 0, trackName: "bass")
-        return s
-    }
-
-    static func brightnessLFO() -> [LFOPersistedConfig] {
-        [LFOPersistedConfig(
-            enabled: true, rateHz: 3, shape: .sine,
-            bindings: [LFOBinding(target: LFOTarget(trackIndex: bassIdx, kind: .synth,
-                                                    param: "wg_brightness"),
-                                  amount: 1)],
-            rateMode: .free, division: .quarter, phaseOffset: 0)]
-    }
-
+    /// A LOOP export with the engine's default FX and master bus.
     static func renderWithFX(_ pattern: SequencerPattern, indices: [Int],
-                             setups: [GDSPTrackSetup] = [],
-                             lfoConfigs: [LFOPersistedConfig] = []) -> StereoBuffer {
-        var trackFX = (0..<pattern.tracks.count).map { _ in FXState() }
-        let delays = (0..<pattern.tracks.count).map { _ in DelayProcessor() }
-        let reverbs = (0..<pattern.tracks.count).map { _ in ReverbProcessor() }
-        var masterFX = FXState()
-        return AudioExporter.renderWithFX(
-            pattern: pattern, trackIndices: indices,
-            steps: 16, repetitions: 1, setups: setups, lfoConfigs: lfoConfigs,
-            trackFX: &trackFX, trackDelays: delays, trackReverbs: reverbs,
-            masterFX: &masterFX, masterBusChain: MasterBusChain(),
-            sampleRate: Const.sampleRate)
+                             setups: [GDSPTrackSetup], lfos: [LFO] = []) -> StereoBuffer {
+        ExportTestSupport.mix(pattern: pattern, trackIndices: indices, setups: setups,
+                              lfos: lfos, dry: false, tail: .loop)
     }
 
     static func peak(_ b: StereoBuffer) -> Float {
@@ -110,15 +92,14 @@ struct StreamedExportTests {
         #expect(out.right.count == out.left.count)
         #expect(Self.peak(out) > 0.01)
 
-        let dry = AudioExporter.render(pattern: pattern,
-                                       trackIndices: [Self.bassIdx], steps: 16, repetitions: 1,
-                                       setups: Self.setups(name))
+        let dry = ExportTestSupport.mix(pattern: pattern, trackIndices: [Self.bassIdx],
+                                        setups: Self.setups(name), dry: true)
         #expect(dry.left.count == out.left.count)
         #expect(Self.peak(dry) > 0.01)
 
-        let stems = AudioExporter.renderStems(pattern: pattern,
-                                              trackIndices: [Self.bassIdx], steps: 16,
-                                              repetitions: 1, setups: Self.setups(name))
+        let stems = ExportTestSupport.render(pattern: pattern, trackIndices: [Self.bassIdx],
+                                             setups: Self.setups(name), dry: false,
+                                             output: .stems)
         #expect(stems.count == 1)
         #expect(Self.peak(stems[0]) > 0.01)
     }
@@ -128,10 +109,10 @@ struct StreamedExportTests {
         let pattern = Self.streamedPattern(name)
         let bi = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                    setups: Self.setups(name),
-                                   lfoConfigs: Self.synthLFO(name, polarity: .bipolar))
+                                   lfos: Self.synthLFO(name, pattern: pattern, polarity: .bipolar))
         let uni = Self.renderWithFX(pattern, indices: [Self.bassIdx],
                                     setups: Self.setups(name),
-                                    lfoConfigs: Self.synthLFO(name, polarity: .unipolar))
+                                    lfos: Self.synthLFO(name, pattern: pattern, polarity: .unipolar))
         var diff: Float = 0, ref: Float = 0
         for i in bi.left.indices {
             diff += (bi.left[i] - uni.left[i]) * (bi.left[i] - uni.left[i])
@@ -152,17 +133,17 @@ struct StreamedExportTests {
         #expect(plain.left == plainAgain.left)
 
         let modulated = Self.renderWithFX(pattern, indices: [Self.bassIdx],
-                                          setups: Self.setups(name), lfoConfigs: Self.synthLFO(name))
+                                          setups: Self.setups(name), lfos: Self.synthLFO(name, pattern: pattern))
         #expect(Self.peak(modulated) > 0.01)
         var diff: Float = 0
         for i in plain.left.indices { diff = max(diff, abs(plain.left[i] - modulated.left[i])) }
         #expect(diff > 0.001, "\(name): binding changed the export by \(diff)")
 
         // A disabled LFO leaves the export as it was.
-        var off = Self.synthLFO(name)
+        let off = Self.synthLFO(name, pattern: pattern)
         off[0].enabled = false
         let disabled = Self.renderWithFX(pattern, indices: [Self.bassIdx],
-                                         setups: Self.setups(name), lfoConfigs: off)
+                                         setups: Self.setups(name), lfos: off)
         #expect(disabled.left == plain.left)
     }
 

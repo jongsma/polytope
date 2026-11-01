@@ -149,7 +149,8 @@ struct ContentView: View {
                 isPresented: $showExport,
                 defaultFormat: Preferences.shared.defaultExportFormat,
                 defaultMode: Preferences.shared.defaultExportMode,
-                defaultBypassFX: Preferences.shared.defaultBypassFX
+                defaultBypassFX: Preferences.shared.defaultBypassFX,
+                defaultTail: Preferences.shared.defaultExportTail
             )
         }
         .overlay(alignment: .top) {

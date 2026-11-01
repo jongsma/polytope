@@ -232,7 +232,7 @@ struct FXBypassTests {
         #expect(engine.testTrackFXStates[0].filterOn == false)
     }
 
-    @Test("export honours a track bypass: dry kick, no filter, no echo")
+    @Test("export honours a track bypass: dry kick, no filter, no echo (mix and stem)")
     func exportHonoursTrackBypass() {
         let steps: (PatternView) -> Void = { pv in
             pv.setGroove("Straight")
@@ -250,16 +250,20 @@ struct FXBypassTests {
         let b = AudioThreadSafetyTests.EngineRig(steps)
         b.engine.applyAllTrackFX()
 
-        let outA = a.engine.offlineRenderWithFX(pattern: a.engine.patternView.pending,
-                                                trackIndices: [0], steps: 16, repetitions: 1)
-        let outB = b.engine.offlineRenderWithFX(pattern: b.engine.patternView.pending,
-                                                trackIndices: [0], steps: 16, repetitions: 1)
-        #expect(outA.left.count == outB.left.count)
-        let peak = outB.left.map(abs).max() ?? 0
-        #expect(peak > 0.01, "the dry kick is audible")
-        let dl = zip(outA.left, outB.left).map { abs($0 - $1) }.max() ?? 0
-        let dr = zip(outA.right, outB.right).map { abs($0 - $1) }.max() ?? 0
-        #expect(dl <= 1e-5 && dr <= 1e-5, "bypassed export differs by \(dl) / \(dr)")
+        func export(_ engine: SequencerEngine, _ output: OfflineRender.Output) -> StereoBuffer {
+            OfflineRender.render(engine.makeExportSnapshot(dry: false), trackIndices: [0],
+                                 steps: 16, repetitions: 1, tail: .ringOut, output: output)[0]
+        }
+        for output in [OfflineRender.Output.mix, .stems] {
+            let outA = export(a.engine, output)
+            let outB = export(b.engine, output)
+            #expect(outA.left.count == outB.left.count, "\(output)")
+            let peak = outB.left.map(abs).max() ?? 0
+            #expect(peak > 0.01, "the dry kick is audible")
+            let dl = zip(outA.left, outB.left).map { abs($0 - $1) }.max() ?? 0
+            let dr = zip(outA.right, outB.right).map { abs($0 - $1) }.max() ?? 0
+            #expect(dl <= 1e-5 && dr <= 1e-5, "bypassed \(output) export differs by \(dl) / \(dr)")
+        }
     }
 
     // MARK: - Load, sound presets, transport

@@ -366,3 +366,7 @@ class FDNReverb: ReverbEffect {
         return true
     }
 }
+
+extension FDNReverb {
+    var predelaySamples: Int { Int(Float(predelayMs) * Float(Const.sampleRate) / 1000) }
+}

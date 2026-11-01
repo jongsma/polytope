@@ -16,10 +16,17 @@ protocol DelayEffect: AnyObject {
     /// from its `updateParams` bases. Must not allocate, lock or rebuild
     /// topology. Effects not yet migrated use the no-op default.
     func applyModulation(_ mod: FXModulation)
+
+    /// The longest time from input to an echo at the current params, in
+    /// samples at `Const.sampleRate` (BPM sync included, since the synced
+    /// time arrives as `dl_time`; LFO offsets not). RING OUT holds at
+    /// least this long so it does not end between echoes. UI thread.
+    var longestDelaySamples: Int { get }
 }
 
 extension DelayEffect {
     func applyModulation(_ mod: FXModulation) {}
+    var longestDelaySamples: Int { 0 }
 }
 
 class DelayProcessor {
@@ -37,6 +44,13 @@ class DelayProcessor {
 
     var sendTarget: Float { sendGate.target }
     var sendGain: Float { sendGate.current }
+
+    /// The active effect's longest delay in samples; 0 with no type or a
+    /// closed send. UI thread (export).
+    var longestDelaySamples: Int {
+        guard type > 0, sendTarget > 0, let effect else { return 0 }
+        return effect.longestDelaySamples
+    }
 
     func updateType(_ newType: Int, sampleRate: Int) {
         guard newType != type else { return }
@@ -71,6 +85,15 @@ class DelayProcessor {
         // Single assignment after full construction. Audio thread reads `effect`
         // next block; new instance is completely initialised at this point.
         effect = newEffect
+    }
+
+    /// UI thread: set the type and params, and open or close the send
+    /// (closed for a bypassed lane). The engine's setter and the export
+    /// snapshot both configure a delay through this.
+    func configure(type: Int, params: [String: Double], sendOpen: Bool) {
+        updateType(type, sampleRate: Const.sampleRate)
+        updateParams(params)
+        setSendOpen(sendOpen)
     }
 
     /// UI thread: push a params dict into the active effect.

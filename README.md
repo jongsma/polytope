@@ -332,9 +332,12 @@ groovy.swift/
 │   │       ├── MeterView.swift
 │   │       └── PanSpreadIndicator.swift
 │   ├── Export/
-│   │   ├── AudioExporter.swift          # WAV/AIFF export with stems
-│   │   ├── MIDIExporter.swift           # MIDI file export
-│   │   └── ExportView.swift             # Export UI
+│   │   ├── OfflineRender.swift          # Export render through the live pipeline (LOOP / RING OUT)
+│   │   ├── ExportSnapshot.swift         # Private DSP state for one export; TAIL choice
+│   │   ├── ExportLFOFit.swift           # LFO fit note for looping exports
+│   │   ├── AudioExporter.swift          # WAV/AIFF writing, mix and stems
+│   │   ├── ExportView.swift             # Export UI
+│   │   └── MIDIExporter.swift           # MIDI file export
 │   └── Theme/
 │       └── GroovyTheme.swift
 └── Tests/GroovyBoxTests/

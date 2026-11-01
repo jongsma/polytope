@@ -127,8 +127,8 @@ class EuclideanDelay: DelayEffect {
         crossfadeTotal  = 0
         off = Offsets()
         mixRamp.reset()
-        // Rebuild tap offsets on the calling thread (UI/export thread -- callers are
-        // SequencerEngine.exportLoop -> resetFXState, both UI-thread).
+        // Rebuild tap offsets on the calling thread (the UI thread, e.g.
+        // SequencerEngine.clearFXTails; export builds fresh processors).
         // tapOffsets must be repopulated here because clear() zeroes the circular
         // buffer but does not touch tapOffsets; without a rebuild the next process()
         // call would read stale (possibly empty) offsets and produce no wet signal.
@@ -475,5 +475,13 @@ class EuclideanDelay: DelayEffect {
         if crossfadeRemain > 0 {
             crossfadeRemain = max(0, crossfadeRemain - frameCount)
         }
+    }
+}
+
+extension EuclideanDelay {
+    /// The full-grid tap: `steps` steps of the (buffer-clamped) step length.
+    var longestDelaySamples: Int {
+        let spp = min(Int(stepMs * Float(Const.sampleRate) / 1000), (bufferCapacity - 1) / steps)
+        return steps * spp
     }
 }

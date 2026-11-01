@@ -3,20 +3,17 @@ import Foundation
 @testable import GroovyBox
 import GroovyDSP
 
+/// Export of hand-built patterns through `makeExportSnapshot` +
+/// `OfflineRender.render` (`ExportTestSupport`): lengths, stems, FX vs
+/// BYPASS FX, timbre drift and the pan law against the streamed voice.
 @Suite("Audio Exporter Tests")
+@MainActor
 struct AudioExporterTests {
 
     @Test("Render produces correct sample count for 16 steps at 120 BPM")
     func renderLength() {
         let pattern = SequencerPattern()
-        let setups = makeStreamedSetups(pattern: pattern)
-        let result = AudioExporter.render(
-            pattern: pattern,
-            trackIndices: [0],
-            steps: 16,
-            repetitions: 1,
-            setups: setups
-        )
+        let result = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], dry: true)
         let samplesPerStep = Int(round(Double(Const.sampleRate) * 60.0 / pattern.bpm / 4.0))
         let expected = samplesPerStep * 16
         #expect(result.left.count == expected)
@@ -26,21 +23,9 @@ struct AudioExporterTests {
     @Test("Render with repetitions multiplies length")
     func renderRepetitions() {
         let pattern = SequencerPattern()
-        let setups = makeStreamedSetups(pattern: pattern)
-        let result1 = AudioExporter.render(
-            pattern: pattern,
-            trackIndices: [0],
-            steps: 16,
-            repetitions: 1,
-            setups: setups
-        )
-        let result2 = AudioExporter.render(
-            pattern: pattern,
-            trackIndices: [0],
-            steps: 16,
-            repetitions: 2,
-            setups: setups
-        )
+        let result1 = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], dry: true)
+        let result2 = ExportTestSupport.mix(pattern: pattern, trackIndices: [0],
+                                            repetitions: 2, dry: true)
         #expect(result2.left.count == result1.left.count * 2)
     }
 
@@ -49,14 +34,7 @@ struct AudioExporterTests {
         var pattern = SequencerPattern()
         pattern.tracks[0].engine = PitchSweepDrum()
         pattern.tracks[0].steps[0] = true
-        let setups = makeStreamedSetups(pattern: pattern)
-        let result = AudioExporter.render(
-            pattern: pattern,
-            trackIndices: [0],
-            steps: 16,
-            repetitions: 1,
-            setups: setups
-        )
+        let result = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], dry: true)
         let peak = result.left.map { abs($0) }.max() ?? 0
         #expect(peak > 0.001, "Active step should produce audio")
     }
@@ -68,75 +46,49 @@ struct AudioExporterTests {
         pattern.tracks[1].engine = PitchSweepDrum()
         pattern.tracks[0].steps[0] = true
         pattern.tracks[1].steps[4] = true
-        let setups = makeStreamedSetups(pattern: pattern)
-        let stems = AudioExporter.renderStems(
-            pattern: pattern,
-            trackIndices: [0, 1],
-            steps: 16,
-            repetitions: 1,
-            setups: setups
-        )
+        let stems = ExportTestSupport.render(pattern: pattern, trackIndices: [0, 1], dry: true,
+                                             output: .stems)
         #expect(stems.count == 2)
         #expect(stems[0].name == "kick")
         #expect(stems[1].name == "snare")
     }
 
-    @Test("renderWithFX produces different output from bypass render")
-    func exportWithFXDiffersFromBypass() {
-        // Build a simple pattern with snare hits on every step.
+    /// Snare on every step with a big FDN reverb (from the UI state, as the
+    /// app sets it) and the default master bus.
+    static func reverbSnare(_ engine: SequencerEngine, decay: Double, mix: Double) {
+        var ui = engine.patternView.trackFX("snare")
+        ui.reverbType = 1   // FDN
+        ui.rvSize = 1.0
+        ui.rvDecay = decay
+        ui.rvDamping = 0.4
+        ui.rvDiffusion = 0.65
+        ui.rvMix = mix
+        engine.patternView.setTrackFX("snare", ui)
+    }
+
+    static func everyStepSnare(velocity: Float) -> (SequencerPattern, Int) {
         var pattern = SequencerPattern()
         pattern.bpm = 120
-        if let idx = pattern.trackIndex(for: "snare") {
-            pattern.tracks[idx].engine = PitchSweepDrum()
-            pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
-            pattern.tracks[idx].velocities = [Float](repeating: 0.8, count: pattern.stepCount)
+        let idx = pattern.trackIndex(for: "snare") ?? 1
+        pattern.tracks[idx].engine = PitchSweepDrum()
+        pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
+        pattern.tracks[idx].velocities = [Float](repeating: velocity, count: pattern.stepCount)
+        return (pattern, idx)
+    }
+
+    @Test("an export with FX differs from a BYPASS FX export")
+    func exportWithFXDiffersFromBypass() {
+        let (pattern, snareIdx) = Self.everyStepSnare(velocity: 0.8)
+        let dry = ExportTestSupport.mix(pattern: pattern, trackIndices: [snareIdx], dry: true)
+        let wet = ExportTestSupport.mix(pattern: pattern, trackIndices: [snareIdx], dry: false) {
+            Self.reverbSnare($0, decay: 3.0, mix: 0.5)
         }
-        pattern.recomputeGrooveSamples(stepSamples: 0)
-
-        let setups = makeStreamedSetups(pattern: pattern)
-
-        let snareIdx = pattern.trackIndex(for: "snare") ?? 1
-        let indices = [snareIdx]
-
-        // Dry render.
-        let dry = AudioExporter.render(
-            pattern: pattern,
-            trackIndices: indices, steps: 16, repetitions: 1,
-            setups: setups
-        )
-
-        // With-FX render: give the snare a healthy FDN reverb.
-        var trackFX = (0..<pattern.tracks.count).map { _ in FXState() }
-        let trackDelays = (0..<pattern.tracks.count).map { _ in DelayProcessor() }
-        let trackReverbs = (0..<pattern.tracks.count).map { _ in ReverbProcessor() }
-        trackReverbs[snareIdx].updateType(1, sampleRate: Const.sampleRate)  // FDN
-        trackReverbs[snareIdx].updateParams([
-            "rv_size": 1.0, "rv_decay": 3.0, "rv_damping": 0.4,
-            "rv_diffusion": 0.65, "rv_mix": 0.5
-        ])
-        var masterFX = FXState()
-        let masterBusChain = MasterBusChain()
-        masterBusChain.effects = [BusCompressor(), BusLimiter()]
-        masterBusChain.updateParams([
-            "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 3,
-            "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0,
-            "lim_ceiling": -0.3
-        ])
-
-        let wet = AudioExporter.renderWithFX(
-            pattern: pattern,
-            trackIndices: indices, steps: 16, repetitions: 1,
-            setups: setups,
-            trackFX: &trackFX, trackDelays: trackDelays,
-            trackReverbs: trackReverbs, masterFX: &masterFX,
-            masterBusChain: masterBusChain, sampleRate: Const.sampleRate
-        )
 
         #expect(wet.left.count == dry.left.count)
 
         // RMS of the difference must be clearly non-zero: the reverb
-        // adds tail, the compressor changes envelope. bypass-FX path
-        // is the baseline; with-FX should diverge measurably.
+        // adds tail, the master bus changes the envelope. The BYPASS FX
+        // export is the baseline; with FX it should diverge measurably.
         var sumSq: Float = 0
         for i in 0..<dry.left.count {
             let d = wet.left[i] - dry.left[i]
@@ -147,50 +99,57 @@ struct AudioExporterTests {
                 "FX render should differ from bypass: rmsDiff=\(rmsDiff)")
     }
 
-    @Test("renderWithFX output stays finite and within soft-clip bounds")
-    func exportWithFXIsFiniteAndBounded() {
-        var pattern = SequencerPattern()
-        pattern.bpm = 120
-        if let idx = pattern.trackIndex(for: "snare") {
-            pattern.tracks[idx].engine = PitchSweepDrum()
-            pattern.tracks[idx].steps = [Bool](repeating: true, count: pattern.stepCount)
-            pattern.tracks[idx].velocities = [Float](repeating: 1.0, count: pattern.stepCount)
+    @Test("an export with FX stays finite and within soft-clip bounds", arguments: ExportTail.allCases)
+    func exportWithFXIsFiniteAndBounded(tail: ExportTail) {
+        let (pattern, snareIdx) = Self.everyStepSnare(velocity: 1.0)
+        let buffer = ExportTestSupport.mix(pattern: pattern, trackIndices: [snareIdx], dry: false,
+                                           tail: tail) {
+            Self.reverbSnare($0, decay: 6.0, mix: 0.8)
         }
-        pattern.recomputeGrooveSamples(stepSamples: 0)
 
-        let setups = makeStreamedSetups(pattern: pattern)
-
-        let snareIdx = pattern.trackIndex(for: "snare") ?? 1
-        let indices = [snareIdx]
-
-        var trackFX = (0..<pattern.tracks.count).map { _ in FXState() }
-        let trackDelays = (0..<pattern.tracks.count).map { _ in DelayProcessor() }
-        let trackReverbs = (0..<pattern.tracks.count).map { _ in ReverbProcessor() }
-        trackReverbs[snareIdx].updateType(1, sampleRate: Const.sampleRate)
-        trackReverbs[snareIdx].updateParams([
-            "rv_decay": 6.0, "rv_mix": 0.8
-        ])
-        var masterFX = FXState()
-        let masterBusChain = MasterBusChain()
-        masterBusChain.effects = [BusCompressor(), BusLimiter()]
-
-        let buffer = AudioExporter.renderWithFX(
-            pattern: pattern,
-            trackIndices: indices, steps: 16, repetitions: 1,
-            setups: setups,
-            trackFX: &trackFX, trackDelays: trackDelays,
-            trackReverbs: trackReverbs, masterFX: &masterFX,
-            masterBusChain: masterBusChain, sampleRate: Const.sampleRate
-        )
-
-        for v in buffer.left { #expect(v.isFinite, "non-finite sample") }
-        for v in buffer.right { #expect(v.isFinite, "non-finite sample") }
+        #expect(buffer.left.allSatisfy { $0.isFinite }, "non-finite sample")
+        #expect(buffer.right.allSatisfy { $0.isFinite }, "non-finite sample")
         let peakL = buffer.left.map { abs($0) }.max() ?? 0
         let peakR = buffer.right.map { abs($0) }.max() ?? 0
         // Soft-clip ceiling is 0.98; allow a tiny margin for rounding.
         #expect(peakL <= 1.0, "left peak \(peakL) exceeds soft-clip ceiling")
         #expect(peakR <= 1.0, "right peak \(peakR) exceeds soft-clip ceiling")
     }
+
+    @Test("two consecutive exports of one engine are bit-identical (synced and no LFOs)")
+    func consecutiveExportsAreIdentical() {
+        let (pattern, snareIdx) = Self.everyStepSnare(velocity: 0.8)
+        let engine = SequencerEngine()
+        let publisher = engine.attachSetupPublisher()
+        publisher.publishAll(tracks: pattern.tracks, userParams: [:])
+        publisher.waitUntilIdle()
+        Self.reverbSnare(engine, decay: 3.0, mix: 0.5)
+        var ui = engine.patternView.trackFX("snare")
+        ui.delayType = 1
+        ui.filterOn = true
+        ui.filterFreq = 900
+        engine.patternView.setTrackFX("snare", ui)
+        engine.applyAllTrackFX()
+        let lfo = engine.lfos[0]
+        lfo.enabled = true
+        lfo.rateMode = .sync
+        lfo.division = .half
+        lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: snareIdx, kind: .filterFreq),
+                                   amount: 0.5)]
+        func once(_ tail: ExportTail) -> StereoBuffer {
+            let snap = engine.makeExportSnapshot(dry: false)
+            snap.pattern = pattern
+            return OfflineRender.render(snap, trackIndices: [snareIdx], steps: 16,
+                                        repetitions: 1, tail: tail, output: .mix)[0]
+        }
+        for tail in ExportTail.allCases {
+            let a = once(tail), b = once(tail)
+            #expect(Self.peak(a.left) > 0.01)
+            #expect(a.left == b.left && a.right == b.right, "\(tail): consecutive exports differ")
+        }
+    }
+
+    static func peak(_ x: [Float]) -> Float { x.reduce(0) { max($0, abs($1)) } }
 
     // MARK: - Timbre drift
 
@@ -215,10 +174,7 @@ struct AudioExporterTests {
     }
 
     private func renderDrift(_ pattern: SequencerPattern) -> StereoBuffer {
-        let setups = makeStreamedSetups(pattern: pattern)
-        return AudioExporter.render(pattern: pattern,
-                                    trackIndices: [0], steps: 16, repetitions: 1,
-                                    setups: setups)
+        ExportTestSupport.mix(pattern: pattern, trackIndices: [0], dry: true)
     }
 
     /// One calibrated hit of the track-0 setup's base params, as the
@@ -259,9 +215,8 @@ struct AudioExporterTests {
     func driftCoincidentHits() {
         let pattern = driftPattern(stemA: [0], stemB: [0], drift: 0)
         let setups = makeStreamedSetups(pattern: pattern)
-        let out = AudioExporter.render(pattern: pattern,
-                                       trackIndices: [0], steps: 16, repetitions: 1,
-                                       setups: setups)
+        let out = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], setups: setups,
+                                        dry: true)
         #expect(maxDiff(out.left[...], out.right[...]) < 1e-6)
 
         // Live pan law per voice: L = min(1, 1 - pan), R = min(1, 1 + pan).
@@ -316,9 +271,8 @@ struct AudioExporterTests {
     func singleStemPan() {
         let pattern = pannedPattern(pan: -0.5)
         let setups = makeStreamedSetups(pattern: pattern)
-        let out = AudioExporter.render(pattern: pattern,
-                                       trackIndices: [0], steps: 16, repetitions: 1,
-                                       setups: setups)
+        let out = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], setups: setups,
+                                        dry: true)
 
         // Live pan law per voice: L = min(1, 1 - pan), R = min(1, 1 + pan).
         let plain = streamedHit(setups[0], frames: 8192)
@@ -350,7 +304,7 @@ struct AudioExporterTests {
 
     /// The streamed setups a publisher publishes for `pattern`: what the
     /// exporter renders every track from.
-    func makeStreamedSetups(pattern: SequencerPattern) -> [GDSPTrackSetup] {
+    nonisolated func makeStreamedSetups(pattern: SequencerPattern) -> [GDSPTrackSetup] {
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         let publisher = StreamedSetupPublisher()
         publisher.streaming = streaming

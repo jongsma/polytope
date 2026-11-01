@@ -27,6 +27,8 @@ struct AudioThreadSafetyTests {
         var needsSwap = false
         /// What `render` swaps in at a step boundary while `needsSwap`.
         var pendingPattern: SequencerPattern?
+        /// Passed to `sequencerRender`; nil sums every track.
+        var sumMask: [Bool]?
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         let publisher = StreamedSetupPublisher()
         var currentStep = -1
@@ -121,7 +123,7 @@ struct AudioThreadSafetyTests {
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
                 meterState: meterState, lfoMonitor: lfoMonitor,
-                chokeTargets: chokeTargets
+                chokeTargets: chokeTargets, sumMask: sumMask
             )
         }
 
@@ -649,26 +651,31 @@ struct AudioThreadSafetyTests {
         #expect(kickOut.contains { $0 != 0 }, "the kick on step 0 sounds after New")
     }
 
-    @Test("an edit made around an export pause arrives after playback resumes")
-    func swapSurvivesPause() {
+    @Test("an edit made while the callback is stalled arrives after it resumes; an export in between leaves the handoff alone")
+    @MainActor
+    func swapSurvivesStall() {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
         let engine = rig.engine
         let S = rig.stepSamples
         rig.render(samples: S + S / 2)            // mid step 1
 
-        // Edit A, then the callback stops before the boundary (pause).
+        // Edit A, then the callback stalls before the boundary (no render
+        // calls, as when the host stops pulling audio for a while).
         engine.patternView.setStep(track: Self.kick, step: 3, active: true)
-        // Edit B while paused, then the export runs, with UI polls.
+        // Edit B while stalled, then an export runs (it never pauses or
+        // touches the live engine, so the handoff must come through
+        // unchanged), with UI polls.
         engine.patternView.setStep(track: "snare", step: 5, active: true)
         #expect(engine.patternView.handoff.dirty, "B waits: the callback has not taken A")
         engine.pollAudioThread()
-        #expect(engine.patternView.handoff.dirty, "no flush while the callback is paused")
-        _ = engine.offlineRenderWithFX(pattern: engine.patternView.pending,
-                                       trackIndices: [Self.kickIndex], steps: 2, repetitions: 1)
+        #expect(engine.patternView.handoff.dirty, "no flush while the callback is stalled")
+        _ = OfflineRender.render(engine.makeExportSnapshot(dry: false),
+                                 trackIndices: [Self.kickIndex], steps: 2, repetitions: 1,
+                                 tail: .loop, output: .mix)
         engine.pollAudioThread()
         let want = Self.signature(engine.patternView.pending)
 
-        // Resume: two boundaries with a poll between.
+        // The callback resumes: two boundaries with a poll between.
         gdsp_malloc_counter_begin()
         rig.render(samples: S)
         let n1 = gdsp_malloc_counter_end()
@@ -679,7 +686,7 @@ struct AudioThreadSafetyTests {
         let n2 = gdsp_malloc_counter_end()
         #expect(n1 == 0 && n2 == 0, "resumed blocks allocated or freed \(n1) + \(n2) times")
         #expect(Self.signature(engine.renderedPatternForTesting) == want,
-                "both edits play after the pause")
+                "both edits play after the stall")
     }
 
     @Test("the step indicator follows the rendered step via the poll, without dispatch")

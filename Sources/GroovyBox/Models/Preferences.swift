@@ -11,7 +11,7 @@ import SwiftUI
 /// behaviour, session defaults (BPM, groove, step count, master
 /// volume), per-track defaults (engine map, gain, pan spread, timbre
 /// drift), the safety-clip ceiling, export defaults (format, mode,
-/// bypass FX, folder), and accessibility extras (knob drag
+/// bypass FX, tail, folder), and accessibility extras (knob drag
 /// sensitivity, double-click reset).
 @Observable
 @MainActor
@@ -44,6 +44,7 @@ final class Preferences {
     static let defaultExportFormatKey = prefix + "defaultExportFormat"
     static let defaultExportModeKey = prefix + "defaultExportMode"
     static let defaultBypassFXKey = prefix + "defaultBypassFX"
+    static let defaultExportTailKey = prefix + "defaultExportTail"
     static let defaultExportFolderBookmarkKey = prefix + "defaultExportFolderBookmark"
     static let knobDragSensitivityKey = prefix + "knobDragSensitivity"
     static let doubleClickResetEnabledKey = prefix + "doubleClickResetEnabled"
@@ -166,6 +167,12 @@ final class Preferences {
         didSet { defaults.set(defaultBypassFX, forKey: Self.defaultBypassFXKey) }
     }
 
+    /// The export window's TAIL choice, remembered like BYPASS FX. Factory
+    /// default: LOOP.
+    var defaultExportTail: ExportTail {
+        didSet { defaults.set(defaultExportTail.rawValue, forKey: Self.defaultExportTailKey) }
+    }
+
     /// Security-scoped bookmark for the user-picked default export
     /// folder. Only consulted when the user opens the export sheet --
     /// sets the panel's starting directory.
@@ -273,6 +280,9 @@ final class Preferences {
         // Bool defaults to false on first read; "false" is also the factory
         // default here, so a plain `bool(forKey:)` works without sentinel.
         defaultBypassFX = defaults.bool(forKey: Self.defaultBypassFXKey)
+
+        defaultExportTail = defaults.string(forKey: Self.defaultExportTailKey)
+            .flatMap(ExportTail.init(rawValue:)) ?? .loop
 
         defaultExportFolderBookmark = defaults.data(forKey: Self.defaultExportFolderBookmarkKey)
 

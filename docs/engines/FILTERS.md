@@ -30,10 +30,10 @@ owner: `Sequencer/FilterBank.swift`). Signal order per track is
 filter -> crush -> stutter -> delay -> reverb; the master filter, crush and
 stutter run on the summed bus before the master chain.
 
-Export calls the same bank on one long buffer. `FilterBank.prime` /
-`gdsp_filter_prime` (setup only) snaps a channel's state to the params without
-processing audio, so exports (and live playback after `resetFXState`) start
-fully filtered. Enabling a filter during playback fades in over 192 samples. MODEL, SLOPE and TYPE changes crossfade too (see Switching).
+Export runs its own fresh bank block by block through the live pipeline
+(`OfflineRender`, with the bank built by `makeExportSnapshot`).
+`FilterBank.prime` / `gdsp_filter_prime` (setup only) snaps a channel's state
+to the params without processing audio, so exports start fully filtered. Enabling a filter during playback fades in over 192 samples. MODEL, SLOPE and TYPE changes crossfade too (see Switching).
 
 ## SVF model
 
