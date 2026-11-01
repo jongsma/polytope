@@ -7,6 +7,7 @@ The specced items the loop builds, top to bottom (`docs/loops.md`). An item ente
 - [x] Show a failed export (section A) (2026-11-01; plan `docs/plans/2026-11-01-export-failures-plan.md`). Spec: `docs/plans/2026-11-01-small-cleanups-design.md`. Done when: a mix, stems and MIDI export to an unwritable location returns one failure per file, each with its file name and a non-empty reason, and the same export to a writable folder returns none and the files exist.
 - [x] Test tidying (section D) (2026-11-01; plan `docs/plans/2026-11-01-test-tidying-plan.md`). Spec: `docs/plans/2026-11-01-small-cleanups-design.md`. Done when: `makeStreamedSetups` exists once, in `Tests/GroovyBoxTests/Support/`; the two JSON-level old-file tests pass and fail when their migration is removed (checked once by hand); the full suite passes.
 - [x] Code-audit clean-up, no change in sound (section C) (2026-11-01; plan `docs/plans/2026-11-01-audit-cleanup-plan.md`). Spec: `docs/plans/2026-11-01-small-cleanups-design.md`. Done when: the base-commit renders (default pattern as RING OUT mix and stems, filter at a steady FREQ, filter with a FREQ LFO) are bit-identical after the change; the full suite passes; FM4Op `smoothingWired` runs under 2 s (measured, in the commit).
+- [ ] Track length, pages and Follow. Spec: `docs/plans/2026-11-01-track-length-pages-design.md`. Done when: a trigger-schedule test over at least 245 master steps shows tracks at 7 / 16 / 32 / 35 steps hitting at their own `step % length`, a reset-at-master track restarting on every master wrap, and old 16- and 32-step sessions (with a generated Euclidean track) rendering bit-identically to the base commit; export tests show Longest track = 64 steps (128 with REPEAT 2), Full cycle = 2240 steps for 7 / 35 / 64 (64 when the short tracks reset), and Full cycle unavailable past 10 minutes. Check: hand
 
 ## v0.7 -- Native UI + Liquid Glass
 
@@ -250,7 +251,6 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 - [ ] Transform section for Manual rows, starting with Invert (flip every step).
 - [x] Copy/paste a track's pattern (2026-10-17, branch `feat/pattern-undo-copy-paste`). As built: Cmd+C / Cmd+V on the selected track copy and paste the pattern, generator mode and settings (stems regenerated) and the sound (engine and params); FX, mix, name, colour and mute / solo are untouched. Paste is undoable. Buttons sit in the pattern toolbar after RHYTHM.
   - [x] Clear pattern (2026-10-17). As built: Cmd+Delete and a toolbar button empty the track's steps, velocities and notes and switch it to Manual; the sound and FX stay. Undoable.
-- [ ] Show steps beyond 16 in the grid (32/64-step patterns are edited blind today; fills and shift already cover the full length).
 - [ ] Velocity painting with the brush.
 - [ ] Brush cursor for the step grid.
 - [ ] Extend Drunk mode beyond the pattern to the sound -- "Hiccup mode". The `DrunkGenerator` currently only randomises step placement; add per-hit synth-param drift so the sound itself drifts the way the rhythm does. Two new `DrunkControls` params:
@@ -259,7 +259,7 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 
     Per-hit deviation nudges pitch / decay / drive / brightness etc. (engine-dependent). Avoid full re-rendering -- modulate at voice-trigger time so it stays cheap. Same drifting principle could later generalise to other rhythm modes via a shared "Humanise sound" toggle.
 - [ ] Per-track lanes with their own settings (beta feedback, 2026-10-09, tester B). Tester wants each sequencer lane to carry its own settings: length, velocity, p-locks, automation. Status of the parts:
-  - [ ] Per-lane length (polymeter, e.g. 12-step hat against a 16-step kick). New -- `stepCount` is pattern-wide today.
+  - Per-lane length (polymeter): specced, in the Loop queue ("Track length, pages and Follow").
   - Velocity: per-step `velocities` already exist in the model; UI is the "Velocity painting with the brush" item above.
   - P-locks: the "Parameter locks" item below.
   - Automation: LFO modulation exists (all track FX, level, pan and pan spread); per-lane automation does not.
@@ -278,7 +278,6 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
   - **Excluded targets:** same exclusion list as the modulation system (master FX / master volume / BPM / groove / step toggles).
   - **Open design questions:** one MTX button with an S/F sub-mode toggle, or two separate buttons in the toolbar? Indicator treatment for steps with both S- and F-locks? Edit-mode keyboard shortcuts to dismiss the overlay? Resolve in the formal brainstorm cycle.
 - [ ] More bars (2, 4, 8)
-- [ ] 32 and 64 steps per loop (data model supports it, UI needs work)
 - [ ] Rethink groove/shuffle engine
 - [ ] ADAA for transformer extreme-drive aliasing. The `TransformerSaturation` flux model cannot use the block-oversampler approach (the group delay inside the integrate->saturate->differentiate feedback loop shifts the in-band harmonic profile). Residual HF aliasing at extreme drive can be addressed via ADAA (antiderivative anti-aliasing) applied directly to the `fluxSaturate` polynomial -- zero added latency, no feedback-path change. Low priority (transformer aliases are audible only at `xform_drive >= 3.0`; default 1.8 is clean). See `MASTER_BUS_EFFECTS.md` (Transformer Swift notes) for the constraint.
 - [ ] PerBandDelay rebuilds band state on the audio thread when BANDS changes.
