@@ -28,7 +28,7 @@ A Swift fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneF
 - **What's New** -- a window shown once per new build with what changed since the build you last opened and the current known issues; Help > What's New in Polytope reopens it
 - **Track rename** -- editable display names per lane
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
-- **Choke groups** -- hihat chokes openhat
+- **Choke groups** -- put any track in choke group 1, 2 or 3 (CHOKE pulldown, chip in the grid) and the sounds in a group cut each other off; HIHAT and OPEN start in group 1
 - **Lock-free audio thread** -- double-buffered pattern state, no allocations
 - **Block-based audio pipeline** -- 4-pass architecture with vDSP/Accelerate throughout
 - **Master bus dynamics** -- SSL-style compressor with parallel compression (NY mix) and brickwall limiter

@@ -259,9 +259,25 @@ The prefix is a small leading label that names the control (RHYTHM, ENGINE, GRV,
 
 Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor header twin pulldowns.
 
-The editor header row holds three pulldowns in the order RHYTHM, ENGINE, SOUND. SOUND is an action menu (save / load / reveal) rather than a value picker, so its value text is the fixed word "Presets" (`SoundPresetMenu`), not the name of the loaded sound.
+The editor header row holds the pulldowns in the order RHYTHM, CHOKE, ENGINE, SOUND (CHOKE sits right after RHYTHM, before RHYTHM's action cluster, `PatternToolbar`). SOUND is an action menu (save / load / reveal) rather than a value picker, so its value text is the fixed word "Presets" (`SoundPresetMenu`), not the name of the loaded sound.
+
+**CHOKE pulldown.** `EditorPanel.chokeMenu` sets the selected track's choke group: entries "None", "1", "2", "3" (`ChokeChipText.menuTitle`) with a checkmark on the current one, label `pulldownLabel(prefix: "CHOKE", value:)`, `.tooltip("Sounds in the same choke group cut each other off")`, `accessibilityLabel("Choke group")`. The same-step rule is app-wide, in Preferences > Tracks ("Choke groups, sounds on the same step": Both play / Lower track wins).
 
 **Action cluster after a pulldown.** Icon-only actions that act on what a pulldown selects sit directly after that pulldown, spacing 4 inside the cluster (the row's spacing 8 separates clusters): `.bordered`, `.controlSize(.small)`, SF Symbol, a `.tooltip` and an `accessibilityLabel` that say what the action does. Example: `RollButtons` -- Mutate (`wand.and.stars`), Randomise (`dice`), Back (`clock.arrow.circlepath`) after RHYTHM (pattern) and after ENGINE (sound). After RHYTHM they sit inside `PatternToolbar`, the pattern housekeeping cluster `[undo redo] [mutate randomise back] [copy paste clear]` (spacing 8 between groups, 4 inside); `arrow.uturn.backward` / `arrow.uturn.forward` are Undo / Redo. Hover text lives in `PatternToolbarText` so it is tested, and names the key command where there is one. Use `ToolbarIconButton`, which puts `.tooltip` outside `.disabled` so a disabled button still says why ("Nothing to undo"). Every icon button carries a tooltip and an accessibility label that name its key command. Back uses `clock.arrow.circlepath` (Undo has `arrow.uturn.backward`). The Edit menu commands forward to the responder chain while a text field is edited, a modal runs, or a sheet or panel is key.
+
+### Step grid: choke group chip
+
+Each `TrackRow` starts with a `ChokeChip` just left of the track's name pill: a 16 pt circle (`ChokeChip.size`) holding the group number in `.mono(.caption2, weight: .bold)`, hard-coded `.black`, filled with the group's fixed colour. A track with no group (0) gets an empty slot of the same width so the names line up; the beat-marker row in `SequencerGrid` adds the slot and its spacing to its leading inset. The chip is not interactive (set the group with the CHOKE pulldown) and carries the accessibility label from `ChokeChipText.accessibilityLabel` ("Choke group 1"); the empty slot is hidden from accessibility.
+
+Chip colours (`ChokeChipPalette`, `Theme/ChokeChipPalette.swift`) are the same in every theme, unlike track colours:
+
+| Group | Colour | Hex |
+|-------|--------|-----|
+| 1 | Mint | `#00C7BE` |
+| 2 | Pink | `#FF2D55` |
+| 3 | Purple | `#AF52DE` |
+
+They are saturated `TrackPalette` tones, so they read as a different thing from the pastel Catppuccin track colours, and none is the red of mute, the yellow of solo or the orange of the accent. Each passes WCAG AA (4.5:1) with black text. Never derive a chip colour from the theme or the track colour.
 
 ### Step grid: brush input
 

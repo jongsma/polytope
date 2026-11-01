@@ -898,6 +898,8 @@ final class PatternView: @unchecked Sendable {
             // Restore display name
             pending.tracks[idx].displayName = trackPreset.displayName
             pending.tracks[idx].customColor = trackPreset.customColor
+            pending.tracks[idx].chokeGroup = ChokeGroups.clamped(
+                trackPreset.chokeGroup ?? ChokeGroups.defaultGroup(forTrack: trackPreset.name))
 
             // Track FX: a preset without `fx` (pre-2026-10-09) resets to
             // defaults so the previous pattern's FX do not leak through.
@@ -976,6 +978,42 @@ final class PatternView: @unchecked Sendable {
     func setCustomColor(track: String, hex: String?) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].customColor = hex
+    }
+
+    // MARK: - Choke groups
+
+    /// `track`'s choke group: 0 = none, 1...`ChokeGroups.count`.
+    func chokeGroup(for track: String) -> Int {
+        guard let idx = pending.trackIndex(for: track) else { return 0 }
+        return pending.tracks[idx].chokeGroup
+    }
+
+    /// Put `track` in `group` (clamped to 0...`ChokeGroups.count`), as one
+    /// undo step and one publish. No step when the group is unchanged.
+    func setChokeGroup(_ group: Int, for track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        let clamped = ChokeGroups.clamped(group)
+        guard pending.tracks[idx].chokeGroup != clamped else { return }
+        edit(PatternEdit(name: "Choke Group", tracks: [track],
+                         coalesceKey: nil, includesSound: false)) {
+            pending.tracks[idx].chokeGroup = clamped
+            publish()
+        }
+    }
+
+    /// Write `track`'s group without recording (undo applies through this).
+    func applyChokeGroup(_ group: Int, for track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].chokeGroup = ChokeGroups.clamped(group)
+        publish()
+    }
+
+    /// Same-step rule from the app-wide preference (`Preferences.chokeSameStep
+    /// == .lowerWins`). Publishes; not an undo step.
+    func setChokeLowerWins(_ on: Bool) {
+        guard pending.chokeLowerWins != on else { return }
+        pending.chokeLowerWins = on
+        publish()
     }
 
     // MARK: - Engine defaults

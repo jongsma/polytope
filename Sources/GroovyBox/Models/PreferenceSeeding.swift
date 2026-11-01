@@ -5,6 +5,7 @@ extension SequencerEngine {
     @MainActor
     func applyPreferences(_ preferences: Preferences) {
         masterVolume = preferences.defaultMasterVolume
+        patternView.setChokeLowerWins(preferences.chokeSameStep == .lowerWins)
     }
 }
 

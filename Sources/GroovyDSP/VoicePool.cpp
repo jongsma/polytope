@@ -27,13 +27,17 @@ void pullSetup(GDSPHandle *h, gdsp::TrackSlot &t) GDSP_NONBLOCKING {
     t.lastSeq = s0;
 }
 
-void startFade(gdsp::VoiceSlot &v, int32_t len) GDSP_NONBLOCKING {
+/// at: the sample of this block where the fade starts (renderVoice starts
+/// it no earlier than the voice's first sample in the block).
+void startFade(gdsp::VoiceSlot &v, int32_t len, int32_t at = 0) GDSP_NONBLOCKING {
     // An already-fading voice keeps its ramp (restarting it would jump the
-    // level back up).
+    // level back up). It also ignores a later choke with an earlier offset
+    // in the same block: fine, because pass 1 queues chokes in time order.
     if (v.fading) { return; }
     v.fading = true;
     v.fadeLen = len;
     v.fadeLeft = len;
+    v.fadeStart = at;
 }
 
 int pickSlot(GDSPHandle *h) GDSP_NONBLOCKING {
@@ -103,6 +107,7 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
     v.active = true;
     v.fading = false;
     v.fadeLen = v.fadeLeft = 0;
+    v.fadeStart = 0;
     v.stemB = e.stemB != 0;
     v.track = e.track;
     v.engine = cur.engine;
@@ -112,6 +117,7 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
     v.fractionalLength = false;
     v.maxLength = in.hitLength;
     v.startOffset = e.offset < 0 ? 0 : (e.offset >= frames ? frames - 1 : e.offset);
+    v.fresh = true;
     v.panRole = e.panRole < 0 ? -1 : (e.panRole > 0 ? 1 : 0);
     v.pan = e.pan;
     v.velocity = e.velocity;
@@ -157,6 +163,7 @@ void renderVoice(GDSPHandle *h, int i, const double *row, int32_t rowEngine, con
     for (int f = 0; f < frames; ++f) { tmp[f] = 0; }
     int start = v.startOffset;
     v.startOffset = 0;
+    v.fresh = false;
     int n = frames - start;
     if (n > v.maxLength - v.samplesPlayed) { n = v.maxLength - v.samplesPlayed; }
     float peak = n > 0 ? gdsp::voiceRender(h->voices[i], v.engine, live, v.fractionalLength, tmp + start, n) : 0;
@@ -174,11 +181,15 @@ void renderVoice(GDSPHandle *h, int i, const double *row, int32_t rowEngine, con
     bool ended = v.samplesPlayed >= v.maxLength || v.silentRun >= kSilentRunEnd;
 
     if (v.fading) {
-        // The fade starts at the voice's first sample in this block: block
-        // start for a ringing voice, its trigger offset for a voice
-        // triggered and choked (or stolen) in the same block.
+        // The fade starts at its sample in this block (a choke's offset,
+        // block start for a steal), but never before the voice's first
+        // sample in the block: a voice triggered later in the block than
+        // the choke fades from its trigger offset. Samples before the
+        // fade start are untouched.
+        int fadeFrom = v.fadeStart > start ? v.fadeStart : start;
+        v.fadeStart = 0;
         float inv = 1.0f / float(v.fadeLen);
-        for (int f = start; f < frames; ++f) {
+        for (int f = fadeFrom; f < frames; ++f) {
             if (v.fadeLeft > 0) {
                 tmp[f] *= float(v.fadeLeft) * inv;
                 --v.fadeLeft;
@@ -272,10 +283,22 @@ extern "C" void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t even
         const GDSPEvent &e = events[k];
         if (e.track < 0 || e.track >= GDSP_MAX_TRACKS) { continue; }
         if (e.type == GDSP_EVENT_CHOKE) {
-            // Ruling 6: the fade starts at the block start, or at the
-            // voice's trigger offset if it starts later in this block.
+            // The fade starts at the choke's offset, or at the voice's
+            // trigger offset if it starts later in this block. stemB on a
+            // choke: spare voices triggered in this block at or after the
+            // choke's offset (same-step hits both play). Without stemB
+            // (lower track wins) such a voice has produced no sample yet,
+            // so it is cut outright: no attack leaks, and nothing clicks.
+            int32_t at = e.offset < 0 ? 0 : (e.offset >= frames ? frames - 1 : e.offset);
             for (auto &v : h->slots) {
-                if (v.active && v.track == e.track) { startFade(v, kChokeFade); }
+                if (!v.active || v.track != e.track) { continue; }
+                if (v.fresh && v.startOffset >= at) {
+                    if (e.stemB) { continue; }
+                    v.active = false;
+                    v.fading = false;
+                    continue;
+                }
+                startFade(v, kChokeFade, at);
             }
         } else if (e.type == GDSP_EVENT_TRIGGER) {
             const double *row = synthOffsets ? synthOffsets + ptrdiff_t(e.track) * offsetStride : nullptr;

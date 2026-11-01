@@ -15,6 +15,7 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.theme) private var theme
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.preferences) private var preferences
 
     /// The grid's keyboard shortcuts act only while no text field is being
     /// edited (see `KeyboardNavigation.gridHandlesKeys`).
@@ -182,6 +183,12 @@ struct ContentView: View {
         }
         .onAppear {
             engine.initBridge()
+        }
+        // The choke same-step rule is app-wide: launch seeds it
+        // (`applyPreferences`); a change in Preferences reaches the pattern here
+        // (`initial` also resyncs a main window reopened after a change).
+        .onChange(of: preferences.chokeSameStep, initial: true) { _, rule in
+            engine.patternView.setChokeLowerWins(rule == .lowerWins)
         }
         .onChange(of: engine.isReady, initial: true) { _, ready in
             guard ready, WhatsNewPresenter.shared.launchCheck() else { return }

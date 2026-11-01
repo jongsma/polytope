@@ -14,7 +14,7 @@ struct AudioThreadSafetyTests {
 
     /// Everything `sequencerRender` needs, set up the way
     /// `SequencerEngine.start()` sets it up: scratch buffers of
-    /// `GDSP_MAX_FRAMES`, the engine's master chain and choke table, and
+    /// `GDSP_MAX_FRAMES`, the engine's master chain, and
     /// streamed setups published for every track of `pattern`.
     final class Rig {
         static let scratchFrames = Int(GDSP_MAX_FRAMES)
@@ -42,7 +42,6 @@ struct AudioThreadSafetyTests {
         var masterFX = FXState()
         let filterBank = FilterBank(sampleRate: Const.sampleRate)
         let masterBusChain: MasterBusChain
-        let chokeTargets: [Int]
         var trackBufL: [[Float]]
         var trackBufR: [[Float]]
         var masterL = [Float](repeating: 0, count: scratchFrames)
@@ -59,13 +58,11 @@ struct AudioThreadSafetyTests {
         let ablRaw: UnsafeMutableRawPointer
         let abl: UnsafeMutablePointer<AudioBufferList>
 
-        init(pattern initial: SequencerPattern, capacity: Int = 8192,
-             chokeTargets: [Int]? = nil) {
+        init(pattern initial: SequencerPattern, capacity: Int = 8192) {
             SequencerEngine.warmAudioThreadGlobals()
             let engine = SequencerEngine()
             engine.rebuildMasterChain()
             masterBusChain = engine.masterBusChain
-            self.chokeTargets = chokeTargets ?? engine.chokeTargets
             pattern = initial
             let tc = Const.tracks.count
             trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: Self.scratchFrames) }
@@ -92,6 +89,12 @@ struct AudioThreadSafetyTests {
             position.armForStart()
             streaming.reset()
             setFrames(capacity)
+            // `render` copies `pendingPattern ?? pattern`; the first copy in
+            // the process instantiates Optional<SequencerPattern> metadata
+            // (2 mallocs), which made the first counted block fail when no
+            // other test had rendered yet. A zero-frame render runs that
+            // call site once and renders nothing.
+            render(frames: 0)
         }
 
         deinit {
@@ -123,7 +126,7 @@ struct AudioThreadSafetyTests {
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
                 meterState: meterState, lfoMonitor: lfoMonitor,
-                chokeTargets: chokeTargets, sumMask: sumMask
+                sumMask: sumMask
             )
         }
 
@@ -251,29 +254,21 @@ struct AudioThreadSafetyTests {
         #expect(peak.isFinite)
     }
 
-    // MARK: - Choke table
+    // MARK: - Choke group
 
-    @Test("the engine's choke table maps hihat to openhat and nothing else")
-    func chokeTableShape() {
-        let targets = SequencerEngine().chokeTargets
-        let hihat = Const.tracks.firstIndex(of: "hihat")!
-        let openhat = Const.tracks.firstIndex(of: "openhat")!
-        #expect(targets.count == Const.tracks.count)
-        for t in targets.indices {
-            #expect(targets[t] == (t == hihat ? openhat : -1), "track \(t)")
-        }
-    }
-
-    @Test("a closed-hat trigger fades a ringing open hat via the fixed table")
-    func chokeFromFixedTable() throws {
+    @Test("a closed-hat trigger fades a ringing open hat in the default group")
+    func chokeFromDefaultGroup() throws {
         let hihat = Const.tracks.firstIndex(of: "hihat")!
         let openhat = Const.tracks.firstIndex(of: "openhat")!
         var p = Self.hatsPattern()
         p.tracks[hihat].steps[0] = false
         p.tracks[hihat].steps[1] = true
+        #expect(p.tracks[hihat].chokeGroup == 1 && p.tracks[openhat].chokeGroup == 1)
 
-        func openHatLevels(choke: [Int]?) -> [Float] {
-            let rig = Rig(pattern: p, chokeTargets: choke)
+        func openHatLevels(groups: Bool) -> [Float] {
+            var q = p
+            if !groups { for t in q.tracks.indices { q.tracks[t].chokeGroup = 0 } }
+            let rig = Rig(pattern: q)
             rig.setFrames(1024)
             var out: [Float] = []
             for _ in 0..<12 {
@@ -284,20 +279,55 @@ struct AudioThreadSafetyTests {
             }
             return out
         }
-        let choked = openHatLevels(choke: nil)
-        let free = openHatLevels(choke: [Int](repeating: -1, count: Const.tracks.count))
+        let choked = openHatLevels(groups: true)
+        let free = openHatLevels(groups: false)
 
-        // Step 1 lands at 5512 (120 BPM, straight): block 5 starts at 5120.
-        let blockStart = 5512 / 1024 * 1024
-        #expect(choked[(blockStart - 8)..<blockStart].allSatisfy { $0 > 0 },
-                "the open hat rings up to the choke block")
-        #expect(choked[blockStart..<(blockStart + 90)].allSatisfy { $0 > 0 },
+        // Step 1 lands at the step length (120 BPM, straight); the fade
+        // starts on that sample.
+        let hit = SequencerPosition.stepSamples(bpm: 120)
+        #expect(choked[(hit - 8)..<hit].allSatisfy { $0 > 0 },
+                "the open hat rings up to the closed hat's hit")
+        #expect(choked[hit..<(hit + 90)].allSatisfy { $0 > 0 },
                 "the choke fades the open hat, not cuts it")
-        #expect(choked[(blockStart + 180)...].allSatisfy { $0 == 0 },
-                "open hat silent 180 samples into the choke block")
-        // Without the table entry the open hat keeps ringing.
-        #expect(free[(blockStart + 180)..<(blockStart + 1024)].contains { $0 > 1e-4 })
-        #expect(Array(free[0..<blockStart]) == Array(choked[0..<blockStart]))
+        #expect(choked[(hit + 180)...].allSatisfy { $0 == 0 },
+                "open hat silent 180 samples after the hit")
+        // Without the group the open hat keeps ringing.
+        #expect(free[(hit + 180)..<(hit + 1024)].contains { $0 > 1e-4 })
+        #expect(Array(free[0..<hit]) == Array(choked[0..<hit]))
+    }
+
+    @Test("a whole kit in one choke group, two steps in one 4096-frame block: every hit sounds, no allocation")
+    func wholeKitGroupFitsEventQueue() {
+        // 300 BPM: 2205-sample steps, so steps 0 and 1 both start in the
+        // first 4096 frames. Six tracks in one group, each queueing five
+        // chokes and a trigger per step: 72 events in the block.
+        var p = SequencerPattern()
+        p.setGroove("Straight")
+        p.bpm = 300
+        p.chokeLowerWins = false
+        for t in p.tracks.indices {
+            p.tracks[t].chokeGroup = 1
+            for s in p.tracks[t].steps.indices { p.tracks[t].steps[s] = true }
+        }
+        let rig = Rig(pattern: p, capacity: 4096)
+        rig.setFrames(4096)
+        gdsp_malloc_counter_begin()
+        rig.render(frames: 4096)
+        let allocs = gdsp_malloc_counter_end()
+        #expect(allocs == 0, "the block allocated \(allocs) times")
+
+        let second = SequencerPosition.stepSamples(bpm: 300)
+        #expect(second < 4096 && 2 * second >= 4096, "two step boundaries in the block")
+        // Measured after the step-0 voices' choke fade (180 samples), so
+        // only the step-1 hit can sound there.
+        for t in p.tracks.indices {
+            var energy = 0.0
+            for c in 0..<2 {
+                let out = UnsafeBufferPointer(start: rig.streaming.output(track: t, channel: c), count: 4096)
+                for i in (second + 180)..<4096 { energy += Double(out[i]) * Double(out[i]) }
+            }
+            #expect(energy > 1e-6, "\(p.tracks[t].name)'s step-1 hit must sound, energy \(energy)")
+        }
     }
 
     // MARK: - Large blocks
@@ -440,6 +470,32 @@ struct AudioThreadSafetyTests {
             #expect(Self.signature(rig.engine.renderedPatternForTesting) == want,
                     "round \(round): the edit was not swapped in")
         }
+    }
+
+    @Test("choking blocks through the live renderBlock do not allocate", arguments: [false, true])
+    func chokeBlocksNoAlloc(lowerWins: Bool) {
+        // Hats in the default group 1, KICK and SNARE in group 2: ringing
+        // and same-step chokes in both groups, through the PatternHandoff
+        // path and the live render callback.
+        let rig = EngineRig { pv in
+            pv.clearAll()
+            pv.setGroove("Straight")
+            pv.setChokeGroup(2, for: "kick")
+            pv.setChokeGroup(2, for: "snare")
+            pv.setChokeLowerWins(lowerWins)
+            for (track, steps) in ["hihat": [0, 2, 4, 6], "openhat": [0, 1, 4, 5],
+                                   "kick": [0, 4], "snare": [2, 4]] {
+                for s in steps { pv.setStep(track: track, step: s, active: true) }
+            }
+        }
+        #expect(rig.engine.patternView.pending.tracks[Const.tracks.firstIndex(of: "hihat")!].chokeGroup == 1)
+        let S = rig.stepSamples
+        gdsp_malloc_counter_begin()
+        rig.render(samples: 8 * S, frames: 512)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "choking blocks allocated or freed \(n) times")
+        let peak = (0..<512).map { abs(rig.left[$0]) }.max() ?? 0
+        #expect(peak.isFinite)
     }
 
     @Test("bypassing and un-bypassing a track with delay and reverb does not allocate")

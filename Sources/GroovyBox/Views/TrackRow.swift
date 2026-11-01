@@ -43,6 +43,9 @@ struct TrackRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // Choke group chip (or an empty slot of the same width).
+            ChokeChip(group: patternView.chokeGroup(for: track))
+
             Button(action: onSelect) {
                 VStack(spacing: 2) {
                     Text(label)

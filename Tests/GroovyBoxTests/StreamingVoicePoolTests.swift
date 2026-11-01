@@ -161,15 +161,18 @@ struct StreamingVoicePoolTests {
         #expect(maxActive <= 25)
     }
 
-    @Test("event overflow beyond 64 is dropped")
+    @Test("event overflow beyond GDSP_MAX_EVENTS is dropped")
     func eventOverflowIsDropped() {
         let pool = Pool()
         var s = Self.setup(Self.sineBurst)
         gdsp_publish_track(pool.h, 0, &s)
         gdsp_publish_track(pool.h, 1, &s)
-        // 64 triggers on track 0, then 36 on track 1: the track-1 events are
-        // past the limit and must be dropped.
-        let events = (0..<100).map { i in Self.trigger(track: i < 64 ? 0 : 1, offset: Int32(i)) }
+        // GDSP_MAX_EVENTS triggers on track 0, then 36 on track 1: the
+        // track-1 events are past the limit and must be dropped.
+        let limit = Int(GDSP_MAX_EVENTS)
+        let events = (0..<(limit + 36)).map { i in
+            Self.trigger(track: i < limit ? 0 : 1, offset: Int32(i))
+        }
         _ = pool.render(events)
         #expect(gdsp_active_voices(pool.h) <= 32)
         let t1 = pool.render([], track: 1)
@@ -460,23 +463,33 @@ struct StreamingVoicePoolTests {
         #expect(streamed[44100...].allSatisfy { $0 == 0 })
     }
 
-    @Test("a choke in the same block fades a late trigger from its own start")
-    func sameBlockChokeFadesFromTriggerOffset() {
-        // Review finding 6: a voice triggered at offset 200 and choked later
-        // in the same event list fades over 180 samples from offset 200,
-        // not from block start (which would leave it fully silent).
-        let a = Pool(), b = Pool()
-        for pool in [a, b] { var s = Self.setup(Self.sineBurst); gdsp_publish_track(pool.h, 0, &s) }
-        let choked = a.render([Self.trigger(offset: 200), Self.choke()]).l
+    @Test("a choke in the same block cuts a voice that has not sounded, and fades one that has")
+    func sameBlockChokeCutsUnsoundedFadesSounded() {
+        // Review finding 6 (B1) faded a late trigger from its own start.
+        // Choke groups ruling 3: a voice that starts at or after the
+        // choke's offset has produced no sample yet, so a choke that does
+        // not spare it (stemB 0, lower track wins) cuts it outright. A
+        // voice that has sounded before the choke's offset still fades
+        // over 180 samples from that offset.
+        let a = Pool(), b = Pool(), c = Pool()
+        for pool in [a, b, c] { var s = Self.setup(Self.sineBurst); gdsp_publish_track(pool.h, 0, &s) }
         let ref = b.render([Self.trigger(offset: 200)]).l
-        #expect(ref[200..<380].contains { abs($0) > 1e-3 })
-        #expect(choked[0..<200].allSatisfy { $0 == 0 })
-        for i in 0..<180 {
-            let expected = ref[200 + i] * Float(180 - i) / 180
-            #expect(abs(choked[200 + i] - expected) < 1e-6, "sample \(i)")
-        }
-        #expect(choked[380...].allSatisfy { $0 == 0 })
+        #expect(ref[200..<480].contains { abs($0) > 1e-3 })
+
+        let cut = a.render([Self.trigger(offset: 200), Self.choke()]).l
+        #expect(cut.allSatisfy { $0 == 0 }, "never sounds")
         #expect(gdsp_active_voices(a.h) == 0)
+
+        var late = Self.choke()
+        late.offset = 300
+        let faded = c.render([Self.trigger(offset: 200), late]).l
+        #expect(Array(faded[0..<300]) == Array(ref[0..<300]), "untouched up to the choke")
+        for i in 0..<180 {
+            let expected = ref[300 + i] * Float(180 - i) / 180
+            #expect(abs(faded[300 + i] - expected) < 1e-6, "sample \(i)")
+        }
+        #expect(faded[480...].allSatisfy { $0 == 0 })
+        #expect(gdsp_active_voices(c.h) == 0)
     }
 
     @Test("base param change while ringing is smooth")

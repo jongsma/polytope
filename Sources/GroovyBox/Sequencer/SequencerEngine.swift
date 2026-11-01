@@ -68,10 +68,6 @@ final class SequencerEngine: @unchecked Sendable {
     var dynamicsParamsCache: [String: Double] { lastDynamicsParams }
     var analogParamsCache:   [String: Double] { lastAnalogParams }
 
-    /// Choke target per track (-1 = none), built once here off the audio
-    /// thread and passed to the render callback.
-    let chokeTargets = makeChokeTargets()
-
     // Lock-free per-track peak levels published from the audio callback.
     let meterState = MeterState()
 
@@ -195,7 +191,6 @@ final class SequencerEngine: @unchecked Sendable {
     /// tests that drive `sequencerRender` call it too.
     static func warmAudioThreadGlobals() {
         _ = DelayDivision.all.count
-        _ = defaultChokeTargets.count
         _ = ModTarget.implemented.count
         _ = FXModulation.zero
         // FDN / Diffusion first read these in process() (their inits do
@@ -300,8 +295,7 @@ final class SequencerEngine: @unchecked Sendable {
             masterL: &masterL,
             masterR: &masterR,
             meterState: meterState,
-            lfoMonitor: lfoMonitor,
-            chokeTargets: chokeTargets
+            lfoMonitor: lfoMonitor
         )
 
         gdsp_atomic_store(renderedStep, Int32(step))
@@ -1054,6 +1048,8 @@ final class SequencerEngine: @unchecked Sendable {
         engineReplaced(track: track)
     }
 
+    /// Every history entry records the edited tracks' choke groups, so any
+    /// future path that changes a group must record an undo step.
     private func currentEntry(name: String, tracks: [String], sounds: [String]) -> PatternHistoryEntry {
         var patterns: [String: TrackPatternState] = [:]
         for track in tracks {
@@ -1064,8 +1060,12 @@ final class SequencerEngine: @unchecked Sendable {
             trackSounds[track] = TrackSound(engineName: patternView.engineName(for: track),
                                             params: patternView.params[track] ?? [:])
         }
+        var groups: [String: Int] = [:]
+        for track in tracks where patternView.pending.trackIndex(for: track) != nil {
+            groups[track] = patternView.chokeGroup(for: track)
+        }
         return PatternHistoryEntry(name: name, stepCount: patternView.stepCount,
-                                   tracks: patterns, sounds: trackSounds)
+                                   tracks: patterns, sounds: trackSounds, chokeGroups: groups)
     }
 
     /// The current state of what `entry` restores, for the other stack.
@@ -1089,6 +1089,9 @@ final class SequencerEngine: @unchecked Sendable {
             }
             for (track, sound) in entry.sounds {
                 applyTrackSound(track: track, sound)
+            }
+            for (track, group) in entry.chokeGroups {
+                patternView.applyChokeGroup(group, for: track)
             }
         }
     }

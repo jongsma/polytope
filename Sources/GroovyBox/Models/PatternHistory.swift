@@ -1,12 +1,15 @@
 import Foundation
 
 /// A restorable state of the edited tracks, taken before an edit.
-/// `sounds` is empty unless the edit touched sounds.
+/// `sounds` is empty unless the edit touched sounds. `chokeGroups` holds
+/// the edited tracks' choke groups; it is kept apart from
+/// `TrackPatternState` so copy / paste does not carry the group.
 struct PatternHistoryEntry: Equatable {
     var name: String
     var stepCount: Int
     var tracks: [String: TrackPatternState]
     var sounds: [String: TrackSound]
+    var chokeGroups: [String: Int] = [:]
 }
 
 /// Describes an edit about to happen, so history can decide whether it

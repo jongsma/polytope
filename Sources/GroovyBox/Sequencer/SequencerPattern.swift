@@ -28,6 +28,11 @@ struct TrackState {
     /// without losing pitch state works), but only the audio thread
     /// reads it when `engine.isTonal` is true.
     var notes: [String]
+    /// User choke group: 0 = none, 1...`ChokeGroups.count`. A hit that
+    /// plays cuts off the other members of its group. Saved in presets;
+    /// undoable, but not part of `TrackPatternState`, so paste does not
+    /// carry it and Clear Pattern keeps it.
+    var chokeGroup: Int
 
     var label: String {
         if let dn = displayName, !dn.isEmpty { return dn }
@@ -53,6 +58,7 @@ struct TrackState {
         self.displayName = nil
         self.customColor = nil
         self.notes = [String](repeating: "C2", count: stepCount)
+        self.chokeGroup = ChokeGroups.defaultGroup(forTrack: name)
     }
 }
 
@@ -67,6 +73,11 @@ struct SequencerPattern {
     /// empty, so do not read it there.
     var grooveOffsetSamples: [Int] = []
     var groove: String
+    /// Same-step rule for choke groups: true = the lower track (higher
+    /// index) wins when two members hit on one step; false = both play.
+    /// Mirrors the app-wide `Preferences.chokeSameStep`, pushed in by
+    /// `PatternView.setChokeLowerWins`; not saved in presets.
+    var chokeLowerWins: Bool = false
 
     init(stepCount: Int = 16) {
         self.stepCount = stepCount

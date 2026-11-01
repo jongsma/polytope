@@ -42,7 +42,8 @@ struct SequencerGrid: View {
         VStack(spacing: 0) {
             // Beat markers
             HStack(spacing: 4) {
-                Color.clear.frame(width: 76)
+                // 76 plus the choke chip slot and its spacing in `TrackRow`.
+                Color.clear.frame(width: 76 + ChokeChip.size + 8)
                 ForEach(0..<Const.steps, id: \.self) { step in
                     RoundedRectangle(cornerRadius: 2)
                         .fill(step == currentStep

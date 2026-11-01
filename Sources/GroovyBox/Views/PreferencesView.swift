@@ -288,6 +288,19 @@ private struct TracksPreferences: View {
             }
 
             Section {
+                Picker("Choke groups, sounds on the same step",
+                       selection: $preferences.chokeSameStep) {
+                    ForEach(ChokeSameStep.allCases, id: \.self) { rule in
+                        Text(rule.displayName).tag(rule)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tooltip("When two sounds in one choke group hit on the same step")
+            } header: {
+                Text("Choke groups")
+            }
+
+            Section {
                 ForEach(Const.tracks, id: \.self) { track in
                     HStack {
                         Text(track.uppercased())

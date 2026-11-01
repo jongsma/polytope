@@ -155,23 +155,27 @@ struct OfflineRenderTests {
 
     // MARK: - Choke
 
-    static func openEnergyInSteps2to3(selected: [Int], emptyChoke: Bool) -> Double {
+    static func openEnergyInSteps2to3(selected: [Int], noGroups: Bool) -> Double {
         let rig = Self.makeRig(hits: [Self.openhat: [0], Self.hihat: [2]])
         let S = Self.stepSamples(rig)
         let stems = Self.export(rig, tracks: selected, tail: .ringOut, output: .stems) { snap in
-            if emptyChoke { snap.chokeTargets = [Int](repeating: -1, count: snap.chokeTargets.count) }
+            if noGroups {
+                for t in snap.pattern.tracks.indices { snap.pattern.tracks[t].chokeGroup = 0 }
+            }
         }
         let open = stems[selected.firstIndex(of: Self.index(Self.openhat))!]
         #expect(open.name == Self.openhat)
-        let r = (2 * S)..<(4 * S)
+        // The choke fades from the closed hat's hit (step 2) over 180
+        // samples; measure from the end of the fade.
+        let r = (2 * S + 180)..<(4 * S)
         return Self.energy(open.left[r]) + Self.energy(open.right[r])
     }
 
     @Test("the closed hat chokes the open hat in an export")
     func chokeApplies() {
         let sel = [Self.index(Self.openhat), Self.index(Self.hihat)]
-        let choked = Self.openEnergyInSteps2to3(selected: sel, emptyChoke: false)
-        let free = Self.openEnergyInSteps2to3(selected: sel, emptyChoke: true)
+        let choked = Self.openEnergyInSteps2to3(selected: sel, noGroups: false)
+        let free = Self.openEnergyInSteps2to3(selected: sel, noGroups: true)
         #expect(free > 1e-6)
         #expect(choked <= free * 0.01, "choked \(choked) free \(free)")
     }
@@ -179,8 +183,8 @@ struct OfflineRenderTests {
     @Test("an unselected audible hat still chokes an exported open hat stem")
     func unselectedTrackStillChokes() {
         let sel = [Self.index(Self.openhat)]
-        let choked = Self.openEnergyInSteps2to3(selected: sel, emptyChoke: false)
-        let free = Self.openEnergyInSteps2to3(selected: sel, emptyChoke: true)
+        let choked = Self.openEnergyInSteps2to3(selected: sel, noGroups: false)
+        let free = Self.openEnergyInSteps2to3(selected: sel, noGroups: true)
         #expect(free > 1e-6)
         #expect(choked <= free * 0.01, "choked \(choked) free \(free)")
     }

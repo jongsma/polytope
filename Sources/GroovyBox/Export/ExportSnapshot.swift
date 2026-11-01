@@ -32,8 +32,6 @@ final class ExportSnapshot {
     var pattern: SequencerPattern
     /// Each track's calibrated streamed setup (`streaming.lastSetups`).
     let setups: [GDSPTrackSetup]
-    /// Choke target per track, the table the live callback uses.
-    var chokeTargets: [Int]
     /// Per-track filter / crush / stutter from the UI state, lane bypass
     /// applied (`FXState.bypassed()`).
     var trackFX: [FXState]
@@ -55,13 +53,12 @@ final class ExportSnapshot {
     /// BYPASS FX: every FX off, delays and reverbs off, empty master bus.
     let dry: Bool
 
-    init(pattern: SequencerPattern, setups: [GDSPTrackSetup], chokeTargets: [Int],
+    init(pattern: SequencerPattern, setups: [GDSPTrackSetup],
          trackFX: [FXState], trackDelays: [DelayProcessor], trackReverbs: [ReverbProcessor],
          masterFX: FXState, masterBusChain: MasterBusChain, filterBank: FilterBank,
          lfos: [LFO], dry: Bool) {
         self.pattern = pattern
         self.setups = setups
-        self.chokeTargets = chokeTargets
         self.trackFX = trackFX
         self.trackDelays = trackDelays
         self.trackReverbs = trackReverbs
@@ -155,7 +152,6 @@ extension SequencerEngine {
         return ExportSnapshot(
             pattern: pattern,
             setups: streaming.lastSetups,
-            chokeTargets: chokeTargets,
             trackFX: fx,
             trackDelays: delays,
             trackReverbs: reverbs,

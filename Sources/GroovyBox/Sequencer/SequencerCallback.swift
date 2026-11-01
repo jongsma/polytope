@@ -3,24 +3,6 @@ import Foundation
 import Accelerate
 import GroovyDSP
 
-/// The choke table for `Const.tracks`, built once (a lazy global; warmed by
-/// `SequencerEngine.warmAudioThreadGlobals`). The by-value
-/// `sequencerRender`'s default, so a call does not allocate one.
-let defaultChokeTargets: [Int] = makeChokeTargets()
-
-/// Choke targets per track: entry t is the track a trigger on t chokes
-/// (fades), or -1. Triggering the closed hat chokes the open hat. Built
-/// off the audio thread (`SequencerEngine.chokeTargets`, at engine init)
-/// and passed to the callback, so the callback never initialises a lazy
-/// global or a dictionary.
-func makeChokeTargets(tracks: [String] = Const.tracks) -> [Int] {
-    var targets = [Int](repeating: -1, count: tracks.count)
-    if let hihat = tracks.firstIndex(of: "hihat"), let openhat = tracks.firstIndex(of: "openhat") {
-        targets[hihat] = openhat
-    }
-    return targets
-}
-
 // MARK: - Mix modulation
 
 /// One block of LFO-driven mix modulation for a track: values at the
@@ -107,12 +89,22 @@ func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Do
 
 // MARK: - Streamed triggers (pass 1 helpers)
 
-/// Choke `chokedIdx`: fade its streamed voices (only when its engine
-/// streams; an unstreamed track has no voices).
-private func chokeTrack(_ chokedIdx: Int, pattern: SequencerPattern, streaming: StreamingVoices) {
-    if chokedIdx < pattern.tracks.count,
-       pattern.tracks[chokedIdx].engine.streamKind != 0 {
-        streaming.addChoke(track: chokedIdx)
+/// Choke the group of `trackIdx`, whose hit starts at `offset`: fade
+/// every other track in `group` whose engine streams (an unstreamed track
+/// has no voices), muted or solo-silenced or not, from the hit's sample.
+/// Both play (`chokeLowerWins` off): voices that start at or after
+/// `offset` in this block (a same-step hit) are spared. Lower track wins:
+/// nothing is spared, so a lower track's choke, queued after the upper
+/// track's trigger at the same offset, cuts that hit, while the upper
+/// track's choke comes before the lower trigger exists.
+private func chokeGroup(of trackIdx: Int, group: Int, offset: Int,
+                        pattern: UnsafeMutablePointer<SequencerPattern>,
+                        streaming: StreamingVoices) {
+    let spare = !pattern.pointee.chokeLowerWins
+    for u in 0..<pattern.pointee.tracks.count where u != trackIdx {
+        guard pattern.pointee.tracks[u].chokeGroup == group,
+              pattern.pointee.tracks[u].engine.streamKind != 0 else { continue }
+        streaming.addChoke(track: u, offset: offset, spareSameOffset: spare)
     }
 }
 
@@ -172,8 +164,7 @@ func sequencerRender(
     masterL: inout [Float],
     masterR: inout [Float],
     meterState: MeterState,
-    lfoMonitor: LFOMonitorState?,
-    chokeTargets: [Int]
+    lfoMonitor: LFOMonitorState?
 ) {
     var seq = patterns.acknowledged
     var slot = patterns.slot(seq)
@@ -190,7 +181,7 @@ func sequencerRender(
         modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
         masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
         trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
-        meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets, sumMask: nil)
+        meterState: meterState, lfoMonitor: lfoMonitor, sumMask: nil)
     patterns.acknowledge(seq)
 }
 
@@ -200,8 +191,6 @@ func sequencerRender(
 /// `pendingPattern` (copied, with its groove samples computed here, which
 /// allocates). Same output as the live path for the same patterns.
 ///
-/// `chokeTargets` is `SequencerEngine.chokeTargets`; the default is the
-/// same table for `Const.tracks`, built once (`defaultChokeTargets`).
 /// `sumMask[t] == false` renders track `t` (FX, choke, meter) but leaves it
 /// out of the master sum; its post-FX audio stays in `trackBufL/R[t]`. nil,
 /// or an index past the end, sums.
@@ -230,7 +219,6 @@ func sequencerRender(
     masterR: inout [Float],
     meterState: MeterState,
     lfoMonitor: LFOMonitorState? = nil,
-    chokeTargets: [Int] = defaultChokeTargets,
     sumMask: [Bool]? = nil
 ) {
     withUnsafeMutablePointer(to: &pattern) { p in
@@ -250,7 +238,7 @@ func sequencerRender(
             modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
-            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets, sumMask: sumMask)
+            meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
     }
 }
 
@@ -285,7 +273,6 @@ private func sequencerRenderChunks(
     masterR: inout [Float],
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?,
-    chokeTargets: [Int],
     sumMask: [Bool]?
 ) {
     let ablPointer = UnsafeMutableAudioBufferListPointer(buffer)
@@ -311,8 +298,7 @@ private func sequencerRenderChunks(
             modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
-            meterState: meterState, lfoMonitor: lfoMonitor, chokeTargets: chokeTargets,
-            sumMask: sumMask)
+            meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
         done += n
     }
 }
@@ -343,7 +329,6 @@ private func sequencerRenderChunk(
     masterR: inout [Float],
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?,
-    chokeTargets: [Int],
     sumMask: [Bool]?
 ) {
     // -- LFO pass: offsets for this block (mix targets need them before
@@ -388,13 +373,17 @@ private func sequencerRenderChunk(
                 // Every voice lives in the C++ pool. A track whose engine
                 // does not stream has no setup and plays nothing.
                 guard track.engine.streamKind != 0, let streaming else { continue }
-                if trackIdx < chokeTargets.count, chokeTargets[trackIdx] >= 0 {
-                    chokeTrack(chokeTargets[trackIdx], pattern: slot.pointee, streaming: streaming)
-                }
                 let offsetSamples = position.step < slot.pointee.grooveOffsetSamples.count
                     ? slot.pointee.grooveOffsetSamples[position.step] : 0
+                let offset = triggerFrame + offsetSamples
+                // Per track: its chokes, then its trigger (queue order is
+                // what the same-step rule relies on).
+                if track.chokeGroup > 0 {
+                    chokeGroup(of: trackIdx, group: track.chokeGroup, offset: offset,
+                               pattern: slot, streaming: streaming)
+                }
                 triggerStreamed(track: track, trackIdx: trackIdx, step: position.step,
-                                offset: triggerFrame + offsetSamples, streaming: streaming)
+                                offset: offset, streaming: streaming)
             }
         }
     }

@@ -9,10 +9,11 @@ import GroovyDSP
 /// `render`, `output`. The audio-thread half only writes into buffers
 /// allocated in `init` (no allocation, no locks, no ObjC).
 ///
-/// Triggers whose offset lands at or past the end of the block (a groove
-/// offset can push a step's trigger into a later block) are held in a
-/// fixed-capacity deferred queue and fire in the block that contains
-/// them, so a streamed hit starts on its grooved sample.
+/// Triggers and chokes whose offset lands at or past the end of the block
+/// (a groove offset can push a step into a later block) are held in a
+/// fixed-capacity deferred queue, in order, and fire in the block that
+/// contains them, so a streamed hit starts (and a choke lands) on its
+/// grooved sample.
 final class StreamingVoices: @unchecked Sendable {
     /// The `GDSPHandle *` (opaque in Swift).
     let handle: OpaquePointer
@@ -24,11 +25,11 @@ final class StreamingVoices: @unchecked Sendable {
     /// Events queued by the step scan for the current block.
     private let events: UnsafeMutablePointer<GDSPEvent>
     private var eventCount = 0
-    /// Triggers waiting for a later block; offsets are relative to the
+    /// Triggers and chokes waiting for a later block; offsets are relative to the
     /// start of the next block rendered.
     private let deferred: UnsafeMutablePointer<GDSPEvent>
     private var deferredCount = 0
-    /// What `gdsp_render` receives: due deferred triggers first (they were
+    /// What `gdsp_render` receives: due deferred events first (they were
     /// scanned earlier), then this block's events.
     private let blockEvents: UnsafeMutablePointer<GDSPEvent>
     private let ramps: UnsafeMutablePointer<GDSPMixRamp>
@@ -111,13 +112,19 @@ final class StreamingVoices: @unchecked Sendable {
         eventCount += 1
     }
 
-    /// Queue a choke of every voice on `track` (fades from the block start,
-    /// ruling 6). Dropped when the queue is full.
-    func addChoke(track: Int) {
+    /// Queue a choke of every voice on `track`: each fades over
+    /// `kChokeFade` samples from sample `offset` of this block (samples
+    /// before it are untouched; a voice triggered later in the block fades
+    /// from its own start). With `spareSameOffset`, voices triggered in
+    /// this block at an offset `>= offset` are spared (same-step hits both
+    /// play). `offset` may lie beyond the block (deferred in `render`, in
+    /// order with triggers). The flag travels in `GDSPEvent.stemB`, unused
+    /// by chokes otherwise. Dropped when the queue is full.
+    func addChoke(track: Int, offset: Int, spareSameOffset: Bool) {
         guard eventCount < Self.eventCapacity else { return }
         events[eventCount] = GDSPEvent(
-            type: Int32(GDSP_EVENT_CHOKE), track: Int32(clamping: track), offset: 0,
-            noteIndex: -1, velocity: 0, gain: 0, pan: 0, panRole: 0, stemB: 0)
+            type: Int32(GDSP_EVENT_CHOKE), track: Int32(clamping: track), offset: Int32(clamping: offset),
+            noteIndex: -1, velocity: 0, gain: 0, pan: 0, panRole: 0, stemB: spareSameOffset ? 1 : 0)
         eventCount += 1
     }
 
@@ -129,8 +136,13 @@ final class StreamingVoices: @unchecked Sendable {
                 offsetEngines: UnsafePointer<Int32>?, ramps mixRamps: [TrackMixRamp]) {
         var count = 0
 
-        // Deferred triggers that fall inside this block go first; the rest
-        // move one block closer.
+        // Deferred events that fall inside this block go first; the rest
+        // move one block closer. That is time order too: groove offsets
+        // lie in 0..<1 step (`Const.grooveStyles`), so every event of an
+        // earlier step lands before every event of a later one. Across a
+        // tempo change it holds while 0.16 * the old step length < the new
+        // step length: a single publish from 40 to 300 BPM with Shuffle
+        // could break it (the UI never makes that jump in one step).
         var kept = 0
         for i in 0..<deferredCount {
             var e = deferred[i]
@@ -149,7 +161,7 @@ final class StreamingVoices: @unchecked Sendable {
 
         for i in 0..<eventCount {
             var e = events[i]
-            if e.type == Int32(GDSP_EVENT_TRIGGER) && e.offset >= frames {
+            if e.offset >= frames {
                 if deferredCount < Self.eventCapacity {
                     e.offset -= Int32(clamping: frames)
                     deferred[deferredCount] = e

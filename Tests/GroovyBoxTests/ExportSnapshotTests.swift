@@ -35,7 +35,7 @@ struct ExportSnapshotTests {
         #expect(snap.filterBank !== engine.filterBank)
         #expect(snap.masterBusChain !== engine.masterBusChain)
         #expect(snap.setups.count == engine.streaming.lastSetups.count)
-        #expect(snap.chokeTargets == engine.chokeTargets)
+        #expect(snap.pattern.tracks.map(\.chokeGroup) == engine.patternView.pending.tracks.map(\.chokeGroup))
         #expect(snap.dry == false)
     }
 

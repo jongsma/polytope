@@ -48,6 +48,7 @@ final class Preferences {
     static let defaultExportFolderBookmarkKey = prefix + "defaultExportFolderBookmark"
     static let knobDragSensitivityKey = prefix + "knobDragSensitivity"
     static let doubleClickResetEnabledKey = prefix + "doubleClickResetEnabled"
+    static let chokeSameStepKey = prefix + "chokeSameStep"
 
     private let defaults: UserDefaults
 
@@ -188,6 +189,14 @@ final class Preferences {
         didSet { defaults.set(doubleClickResetEnabled, forKey: Self.doubleClickResetEnabledKey) }
     }
 
+    /// Choke groups: what happens when two sounds in one group hit on the
+    /// same step. App-wide, not saved in presets; pushed into the pattern
+    /// by `SequencerEngine.applyPreferences` and `ContentView`. Factory
+    /// default: both play.
+    var chokeSameStep: ChokeSameStep {
+        didSet { defaults.set(chokeSameStep.rawValue, forKey: Self.chokeSameStepKey) }
+    }
+
     private init(defaults: UserDefaults) {
         self.defaults = defaults
         themeRawValue = defaults.string(forKey: Self.themeKey)
@@ -300,6 +309,9 @@ final class Preferences {
         } else {
             doubleClickResetEnabled = defaults.bool(forKey: Self.doubleClickResetEnabledKey)
         }
+
+        chokeSameStep = defaults.string(forKey: Self.chokeSameStepKey)
+            .flatMap(ChokeSameStep.init(rawValue:)) ?? .bothPlay
     }
 
     /// Resolved theme variant. Falls back to `.system` if the persisted

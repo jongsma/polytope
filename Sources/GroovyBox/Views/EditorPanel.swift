@@ -192,6 +192,7 @@ struct EditorPanel: View {
             // Rhythm + engine selection pulldowns
             HStack(spacing: 8) {
                 rhythmMenu
+                chokeMenu
                 PatternToolbar(engine: engine, track: selectedTrack)
                 engineMenu
                 RollButtons(
@@ -413,6 +414,35 @@ struct EditorPanel: View {
         .fixedSize()
         .accessibilityLabel("Select rhythm generator")
         .tooltip("Select rhythm generator")
+    }
+
+    /// The selected track's choke group: None, 1, 2 or 3.
+    @ViewBuilder
+    private var chokeMenu: some View {
+        let current = patternView.chokeGroup(for: selectedTrack)
+        Menu {
+            ForEach(0...ChokeGroups.count, id: \.self) { group in
+                Button {
+                    patternView.setChokeGroup(group, for: selectedTrack)
+                } label: {
+                    Label {
+                        Text(ChokeChipText.menuTitle(group: group))
+                    } icon: {
+                        if group == current {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            pulldownLabel(prefix: "CHOKE",
+                          value: ChokeChipText.menuTitle(group: current))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Choke group")
+        .tooltip("Sounds in the same choke group cut each other off")
     }
 
     @ViewBuilder

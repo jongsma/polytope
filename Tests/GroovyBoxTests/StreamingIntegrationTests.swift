@@ -249,7 +249,7 @@ struct StreamingIntegrationTests {
             for _ in 0..<200 {
                 $0.addTrigger(track: 0, offset: 0, noteIndex: 7, velocity: 1, gain: 1,
                               pan: 0, panRole: 0, stemB: 0)
-                $0.addChoke(track: 1)
+                $0.addChoke(track: 1, offset: 0, spareSameOffset: false)
             }
             // Deferred triggers beyond capacity are dropped too.
             for _ in 0..<200 {

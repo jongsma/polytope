@@ -185,10 +185,8 @@ struct MetallicStreamTests {
         // Default kit: hihat and openhat both run MetallicPartials, so both
         // stream. Trigger the open hat on step 0, then the closed hat on
         // step 1 (5512 samples later, straight groove). Through
-        // sequencerRender, the open hat's 180-sample choke fade starts at the
-        // start of the block the closed hat triggers in (B1 ruling 6: a
-        // streamed choke fades from the block start), so it is silent 180
-        // samples after that block start, which is before the trigger itself.
+        // sequencerRender (both in choke group 1), the open hat's 180-sample
+        // choke fade starts on the closed hat's hit sample.
         let hihat = Const.tracks.firstIndex(of: "hihat")!
         let openhat = Const.tracks.firstIndex(of: "openhat")!
         var pattern = SequencerPattern()
@@ -197,6 +195,7 @@ struct MetallicStreamTests {
         pattern.tracks[hihat].steps[1] = true
         #expect(pattern.tracks[openhat].engine.name == "MetallicPartials")
         #expect(pattern.tracks[hihat].engine.name == "MetallicPartials")
+        #expect(pattern.tracks[hihat].chokeGroup == 1 && pattern.tracks[openhat].chokeGroup == 1)
 
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         let publisher = StreamedSetupPublisher()
@@ -221,17 +220,16 @@ struct MetallicStreamTests {
         #expect(trigger >= 5512 && trigger < 5512 + 64, "closed-hat onset \(trigger)")
         #expect(open[(trigger - 256)..<trigger].contains { $0 > 1e-4 },
                 "the open hat must still ring before the choke")
-        // Pin the ruling-6 edge (renderMaster's block size): the open hat
-        // rings without a gap right up to that block start, fades (not
+        // The choke lands on the closed hat's hit sample (choke groups):
+        // the open hat rings without a gap right up to the hit, fades (not
         // cuts) over its first 90 samples, and is silent 180 samples in.
-        // A choke landing a block early, or a hard cut, fails here.
-        let block = PipelineTests.renderMasterBlockFrames
-        let blockStart = trigger / block * block
-        #expect(open[(blockStart - 8)..<blockStart].allSatisfy { $0 > 0 },
-                "the open hat must ring right up to the choke block")
-        #expect(open[blockStart..<(blockStart + 90)].allSatisfy { $0 > 0 },
+        // A choke landing early (at the block start), or a hard cut, fails
+        // here.
+        #expect(open[(trigger - 8)..<trigger].allSatisfy { $0 > 0 },
+                "the open hat must ring right up to the closed hat's hit")
+        #expect(open[trigger..<(trigger + 90)].allSatisfy { $0 > 0 },
                 "the choke must fade the open hat, not cut it")
-        #expect(open[(blockStart + 180)...].allSatisfy { $0 == 0 },
-                "open hat silent 180 samples into the choke block")
+        #expect(open[(trigger + 180)...].allSatisfy { $0 == 0 },
+                "open hat silent 180 samples after the hit")
     }
 }

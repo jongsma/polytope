@@ -92,7 +92,7 @@ int32_t gdsp_render_hit(int32_t engine, const GDSPParams *params, float noteHz, 
 /* ---- Streaming voice pool (VoicePool.cpp) ---- */
 
 enum { GDSP_MAX_TRACKS = 6, GDSP_MAX_FRAMES = 4096, GDSP_NOTE_COUNT = 21,
-       GDSP_MAX_EVENTS = 64, GDSP_LIVE_VOICES = 24, GDSP_VOICE_SLOTS = 32 };
+       GDSP_MAX_EVENTS = 128, GDSP_LIVE_VOICES = 24, GDSP_VOICE_SLOTS = 32 };
 enum { GDSP_EVENT_TRIGGER = 0, GDSP_EVENT_CHOKE = 1 };
 enum { GDSP_PAN_SINGLE = 0, GDSP_PAN_STEM_A = -1, GDSP_PAN_STEM_B = 1 };
 
@@ -110,13 +110,16 @@ typedef struct {
 typedef struct {
     int32_t type;      /* TRIGGER / CHOKE */
     int32_t track;
-    int32_t offset;    /* sample offset in this block */
+    int32_t offset;    /* sample offset in this block (TRIGGER: the voice
+                          starts here; CHOKE: the fade starts here) */
     int32_t noteIndex; /* 0..20, or -1 for no note (tonal engines play C2) */
     float velocity;
     float gain;        /* track gain at trigger */
     float pan;         /* voice pan (stems: -+panSpread) */
     int32_t panRole;   /* GDSP_PAN_* */
-    int32_t stemB;     /* 1 = use drifted params + gainDrifted */
+    int32_t stemB;     /* TRIGGER: 1 = use drifted params + gainDrifted.
+                          CHOKE: 1 = spare voices triggered in this block
+                          at an offset >= this event's offset */
 } GDSPEvent;
 
 typedef struct {

@@ -16,6 +16,13 @@ struct VoiceSlot {
     uint64_t age = 0;                 // trigger counter: lower is older
     int32_t silentRun = 0, samplesPlayed = 0, maxLength = 0;
     int32_t startOffset = 0;
+    /// Triggered in the block being rendered (cleared after its render):
+    /// startOffset is then its trigger offset in this block.
+    bool fresh = false;
+    /// Sample in this block where a pending fade starts (cleared after
+    /// the block's render; a fade never starts before the voice's first
+    /// sample in the block).
+    int32_t fadeStart = 0;
     /// Latched once pitch or detune is modulated: the voice then keeps the
     /// fractional delay length until it ends.
     bool fractionalLength = false;

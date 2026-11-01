@@ -3,10 +3,11 @@ import Foundation
 import GroovyDSP
 
 /// Offline export through the live render pipeline: the by-value
-/// `sequencerRender` (the same passes, LFOs, mix ramps, choke and solo as
-/// playback) driven block by block with a private `ExportSnapshot`, so an
-/// export sounds like the pattern does in Polytope and never touches the
-/// live engine.
+/// `sequencerRender` (the same passes, LFOs, mix ramps, choke groups with
+/// the same-step rule `pattern.chokeLowerWins`, and solo as playback)
+/// driven block by block with a private `ExportSnapshot`, so an export
+/// sounds like the pattern does in Polytope and never touches the live
+/// engine.
 ///
 /// Every audible track plays, so an unselected track still chokes a
 /// selected one; `sumMask` keeps only the selected tracks in the master
@@ -22,7 +23,7 @@ import GroovyDSP
 ///
 /// Blocks are `blockSize` frames on one grid counted from the start of
 /// the render, as callbacks of that size from Play would be, so the
-/// per-block LFO values, mix ramps and block-start chokes match playback.
+/// per-block LFO values and mix ramps match playback.
 ///
 /// - Dry (BYPASS FX, `snapshot.dry`): record `N` from cold; `tail` is
 ///   ignored.
@@ -383,7 +384,6 @@ enum OfflineRender {
                 masterR: &masterR,
                 meterState: meterState,
                 lfoMonitor: nil,
-                chokeTargets: snapshot.chokeTargets,
                 sumMask: sumMask)
         }
 

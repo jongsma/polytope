@@ -38,6 +38,7 @@ enum ReleaseNotes {
                 "A Tune knob (semitones, -12 to +12) on the tonal engines in place of the old pitch knob, and a new pitch section for KarplusStrong.",
                 "New FILTER models on every track and on the master: LADDER (Moog-style) and the rough SCREAM (CLIP and DIODE voicings), with DRIVE.",
                 "The window title shows the name of the loaded pattern.",
+                "Choke groups: put sounds in group 1, 2 or 3 and they cut each other off.",
             ],
             changed: [
                 "Presets and the last session now keep every track's FX, the MASTER filter, crusher and stutter, and the master bus (compressor, limiter, tape, transformer, valve, console). Older files still open, with defaults for what they did not save.",

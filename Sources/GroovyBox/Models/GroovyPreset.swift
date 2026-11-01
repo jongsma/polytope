@@ -181,13 +181,17 @@ struct TrackPreset: Codable {
     /// `nil` in files written before 2026-10-09; loading such a file
     /// resets the track's FX to defaults.
     var fx: TrackFXUIState?
+    /// Choke group (0 = none, 1...3). Files written before 2026-11-01 do
+    /// not carry it; decoding fills in `ChokeGroups.defaultGroup` of the
+    /// track id (not the display name), so old files keep the hats choke.
+    var chokeGroup: Int?
 
     init(name: String, steps: [Bool], velocities: [Float], gain: Float, muted: Bool,
          soloed: Bool = false, notes: [String] = [], patternOffset: Int,
          panSpread: Float, pan: Float = 0, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
          engineName: String, displayName: String? = nil, customColor: String? = nil,
-         fx: TrackFXUIState? = nil) {
+         fx: TrackFXUIState? = nil, chokeGroup: Int? = nil) {
         self.name = name
         self.steps = steps
         self.velocities = velocities
@@ -205,6 +209,7 @@ struct TrackPreset: Codable {
         self.displayName = displayName
         self.customColor = customColor
         self.fx = fx
+        self.chokeGroup = chokeGroup
     }
 
     init(from decoder: Decoder) throws {
@@ -229,6 +234,8 @@ struct TrackPreset: Codable {
         displayName = try c.decodeIfPresent(String.self, forKey: .displayName)
         customColor = try c.decodeIfPresent(String.self, forKey: .customColor)
         fx = try c.decodeIfPresent(TrackFXUIState.self, forKey: .fx)
+        chokeGroup = try c.decodeIfPresent(Int.self, forKey: .chokeGroup)
+            ?? ChokeGroups.defaultGroup(forTrack: name)
     }
 }
 
@@ -350,7 +357,8 @@ extension GroovyPreset {
                     engineName: track.engine.name,
                     displayName: track.displayName,
                     customColor: track.customColor,
-                    fx: patternView.trackFX(track.name)
+                    fx: patternView.trackFX(track.name),
+                    chokeGroup: track.chokeGroup
                 )
             },
             lfos: lfos,
