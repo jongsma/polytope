@@ -18,3 +18,14 @@ Rulings:
 
 Hand check (batch): export stems into a folder you have made read-only (Finder Get Info, "Read only") and check the alert lists each stem with "no permission" and "0 of N stems were written"; the window stays open; a normal export still closes it.
 
+### D. Test tidying (test)
+
+The `makeStreamedSetups` test helper now lives once in `Tests/GroovyBoxTests/Support/`, and two new tests load a real old-format saved file (as JSON) to prove the filter-FREQ and master-FX migrations still run, and run only once. Tests only; nothing in the app changes.
+
+Rulings:
+- No other copy of the helper was an exact copy (every other site keeps the live streaming instance), so only the move was done and the helper got no `userParams` parameter. Cost if wrong: one near-copy stays.
+- The old-file JSON is the pre-marker shape trimmed to the keys the decoder requires; the filter case saves cutoff 400 (not the default 1000) so a load that drops the saved cutoff fails. Cost if wrong: none to the app; a weaker test.
+- Hand check done by the builder: each new test went red with its migration disabled.
+
+Hand check (batch): none.
+

@@ -104,6 +104,19 @@ struct MasterFXStateTests {
         #expect(target.patternView.trackFX(PatternView.masterFXKey) == TrackFXUIState())
     }
 
+    @Test("an old file's JSON without master FX loads the master as all off")
+    func oldFileMasterOffFromJSON() throws {
+        let oldFile = #"{"version": 1, "bpm": 120, "groove": "Straight", "stepCount": 16, "tracks": []}"#
+        let preset = try GroovyPreset.decode(from: Data(oldFile.utf8))
+        try #require(preset.masterFX == nil)
+        let target = SequencerEngine()
+        var t = TrackFXUIState()
+        t.filterOn = true
+        target.patternView.setTrackFX(PatternView.masterFXKey, t)
+        SessionPersistence.applyLoaded(preset, to: target, limiterCeiling: nil)
+        #expect(target.patternView.trackFX(PatternView.masterFXKey) == TrackFXUIState())
+    }
+
     @Test("the master key is never a track name")
     func keyIsFree() {
         #expect(!Const.tracks.contains(PatternView.masterFXKey))

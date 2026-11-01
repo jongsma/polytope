@@ -283,4 +283,63 @@ struct FilterParamsTests {
         #expect(abs(b.lfos[0].bindings[0].amount - want) < 1e-12)
         #expect(b.lfos[0].bindings[1].amount == 0.2)
     }
+
+    private static let oldSession = """
+    {
+      "version": 1,
+      "bpm": 120,
+      "groove": "Straight",
+      "stepCount": 16,
+      "tracks": [{
+        "name": "kick",
+        "steps": [true,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false],
+        "velocities": [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+        "gain": 1.0,
+        "muted": false,
+        "patternOffset": 0,
+        "panSpread": 0.6,
+        "timbreDrift": 0.15,
+        "rhythmMode": {"type": "manual"},
+        "synthParams": {},
+        "fx": {"filterFreq": 400}
+      }],
+      "lfos": [{
+        "enabled": true,
+        "rateHz": 1.0,
+        "shape": "sine",
+        "bindings": [
+          {"target": {"trackIndex": 0, "kind": "filterFreq"}, "amount": 0.2},
+          {"target": {"trackIndex": 0, "kind": "filterRes"}, "amount": 0.2}
+        ]
+      }]
+    }
+    """
+
+    @Test("an old file's JSON converts FREQ bindings once; re-saving does not convert again")
+    func migrationRunsOnceFromJSON() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try Data(Self.oldSession.utf8).write(to: dir.appendingPathComponent("last-session.groovy"))
+
+        let old = try SessionPersistence.loadPreset(from: dir)
+        try #require(old.filterCurve == nil)
+        let b = SequencerEngine()
+        SessionPersistence.applyLoaded(old, to: b, limiterCeiling: nil)
+        let want = ParamMigration.convertFilterFreqAmount(0.2, base: 400)
+        #expect(abs(want - 0.2) > 1e-3)                       // the conversion is not a no-op
+        #expect(abs(want - ParamMigration.convertFilterFreqAmount(0.2, base: 1000)) > 0.05)  // the saved cutoff matters
+        try #require(b.lfos[0].bindings.count == 2)
+        #expect(abs(b.lfos[0].bindings[0].amount - want) < 1e-12)
+        #expect(b.lfos[0].bindings[1].amount == 0.2)          // RES is not converted
+
+        // Re-saved by this build: carries the marker and does not convert again.
+        try SessionPersistence.save(patternView: b.patternView, engine: b, to: dir)
+        let resaved = try SessionPersistence.loadPreset(from: dir)
+        #expect(resaved.filterCurve == 2)
+        let c = SequencerEngine()
+        SessionPersistence.applyLoaded(resaved, to: c, limiterCeiling: nil)
+        try #require(c.lfos[0].bindings.count == 2)
+        #expect(abs(c.lfos[0].bindings[0].amount - want) < 1e-12)
+        #expect(c.lfos[0].bindings[1].amount == 0.2)
+    }
 }

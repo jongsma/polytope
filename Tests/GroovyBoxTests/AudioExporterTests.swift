@@ -301,15 +301,4 @@ struct AudioExporterTests {
         #expect(peakR > 0.01)
         #expect(peakL < 1e-6)
     }
-
-    /// The streamed setups a publisher publishes for `pattern`: what the
-    /// exporter renders every track from.
-    nonisolated func makeStreamedSetups(pattern: SequencerPattern) -> [GDSPTrackSetup] {
-        let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        let publisher = StreamedSetupPublisher()
-        publisher.streaming = streaming
-        publisher.publishAll(tracks: pattern.tracks, userParams: [:])
-        publisher.waitUntilIdle()
-        return streaming.lastSetups
-    }
 }
