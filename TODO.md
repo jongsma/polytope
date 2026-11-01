@@ -4,7 +4,7 @@
 
 The specced items the loop builds, top to bottom (`docs/loops.md`). An item enters only through `spec-item`: an approved design in `docs/plans/` and a measurable "Done when". Status: `[ ]` open, `[x]` done, `[!]` blocked, `[?]` waiting for the user. Everything below this section is the unspecced backlog.
 
-- [ ] Show a failed export (section A). Spec: `docs/plans/2026-11-01-small-cleanups-design.md`. Done when: a mix, stems and MIDI export to an unwritable location returns one failure per file, each with its file name and a non-empty reason, and the same export to a writable folder returns none and the files exist.
+- [x] Show a failed export (section A) (2026-11-01; plan `docs/plans/2026-11-01-export-failures-plan.md`). Spec: `docs/plans/2026-11-01-small-cleanups-design.md`. Done when: a mix, stems and MIDI export to an unwritable location returns one failure per file, each with its file name and a non-empty reason, and the same export to a writable folder returns none and the files exist.
 - [ ] Test tidying (section D). Spec: `docs/plans/2026-11-01-small-cleanups-design.md`. Done when: `makeStreamedSetups` exists once, in `Tests/GroovyBoxTests/Support/`; the two JSON-level old-file tests pass and fail when their migration is removed (checked once by hand); the full suite passes.
 - [ ] Code-audit clean-up, no change in sound (section C). Spec: `docs/plans/2026-11-01-small-cleanups-design.md`. Done when: the base-commit renders (default pattern as RING OUT mix and stems, filter at a steady FREQ, filter with a FREQ LFO) are bit-identical after the change; the full suite passes; FM4Op `smoothingWired` runs under 2 s (measured, in the commit).
 

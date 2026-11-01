@@ -37,6 +37,22 @@ enum AudioExportFormat {
 
 /// Writes export buffers to WAV / AIFF. Rendering is `OfflineRender`.
 enum AudioExporter {
+    static let diskFullReason = "The disk is full."
+    static let permissionReason = "You do not have permission to save in that folder."
+    static let lockedReason = "The file is locked or in use by another app."
+    static let missingFolderReason = "The folder does not exist."
+
+    /// Plain-words reason for a Core Audio / file system status.
+    static func reason(for status: OSStatus, fallback: String) -> String {
+        switch status {
+        case -34, 28, 69: return diskFullReason
+        case -54, -61, -5000, 13, 1, 30, OSStatus(kAudioFilePermissionsError): return permissionReason
+        case -45, -47, -49, 16, 26: return lockedReason
+        case -43, -120, 2, 20: return missingFolderReason
+        default: return "\(fallback) (error \(status))."
+        }
+    }
+
     /// Write a stereo buffer to a WAV or AIFF file.
     static func write(buffer: StereoBuffer, to url: URL, format: AudioExportFormat) throws {
         let sr = Double(Const.sampleRate)
@@ -59,9 +75,15 @@ enum AudioExporter {
         var audioFile: AudioFileID?
         var status = AudioFileCreateWithURL(url as CFURL, format.fileType, &asbd, .eraseFile, &audioFile)
         guard status == noErr, let file = audioFile else {
-            throw NSError(domain: "AudioExporter", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Failed to create audio file"])
+            var text = reason(for: status, fallback: "Failed to create audio file")
+            if text.hasSuffix("(error \(status))."), text.hasPrefix("Failed to create audio file") {
+                var isDir: ObjCBool = false
+                let folderOK = FileManager.default.fileExists(
+                    atPath: url.deletingLastPathComponent().path, isDirectory: &isDir) && isDir.boolValue
+                if !folderOK { text = missingFolderReason }
+            }
+            throw NSError(domain: "AudioExporter", code: Int(status), userInfo: [NSLocalizedDescriptionKey: text])
         }
-        defer { AudioFileClose(file) }
 
         // Interleave L/R
         let bytesPerSample = Int(format.bitsPerChannel / 8)
@@ -110,8 +132,18 @@ enum AudioExporter {
         status = data.withUnsafeBytes { rawBuffer in
             AudioFileWriteBytes(file, false, 0, &numBytes, rawBuffer.baseAddress!)
         }
-        guard status == noErr else {
-            throw NSError(domain: "AudioExporter", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "Failed to write audio data"])
+        var failure = status
+        if failure == noErr && numBytes != UInt32(data.count) { failure = 28 }
+        if failure == noErr {
+            failure = AudioFileClose(file)
+        } else {
+            AudioFileClose(file)
+        }
+        guard failure == noErr else {
+            try? FileManager.default.removeItem(at: url)
+            throw NSError(
+                domain: "AudioExporter", code: Int(failure),
+                userInfo: [NSLocalizedDescriptionKey: reason(for: failure, fallback: "Failed to write audio data")])
         }
     }
 }

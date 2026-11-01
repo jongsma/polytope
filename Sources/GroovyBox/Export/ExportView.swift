@@ -14,6 +14,7 @@ struct ExportView: View {
     @State private var exportMode: String
     @State private var bypassFX: Bool
     @State private var tail: ExportTail
+    @State private var failedExport: ExportOutcome?
 
     init(patternView: PatternView,
          setupPublisher: StreamedSetupPublisher?,
@@ -211,6 +212,13 @@ struct ExportView: View {
         .liquidGlassBackground()
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .frame(width: 700)
+        .alert("Export failed",
+               isPresented: Binding(get: { failedExport != nil },
+                                    set: { if !$0 { failedExport = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(failedExport?.alertMessage ?? "")
+        }
     }
 
     private func performExport() {
@@ -256,10 +264,7 @@ struct ExportView: View {
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let folder = panel.url else { return }
 
-            for stem in render(.stems) {
-                let url = folder.appendingPathComponent("\(stem.name).\(audioFormat.fileExtension)")
-                try? AudioExporter.write(buffer: stem, to: url, format: audioFormat)
-            }
+            finish(ExportWriter.writeStems(render(.stems), into: folder, format: audioFormat))
         } else {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [UTType(filenameExtension: audioFormat.fileExtension)!]
@@ -269,11 +274,20 @@ struct ExportView: View {
             guard panel.runModal() == .OK, let url = panel.url else { return }
 
             if let mix = render(.mix).first {
-                try? AudioExporter.write(buffer: mix, to: url, format: audioFormat)
+                finish(ExportWriter.writeMix(mix, to: url, format: audioFormat))
+            } else {
+                isPresented = false
             }
         }
+    }
 
-        isPresented = false
+    /// Closes the sheet on success; on failure keeps it open and shows the alert.
+    private func finish(_ outcome: ExportOutcome) {
+        if outcome.succeeded {
+            isPresented = false
+        } else {
+            failedExport = outcome
+        }
     }
 
     private func exportMIDI(indices: [Int]) {
@@ -301,8 +315,7 @@ struct ExportView: View {
             )
         }
 
-        try? data.write(to: url)
-        isPresented = false
+        finish(ExportWriter.writeMIDI(data, to: url))
     }
 
     /// Resolves the user-picked export folder bookmark. Returns nil when

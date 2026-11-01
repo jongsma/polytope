@@ -135,6 +135,7 @@
 		8459CADC0586083657F1B9E1 /* TrackPatternState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74617A3FE6D6A6A4DB036DD8 /* TrackPatternState.swift */; };
 		8506BB35657ADE92F71270C4 /* OfflineRender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0644384A13B8D70E6F5F2E /* OfflineRender.swift */; };
 		864210E72B2EBA5DE941A421 /* SequencerGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4965D878986644755E2196D8 /* SequencerGrid.swift */; };
+		869AF70B79E24102E3969B84 /* ExportWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F882F4C470E0C4F19EB985DD /* ExportWriter.swift */; };
 		88674ECF6EEBC26837A90A9F /* PerBandDelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60E88D21FC5C1EC6C299B5A /* PerBandDelay.swift */; };
 		89ECD2992EEAE32ADBAB7053 /* Vosim.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 74E25F9D0CE3324EFC047C23 /* Vosim.cpp */; };
 		8AC2DDB72BE3586C05ED49B7 /* PhaseDist.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CFD4488F28707CD075DAE5B3 /* PhaseDist.cpp */; };
@@ -516,6 +517,7 @@
 		F6DECF052642F4E9F7DCA775 /* TransformerSaturation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransformerSaturation.swift; sourceTree = "<group>"; };
 		F7AA1294296177D62BC34B78 /* Filter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Filter.cpp; sourceTree = "<group>"; };
 		F7B47E778919C6304C164E8C /* GranularReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GranularReverb.swift; sourceTree = "<group>"; };
+		F882F4C470E0C4F19EB985DD /* ExportWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportWriter.swift; sourceTree = "<group>"; };
 		F8C16573989534F97CB25540 /* FM.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = FM.cpp; sourceTree = "<group>"; };
 		F977340E20A5B17F907FB6CB /* AssignmentBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssignmentBanner.swift; sourceTree = "<group>"; };
 		FC5C49873D1B46AA88E0EAF2 /* DiffusionReverb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiffusionReverb.swift; sourceTree = "<group>"; };
@@ -882,6 +884,7 @@
 				8DD4A6C6D66015B8B24B06DC /* ExportLFOFit.swift */,
 				AD93EA939BF6D1293EEEC2C8 /* ExportSnapshot.swift */,
 				70CC605BD7376E77610324B0 /* ExportView.swift */,
+				F882F4C470E0C4F19EB985DD /* ExportWriter.swift */,
 				B0C71694F936133C0320AAE1 /* MIDIExporter.swift */,
 				9F0644384A13B8D70E6F5F2E /* OfflineRender.swift */,
 			);
@@ -1091,6 +1094,7 @@
 				33CC1903EF9913104D64D511 /* ExportLFOFit.swift in Sources */,
 				3CC5A197CC3F7CA5C5FE8694 /* ExportSnapshot.swift in Sources */,
 				264BE95691DBD486C70DDBE2 /* ExportView.swift in Sources */,
+				869AF70B79E24102E3969B84 /* ExportWriter.swift in Sources */,
 				665A1A071BD25E64C3518C11 /* FDNReverb.swift in Sources */,
 				0B0D051A5DE8C470E442F3B1 /* FM2OpEngine.swift in Sources */,
 				54E4757D99A2096456863AE6 /* FM4OpEngine.swift in Sources */,

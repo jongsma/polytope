@@ -52,6 +52,7 @@ enum ReleaseNotes {
                 "Exports now sound like playback: LFOs on FX, level and pan, choke and solo are in the file.",
                 "Stems carry their track FX unless BYPASS FX is on.",
                 "New TAIL choice when exporting: LOOP for a seamless loop, RING OUT to let the echoes die away.",
+                "A failed export now says so: an alert names each file that could not be saved and why, and the export window stays open so you can pick another folder.",
             ],
             knownIssues: [
                 "If you close the editor while assigning an LFO, the grid stays disabled until you press Escape or the X on the banner.",
