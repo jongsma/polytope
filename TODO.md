@@ -277,7 +277,6 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
   - **Storage:** per-step `synthLocks: [String: Double]` and `fxLocks: [String: Double]` on the relevant `TrackPreset` step shape. Empty by default; bounded to 4 entries each per the per-step ceiling.
   - **Excluded targets:** same exclusion list as the modulation system (master FX / master volume / BPM / groove / step toggles).
   - **Open design questions:** one MTX button with an S/F sub-mode toggle, or two separate buttons in the toolbar? Indicator treatment for steps with both S- and F-locks? Edit-mode keyboard shortcuts to dismiss the overlay? Resolve in the formal brainstorm cycle.
-- [ ] More bars (2, 4, 8)
 - [ ] Rethink groove/shuffle engine
 - [ ] ADAA for transformer extreme-drive aliasing. The `TransformerSaturation` flux model cannot use the block-oversampler approach (the group delay inside the integrate->saturate->differentiate feedback loop shifts the in-band harmonic profile). Residual HF aliasing at extreme drive can be addressed via ADAA (antiderivative anti-aliasing) applied directly to the `fluxSaturate` polynomial -- zero added latency, no feedback-path change. Low priority (transformer aliases are audible only at `xform_drive >= 3.0`; default 1.8 is clean). See `MASTER_BUS_EFFECTS.md` (Transformer Swift notes) for the constraint.
 - [ ] PerBandDelay rebuilds band state on the audio thread when BANDS changes.
