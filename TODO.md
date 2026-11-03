@@ -18,6 +18,7 @@ The specced items the loop builds, top to bottom (`docs/loops.md`). An item ente
 - [ ] Audio-thread safety (section B). Spec: `docs/plans/2026-11-03-fixes-stability-design.md`. Done when: AudioThreadSafetyTests cover a bindings swap, an FX type swap, a BANDS change and a publish burst while rendering with zero allocations on the render thread; a concurrent edit-while-render stress test passes; identity guards unchanged; release bench within noise.
 - [ ] Filter follow-ups (section C). Spec: `docs/plans/2026-11-03-fixes-stability-design.md`. Done when: a RING OUT export with a FREQ LFO starts with the modulated coefficient on block 0; the C2 optimisation is bit-identical to before (SVF, SCREAM, ladder before drift); ladder drift differs left / right and between tracks but repeats per track seed; bench shows no slowdown. Check: hand
 - [ ] Small features: unit readouts, brush cursor, Option-drag LFO amount (section D). Spec: `docs/plans/2026-11-03-fixes-stability-design.md`. Done when: every engine param has a unit and a formatted readout; the grid cursor model returns pencil or eraser exactly as the brush would act; Option-drag on a bound knob changes the binding amount and not the knob value.
+- [ ] Preset browser. Spec: `docs/plans/2026-11-03-preset-browser-design.md`. Done when: Init loads a state equal to File > New Pattern; every factory preset loads and renders audibly; a user preset with an artist round-trips name, artist and pattern, appears under User, can be renamed and deleted; loading a preset equals opening the same .groovy file; a .groovy file without an artist still opens; the manual's Presets chapter describes it (manual tests green). Check: hand
 
 ## v0.7 -- Native UI + Liquid Glass
 
@@ -59,7 +60,6 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
   - [ ] Matrix.org server on `matrix.codeberg.org` -- create a `#groovy-box` room (or similar) for user and contributor chat.
   - [ ] Codeberg <> Matrix integration -- wire the Codeberg repo so issue / PR activity posts to the Matrix room (webhook or the official Codeberg-Matrix bridge if available).
 - [x] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice. As built: stem B of Phase / Polyrhythm tracks plays a cached sample rendered with seeded per-track offsets of up to +/-(drift x 25%) on each continuous param (`DSP/TimbreDrift.swift`, `SampleCache` drifted variants; now: drifted params in the streamed setup), in live playback and export.
-- [ ] Preset browser -- menu with factory presets and user presets folder, quick-load without file dialog
 - [ ] Modulation system -- 4 global LFOs + 4 envelope followers per track that can route to almost any parameter in the editor.
   - **4 global LFOs.** Rate in Hz OR BPM-synced (1/2, 1/4, 1/8, ...). Shapes: sine, triangle, saw, square, sample & hold. Phase offset. Each LFO has up to 4 destinations.
   - **4 envelope followers per track.** Same destination ceiling (4 each).
