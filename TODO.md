@@ -22,6 +22,7 @@ The specced items the loop builds, top to bottom (`docs/loops.md`). An item ente
 - [ ] PitchShift delay redesign in C++. Spec: `docs/plans/2026-11-04-pitchshift-delay-design.md`. Done when: on a steady sine (220/440/880 Hz) at SHIFT +7/+12/-12 and GRAIN 30/60/120 ms the first echo is within 5 cents and its ripple at most 1.5 dB; SHIFT 0 is a plain delay; FDBK 0.95 decays below -60 dB; SHIFT/GRAIN/TIME sweeps are click-free; zero allocations; the PITCH bench case is no slower than the old Swift one. Check: hand
 - [ ] Trigger envelopes (modulation Slice G). Spec: `docs/plans/2026-11-04-trigger-envelopes-design.md`. Done when: the envelope buffer starts on the trigger hit's exact sample (groove and deferral included), follows ADSR with GATE, scales with velocity, retriggers from its level; bound synth and filter knobs follow within 32 samples; muted triggers still fire; presets save them; playback equals export; zero allocations; LFO guards unchanged. Check: hand
 - [ ] Live recording. Spec: `docs/plans/2026-11-04-live-recording-design.md`. Done when: a take equals the live render sample for sample at 24-bit; WAV and AIFF are valid; names follow the Settings with " 2" on a clash; recording allocates nothing on the audio thread; a slow writer stops the take cleanly; Settings persist and a missing folder falls back. Check: hand
+- [ ] v0.9 clean-ups: streamed-engine follow-ups and crash reporting. Spec: `docs/plans/2026-11-04-v09-cleanups-design.md`. Done when: the full suite passes with every identity guard unchanged by the bit-identical items; per-hit noise differs between stems and hits within 0.5 dB RMS; a choke cancels a deferred trigger; the Euclidean tap change is click-free; a NaN or huge noteHz renders finite; no bench case slower; Release keeps dSYMs; TESTFLIGHT.md has crash reports.
 
 ## v0.7 -- Native UI + Liquid Glass
 
@@ -58,7 +59,7 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
   - [x] Internal testing group -- created and build 0.8.0 (1) assigned. No Beta App Review needed, so it went live within minutes of processing finishing. (2026-09-21)
   - [x] External testing group -- Beta App Review passed for 0.8.0, build assigned, first external testers invited 2026-09-25. Review took 4 days (2026-09-21 submit -> 2026-09-25 approve), in line with the 2-7 day range. Later builds of 0.8.0 skip review. (2026-09-25)
 - [x] Feedback collection -- TestFlight built-in screenshot + feedback workflow (live with external testing, 2026-09-25)
-- [ ] Crash reporting -- integrate with Xcode Organizer crash logs from TestFlight builds
+- Crash reporting: moved to the Loop queue (v0.9 clean-ups, 2026-11-04).
 - [ ] Community + integrations -- give beta testers somewhere to chat and report alongside TestFlight's built-in feedback.
   - [ ] Matrix.org server on `matrix.codeberg.org` -- create a `#groovy-box` room (or similar) for user and contributor chat.
   - [ ] Codeberg <> Matrix integration -- wire the Codeberg repo so issue / PR activity posts to the Matrix room (webhook or the official Codeberg-Matrix bridge if available).
