@@ -63,7 +63,7 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
 - [x] Feedback collection -- TestFlight built-in screenshot + feedback workflow (live with external testing, 2026-09-25)
 - Crash reporting: moved to the Loop queue (v0.9 clean-ups, 2026-11-04).
 - [ ] Community + integrations -- give beta testers somewhere to chat and report alongside TestFlight's built-in feedback.
-  - [ ] Matrix.org server on `matrix.codeberg.org` -- create a `#groovy-box` room (or similar) for user and contributor chat.
+  - [ ] Matrix room on a public homeserver (matrix.org; `matrix.codeberg.org` no longer exists, user 2026-11-05) -- e.g. `#polytope:matrix.org`, for user and contributor chat; link it from the README and the Help menu ("Join the Polytope Beta Chat").
   - [ ] Codeberg <> Matrix integration -- wire the Codeberg repo so issue / PR activity posts to the Matrix room (webhook or the official Codeberg-Matrix bridge if available).
 - [x] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice. As built: stem B of Phase / Polyrhythm tracks plays a cached sample rendered with seeded per-track offsets of up to +/-(drift x 25%) on each continuous param (`DSP/TimbreDrift.swift`, `SampleCache` drifted variants; now: drifted params in the streamed setup), in live playback and export.
 - [ ] Modulation system -- 4 global LFOs + 4 envelope followers per track that can route to almost any parameter in the editor.
