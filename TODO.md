@@ -62,7 +62,6 @@ Re-scoped 2026-09-26: build 0.8.0 is already with testers, so v0.9 is "what beta
   - [x] External testing group -- Beta App Review passed for 0.8.0, build assigned, first external testers invited 2026-09-25. Review took 4 days (2026-09-21 submit -> 2026-09-25 approve), in line with the 2-7 day range. Later builds of 0.8.0 skip review. (2026-09-25)
 - [x] Feedback collection -- TestFlight built-in screenshot + feedback workflow (live with external testing, 2026-09-25)
 - Crash reporting: moved to the Loop queue (v0.9 clean-ups, 2026-11-04).
-- [ ] Community + feedback channel -- give beta testers a way to reach the developer alongside TestFlight's built-in feedback. User, 2026-11-05: probably a static page with a dedicated e-mail address instead of Matrix (Matrix and a Codeberg bridge set aside for now). When the address / page exists: a Help menu item ("Send Feedback..." opening a mailto: or the page) and a line in the manual's beta cover.
 - [x] Timbre drift -- render a second sample with drifted synth params for multi-stem secondary voice. As built: stem B of Phase / Polyrhythm tracks plays a cached sample rendered with seeded per-track offsets of up to +/-(drift x 25%) on each continuous param (`DSP/TimbreDrift.swift`, `SampleCache` drifted variants; now: drifted params in the streamed setup), in live playback and export.
 - [ ] Modulation system -- 4 global LFOs + 4 envelope followers per track that can route to almost any parameter in the editor.
   - **4 global LFOs.** Rate in Hz OR BPM-synced (1/2, 1/4, 1/8, ...). Shapes: sine, triangle, saw, square, sample & hold. Phase offset. Each LFO has up to 4 destinations.
@@ -282,6 +281,8 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 - [ ] ADAA for transformer extreme-drive aliasing. The `TransformerSaturation` flux model cannot use the block-oversampler approach (the group delay inside the integrate->saturate->differentiate feedback loop shifts the in-band harmonic profile). Residual HF aliasing at extreme drive can be addressed via ADAA (antiderivative anti-aliasing) applied directly to the `fluxSaturate` polynomial -- zero added latency, no feedback-path change. Low priority (transformer aliases are audible only at `xform_drive >= 3.0`; default 1.8 is clean). See `MASTER_BUS_EFFECTS.md` (Transformer Swift notes) for the constraint.
 
 ## v1.0 -- Platform
+
+- [ ] Community + feedback channel -- give users a way to reach the developer (moved from v0.9 on 2026-11-05: beta testers are known personally and use TestFlight feedback). User, 2026-11-05: probably a static page with a dedicated e-mail address instead of Matrix (Matrix and a Codeberg bridge set aside for now). When the address / page exists: a Help menu item ("Send Feedback..." opening a mailto: or the page) and a line in the manual's beta cover.
 
 - [ ] iPad layout adaptation with NavigationSplitView
 - [ ] App Store distribution (replaces TestFlight beta)
