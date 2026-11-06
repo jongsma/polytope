@@ -16,7 +16,8 @@ import Testing
 //   stabilityHammer_perBand FAIL -- bandGains[i]=feedback*tilt^i; at max knobs gain sum ~2.87 -> 1.26e21
 //   stabilityHammer_waveguide PASS -- lineGains < 1 keeps loop stable; clamp guards the rest
 //   stabilityHammer_bbd     PASS  -- shift-register gain bounded by feedback <= 0.98
-//   stabilityHammer_pitchShift PASS -- feedback clamped to 0.95
+//   stabilityHammer_pitchShift PASS -- feedback clamped to 0.95 (2026-11-05: the cap is
+//                              1.2, a bounded runaway; see the hammer below)
 //   perBandStereoSeparation  FAIL -- ONE crossover biquad set shared L/R; impulse L leaks -9.4 dB into R
 //
 // 8 failing tests listed above (all green after fixes in this branch).
@@ -215,16 +216,16 @@ struct DelayStabilityTests {
 
     // MARK: - Stability hammer: PitchShiftDelay
 
-    // Green pin: feedback is clamped to 0.95 in updateParams (UI max is 0.85).
+    // Green pin at FDBK 0.85 (no longer the UI max: PITCH runs to 1.2).
     // The shimmer loop decays on each echo and does not diverge to Inf or NaN.
     //
-    // Bound derivation (feedback=0.85, UI max):
+    // Bound derivation (feedback=0.85):
     //   steady-state output amplitude = input / (1 - fb) = 0.8 / 0.15 ~ 5.33
     //   test bound: 8.0 -- ~50% margin above theoretical steady-state.
     //   Engine is stable-but-loud by design; no loop limiter (2026-06-12 audit).
     //
     // See suite header for red-baseline audit.
-    @Test("Stability hammer: PitchShiftDelay bounded at UI-max feedback (10 s)")
+    @Test("Stability hammer: PitchShiftDelay bounded at FDBK 0.85 (10 s)")
     func stabilityHammer_pitchShift() {
         let engine = PitchShiftDelay(sampleRate: 44100)
         engine.updateParams([
@@ -241,24 +242,23 @@ struct DelayStabilityTests {
         #expect(absPeak < 8.0, "PitchShiftDelay peak must stay < 8.0 at feedback=0.85 (steady-state ~5.33)")
     }
 
-    // Engine-side clamp test: feedback=0.95 is the hard clamp applied in
-    // updateParams (reachable via presets/dict, bypassing the UI max of 0.85).
-    // Steady-state = 0.8/(1-0.95) ~ 16 -- loud but finite.
-    // This test asserts finite-only (no peak bound) to document the behaviour
-    // without implying the output is at a safe listening level.
-    @Test("Stability hammer: PitchShiftDelay finite at engine-clamp feedback (10 s)")
+    // The 1.2 cap (knob max, load clamp and C++ clamp): above 1 the loop
+    // runs away on purpose, and the knee saturator holds the fed-back value
+    // under its 0.6 ceiling, so DC 0.8 in gives at most 0.8 + 0.6 out.
+    @Test("Stability hammer: PitchShiftDelay bounded at the 1.2 cap (10 s)")
     func stabilityHammer_pitchShift_engineClamp() {
         let engine = PitchShiftDelay(sampleRate: 44100)
         engine.updateParams([
             "dl_time": 500, "dl_shift": 12,
-            "dl_feedback": 0.95, "dl_grain": 200, "dl_filter": 20000, "dl_mix": 1.0
+            "dl_feedback": 1.2, "dl_grain": 200, "dl_filter": 20000, "dl_mix": 1.0
         ])
         let sr = 44100
         let input = [Float](repeating: 0.8, count: sr * 10)
         let output = driveDelayEngine(engine, signal: input, sampleRate: sr)
+        let absPeak = output.map { abs($0) }.max() ?? 0
         let hasNaN = output.contains { !$0.isFinite }
-        // Steady-state ~ 16 at feedback=0.95 -- no peak bound, finite-only assertion.
-        #expect(!hasNaN, "PitchShiftDelay must stay finite at engine-clamp feedback=0.95 over 10 s")
+        #expect(!hasNaN, "PitchShiftDelay must stay finite at FDBK 1.2 over 10 s")
+        #expect(absPeak < 1.5, "PitchShiftDelay peak \(absPeak) must stay < 1.5 (0.8 + 0.6 ceiling)")
     }
 
     // MARK: - Stereo separation: PerBandDelay

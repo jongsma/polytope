@@ -26,7 +26,10 @@ enum ExportTail: String, CaseIterable, Sendable {
 /// Single use: a render consumes its DSP state (delay and reverb lines,
 /// filter memory, stutter captures, compressor envelopes, LFO phases), so
 /// build a new snapshot for every export.
-final class ExportSnapshot {
+///
+/// `@unchecked Sendable`: owned by exactly one render; the caller never
+/// touches it after handing it over (`BackgroundExport.run`).
+final class ExportSnapshot: @unchecked Sendable {
     /// `PatternView.pending`, with groove samples computed at the live step
     /// length (`SequencerPosition.stepSamples(bpm:)`), as a publish does.
     var pattern: SequencerPattern
@@ -50,13 +53,18 @@ final class ExportSnapshot {
     /// Copies of the live LFOs: config plus the running phase and
     /// sample-and-hold value; synced ones reset as at Play.
     let lfos: [LFO]
+    /// The trigger envelopes' configs as the live engine published them
+    /// (`streaming.lastEnvelopes`), also for `dry`: the export's own voice
+    /// pool gets them before its first block, so envelopes render as in
+    /// playback.
+    let envelopes: [GDSPEnvConfig]
     /// BYPASS FX: every FX off, delays and reverbs off, empty master bus.
     let dry: Bool
 
     init(pattern: SequencerPattern, setups: [GDSPTrackSetup],
          trackFX: [FXState], trackDelays: [DelayProcessor], trackReverbs: [ReverbProcessor],
          masterFX: FXState, masterBusChain: MasterBusChain, filterBank: FilterBank,
-         lfos: [LFO], dry: Bool) {
+         lfos: [LFO], envelopes: [GDSPEnvConfig] = [], dry: Bool) {
         self.pattern = pattern
         self.setups = setups
         self.trackFX = trackFX
@@ -66,6 +74,7 @@ final class ExportSnapshot {
         self.masterBusChain = masterBusChain
         self.filterBank = filterBank
         self.lfos = lfos
+        self.envelopes = envelopes
         self.dry = dry
     }
 }
@@ -83,11 +92,13 @@ extension LFO {
         let held = self.sampleHoldValue
         let copy = LFO(enabled: enabled, rateHz: rateHz, shape: shape,
                        phase: phase, sampleHoldValue: held)
-        copy.bindings = bindings
-        copy.rateMode = rateMode
-        copy.division = division
-        copy.phaseOffset = phaseOffset
-        copy.polarity = polarity
+        copy.batch {
+            copy.bindings = bindings
+            copy.rateMode = rateMode
+            copy.division = division
+            copy.phaseOffset = phaseOffset
+            copy.polarity = polarity
+        }
         copy.lastGridCycles = nil
         if copy.rateMode == .sync {
             copy.phase = 0
@@ -106,7 +117,7 @@ extension SequencerEngine {
     /// bus. UI thread only.
     func makeExportSnapshot(dry: Bool) -> ExportSnapshot {
         var pattern = patternView.pending
-        pattern.recomputeGrooveSamples(stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm))
+        pattern.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm))
 
         var fx: [FXState] = []
         var delays: [DelayProcessor] = []
@@ -123,6 +134,11 @@ extension SequencerEngine {
                 delay.configure(type: Int(ui.delayType), params: ui.delayParams(bpm: patternView.bpm),
                                 sendOpen: open)
                 reverb.configure(type: Int(ui.reverbType), params: ui.reverbParams, sendOpen: open)
+                // Adopt before anything reads the effects (RING OUT reads
+                // `longestDelaySamples` / `predelaySamples`); nothing
+                // renders these yet.
+                delay.adoptPending()
+                reverb.adoptPending()
             }
             delay.sendGate.settle()
             reverb.sendGate.settle()
@@ -140,6 +156,9 @@ extension SequencerEngine {
         } else {
             let ceiling = MainActor.assumeIsolated { Preferences.shared.safetyClipCeiling }
             chain = makeMasterBusChain(preferenceLimiterCeiling: ceiling)
+            // Adopt now (nothing renders this chain yet), so the export
+            // starts with its params and bypass applied.
+            chain.adoptPending()
         }
 
         let bank = FilterBank(sampleRate: Const.sampleRate)
@@ -159,6 +178,7 @@ extension SequencerEngine {
             masterBusChain: chain,
             filterBank: bank,
             lfos: lfos.map { $0.exportCopy() },
+            envelopes: streaming.lastEnvelopes,
             dry: dry
         )
     }

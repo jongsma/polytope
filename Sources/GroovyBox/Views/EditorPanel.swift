@@ -35,6 +35,8 @@ struct EditorPanel: View {
     @State private var activeTab: EditorTab = .sound
     @State private var showPitch = false
     @State private var showAlgorithm = false
+    /// FX showing MASTER: owned here so the "?" can open the master bus.
+    @State private var fxShowsMaster = false
     @Environment(\.theme) private var theme
     @Environment(\.preferences) private var preferences
 
@@ -176,6 +178,14 @@ struct EditorPanel: View {
                     ForEach(EditorTab.trailingTabs, id: \.self) { tab in
                         tabButton(tab)
                     }
+
+                    // One "?" for the whole editor; it opens the chapter of
+                    // whatever is showing.
+                    ManualHelpButton(anchor: .forEditor(
+                        tab: activeTab,
+                        showingPitch: showPitch && patternView.isTonalEngine(for: selectedTrack),
+                        showingAlgorithm: showAlgorithm,
+                        fxShowsMaster: fxShowsMaster))
                 }
             }
             .padding(.horizontal, 24)
@@ -245,8 +255,11 @@ struct EditorPanel: View {
                         onReverbChanged: onReverbChanged ?? { _, _, _ in },
                         onAnalogChanged: onAnalogChanged ?? { _ in },
                         masterBusChain: masterBusChain ?? MasterBusChain(),
-                        engine: engine
+                        engine: engine,
+                        showMaster: $fxShowsMaster
                     )
+                    // FX opens on TRACK each time, as when FXPanel owned it.
+                    .onDisappear { fxShowsMaster = false }
                 }
             }
         }
@@ -256,7 +269,15 @@ struct EditorPanel: View {
         // and only leaves the pitch / algorithm views, which hold none.
         // `initial: true` covers the panel being created by the same
         // assign-mode transition (ContentView opens the editor).
-        .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in
+        // Holding steps (Shift-click) turns to TRACK, where the VELOCITY
+        // knob is; later Shift-clicks keep a tab the user picked since.
+        .onChange(of: patternView.heldSteps != nil, initial: true) { _, held in
+            guard held else { return }
+            activeTab = .track
+            showPitch = false
+            showAlgorithm = false
+        }
+        .onChange(of: engine.modAssign.assigning, initial: true) { _, new in
             guard new != nil else { return }
             activeTab = EditorTab.onAssignStart(current: activeTab, showingPitch: showPitch,
                                                 showingAlgorithm: showAlgorithm)
@@ -333,27 +354,28 @@ struct EditorPanel: View {
 
                 let sourceEditable = { if case .phase = mode { return true } else { return false } }()
                 editorStepRow(label: sourceLabel, steps: stemA, color: color,
-                              opacity: 1.0, editable: sourceEditable)
+                              opacity: 1.0, editable: sourceEditable, showsEnvelopeDots: false)
                 editorStepRow(label: shiftedLabel, steps: stemB, color: color,
-                              opacity: 0.5, editable: false)
+                              opacity: 0.5, editable: false, showsEnvelopeDots: false)
                 editorStepRow(label: "RESULT", steps: patternView.steps(for: selectedTrack),
-                              color: color, opacity: 0.6, editable: false)
+                              color: color, opacity: 0.6, editable: false, showsEnvelopeDots: true)
             } else {
                 // Single-stem: one row, editable in manual mode
                 editorStepRow(
                     label: shortLabel(selectedTrack),
                     steps: patternView.steps(for: selectedTrack),
-                    color: color, opacity: 1.0, editable: isManual
+                    color: color, opacity: 1.0, editable: isManual, showsEnvelopeDots: true
                 )
             }
         }
     }
 
     private func editorStepRow(label: String, steps: [Bool], color: Color,
-                               opacity: Double, editable: Bool) -> some View {
+                               opacity: Double, editable: Bool, showsEnvelopeDots: Bool) -> some View {
         MiniLaneRow(patternView: patternView, engine: engine, track: selectedTrack,
+                    trackIndex: Const.tracks.firstIndex(of: selectedTrack) ?? -1,
                     label: label, steps: steps, color: color,
-                    opacity: opacity, editable: editable)
+                    opacity: opacity, editable: editable, showsEnvelopeDots: showsEnvelopeDots)
     }
 
     private func shortLabel(_ track: String) -> String {
@@ -378,7 +400,7 @@ struct EditorPanel: View {
         case "poly":       return "Polyrhythm -- two independent step grids running together"
         case "phase":      return "Phase -- pattern that drifts in time, two stems out of sync"
         case "golomb":     return "Golomb -- ruler-based pattern with no two equal pairwise distances"
-        case "drunk":      return "Drunk -- random walk; each pass slightly displaces hits from the previous"
+        case "drunk":      return "Drunk -- each step plays with chance DENSITY; a new roll only on REROLL or a DENSITY change"
         case "fib":        return "Fibonacci -- hits at 0,1,2,3,5,8,... over a chosen range, wrapped to the step grid"
         case "cell":       return "Cellular -- 1D cellular automaton (Wolfram rules) over the step grid"
         default:           return id
@@ -555,16 +577,20 @@ struct EditorPanel: View {
 /// One row of the editor's mini step lane. Shows the grid's visible page
 /// (its own view, so a Follow page flip re-renders the lane, not the
 /// whole editor panel and its open menus). Cells past the track's end
-/// get the past-end stripes and are not editable.
+/// get the past-end stripes and are not editable. On the single row and
+/// the RESULT row, a hit that triggers envelopes through their selected
+/// hits carries a dot (`MiniLaneEnvelopeDots`).
 private struct MiniLaneRow: View {
     let patternView: PatternView
     let engine: SequencerEngine
     let track: String
+    let trackIndex: Int
     let label: String
     let steps: [Bool]
     let color: Color
     let opacity: Double
     let editable: Bool
+    let showsEnvelopeDots: Bool
 
     var body: some View {
         let paging = engine.paging.clamped(masterLength: patternView.masterLength)
@@ -585,6 +611,10 @@ private struct MiniLaneRow: View {
                         .accessibilityHidden(true)
                 } else {
                     let isOn = steps[step]
+                    let dots = showsEnvelopeDots
+                        ? MiniLaneEnvelopeDots.envelopes(track: trackIndex, step: step,
+                                                         envelopes: engine.envelopes, isHit: isOn)
+                        : []
                     Button {
                         if editable {
                             patternView.toggleCell(track: track, step: step)
@@ -595,9 +625,25 @@ private struct MiniLaneRow: View {
                                   ? color.opacity(0.4 * opacity + 0.6 * opacity)
                                   : Color.primary.opacity(0.08 * (0.5 + 0.5 * opacity)))
                             .frame(height: 20)
+                            // One dot for any number of envelopes on the step.
+                            .overlay(alignment: .bottomTrailing) {
+                                if !dots.isEmpty {
+                                    // Stroked black, so it shows on a cell of the accent colour.
+                                    Circle()
+                                        .fill(Color.accentColor)
+                                        .overlay(Circle().strokeBorder(Color.black, lineWidth: 1))
+                                        .frame(width: 5, height: 5)
+                                        .padding(3)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                     }
                     .buttonStyle(.plain)
                     .disabled(!editable)
+                    .tooltip(dots.isEmpty ? nil : MiniLaneEnvelopeDots.tooltip(dots))
+                    .accessibilityLabel("\(label) step \(step + 1)")
+                    .accessibilityValue((isOn ? "on" : "off")
+                                        + (dots.isEmpty ? "" : ", triggers " + MiniLaneEnvelopeDots.tooltip(dots)))
                 }
             }
         }

@@ -15,19 +15,19 @@ struct LayeredTransient: SynthEngine {
     ]
 
     let paramHelp: [String: String] = [
-        "smack_level": "Initial transient crack level (0-1)",
-        "body_layers": "Number of staggered hits (3-8)",
+        "smack_level": "Initial transient crack level",
+        "body_layers": "Number of staggered hits",
         "body_spread": "Time spread between layers (ms)",
-        "body_level": "Body hits level (0-1)",
+        "body_level": "Body hits level",
         "tone_freq": "Tonal color frequency (Hz)",
-        "tone_decay": "Tone decay time (s)",
-        "tone_level": "Tonal color level (0-1)",
+        "tone_decay": "Tone decay time",
+        "tone_level": "Tonal color level",
         "air_start": "Room tail onset delay (ms)",
-        "air_decay": "Room tail decay (s)",
+        "air_decay": "Room tail decay",
         "air_color": "Noise color (0=dark pink, 1=bright white)",
-        "air_level": "Room tail level (0-1)",
-        "drive": "Saturation drive (0.5-6)",
-        "fold_amt": "Wave-folding amount (0-0.8)"
+        "air_level": "Room tail level",
+        "drive": "Saturation drive",
+        "fold_amt": "Wave-folding amount"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -36,6 +36,13 @@ struct LayeredTransient: SynthEngine {
         "tone_freq": 800...3000, "tone_decay": 0.01...0.12, "tone_level": 0...1,
         "air_start": 5...80, "air_decay": 0.03...0.35, "air_color": 0...1, "air_level": 0...1,
         "drive": 0.5...6, "fold_amt": 0...0.8
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "smack_level": .percent, "body_layers": .count, "body_spread": .ms, "body_level": .percent,
+        "tone_freq": .hz, "tone_decay": .seconds, "tone_level": .percent, "air_start": .ms,
+        "air_decay": .seconds, "air_color": .percent, "air_level": .percent, "drive": .multiplier,
+        "fold_amt": .percent
     ]
 
     var streamKind: Int32 { Int32(GDSP_ENGINE_LAYERED) }
@@ -150,6 +157,14 @@ struct LayeredTransient: SynthEngine {
 
                 var env = [Float](repeating: 0, count: layerN)
                 expDecayEnvelope(into: &env, count: layerN, decay: layerDecay, sampleRate: sampleRate)
+                // The layer fades out over its last 10 ms (raised cosine, 0
+                // on its last sample) instead of a hard cut, inside its
+                // length (same float operations as the C++ voice).
+                let fadeN = min(Int(sr * 0.01), layerN)
+                for k in 0..<fadeN {
+                    env[layerN - fadeN + k] = env[layerN - fadeN + k]
+                        * (0.5 * (1 + cos(Float.pi * Float(k + 1) / Float(fadeN))))
+                }
 
                 // envScaled[i] = layerSig[i] * env[i]
                 var envScaled = [Float](repeating: 0, count: layerN)

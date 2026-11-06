@@ -30,6 +30,10 @@ struct BlockRampTests {
         var r = BlockRamp(0.2)
         r.begin(target: 0.9, frames: 0)
         #expect(r.current.isFinite)
+        // The step is finite and does not overshoot (A16: dividing by
+        // Float(frames) makes it infinite, and next() leaves the range).
+        let v = r.next()
+        #expect(v.isFinite && v <= 0.9 + 1e-6, "next() \(v)")
         r.land()
         #expect(r.current == 0.9)
     }

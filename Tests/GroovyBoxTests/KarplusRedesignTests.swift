@@ -142,4 +142,9 @@ struct KarplusRedesignTests {
     func hostile() {
         StreamedFidelity.checkHostileDiscrete(e, kind: Int32(GDSP_ENGINE_KARPLUS))
     }
+
+    @Test("harmonics help names the 2nd and 3rd harmonic")
+    func harmonicsHelpMatchesCode() {
+        #expect(KarplusStrongEngine().paramHelp["harmonics"]?.contains("2nd and 3rd") == true)
+    }
 }

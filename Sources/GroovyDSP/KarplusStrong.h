@@ -47,6 +47,9 @@ struct KarplusVoice {
     DecayEnv bodyEnv, harmEnv, subEnv;
     float sr = 44100, gain = 1;
     float lastBright = -1, lastLp = -1;
+    /// A3 caches, recomputed only when their input changes (bit-identical):
+    /// tanh(0.25 * loop drive) and bend / 12.
+    float lastLd = NAN, tanhBias = 0, lastBend = NAN, bendSemis = 0;
     Smoother sm;
 
     /// Fractional delay length for a pitch, clamped to 2...kLineCap - 4.

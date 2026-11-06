@@ -19,17 +19,17 @@ struct WaveguideEngine: SynthEngine {
     let paramHelp: [String: String] = [
         "wg_tune": "Tune in semitones around the step's note",
         "wg_excite": "Exciter type (noise/impulse/filtered noise/sine)",
-        "wg_excite_time": "Exciter duration (s)",
-        "wg_brightness": "Junction lowpass brightness (0.05-1)",
-        "wg_damping": "Loop feedback / sustain (0.8-0.9999)",
-        "wg_scatter": "Junction A scattering (0-1)",
-        "wg_nonlin": "Feedback nonlinearity (0-1)",
-        "wg_detune": "Forward/backward length asymmetry (0-0.1)",
-        "wg_position": "Exciter injection point (0.01-0.99)",
-        "wg_body": "Body resonance mix (0-1)",
+        "wg_excite_time": "Exciter duration",
+        "wg_brightness": "Junction lowpass brightness",
+        "wg_damping": "Loop feedback / sustain",
+        "wg_scatter": "Junction A scattering",
+        "wg_nonlin": "Feedback nonlinearity",
+        "wg_detune": "Forward/backward length asymmetry",
+        "wg_position": "Exciter injection point",
+        "wg_body": "Body resonance mix",
         "wg_drive": "Output saturation drive",
         "wg_hp": "Highpass filter cutoff (Hz)",
-        "wg_mix": "Wet/dry mix (0-1)"
+        "wg_mix": "Wet/dry mix"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -37,6 +37,13 @@ struct WaveguideEngine: SynthEngine {
         "wg_brightness": 0.05...1, "wg_damping": 0.8...0.9999, "wg_scatter": 0...1,
         "wg_nonlin": 0...1, "wg_detune": 0...0.1, "wg_position": 0.01...0.99,
         "wg_body": 0...1, "wg_drive": 0.5...11, "wg_hp": 10...800, "wg_mix": 0...1
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "wg_tune": .tune, "wg_excite": .choice, "wg_excite_time": .seconds,
+        "wg_brightness": .percent, "wg_damping": .percentFine, "wg_scatter": .percent,
+        "wg_nonlin": .percent, "wg_detune": .percent, "wg_position": .percent, "wg_body": .percent,
+        "wg_drive": .multiplier, "wg_hp": .hz, "wg_mix": .percent
     ]
 
     let discreteParams: [String: [String]] = [

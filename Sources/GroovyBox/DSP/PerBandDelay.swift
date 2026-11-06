@@ -50,16 +50,54 @@ private func crossoverFreqs(for bands: Int) -> [Float] {
     }
 }
 
+/// One band count's DSP state: the crossovers and per-band delay lines.
+/// Built off the audio thread (in `PerBandDelay.init`, `prepare`, or the
+/// standalone `updateParams`); the audio thread mutates its arrays in
+/// place and never builds or frees one.
+fileprivate final class PerBandBank {
+    let count: Int
+    // Separate crossover filters for L and R channels to prevent inter-channel
+    // state leakage.  Audit: one shared set caused -9.4 dB L->R bleed.
+    var crossoversL: [LRCrossover]
+    var crossoversR: [LRCrossover]
+    var bands: [BandState]
+
+    init(count: Int, sampleRate: Float, maxSamples: Int) {
+        self.count = count
+        let freqs = crossoverFreqs(for: count)
+        crossoversL = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
+        crossoversR = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
+        bands = (0..<count).map { _ in BandState(maxSamples: maxSamples) }
+    }
+
+    /// The delay-line length for `sampleRate` (1.5 s, as `process` clamps).
+    static func maxSamples(sampleRate: Float) -> Int { Int(sampleRate * 1.5) + 1 }
+}
+
 class PerBandDelay: DelayEffect {
     let name = "PerBand"
 
     private var sampleRate: Float
-    private var bandCount: Int = 0
-    // Separate crossover filters for L and R channels to prevent inter-channel
-    // state leakage.  Audit: one shared set caused -9.4 dB L->R bleed.
-    private var crossoversL: [LRCrossover] = []
-    private var crossoversR: [LRCrossover] = []
-    private var bands: [BandState] = []
+    /// The default 3-band bank, built in `init` (UI thread) and freed only
+    /// with the effect. Borrowed while no bank was ever prepared for this
+    /// instance.
+    private let initialBank: PerBandBank
+    /// A bank built by the standalone `updateParams(_:)` (off the audio
+    /// thread, tests and tools), kept alive here while it is borrowed.
+    private var standaloneBank: PerBandBank?
+    /// The active bank, borrowed (plan review 1): `initialBank`,
+    /// `standaloneBank`, or the prepared bank the delay processor keeps
+    /// alive in the adopted config's slot (carried forward in every later
+    /// config of this effect). The effect never holds a strong reference
+    /// to a bank it did not create, so it never frees one.
+    private unowned(unsafe) var bank: PerBandBank
+    /// `bank`'s address, compared at adoption instead of the borrowed
+    /// reference itself (which may no longer be safe to touch once a new
+    /// config was adopted).
+    private var bankAddress: UnsafeMutableRawPointer
+    /// A different bank was borrowed and `process` has not run since: its
+    /// next block snaps the four slews, as a rebuild did.
+    private var bankAdopted = true
     // Typed params
     private var n: Int = 3
     private var baseMs: Float = 80
@@ -100,13 +138,17 @@ class PerBandDelay: DelayEffect {
 
     init(sampleRate: Int) {
         self.sampleRate = Float(sampleRate)
-        // Allocate for max 4 bands; state initialised on first process call
+        let sr = Float(sampleRate)
+        initialBank = PerBandBank(count: 3, sampleRate: sr,
+                                  maxSamples: PerBandBank.maxSamples(sampleRate: sr))
+        bank = initialBank
+        bankAddress = Unmanaged.passUnretained(initialBank).toOpaque()
     }
 
     func reset() {
-        for i in bands.indices { bands[i].clear() }
-        for i in crossoversL.indices { crossoversL[i].reset() }
-        for i in crossoversR.indices { crossoversR[i].reset() }
+        for i in bank.bands.indices { bank.bands[i].clear() }
+        for i in bank.crossoversL.indices { bank.crossoversL[i].reset() }
+        for i in bank.crossoversR.indices { bank.crossoversR[i].reset() }
         off = Offsets()
         mixRamp.reset()
         bandSlew0.reset(to: slewBase0)
@@ -124,25 +166,73 @@ class PerBandDelay: DelayEffect {
         off.spread = mod[.dlSpread]
     }
 
+    /// The active bank's band count (tests; no render running).
+    var activeBandCountForTesting: Int { bank.count }
+
+    /// The borrowed bank's address (tests).
+    var borrowedBankAddressForTesting: UnsafeMutableRawPointer { bankAddress }
+
+    /// The clamped band count `params` select.
+    private static func bandCount(_ params: [String: Double]) -> Int {
+        max(2, min(4, Int(params["dl_bands"] ?? 3)))
+    }
+
+    /// UI thread: a new bank when the clamped `dl_bands` differs from
+    /// `previous`'s, or for a new effect (`previous` nil) whose band count
+    /// is not the 3 of `initialBank`; nil otherwise.
+    static func prepare(_ params: [String: Double], previous: [String: Double]?,
+                        sampleRate: Int) -> AnyObject? {
+        let count = bandCount(params)
+        if let previous {
+            guard bandCount(previous) != count else { return nil }
+        } else {
+            guard count != 3 else { return nil }
+        }
+        let sr = Float(sampleRate)
+        return PerBandBank(count: count, sampleRate: sr,
+                           maxSamples: PerBandBank.maxSamples(sampleRate: sr))
+    }
+
+    /// Audio thread, at adoption: borrow the prepared bank (or
+    /// `initialBank` while none was prepared). No allocation or free.
+    func updateParams(_ params: [String: Double], prepared: AnyObject?) {
+        readParams(params)
+        let target = (prepared as? PerBandBank) ?? initialBank
+        borrow(target)
+    }
+
+    /// Borrow `target` when it is not the bank already borrowed.
+    private func borrow(_ target: PerBandBank) {
+        let address = Unmanaged.passUnretained(target).toOpaque()
+        if address != bankAddress {
+            bank = target
+            bankAddress = address
+            bankAdopted = true
+        }
+    }
+
+    /// Off the audio thread (tests, tools): builds a bank itself when the
+    /// band count changed, and keeps it in `standaloneBank`.
     func updateParams(_ params: [String: Double]) {
-        n        = max(2, min(4, Int(params["dl_bands"]    ?? 3)))
+        readParams(params)
+        if n != bank.count {
+            let fresh = PerBandBank(count: n, sampleRate: sampleRate,
+                                    maxSamples: PerBandBank.maxSamples(sampleRate: sampleRate))
+            standaloneBank = fresh
+            borrow(fresh)
+        }
+    }
+
+    private func readParams(_ params: [String: Double]) {
+        n        = Self.bandCount(params)
         baseMs   = Float(params["dl_base"]     ?? 80)
         spreadMs = Float(params["dl_spread"]   ?? 120)
-        feedback = Float(params["dl_feedback"] ?? 0.4)
+        // `dl_feedback` is shared by every delay type (PITCH runs to 1.2);
+        // Per-Band keeps its own knob maximum.
+        feedback = Float(min(0.85, params["dl_feedback"] ?? 0.4))
         tilt     = Float(params["dl_tilt"]     ?? 0.85)
         filterHz = Float(params["dl_filter"]   ?? 5000)
         mix      = Float(params["dl_mix"]      ?? 0.5)
-    }
-
-    // MARK: - Rebuild internal state when band count changes
-
-    private func rebuild(bandCount newN: Int, maxSamples: Int) {
-        bandCount = newN
-        let freqs = crossoverFreqs(for: newN)
-        // Separate crossover instances per channel so L/R never share filter state.
-        crossoversL = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
-        crossoversR = freqs.map { LRCrossover(cutoff: $0, sampleRate: sampleRate) }
-        bands = (0..<newN).map { _ in BandState(maxSamples: maxSamples) }
     }
 
     // MARK: - Split input into N band signals using successive crossovers
@@ -184,7 +274,10 @@ class PerBandDelay: DelayEffect {
 
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        let n        = self.n
+        // The bank's count, not `self.n`: the bank arrives with the params
+        // that select it, so the two agree.
+        unowned(unsafe) let bank = self.bank
+        let n        = bank.count
         let baseMs   = self.baseMs
         let spreadMs = self.spreadMs
         // Effective values: bases moved by the LFO offsets (identical to the
@@ -200,24 +293,24 @@ class PerBandDelay: DelayEffect {
 
         let maxSamples = Int(sr * 1.5) + 1
 
-        let rebuilt = n != bandCount
-        if rebuilt {
-            rebuild(bandCount: n, maxSamples: maxSamples)
-        }
+        // A newly borrowed bank holds no history: snap the slews below, as
+        // the old in-process rebuild did. `process` never builds a bank.
+        let rebuilt = bankAdopted
+        bankAdopted = false
 
         // Per-block NaN flush: check representative LP states across all bands.
         // A NaN in any band LP state will re-poison every subsequent write.
         // Flush ALL band states (buffers + LP) and crossover filters when poisoned.
         var poisoned = false
         for b in 0..<n {
-            if !bands[b].lpL.isFinite || !bands[b].lpR.isFinite {
+            if !bank.bands[b].lpL.isFinite || !bank.bands[b].lpR.isFinite {
                 poisoned = true; break
             }
         }
         if poisoned {
-            for i in 0..<n { bands[i].clear() }
-            for i in crossoversL.indices { crossoversL[i].reset() }
-            for i in crossoversR.indices { crossoversR[i].reset() }
+            for i in 0..<n { bank.bands[i].clear() }
+            for i in bank.crossoversL.indices { bank.crossoversL[i].reset() }
+            for i in bank.crossoversR.indices { bank.crossoversR[i].reset() }
         }
 
         // Delay times in samples per band (preallocated as fixed tuple; no alloc)
@@ -306,6 +399,25 @@ class PerBandDelay: DelayEffect {
         }
         func bandGain(_ i: Int) -> Float {
             switch i { case 0: return bg0; case 1: return bg1; case 2: return bg2; default: return bg3 }
+        }
+
+        // Move the bank's arrays into locals for the sample loop and back
+        // after it (swaps, no copy, allocation or free): the loop then
+        // touches plain local arrays, not class properties through the
+        // borrowed reference, which cost about twice the CPU. Until the
+        // `defer` below runs, `bank.bands` and `bank.crossoversL/R` are
+        // empty: nothing in this function may touch `bank.*` after the
+        // swaps; use the locals.
+        var bands: [BandState] = []
+        var crossoversL: [LRCrossover] = []
+        var crossoversR: [LRCrossover] = []
+        swap(&bands, &bank.bands)
+        swap(&crossoversL, &bank.crossoversL)
+        swap(&crossoversR, &bank.crossoversR)
+        defer {
+            swap(&bands, &bank.bands)
+            swap(&crossoversL, &bank.crossoversL)
+            swap(&crossoversR, &bank.crossoversR)
         }
 
         for frame in 0..<frameCount {

@@ -45,6 +45,9 @@ Use for every surface, label, divider, and neutral state. Flip automatically bet
 | Tertiary / disabled label | `Color.secondary.opacity(0.6)` |
 | Divider | `Divider()` or `Color.secondary.opacity(0.2)` |
 | Destructive action (when not themed) | `Color.red` |
+| Runaway / over-unity warning (a knob value past the stable range, e.g. PITCH FDBK above 1) | `Color.pink` on the value readout only (`KnobView.valueColor`) |
+
+Warning colours: yellow is solo, red is mute and clip, orange is the accent, so the over-unity warning is pink. It tints only the knob's value readout, never the arc or the label (`DelayKnobs.feedbackRunsAway`).
 
 Chrome opacities: use `Color.primary.opacity(0.08)` for empty step cells and `Color.primary.opacity(0.16)` for 4/4 beat emphasis. `Color.primary` adapts to the OS appearance (white in dark mode, black in light mode), so opacities yield symmetric visibility. Use `Color.secondary.opacity(0.06)` for full-row background strips where a subtler accent is desired.
 
@@ -172,6 +175,8 @@ The decision we need to make per parameter: knob vs slider vs stepper vs menu vs
 
 The custom `KnobView` stays available for controls where circular drag is genuinely better, but it should become the exception, not the rule.
 
+- **Engine knob readouts** come from `SynthEngine.paramUnits` through `paramReadout` (`Models/ParamUnit.swift`), formatted by `KnobReadout.format`, the FX knobs' formatter. Declare a unit for every new engine param (`ParamUnitTests` checks the key sets): percent for abstract 0..1 amounts (`.percentFine` for narrow ranges near 1), "x" for multipliers such as DRIVE, ms / s for times, Hz for frequencies, plain numbers for counts, `.choice` for menu params.
+
 ### Pill buttons
 
 The app has two distinct pill recipes. Pick the one that matches your control's role -- don't invent a third size.
@@ -259,6 +264,8 @@ The prefix is a small leading label that names the control (RHYTHM, ENGINE, GRV,
 
 Reference call sites: `EditorPanel.rhythmMenu` / `engineMenu` for the editor header twin pulldowns.
 
+An action menu among small bordered buttons (not a value pulldown) uses `Menu` with `.menuStyle(.button)`, `.buttonStyle(.bordered)`, `.controlSize(.small)` and `.fixedSize()`, not the value pulldown styling. Reference: `ManualControls` INVERT TO.
+
 The editor header row holds the pulldowns in the order RHYTHM, CHOKE, ENGINE, SOUND (CHOKE sits right after RHYTHM, before RHYTHM's action cluster, `PatternToolbar`). SOUND is an action menu (save / load / reveal) rather than a value picker, so its value text is the fixed word "Presets" (`SoundPresetMenu`), not the name of the loaded sound.
 
 **CHOKE pulldown.** `EditorPanel.chokeMenu` sets the selected track's choke group: entries "None", "1", "2", "3" (`ChokeChipText.menuTitle`) with a checkmark on the current one, label `pulldownLabel(prefix: "CHOKE", value:)`, `.tooltip("Sounds in the same choke group cut each other off")`, `accessibilityLabel("Choke group")`. The same-step rule is app-wide, in Preferences > Tracks ("Choke groups, sounds on the same step": Both play / Lower track wins).
@@ -279,6 +286,14 @@ Chip colours (`ChokeChipPalette`, `Theme/ChokeChipPalette.swift`) are the same i
 
 They are saturated `TrackPalette` tones, so they read as a different thing from the pastel Catppuccin track colours, and none is the red of mute, the yellow of solo or the orange of the accent. Each passes WCAG AA (4.5:1) with black text. Never derive a chip colour from the theme or the track colour.
 
+### Step grid: envelope trigger tag
+
+A track whose hits trigger envelopes carries `EnvelopeTriggerTagView` as an overlay on its name pill's `Button` (not inside the label), at `.topLeading`, offset (-6, -6) to mirror the FX-bypass balloon on the top-trailing corner; the name and the rhythm-mode badge are centred (badge below the name), so that corner is free on every row, selected or not. The overlay sits after the pill's double-click, context menu and popover modifiers, so a click on the tag never opens the identity popover. It adds no column, so the grid and the beat-marker inset do not move. The tag is a capsule filled with the track colour, stroked in `Color.black.opacity(0.7)` so it still shows on a selected (filled) pill, with hard-coded `.black` text in `.mono(.caption2, weight: .bold)`: the compact label "E1", "E13", "E1234" (`EnvelopeTriggerTag.label`). It shows whenever an envelope's TRIGGER is the track, or an envelope on "Selected hits" holds a step of the track that is a hit within its length, as "N hits" counts (a stored selection of an envelope on a track or None does not count), with or without bindings and also while the track is muted or solo-silenced. It is static (no pulse on hits). `.tooltip` lists one line per envelope ("ENV 1: Bass Filter freq, Snare HEAD FREQ": track display name plus the full param title for Sound knobs or `ModTarget.qualifiedName` for FX, " (off)" for a muted binding, "ENV 2: no targets"); the accessibility label reads "Triggers envelopes 1 and 3". A click sets `modAssign.selected` to the lowest envelope listed and opens the "routing" window. The model (`EnvelopeTriggerTag`) is tested in `EnvelopeTriggerTagTests`.
+
+### Editor mini step lane: envelope dots
+
+A hit that starts envelopes through their selected hits shows one dot in its mini step lane cell, whatever the number of envelopes: a 5 pt `Color.accentColor` circle stroked 1 pt `Color.black` (so it shows on a cell of the same colour) in `.overlay(alignment: .bottomTrailing)`, inset 3 pt, no hit testing. Dots are drawn on the single (Manual) row and on the RESULT row of multi-stem tracks, never on the stem / source rows, and only where the step is a hit within the track's length (`MiniLaneEnvelopeDots.envelopes`). The cell's `.tooltip` lists the envelopes ("ENV 1, ENV 3", `MiniLaneEnvelopeDots.tooltip`), and its accessibility value adds ", triggers ENV 1, ENV 3". The main grid shows no trigger marks (only the overlay while picking, see "Hit picking").
+
 ### Step grid: brush input
 
 Step cells are not `Button`s. `SequencerGrid` owns one
@@ -287,16 +302,68 @@ against each row's measured cell-area frame (`CellAreaFramesKey`
 preference) -- never against hard-coded layout constants, so Dynamic
 Type can widen the track pill safely.
 
-- The first cell decides paint (it was off) or erase (it was on); every
-  cell the stroke reaches, in any row, is set once (`BrushStroke`).
+- The grid feeds the pointer to `StepGesture`, a pure model (tested in
+  `StepGestureTests`), and carries out the actions it returns. The page is
+  held for the whole drag (`engine.holdsPage`); every cell maps to the
+  page the drag started on.
+- **Off step:** the press paints it on at once and starts a stroke, as
+  before. A newly switched-on step (click, brush, fill, invert) starts at
+  velocity 100 (`Velocity.defaultStored`), as does every step of a new or
+  cleared track; loaded files keep their stored velocities.
+- **On step:** the press waits. A release before the hold time (0.3 s)
+  turns it off at the release; a move beyond 4 pt before the hold time
+  starts an erase stroke; a press held 0.3 s (still, or moving after)
+  enters **velocity mode** if the step plays a hit. The decision is by
+  time, so a late timer never turns a hold into a toggle. An on step that
+  plays no hit (a Phase source whose shifted hit is elsewhere) cannot be
+  held: its release turns it off at any press length.
+- **Velocity mode:** drag up for louder, down for softer, 1 unit (of 127)
+  per point, measured from where the hold engaged. It never toggles the
+  step or touches its neighbours. One drag is one undo step (a fresh
+  `stroke-velocity-<UUID>` key). A single-step hold is transient: release
+  ends it, it does not join the held set.
+- **Shift-click** on an on step holds it for the VELOCITY knob (TRACK
+  tab), or lets it go; it selects the step's track and opens the editor.
+  Shift on an off or past-end step does nothing; Shift never brushes.
+  Shift is read at press only. On a step that is not held, the press
+  holds it at once and the rest of the gesture is ignored. On a held
+  step the press waits: a release within 4 pt lets it go (at release), a
+  move beyond 4 pt starts the **group drag**.
+- **Group drag (Shift-drag on a held step):** every held step moves by
+  the same relative amount, 1 unit per point, up = louder, measured from
+  where the drag engaged and applied to a snapshot of the held steps
+  taken then (`PatternView.heldUnits`), clamped to 1...127 per step, so
+  dragging past a clamp and back restores the spread. It ends at release
+  with `.endVelocity`, is one undo step (fresh `stroke-velocity-<UUID>`
+  key) and adds no readout: held steps already show their values. Steps
+  that stop playing mid-drag are skipped.
+  A plain press anywhere in the grid, a page pill, another track, a row
+  edit or Escape clears the held set. A FOLLOW page turn does not.
+- **Held ring and readout:** a held step gets an outer ring in the track
+  colour, 1.5 pt, drawn 2 pt outside the cell (`.padding(-2)`), so it
+  reads on a bright fill and the background and neighbouring rings never
+  touch. A held or dragged step shows its velocity (1-127) centred on the
+  cell: `.mono(.caption, weight: .bold)`, `.monospacedDigit()`,
+  `Color.primary` on a `.regularMaterial` capsule. Nothing shows when no
+  step is held or dragged; cell brightness shows velocity at all times.
 - A click is a one-cell stroke. Return and VoiceOver call
   `PatternView.toggleCell`, the same path.
 - Write to the pattern only when the stroke reaches a new cell whose
   state differs, never per pointer event.
-- Each cell keeps an accessibility label ("KICK step 5, on"), the
-  button trait, and an accessibility action.
+- Each cell keeps an accessibility label ("KICK step 5, on"; a held or
+  dragged step adds ", held, velocity 96"), the button trait, and an
+  accessibility action. Cells that are on also offer the named action
+  "Hold for velocity" (`toggleHeld`, then the editor opens on TRACK), so
+  VoiceOver reaches the VELOCITY knob.
 - Controls that must stay clickable inside a row (track pill, M/S) remain
   `Button`s; SwiftUI gives them priority over the grid gesture.
+- **Brush cursor:** over a cell the pointer is a pencil where a plain press
+  would paint and an eraser where it would erase (`BrushCursor.forHover`),
+  fed by the same `PatternView.stepCellInfo` the gesture uses, so Phase
+  rows follow their source. The arrow shows past the end, outside cells and
+  while an LFO is assigning. It ignores Shift and held steps, is set on
+  every hover event and re-checked at release (no hover arrives while the
+  button is down).
 
 ### FXPillButton
 
@@ -491,11 +558,11 @@ Text("OFF")
 
 This keeps the section's footprint roughly consistent with its enabled neighbours so the row doesn't visually collapse asymmetrically.
 
-Exception -- LFO assign-mode: while `engine.modAssign.assigningLFO != nil`, FILTER, CRUSH and STUTTER render their bindable knobs even when off, at 0.5 opacity (applied to the knob only, so the green `assignableTarget` ring stays full strength). Binding to an off section switches it on.
+Exception -- assign mode (LFO or envelope): while `engine.modAssign.assigning != nil`, FILTER, CRUSH and STUTTER render their bindable knobs even when off, at 0.5 opacity (applied to the knob only, so the green `assignableTarget` ring stays full strength). Binding to an off section switches it on.
 
 **Modulation halo:**
 
-A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt) at base + live LFO offset when any LFO binds it. Underneath, a faint band (`theme.accent` at 0.18, 3 pt) spans base - `ModulationLookup.reachDown` to base + `ModulationLookup.reachUp` (clamped to the knob), summed over bindings on *enabled* LFOs. A bipolar binding adds `abs(amount)` to both sides; a unipolar one adds `amount` to the up side when positive, or `abs(amount)` to the down side when negative -- so a unipolar LFO draws a one-sided band. The reachable swing is visible at a glance; no band when both reaches are 0. The halo dims to 0.40 opacity when the total reach is 0 (amount 0, or the LFO disabled) and is 0.85 otherwise; it keys on reach, not the live offset, so a unipolar LFO resting at 0 does not strobe it.
+A `KnobView` given a `modulationLookup` draws an outer `theme.accent` arc (72 pt) at base + the live offset of its LFOs and envelopes (an envelope's held peak, `ModulationMonitorState.addEnvelopes`) when any LFO or envelope binds it. Underneath, a faint band (`theme.accent` at 0.18, 3 pt) spans base - `ModulationLookup.reachDown` to base + `ModulationLookup.reachUp` (clamped to the knob), summed over bindings on *enabled* LFOs and on envelopes with a TRIGGER (unipolar, by the amount's sign). A bipolar binding adds `abs(amount)` to both sides; a unipolar one adds `amount` to the up side when positive, or `abs(amount)` to the down side when negative -- so a unipolar LFO draws a one-sided band. The reachable swing is visible at a glance; no band when both reaches are 0. The halo dims to 0.40 opacity when the total reach is 0 (amount 0, or the LFO disabled) and is 0.85 otherwise; it keys on reach, not the live offset, so a unipolar LFO resting at 0 does not strobe it.
 
 The bright halo arc is anchored at the knob: it runs from the knob's own position to the modulated value (`KnobView.haloArcTrim`), with a 6 pt start dot at the knob position (`haloPoint`). Keyboard focus draws a custom ring (system ring disabled) sized by `focusRingSide(bound:)`, so a bound knob's focus box encloses the halo and its glow.
 
@@ -528,6 +595,10 @@ Binding rows read, left to right: a mini `.switch` on/off toggle, the track pick
 - The range band follows the drag, and a signed readout ("+0.32") sits next to the "LFO n" tag. Releasing leaves assign mode.
 - The LFO window mirrors this: a signed amount slider (-1...1) with a centre mark; double-clicking the signed readout (not the slider, which tracks its own mouse) resets it to +0.15 when double-click reset is enabled, and a segmented BI / UNI `Picker` next to the shape picker. Polarity is per LFO.
 
+**Option-drag amount (outside assign mode):**
+
+- Option-drag on a bound `KnobView` edits the amount of the lowest-numbered LFO driving it, through `\.knobAmountDrag` (injected by `assignableTarget` when enabled and not assigning). It never moves the knob (`KnobDrag.apply` is the only drag-to-write path), leaves the binding's on/off state alone and is not in undo. The assign-mode "LFO n" tag with the signed amount is the readout while dragging. Option on an unbound knob is a plain drag.
+
 ### LFO panel
 
 The detail panel of the LFO window (`Views/Routing/LFODetailView.swift`) establishes these conventions:
@@ -537,6 +608,9 @@ The detail panel of the LFO window (`Views/Routing/LFODetailView.swift`) establi
 - Knobs that belong to no track (the LFO rate and phase) use `Color.accentColor`, since LFOs have no colour of their own.
 - `KnobView.detents` is for stepped choices (the synced rate's eight divisions). With it, drags and double-click land on a detent, arrow keys move exactly one detent, and the accessibility adjust action does the same.
 - The free rate knob maps its position logarithmically (0.05 to 20 Hz, middle 1 Hz) and shows Hz through `displayLabel`; the panel minimum width is 560 pt.
+- The bindings section (heading, rows, "+ Add binding" or the assign hint) is `ModBindingList`, shared by the LFO and envelope panels and parameterised by `ModSource`; only the amount slider's tooltip differs per kind.
+- **Envelope panel** (`EnvelopeDetailView`): the routing window's sidebar has `Section("LFOs")` and `Section("Envelopes")` over `ModSource`, selection in `engine.modAssign.selected`, rows by the same recipe (`EnvelopeSidebarRow`: dot lit while the envelope is active (`TriggerEnvelope.isActive`), "ENV n", the trigger track's display name, "N hits" or "off" (`EnvelopeTriggerText.status`), binding count). The panel stacks a TRIGGER `Menu` (None, the tracks' display names, a divider, "Selected hits..."; labelled by `EnvelopeTriggerText.menuLabel`: "None", the track, or "N hits", N counting only selections that are hits within the track's length; choosing "Selected hits..." again reopens the overlay, see "Hit picking"), a read-only shape drawing (`EnvelopeShapeView`: a `Canvas` of the C++ envelope law at the pattern tempo, accent stroke, dimmed to 0.4 while the envelope is not active, x labelled in ms, no gestures), one row of six accent-coloured knobs drawn from `EnvelopeKnobs.controls` (ATTACK CURVE first, showing SLOW / LIN / FAST at -1 / 0 / 1, its label may shrink to 0.6 via `KnobView.labelMinimumScale`; ATTACK curve 3; DECAY and RELEASE exponential; SUSTAIN in %; GATE with 16 detents) and the bindings list. Laws and readouts live in `EnvelopeKnobs`.
+- **Hit picking** (an envelope's TRIGGER on "Selected hits..."): `EnvelopeDetailView.chooseSelectedHits` sets the source and `modAssign.beginHitPicking(env)` (which cancels assign mode; `begin` ends picking), opening the main window when it is closed; `ContentView` brings it forward on `pickingHits`. `HitPickerBanner` sits at the top of the main window (the `AssignmentBanner` recipe: accent fill at 0.9, white text, "ENV n: click hits to trigger it", "N selected", "Esc or Done", a small bordered Done button). While it is up the editor panel is `.disabled` at 0.35 opacity, the track-header controls (choke chip, name pill, trigger tag, M / S) are disabled, the grid's step keys are off (`gridOwnsKeys`), the Edit menu's Undo, Redo, Paste Track and Clear Pattern are disabled (`PatternCommands`), the cells drop the VoiceOver "Hold for velocity" action, and the cursor is the arrow; the page bar, FOLLOW and the transport stay live. Cells: non-hits (and past-end cells) at 0.25 opacity, hits at full strength, selected hits with a 2 pt `theme.accent` ring over a 3.5 pt black outline, 2 pt outside the cell (so it shows on a cell of the accent colour). A press and release in the same hit cell toggles it (`SequencerEngine.toggleSelectedHit`, which refuses non-hits); drags paint nothing. VoiceOver activate toggles the selection and a selected cell reads ", triggers ENV n". Picking ends on Done, Escape (first in the cascade), New Pattern, any load, and when the envelope leaves "Selected hits" (`SequencerEngine.publishEnvelopes`).
 
 ### Overflowing horizontal rows
 
@@ -550,7 +624,9 @@ Any horizontal row that can be wider than its space (the Sound tab's knob row in
 
 ### TRACK tab
 
-The TRACK tab of the editor (`TrackPanel`) holds the selected track's own settings in one section row: LENGTH (a 1-64 knob, double-click resets to the default track length), the reset choice as two pills (KEEP RUNNING / RESET AT MASTER, grouped for VoiceOver as "Track reset") and CHOKE (moved here from the pulldown row above the RHYTHM panel). Nothing on it is an LFO target, so the panel is `.notMappable()`.
+The TRACK tab of the editor (`TrackPanel`) holds the selected track's own settings in one section row: LENGTH (a 1-64 knob, double-click resets to the default track length), the reset choice as two pills (KEEP RUNNING / RESET AT MASTER, grouped for VoiceOver as "Track reset"), CHOKE (moved here from the pulldown row above the RHYTHM panel) and VELOCITY. Nothing on it is an LFO target, so the panel is `.notMappable()`.
+
+VELOCITY (1-127, 127 detents, double-click resets to 100, the default velocity of a new step) shows the first held step's velocity (step order) and sets every held step to the knob's value (Shift-drag on a held step in the grid is the relative alternative: it moves them all by one amount); with nothing held on the selected track it reads `--`, is `.disabled` and drawn at `.opacity(0.4)`, and VoiceOver reads "Velocity of held steps", "No steps held". Steps are held by Shift-clicking them in the grid (or the VoiceOver action "Hold for velocity"), which opens the editor and turns it to TRACK once, when the held set goes from empty to non-empty; later Shift-clicks keep the tab the user picked. One knob drag is one undo step: `KnobView.onEditingChanged` starts a fresh `stroke-velocity-<UUID>` key at drag start and drops it at the end (and whenever the held steps change); arrow keys, VoiceOver and the reset fall back to the per-track time window. Clicks in the editor never clear the held set.
 
 ### Other panel layouts
 
@@ -566,6 +642,10 @@ The TRACK tab of the editor (`TrackPanel`) holds the selected track's own settin
 The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example for the broader v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
 
 **Informational windows** (the What's New window is the example) are a standalone `Window` scene opened with `openWindow(id:)`, never modal, with `.regularMaterial` chrome and a trailing Close button bound to `.defaultAction` (Return closes it). Help-menu items use `CommandGroup(replacing: .help)`.
+
+The **manual window** (`Views/Manual/ManualWindow.swift`, Help > Polytope Manual, Option-Cmd-?) is the reference for a reading window: a `Window` scene with a `NavigationSplitView` (chapter list with a sidebar search field, page on the right). The sidebar is a disclosure list: a chapter with level-2 headings is a `DisclosureGroup` (tagged with the page id, as is its label row) listing them as subchapters; chapters start collapsed except the one showing, and selecting or opening a page expands it without collapsing others. A subchapter opens its page scrolled to that heading (a heading without `{#anchor}` gets the id `<pageID>--<n>`). Search results stay a flat list of pages, prose in `Font.mono` capped at 680 pt wide. It has no Close button, unlike What's New: a Return-bound Close button would fight the search field. Pages are drawn block by block by `ManualBlockView`.
+
+**Context help.** One `ManualHelpButton` per surface, framed like an inactive editor tab so it is easy to find: `questionmark` in `.mono(.subheadline, weight: .bold)` (the tab buttons' font, so it matches their height), secondary, 12/8 pt padding on a `RoundedRectangle(cornerRadius: 8)` filled `Color.primary.opacity(0.08)`, which is also its hit shape. In a window toolbar it is `framed: false`: a plain `questionmark` in the toolbar's own button bezel, because a frame inside that bezel reads as a double bezel. Never a second one on the same screen. The editor's sits at the end of its tab row and follows the open panel (TRACK, PITCH, RHYTHM, SOUND, FX, or the master bus when FX shows MASTER); the Mixer and LFO Routing windows put theirs in the window toolbar, the Export sheet beside its title, Preferences in the bottom-trailing corner. It is not `.notMappable()`, so help stays usable during LFO assign.
 
 ---
 
@@ -586,10 +666,12 @@ Window-level shortcuts that sit on `Button`s in the primary UI:
 - `Space` (no modifier) -- primary transport action (play/stop). Attached via `.keyboardShortcut(.space, modifiers: [])` on the play `Button`. Text fields retain spacebar for text input when focused; the shortcut only fires when focus is not in a text field.
 - `Cmd+S`, `Cmd+O`, `Cmd+E` -- file actions on their respective buttons. Cmd-modified shortcuts fire even from text fields (standard macOS behaviour).
 - `Cmd+N` -- File > New Pattern. It is a File-menu command (`FileCommands`, replacing the system New Window item), not a toolbar button. It is disabled while a modal session runs or the Export sheet or an app-modal Save / Open panel is open, but stays enabled while a panel such as the track-rename popover is up. From the Mixer or LFO window it brings the main window forward first.
+- `Option+Cmd+S` -- File > Save as Preset (also in the PRESETS pulldown, which shows no key equivalent so one item owns the shortcut). Disabled like New Pattern, and also while a text field is edited or a panel is key (`ForwardingWatch.isForwarding`), so it never opens a second name sheet. It brings the main window forward and sets `PresetBrowser.shared.saveRequested`.
+- `Cmd+R` -- File > Record / Stop Recording (`FileCommands`, after Save as Preset). Disabled until the engine is ready and while a text field is edited or a sheet, modal or panel is key (`ForwardingWatch.isForwarding`, `FileCommands.recordEnabled`), so Cmd+R never fires from the track-rename or Settings prefix field. The toolbar Record button carries no shortcut: one menu item owns it.
 
 #### Destructive confirmations
 
-Commands that discard the session (File > New Pattern) confirm with an `NSAlert`: a sheet on the main window when it is visible, app-modal otherwise. Cancel is the default button (Return) and Escape also cancels (a scoped key monitor restores it, because making Cancel the Return button drops NSAlert's automatic Escape mapping). The destructive button is named after the action ("New Pattern"), has `hasDestructiveAction`, and carries no key equivalent. The message says to save first when the session cannot be recovered.
+Commands that discard the session (File > New Pattern, loading a preset or opening a file over unsaved changes) or a file (deleting a user preset) confirm with an `NSAlert` presented by `DiscardConfirmation.present(_:onConfirm:)`: a sheet on the main window when it is visible, app-modal otherwise. Cancel is the default button (Return) and Escape also cancels (a scoped key monitor restores it, because making Cancel the Return button drops NSAlert's automatic Escape mapping). The destructive button is named after the action ("New Pattern"), has `hasDestructiveAction`, and carries no key equivalent. The message says to save first when the session cannot be recovered. The alerts are `NewPatternAlert.make` ("New Pattern"), `NewPatternAlert.makeLoad` ("Load", asked only when `SequencerEngine.hasUnsavedChanges`) and `PresetBrowser.confirmDelete` ("Delete").
 
 Grid-scoped shortcuts that live on `ContentView` via `.onKeyPress` with `@FocusState`-gated routing:
 
@@ -599,7 +681,7 @@ Grid-scoped shortcuts that live on `ContentView` via `.onKeyPress` with `@FocusS
 
 Window-level shortcut that cascades through overlays:
 
-- `Escape` -- close the topmost overlay. Cascade: Export sheet > Editor panel > no-op. Both close branches set `gridFocused = true` to re-arm grid keyboard after the overlay closes. OS-modal panels (`NSOpenPanel` / `NSSavePanel`) handle Escape themselves before the cascade sees it.
+- `Escape` -- close the topmost overlay. Cascade: hit picking (end) > LFO assign mode (cancel) > held steps (let go) > Export sheet > Editor panel > no-op. The Export and Editor close branches set `gridFocused = true` to re-arm grid keyboard after the overlay closes. OS-modal panels (`NSOpenPanel` / `NSSavePanel`) handle Escape themselves before the cascade sees it.
 
 When adding a new shortcut:
 
@@ -752,8 +834,8 @@ meters and per-track meters in the main grid are not currently shipped.
 
 The window's native macOS toolbar (`.toolbar { TransportToolbar(...) }`
 in `ContentView`) hosts every transport / file / session control:
-Open / Save / Export, Mixer, groove menu, tap-tempo, BPM, volume +
-master meter, and Play. Use `Button + Label(systemImage:)` with SF
+Open / Save / the PRESETS pulldown / Export, Mixer, groove menu, tap-tempo, BPM, volume +
+master meter, Record and Play. Use `Button + Label(systemImage:)` with SF
 Symbols where SwiftUI has a native equivalent; reserve custom views
 for controls without one (`BPMControl` for drag-to-edit numeric,
 `TapTempoButton` for the active-tap pulse animation, `MeterView` for
@@ -768,6 +850,42 @@ chrome.
 
 When adding a new persistent global control, default to a `ToolbarItem`
 inside `TransportToolbar` rather than a new in-body row.
+
+The PRESETS pulldown (`PresetMenu`) sits in the `.navigation` group
+after Save and before Export: a native `Menu` whose label is
+`Label { Text } icon: { square.stack.3d.up }` with `.titleAndIcon`, the
+text cut to one line with a tail ellipsis in a fixed 140 pt frame, so a
+long preset name never widens the toolbar. The text is the loaded
+pattern's name (as the window title) or "PRESETS". User entries show the
+artist after the name in the secondary style. It is the only toolbar
+item for presets: no tags, search or browser window.
+
+The Record button (`RecordButton`, `Views/RecordButton.swift`) sits in
+the `.primaryAction` group directly left of Play. Idle it is
+`record.circle`; while a take records it is `record.circle.fill` plus
+the elapsed time (`m:ss`, `h:mm:ss` from one hour) in `.mono(.body)`,
+tinted `theme.destructive`, redrawn by a 0.25 s `TimelineView` (the
+elapsed time is not observed). It has no keyboard shortcut (Cmd+R is
+the File-menu item). The recording status item (`RecordingStatusItem`)
+appears immediately left of Record only while `LiveRecorder.phase` is
+`.notice`: the message in `.mono(.caption)` secondary (a click dismisses
+it) and a small bordered "Show in Finder" when the take has a file. It
+clears itself after 4 s (a plain "Saved ...") or 8 s (fallback, stopped
+or error notices). Play / Stop calls `recorder.playToggle()`, so Stop
+also ends a take.
+
+The export status item (`ExportStatusItem`) appears only while an audio
+export is active, right after the Export button in the `.navigation`
+group; when idle it is not in the toolbar at all, so the idle toolbar is
+unchanged. While rendering or writing it shows a linear progress bar
+(90 pt), the label in `.mono(.caption)` secondary ("Exporting mix...",
+"Exporting stems...", "Writing...") and a borderless
+`xmark.circle.fill` Cancel, disabled while writing with its tooltip
+outside `.disabled`. When the export finishes it shows "Exported to
+<folder>" and a small bordered Reveal in Finder button for 4 s (a click
+on the message clears it). The Export button, and so Cmd+E, is disabled
+while an export runs. Keep this item compact: transient status belongs
+here, not in a new row or a floating panel.
 
 ---
 

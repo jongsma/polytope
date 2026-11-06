@@ -1,6 +1,6 @@
 # Velocity Editing: Hold a Step, Drag or Turn -- Design
 
-Status: **approved by the user** (2026-11-02; builder check done, its questions settled with the user).
+Status: **built** (2026-11-02, loop batch `loop/batch-2026-11-02b`; plan `docs/plans/2026-11-02-velocity-editing-plan.md`). Was: approved by the user (2026-11-02; builder check done, its questions settled with the user).
 
 ## Why
 

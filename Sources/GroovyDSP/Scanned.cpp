@@ -51,17 +51,26 @@ void ScannedVoice::step(const float *c) GDSP_NONBLOCKING {
     const float stiff = c[SC_STIFFNESS], damp = c[SC_DAMPING], nl = c[SC_NONLIN];
     const float dt = std::fmin(0.8f / std::sqrt(std::fmax(stiff, 0.01f)), 1.0f);
     const int n = masses;
-    for (int m = 1; m < n - 1; ++m) {
-        float f = pos[m - 1] + pos[m + 1];
-        f = f - pos[m] * 2;
-        f = f * stiff;
-        if (nl > 0.001f) {
+    // The nonlinearity branch is hoisted out of the mass loop (A3): the
+    // same float ops per mass on either side.
+    if (nl > 0.001f) {
+        for (int m = 1; m < n - 1; ++m) {
+            float f = pos[m - 1] + pos[m + 1];
+            f = f - pos[m] * 2;
+            f = f * stiff;
             float t = pos[m] * pos[m];
             t = t * pos[m];
             t = t * (nl * (-4.0f));
             f = f + t;
+            force[m] = f;
         }
-        force[m] = f;
+    } else {
+        for (int m = 1; m < n - 1; ++m) {
+            float f = pos[m - 1] + pos[m + 1];
+            f = f - pos[m] * 2;
+            f = f * stiff;
+            force[m] = f;
+        }
     }
     for (int m = 1; m < n - 1; ++m) {
         float v = force[m] * dt + vel[m];

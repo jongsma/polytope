@@ -566,4 +566,22 @@ struct RhythmGeneratorTests {
         #expect(corruptedResult.stemA == result1.combined)
         #expect(corruptedResult.stemA != source)
     }
+
+    @Test("Golomb rulers have all pairwise distances distinct")
+    func golombAllDistancesDistinct() {
+        for order in 4...8 {
+            let r = GolombGenerator.rulers[order]!
+            var diffs = Set<Int>()
+            for i in 0..<r.count { for j in (i + 1)..<r.count { diffs.insert(r[j] - r[i]) } }
+            #expect(diffs.count == order * (order - 1) / 2, "order \(order)")
+        }
+    }
+
+    @Test("Golomb orders 7 and 8 land on the optimal rulers")
+    func golombOrder7And8Marks() {
+        func on(_ p: [Bool]) -> [Int] { p.indices.filter { p[$0] } }
+        #expect(on(GolombGenerator(order: 7, totalSteps: 26).generate()) == [0, 1, 4, 10, 18, 23, 25])
+        #expect(on(GolombGenerator(order: 8, totalSteps: 35).generate()) == [0, 1, 4, 9, 15, 22, 32, 34])
+        #expect(on(GolombGenerator(order: 8, totalSteps: 16).generate()) == [0, 1, 4, 9, 15])
+    }
 }

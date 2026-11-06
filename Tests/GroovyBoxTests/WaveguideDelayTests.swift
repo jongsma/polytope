@@ -24,6 +24,8 @@ import Testing
 //                                     the sole, sufficient sink.
 //   impedanceChangesCharacter         pins (sanity: IMPED 1 vs 4 must still differ post-fix)
 //   monoCompatible                    pins (sanity: mono sum within 3 dB of either channel)
+//   ringsAtFreq (A4, 2026-11-03)      RED Fifth at IMPED 1 rang near 165 / 330 Hz
+//                                     for FREQ 220 / 440 (the pair's lowest mode)
 
 @Suite("Waveguide Delay Tests")
 struct WaveguideDelayTests {
@@ -136,27 +138,40 @@ struct WaveguideDelayTests {
     // -- Tuning -------------------------------------------------------------
 
     // Find the strongest resonance bin in `lo..hi` Hz via Goertzel sweep.
-    private func dominantFreq(_ out: [Float], lo: Float, hi: Float,
+    // `smooth` > 0 ranks each bin by the power summed over +-`smooth` bins:
+    // a short, heavily damped line pair under noise has a resonance tens of
+    // Hz wide whose raw bins are noise, so the raw maximum wanders.
+    private func dominantFreq(_ out: [Float], lo: Float, hi: Float, smooth: Int = 0,
                               sampleRate: Int = 44100) -> Float {
+        dominant(out, lo: lo, hi: hi, smooth: smooth, sampleRate: sampleRate).freq
+    }
+
+    /// The strongest bin in `lo..hi` Hz and its (smoothed) power.
+    private func dominant(_ out: [Float], lo: Float, hi: Float, smooth: Int = 0,
+                          sampleRate: Int = 44100) -> (freq: Float, power: Float) {
         // Analyse the steady second half (modes fully energized).
         let start = out.count / 2
         let tail = Array(out[min(start, out.count)..<out.count])
         let n = tail.count
-        var bestFreq: Float = 0
-        var bestMag: Float = -1
         let loBin = max(1, Int(lo * Float(n) / Float(sampleRate)))
         let hiBin = min(n / 2 - 1, Int(hi * Float(n) / Float(sampleRate)))
-        var bin = loBin
-        while bin <= hiBin {
-            let mag = harmonicAmplitude(signal: tail, bin: bin,
-                                        fundamental: 0, sr: Float(sampleRate))
-            if mag > bestMag { bestMag = mag; bestFreq = Float(bin) * Float(sampleRate) / Float(n) }
-            bin += 1
+        let first = max(1, loBin - smooth), last = min(n / 2 - 1, hiBin + smooth)
+        var power = [Float](repeating: 0, count: last - first + 1)
+        for bin in first...last {
+            let mag = harmonicAmplitude(signal: tail, bin: bin, fundamental: 0, sr: Float(sampleRate))
+            power[bin - first] = mag * mag
         }
-        return bestFreq
+        var bestFreq: Float = 0
+        var bestMag: Float = -1
+        for bin in loBin...hiBin {
+            var p: Float = 0
+            for j in max(first, bin - smooth)...min(last, bin + smooth) { p += power[j - first] }
+            if p > bestMag { bestMag = p; bestFreq = Float(bin) * Float(sampleRate) / Float(n) }
+        }
+        return (bestFreq, bestMag)
     }
 
-    @Test("Tuning accuracy: Fifth 2nd line within 15 cents")
+    @Test("Fifth second pair rings at 1.5 x FREQ within 15 cents")
     func tuningAccuracy() {
         let engine = WaveguideDelay(sampleRate: 44100)
         // Fifth preset ratios [1, 1.5, 2, 3]; line 1 at FREQ*1.5.
@@ -166,11 +181,95 @@ struct WaveguideDelayTests {
             "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0
         ])
         let out = ringNoise(engine, seconds: 2.0)
-        let found = dominantFreq(out, lo: 2100, hi: 2400)
+        let found = dominantFreq(out, lo: 2100, hi: 2400, smooth: 10)
         let cents = 1200 * log2(found / 2250)
         // Red: -53 cents. Target: within +-15.
         #expect(abs(cents) < 15,
                 "Fifth 2nd resonance \(found) Hz is \(cents) cents off 2250 (target +-15)")
+    }
+
+    // -- Pair tuning (A4, 2026-11-03) ----------------------------------------
+    //
+    // A coupled pair (line A on +c, line B on -c) rings at its lowest mode,
+    // the root of Z * tan(pi x) + tan(pi x q) = 0 (x a fraction of line A's
+    // frequency, q = ratioA / ratioB). The lines are retuned by that root so
+    // the mode lands on FREQ x ratioA. Red before A4: Fifth at IMPED 1 rang
+    // near 165 / 330 Hz for FREQ 220 / 440 (a fourth low).
+
+    /// The pair equation the root solves, for the residual check.
+    private func pairF(_ x: Double, z: Double, a: Double, b: Double) -> Double {
+        z * tan(Double.pi * x) + tan(Double.pi * x * a / b)
+    }
+
+    @Test("pairRoot at IMPED 1 is one loop through both lines")
+    func pairRootSeriesAtUnitImpedance() {
+        let x = WaveguideDelay.pairRoot(impedance: 1, ratioA: 1, ratioB: 3)
+        #expect(abs(x - 0.75) < 1e-6, "Fifth pair at Z 1: \(x)")
+        let u = WaveguideDelay.pairRoot(impedance: 1, ratioA: 1, ratioB: 1.006)
+        #expect(abs(u - 1 / (1 + 1 / 1.006)) < 1e-6, "Unison pair at Z 1: \(u)")
+    }
+
+    @Test("pairRoot known values and bracket")
+    func pairRootKnownValues() {
+        let z2 = WaveguideDelay.pairRoot(impedance: 2, ratioA: 1, ratioB: 3)
+        #expect((0.82...0.84).contains(z2), "Fifth pair at Z 2: \(z2)")
+        let z4 = WaveguideDelay.pairRoot(impedance: 4, ratioA: 1, ratioB: 3)
+        #expect((0.89...0.91).contains(z4), "Fifth pair at Z 4: \(z4)")
+        #expect(WaveguideDelay.pairRoot(impedance: 2, ratioA: 1.5, ratioB: 1.5) == 0.5)
+        for (a, b) in [(1.5, 2.0), (1.003, 0.997)] {
+            let q = a / b
+            let lo = min(0.5, 0.5 / q)
+            let hi = min(max(0.5, 0.5 / q), 1.0)
+            for z in [1.0, 2.0, 4.0] {
+                let x = WaveguideDelay.pairRoot(impedance: z, ratioA: a, ratioB: b)
+                #expect(lo < x && x < hi, "(\(a), \(b)) Z \(z): \(x) outside (\(lo), \(hi))")
+                #expect(abs(pairF(x, z: z, a: a, b: b)) < 1e-6, "(\(a), \(b)) Z \(z): residual")
+            }
+        }
+    }
+
+    @Test("strongest ring sits at FREQ", arguments: [
+        (0, 1.0), (0, 2.0), (0, 4.0), (1, 1.0), (1, 2.0), (1, 4.0),
+    ])
+    func ringsAtFreq(preset: Int, imped: Double) {
+        for freq: Float in [220, 440] {
+            let engine = WaveguideDelay(sampleRate: 44100)
+            engine.updateParams([
+                "dl_freq": Double(freq), "dl_preset": Double(preset), "dl_impedance": imped,
+                "dl_loss": lossForDecay(2.0), "dl_drive": 1, "dl_mix": 1
+            ])
+            let out = ringNoise(engine)
+            let lo = freq / Float(2).squareRoot()
+            let inWindow = dominant(out, lo: lo, hi: freq * Float(2).squareRoot())
+            let found = inWindow.freq
+            #expect(abs(found / freq - 1) < 0.03,
+                    "preset \(preset) IMPED \(imped) FREQ \(freq): strongest ring at \(found) Hz")
+            // The window alone cannot see a ring an octave low (its
+            // harmonic at FREQ still wins inside the window), so nothing
+            // below the window may ring louder.
+            let below = dominant(out, lo: 30, hi: lo)
+            #expect(below.power < inWindow.power,
+                    "preset \(preset) IMPED \(imped) FREQ \(freq): louder ring below at \(below.freq) Hz")
+        }
+    }
+
+    @Test("FREQ extremes stay finite and bounded on every preset")
+    func extremesStayFinite() {
+        for preset in 0..<4 {
+            for imped in [1.0, 4.0] {
+                for freq in [40.0, 2000.0] {
+                    let engine = WaveguideDelay(sampleRate: 44100)
+                    engine.updateParams([
+                        "dl_freq": freq, "dl_preset": Double(preset), "dl_impedance": imped,
+                        "dl_loss": lossForDecay(2.0), "dl_drive": 1, "dl_mix": 1
+                    ])
+                    let out = ring(engine, seconds: 1)
+                    let peak = out.map { abs($0) }.max() ?? 0
+                    #expect(out.allSatisfy { $0.isFinite }, "preset \(preset) Z \(imped) FREQ \(freq)")
+                    #expect(peak < 4, "preset \(preset) Z \(imped) FREQ \(freq): peak \(peak)")
+                }
+            }
+        }
     }
 
     @Test("Unison beats: at least 2 distinct resonance peaks above 1 kHz")
@@ -210,12 +309,22 @@ struct WaveguideDelayTests {
 
     // -- Drive --------------------------------------------------------------
 
+    /// FREQ for the level probes below. They drive a 220 Hz sine and were
+    /// calibrated (inputGain, drive normalisation) with the Fifth at FREQ
+    /// 220, IMPED 2, whose lowest mode then sat near 183 Hz, off the sine.
+    /// Since A4 the pair rings at FREQ itself, so a sine at FREQ is on a
+    /// 2 s resonance and pegs the loop clamp at any inputGain (measured:
+    /// wet -1.6 dB vs dry -9.0 dB, unchanged from inputGain 2.0 to 0.8).
+    /// This FREQ restores the old pair-0 line lengths, so the probes keep
+    /// measuring the off-resonance level they were calibrated on.
+    static let offResonanceFreq = 220 * WaveguideDelay.pairRoot(impedance: 2, ratioA: 1, ratioB: 3)
+
     @Test("DRIVE keeps wet level flat across the knob")
     func driveLevelFlat() {
         func wetRms(drive: Double) -> Float {
             let engine = WaveguideDelay(sampleRate: 44100)
             engine.updateParams([
-                "dl_freq": 220, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
+                "dl_freq": Self.offResonanceFreq, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
                 "dl_impedance": 2.0, "dl_drive": drive, "dl_mix": 1.0
             ])
             // Sustained excitation so RMS is meaningful.
@@ -237,7 +346,7 @@ struct WaveguideDelayTests {
     func wetMatchesDry() {
         let engine = WaveguideDelay(sampleRate: 44100)
         engine.updateParams([
-            "dl_freq": 220, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
+            "dl_freq": Self.offResonanceFreq, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
             "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0
         ])
         let sig = renderSine(freq: 220, amp: 0.5, seconds: 2.0)

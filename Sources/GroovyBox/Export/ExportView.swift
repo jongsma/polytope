@@ -3,36 +3,41 @@ import UniformTypeIdentifiers
 
 struct ExportView: View {
     let patternView: PatternView
-    let setupPublisher: StreamedSetupPublisher?
     let engine: SequencerEngine
     @Binding var isPresented: Bool
 
-    @State private var selectedTracks: Set<Int> = Set(0..<Const.tracks.count)
-    @State private var format: String
-    @State private var lengthChoice: ExportLengthChoice = .longestTrack
-    @State private var repetitions: Int = 1
-    @State private var exportMode: String
-    @State private var bypassFX: Bool
-    @State private var tail: ExportTail
+    /// Holds the window's choices for the session and runs audio exports
+    /// in the background.
+    @Bindable var controller: ExportController
+
+    /// MIDI only: audio export failures are shown by the controller.
     @State private var failedExport: ExportOutcome?
+    /// Another window's export started while the save panel was up.
+    @State private var refusal: ExportController.StartRefusal?
 
     init(patternView: PatternView,
-         setupPublisher: StreamedSetupPublisher?,
          engine: SequencerEngine,
-         isPresented: Binding<Bool>,
-         defaultFormat: String = "WAV 16-bit",
-         defaultMode: String = "Mix",
-         defaultBypassFX: Bool = false,
-         defaultTail: ExportTail = .loop) {
+         controller: ExportController,
+         isPresented: Binding<Bool>) {
         self.patternView = patternView
-        self.setupPublisher = setupPublisher
         self.engine = engine
+        self.controller = controller
         self._isPresented = isPresented
-        self._format = State(initialValue: defaultFormat)
-        self._exportMode = State(initialValue: defaultMode)
-        self._bypassFX = State(initialValue: defaultBypassFX)
-        self._tail = State(initialValue: defaultTail)
     }
+
+    private var selectedTracks: Set<Int> {
+        get { controller.settings.selectedTracks }
+        nonmutating set { controller.settings.selectedTracks = newValue }
+    }
+    private var format: String { controller.settings.format }
+    private var lengthChoice: ExportLengthChoice {
+        get { controller.settings.lengthChoice }
+        nonmutating set { controller.settings.lengthChoice = newValue }
+    }
+    private var repetitions: Int { controller.settings.repetitions }
+    private var exportMode: String { controller.settings.exportMode }
+    private var bypassFX: Bool { controller.settings.bypassFX }
+    private var tail: ExportTail { controller.settings.tail }
 
     @Environment(\.theme) private var theme
 
@@ -73,9 +78,14 @@ struct ExportView: View {
 
     var body: some View {
         VStack(spacing: 16) {
+            // Title centred; the "?" trails without moving it.
             Text("EXPORT")
                 .font(.mono(.title2, weight: .bold))
                 .foregroundStyle(theme.accent)
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .trailing) {
+                    ManualHelpButton(anchor: .export)
+                }
 
             // Track selection
             VStack(alignment: .leading, spacing: 6) {
@@ -128,7 +138,7 @@ struct ExportView: View {
                     Text("FORMAT")
                         .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
-                    Picker("", selection: $format) {
+                    Picker("", selection: $controller.settings.format) {
                         ForEach(formats, id: \.self) { Text($0) }
                     }
                     .frame(width: 120)
@@ -140,7 +150,7 @@ struct ExportView: View {
                     Text("LENGTH")
                         .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
-                    Picker("", selection: $lengthChoice) {
+                    Picker("", selection: $controller.settings.lengthChoice) {
                         ForEach(ExportLengthChoice.allCases, id: \.self) { choice in
                             Text("\(choice.displayName) (\(ExportLength.steps(choice, patternView.pending)) steps)")
                                 .tag(choice)
@@ -159,7 +169,7 @@ struct ExportView: View {
                     Text("REPEAT")
                         .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
-                    Picker("", selection: $repetitions) {
+                    Picker("", selection: $controller.settings.repetitions) {
                         ForEach(1...16, id: \.self) { Text("\($0)x").tag($0) }
                     }
                     .frame(width: 70)
@@ -170,7 +180,7 @@ struct ExportView: View {
                     Text("MODE")
                         .font(.mono(.footnote, weight: .bold))
                         .foregroundStyle(Color.secondary.opacity(0.6))
-                    Picker("", selection: $exportMode) {
+                    Picker("", selection: $controller.settings.exportMode) {
                         ForEach(modes, id: \.self) { Text($0) }
                     }
                     .frame(width: 80)
@@ -182,7 +192,7 @@ struct ExportView: View {
                         Text("BYPASS FX")
                             .font(.mono(.footnote, weight: .bold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
-                        Toggle("", isOn: $bypassFX)
+                        Toggle("", isOn: $controller.settings.bypassFX)
                             .toggleStyle(.switch)
                             .labelsHidden()
                     }
@@ -192,7 +202,7 @@ struct ExportView: View {
                         Text("TAIL")
                             .font(.mono(.footnote, weight: .bold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
-                        Picker("", selection: $tail) {
+                        Picker("", selection: $controller.settings.tail) {
                             ForEach(ExportTail.allCases, id: \.self) { Text($0.displayName).tag($0) }
                         }
                         .frame(width: 110)
@@ -237,7 +247,10 @@ struct ExportView: View {
                     performExport()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(selectedTracks.isEmpty)
+                // One audio export at a time: another window's sheet must
+                // not start one that the controller would refuse.
+                .disabled(Self.exportDisabled(selectedTracks: selectedTracks, format: format,
+                                              busy: controller.isBusy))
             }
         }
         .padding(24)
@@ -251,6 +264,10 @@ struct ExportView: View {
         } message: {
             Text(failedExport?.alertMessage ?? "")
         }
+        .alert(refusal?.message ?? "",
+               isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private func performExport() {
@@ -263,30 +280,42 @@ struct ExportView: View {
         }
     }
 
-    private func exportAudio(indices: [Int]) {
-        guard let publisher = setupPublisher else { return }
+    /// The sheet's Export button: off with no track selected, and for the
+    /// audio formats while an audio export runs (MIDI stays available).
+    static func exportDisabled(selectedTracks: Set<Int>, format: String, busy: Bool) -> Bool {
+        selectedTracks.isEmpty || (format != "MIDI" && busy)
+    }
 
-        let audioFormat: AudioExportFormat
+    /// The FORMAT picker's audio format (WAV 16-bit for anything unknown).
+    static func audioFormat(for format: String) -> AudioExportFormat {
         switch format {
-        case "WAV 24-bit": audioFormat = .wav24
-        case "AIFF 16-bit": audioFormat = .aiff16
-        case "AIFF 24-bit": audioFormat = .aiff24
-        default: audioFormat = .wav16
+        case "WAV 24-bit": return .wav24
+        case "AIFF 16-bit": return .aiff16
+        case "AIFF 24-bit": return .aiff24
+        default: return .wav16
         }
+    }
 
-        // Every export renders through the live pipeline with a private
-        // snapshot of the current settings (`OfflineRender`): the live
-        // engine is never paused or reset. Stems carry their track FX
-        // unless BYPASS FX is on.
-        func render(_ output: OfflineRender.Output) -> [StereoBuffer] {
-            // Let queued setup publishes (knob drags, timbre drift) land so
-            // the export matches what the user last heard.
-            publisher.waitUntilIdle()
-            let snapshot = engine.makeExportSnapshot(dry: bypassFX)
-            return OfflineRender.render(snapshot, trackIndices: indices, length: effectiveLength,
-                                        repetitions: repetitions, tail: tail, output: output)
-        }
+    /// The background export for these choices, to `destination`.
+    static func audioRequest(_ settings: ExportSettings, indices: [Int],
+                             length: ExportLengthChoice,
+                             destination: ExportRequest.Destination) -> ExportRequest {
+        ExportRequest(trackIndices: indices, length: length, repetitions: settings.repetitions,
+                      tail: settings.tail, dry: settings.bypassFX,
+                      format: audioFormat(for: settings.format), destination: destination)
+    }
 
+    /// Ask where to write, then hand the export to the controller, which
+    /// renders and writes it in the background, and close the sheet once
+    /// it has started.
+    /// Every export renders through the live pipeline with a private
+    /// snapshot of the current settings (`OfflineRender`): the live engine
+    /// is never paused or reset. Stems carry their track FX unless BYPASS
+    /// FX is on.
+    private func exportAudio(indices: [Int]) {
+        let audioFormat = Self.audioFormat(for: format)
+
+        let destination: ExportRequest.Destination
         if exportMode == "Stems" {
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
@@ -295,8 +324,7 @@ struct ExportView: View {
             panel.title = "Choose Export Folder"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let folder = panel.url else { return }
-
-            finish(ExportWriter.writeStems(render(.stems), into: folder, format: audioFormat))
+            destination = .stems(folder: folder)
         } else {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [UTType(filenameExtension: audioFormat.fileExtension)!]
@@ -304,16 +332,32 @@ struct ExportView: View {
             panel.title = "Export Audio"
             panel.directoryURL = defaultExportFolderURL()
             guard panel.runModal() == .OK, let url = panel.url else { return }
+            destination = .mix(url)
+        }
 
-            if let mix = render(.mix).first {
-                finish(ExportWriter.writeMix(mix, to: url, format: audioFormat))
-            } else {
-                isPresented = false
-            }
+        let request = Self.audioRequest(controller.settings, indices: indices,
+                                        length: effectiveLength, destination: destination)
+        if let refused = Self.startAudio(controller, engine: engine, request: request) {
+            refusal = refused
+        } else {
+            isPresented = false
         }
     }
 
-    /// Closes the sheet on success; on failure keeps it open and shows the alert.
+    static let busyMessage = ExportController.StartRefusal.busy.message
+
+    /// Start the background export. Nil when it started; otherwise why the
+    /// controller refused it (another export started while the save panel
+    /// was up, or the engine has no setup publisher): the sheet then stays
+    /// open with that reason's message.
+    static func startAudio(_ controller: ExportController, engine: SequencerEngine,
+                           request: ExportRequest) -> ExportController.StartRefusal? {
+        if let refused = controller.refusal(engine: engine) { return refused }
+        return controller.start(engine: engine, request: request) == nil ? .busy : nil
+    }
+
+    /// MIDI: closes the sheet on success; on failure keeps it open and
+    /// shows the alert.
     private func finish(_ outcome: ExportOutcome) {
         if outcome.succeeded {
             isPresented = false

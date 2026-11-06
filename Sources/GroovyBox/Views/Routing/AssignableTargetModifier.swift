@@ -5,7 +5,7 @@ import SwiftUI
 enum AssignRing { case knob, rect }
 
 /// View modifier marking an FX knob as a click-to-bind target during
-/// assign-mode. When `engine.modAssign.assigningLFO != nil`, the
+/// assign-mode. When `engine.modAssign.assigning != nil`, the
 /// wrapped view renders a green ring overlay, intercepts taps to
 /// commit the binding, and turns a vertical drag into the binding's
 /// amount (up is positive). When idle, the modifier is transparent --
@@ -21,17 +21,49 @@ struct AssignableTargetModifier: ViewModifier {
     /// Amount at the start of an assign-mode drag (0 for an unbound
     /// target); nil when no drag is in progress.
     @State private var dragStart: Double?
-    /// Amount last set by the drag, shown next to the "LFO n" tag;
+    /// Amount last set by the drag, shown next to the "LFO n" / "ENV n" tag;
     /// nil when not dragging or when the drag could not bind (cap).
     @State private var dragAmount: Double?
-    /// True when the target had no binding from the assigning LFO at
+    /// True when the target had no binding from the assigning source at
     /// drag start; a tiny drag then counts as a click (default amount).
     @State private var dragWasUnbound = false
     @State private var dragMaxTravel: Double = 0
+    /// The Option-drag in progress outside assign mode: the source whose
+    /// amount it edits and the amount last set; nil otherwise.
+    @State private var optionDrag: OptionDrag?
+    private struct OptionDrag: Equatable {
+        var source: ModSource
+        var amount: Double
+    }
+
+    /// Option-drag on a bound knob, offered outside assign mode only (the
+    /// capture layer owns drags in assign mode).
+    private var amountDragAction: KnobAmountDragAction? {
+        guard enabled, !engine.modAssign.isAssigning else { return nil }
+        let engine = engine
+        let target = target
+        return KnobAmountDragAction(
+            begin: {
+                guard let (source, j) = ModAmountEdit.binding(for: target, in: engine) else { return nil }
+                let amount = engine.bindings(of: source)[j].amount
+                optionDrag = OptionDrag(source: source, amount: amount)
+                return amount
+            },
+            change: { a in
+                if ModAmountEdit.setAmount(a, target: target, in: engine) {
+                    optionDrag?.amount = a
+                } else {
+                    // The binding vanished mid-drag: the edit ends silently.
+                    optionDrag = nil
+                }
+            },
+            end: { optionDrag = nil })
+    }
 
     func body(content: Content) -> some View {
         let active = enabled && engine.modAssign.isAssigning
         content
+            .environment(\.knobAmountDrag, amountDragAction)
             .overlay(alignment: ring == .rect ? .center : .top) {
                 if active, ring == .rect {
                     RoundedRectangle(cornerRadius: 6)
@@ -51,24 +83,11 @@ struct AssignableTargetModifier: ViewModifier {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if active, let i = engine.modAssign.assigningLFO,
+                if active, let source = engine.modAssign.assigning,
                    engine.modAssign.isBoundToAssigning(target, on: engine) {
-                    HStack(spacing: 3) {
-                        Text("LFO \(i + 1)")
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.green))
-                        if let a = dragAmount {
-                            Text(String(format: "%+.2f", a))
-                                .foregroundStyle(Color.green)
-                                .monospacedDigit()
-                        }
-                    }
-                    .font(.mono(.caption2, weight: .bold))
-                    .fixedSize()
-                    .offset(x: 6, y: -6)
-                    .allowsHitTesting(false)
+                    ModAmountTag(source: source, amount: dragAmount)
+                } else if !active, let d = optionDrag {
+                    ModAmountTag(source: d.source, amount: d.amount)
                 }
             }
             .overlay {
@@ -136,13 +155,65 @@ struct AssignableTargetModifier: ViewModifier {
                     dragAmount = nil
                     dragWasUnbound = false
                 }
+                optionDrag = nil
             }
+    }
+}
+
+/// The "LFO n" / "ENV n" tag at a knob's top-right, with the signed
+/// amount while a drag sets it: the assign-mode tag, reused as the
+/// Option-drag readout.
+private struct ModAmountTag: View {
+    let source: ModSource
+    let amount: Double?
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Text(source.title)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .background(Capsule().fill(Color.green))
+            if let a = amount {
+                Text(String(format: "%+.2f", a))
+                    .foregroundStyle(Color.green)
+                    .monospacedDigit()
+            }
+        }
+        .font(.mono(.caption2, weight: .bold))
+        .fixedSize()
+        .offset(x: 6, y: -6)
+        .allowsHitTesting(false)
+    }
+}
+
+/// What a `KnobView` calls during an Option-drag outside assign mode.
+/// Injected by `assignableTarget`; nil (the default) means the knob has
+/// no LFO target and an Option-drag moves the knob.
+struct KnobAmountDragAction {
+    /// Drag start: the bound binding's amount, nil when no source drives the
+    /// knob (the drag then moves the knob).
+    let begin: @MainActor () -> Double?
+    /// A new amount for the binding.
+    let change: @MainActor (Double) -> Void
+    /// Drag end.
+    let end: @MainActor () -> Void
+}
+
+private struct KnobAmountDragKey: EnvironmentKey {
+    static let defaultValue: KnobAmountDragAction? = nil
+}
+
+extension EnvironmentValues {
+    var knobAmountDrag: KnobAmountDragAction? {
+        get { self[KnobAmountDragKey.self] }
+        set { self[KnobAmountDragKey.self] = newValue }
     }
 }
 
 extension View {
     /// Wrap an FX knob so it acts as a click-to-bind target during
-    /// LFO assign-mode. Outside assign-mode, this modifier is inert.
+    /// assign-mode (LFO or envelope). Outside assign-mode, this modifier is inert.
     func assignableTarget(_ target: LFOTarget,
                           engine: SequencerEngine,
                           enabled: Bool = true,

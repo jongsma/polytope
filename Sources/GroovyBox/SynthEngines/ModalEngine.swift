@@ -17,14 +17,14 @@ struct ModalEngine: SynthEngine {
 
     let paramHelp: [String: String] = [
         "strike_freq": "Strike noise center frequency (Hz)",
-        "strike_decay": "Strike envelope decay (s)",
-        "strike_level": "Strike mix level (0-1)",
+        "strike_decay": "Strike envelope decay",
+        "strike_level": "Strike mix level",
         "body_tune": "Tune in semitones around the step's note",
-        "body_decay": "Body resonance decay (s)",
-        "body_modes": "Number of resonant modes (2-8)",
+        "body_decay": "Body resonance decay",
+        "body_modes": "Number of resonant modes",
         "body_spread": "Frequency spread exponent (1=harmonic, >1=metallic)",
-        "body_inharm": "Inharmonicity factor (0-0.1)",
-        "drive": "Saturation drive (0.5-11)",
+        "body_inharm": "Inharmonicity factor",
+        "drive": "Saturation drive",
         "hp_freq": "Highpass filter cutoff (Hz)"
     ]
 
@@ -33,6 +33,12 @@ struct ModalEngine: SynthEngine {
         "body_tune": -12...12, "body_decay": 0.03...1.0, "body_modes": 2...8,
         "body_spread": 1.0...3.0, "body_inharm": 0...0.1,
         "drive": 0.5...11, "hp_freq": 20...800
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "strike_freq": .hz, "strike_decay": .seconds, "strike_level": .percent, "body_tune": .tune,
+        "body_decay": .seconds, "body_modes": .count, "body_spread": .number,
+        "body_inharm": .percent, "drive": .multiplier, "hp_freq": .hz
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {

@@ -107,8 +107,8 @@ enum AudioExporter {
                     }
                 } else {
                     // 24-bit: pack into 3 bytes
-                    let lVal = Int32(leftClamped * 8388607)
-                    let rVal = Int32(rightClamped * 8388607)
+                    let lVal = TakeFileWriter.int24(leftClamped)
+                    let rVal = TakeFileWriter.int24(rightClamped)
                     if format.fileType == kAudioFileAIFFType {
                         (ptr + i * 6).storeBytes(of: UInt8((lVal >> 16) & 0xFF), as: UInt8.self)
                         (ptr + i * 6 + 1).storeBytes(of: UInt8((lVal >> 8) & 0xFF), as: UInt8.self)

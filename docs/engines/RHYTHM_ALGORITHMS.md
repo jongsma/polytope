@@ -19,13 +19,21 @@ Return on the keyboard cursor, or VoiceOver activate.
 - **Shift** (`<` / `>`): rotates the row one step; velocities and notes
   move with their hits. Manual has no ROTATE knob and its
   `patternOffset` is always 0 -- `steps` is the single source of truth.
+- **Transforms** (Invert, Reverse, Invert To): Invert flips every on/off
+  step in the first `length` steps; Reverse plays those steps backwards
+  and velocities and notes move with their hits. Invert To writes the
+  inverse of this row onto another track: target step `i` is the
+  opposite of source step `i % sourceLength`, so a 16-step hi-hat inverted
+  onto a 20-step open hat wraps. The target becomes a Manual row and keeps
+  its length; its velocities, notes and steps past its length stay, and
+  the source is untouched. Each is one undo step.
 - **Touching a generated track converts it to Manual**, keeping exactly
   what it showed (rotation baked in). Phase is the exception: clicking
   or brushing a Phase row edits its source pattern and it stays Phase.
 - **Files:** `AlgorithmControls/ManualControls.swift`,
   `Sequencer/StepFill.swift`, `Sequencer/BrushStroke.swift`,
   `Sequencer/GridHitTester.swift`, `PatternView` (`applyBrush`,
-  `applyFill`, `shiftManual`, `convertToManual`, `toggleCell`).
+  `applyFill`, `shiftManual`, `invertManual`, `reverseManual`, `convertToManual`, `toggleCell`).
 
 ### Euclidean (Bjorklund)
 
@@ -71,8 +79,10 @@ Steve Reich's phase music. The source is preserved across offset changes.
 
 ### Golomb
 
-Places beats at positions from an optimal Golomb ruler -- a sequence where all
-pairwise distances between marks are unique. Maximum interval variety.
+Places beats at fixed mark sets per order. Every order 4-8 is a true Golomb ruler (all
+pairwise distances unique). Orders 4 and 5 are `0 1 3 7` and `0 1 3 7 12` (valid, not optimal); order 6
+is `0 1 4 10 12 17` (optimal); order 7 is `0 1 4 10 18 23 25` and order 8 is `0 1 4 9 15 22 32 34`
+(both optimal). Marks beyond the track length are dropped, so a 16-step track plays 4 hits at order 7 and 5 at order 8.
 
 - **Parameters:** order (4-8)
 - **UI:** Single knob
@@ -153,8 +163,8 @@ and the main grid uses visual differentiation (opacity, borders) for the merged 
 ### Timbre Drift
 
 The TIMBRE DRIFT knob (0-1, default 0.15) on Phase and Polyrhythm tracks gives
-the two stems slightly different sounds. Stem A plays the track's normal sample;
-stem B plays a second sample rendered with every continuous synth param offset
+the two stems slightly different sounds. Stem A plays the track's own params;
+stem B plays a streamed voice with every continuous synth param offset
 by up to +/-(drift x 25%) of that param's range, clamped to the range.
 
 - Offsets are seeded per track and per param: each param's offset comes from
@@ -162,7 +172,7 @@ by up to +/-(drift x 25%) of that param's range, clamped to the range.
   deterministic across launches, presets and exports, and adding a param to an
   engine never changes the others. Raising the knob pushes the same offsets
   further rather than re-rolling them.
-- Discrete (menu) params and pitch (`note_hz`) are never drifted.
+- Discrete (menu) params, pitch (`note_hz`) and Tune (`*_tune`) are never drifted.
 - Integer-valued knobs not declared as menus (e.g. Modal `body_modes`) drift
   continuously and are truncated by the engine, so they step at high drift.
 - Drift 0 makes both stems identical.
@@ -176,4 +186,4 @@ by up to +/-(drift x 25%) of that param's range, clamped to the range.
 
 ## Design Spec
 
-See `docs/2026-04-06-rhythm-generators-design.md` for the full design specification.
+See `docs/plans/2026-04-06-rhythm-generators-design.md` for the full design specification.

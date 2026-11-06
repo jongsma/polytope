@@ -60,6 +60,10 @@ class TapeMachine: MasterBusEffect {
     // Wow/flutter circular buffers (~500ms)
     private var bufL: CircularBuffer
     private var bufR: CircularBuffer
+    // Dry delay lines: the dry path is read at the wet path's nominal offset,
+    // so MIX blends two aligned copies instead of combing (as ValveAmplifier).
+    private var dryLineL: CircularBuffer
+    private var dryLineR: CircularBuffer
 
     // Head bump biquads
     private var headBumpL: BiquadFilter
@@ -74,13 +78,17 @@ class TapeMachine: MasterBusEffect {
     private var outHPR: BiquadFilter
 
     // Pink noise state (3-stage approximation)
-    private var pinkState: [Float] = [0, 0, 0]
+    // Not a literal: a literal is static read-only storage that the first
+    // write would copy (allocate) on the audio thread.
+    private var pinkState: [Float] = [Float](repeating: 0, count: 3)
 
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
         let maxSamples = Int(sr * 0.5) + 4
         bufL = CircularBuffer(capacity: maxSamples)
         bufR = CircularBuffer(capacity: maxSamples)
+        dryLineL = CircularBuffer(capacity: 260)
+        dryLineR = CircularBuffer(capacity: 260)
         headBumpL = BiquadFilter.peak(freq: 120, gain_dB: 3, q: 1, sampleRate: sr)
         headBumpR = BiquadFilter.peak(freq: 120, gain_dB: 3, q: 1, sampleRate: sr)
         inHPL = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
@@ -99,6 +107,7 @@ class TapeMachine: MasterBusEffect {
     ///   - Scrape-flutter jitter lowpass: jitterLP.
     ///   - Input envelope follower: inputEnv.
     ///   - Wow/flutter circular delay buffers: bufL/R.
+    ///   - Dry alignment delay lines: dryLineL/R (no stale dry on re-enable).
     ///   - Head-bump + input/output highpass biquads: headBumpL/R, inHPL/R,
     ///     outHPL/R.
     ///   - Pink-noise filter state: pinkState.
@@ -118,6 +127,7 @@ class TapeMachine: MasterBusEffect {
         jitterLP = 0
         inputEnv = 0
         bufL.clear(); bufR.clear()
+        dryLineL.clear(); dryLineR.clear()
         headBumpL.reset(); headBumpR.reset()
         inHPL.reset(); inHPR.reset()
         outHPL.reset(); outHPR.reset()
@@ -215,6 +225,10 @@ class TapeMachine: MasterBusEffect {
         // the clamp below covers any other rate), within the 256-sample
         // nominal read delay. The min/max clamp below is defensive only.
         let nominalDelay: Float = 256
+        // The dry path is delayed by the same nominal offset (write, then
+        // read(offset: 256), the wet read's convention: 255 samples), so the
+        // MIX blend sums two aligned copies instead of combing.
+        let dryOffset = Int(nominalDelay)
 
         for i in 0..<frameCount {
             let dryL = left[i]
@@ -350,7 +364,20 @@ class TapeMachine: MasterBusEffect {
             //   kick is still CLIP-LIMITED: full compensation needs makeup ~3.6,
             //   far above any clip-safe ceiling. The residual is documented, not
             //   a regression. See tapeLevelNeutralProgram for the pinned test bands.
-            let makeupGain: Float = 1.85
+            //
+            //   1.70 (current, 2026-11-03, A2): the figures above were taken
+            //   with the dry path 255 samples ahead of the wet, so at MIX 0.85
+            //   dry and wet combed. With the dry aligned they sum in phase and
+            //   read about +1.2 dB louder, so the makeup drops to 1.70 (between
+            //   the kick and broadband limits). Measured, tape_noise=0 for the
+            //   program rows, default params otherwise:
+            //     multi-tone sine  +1.06 dB
+            //     solo kick p0.8   -4.33 dB, output peak 0.651
+            //     solo kick p0.7   -4.81 dB, output peak 0.542
+            //     broadband p0.75  +1.57 dB, output peak 0.681
+            //     broadband p0.7   -0.21 dB, output peak 0.473
+            //     broadband p0.6   +2.19 dB, output peak 0.525
+            let makeupGain: Float = 1.70
             let wetL = outHPL.processSample(modL + noise) * makeupGain
             let wetR = outHPR.processSample(modR + noise) * makeupGain
 
@@ -361,8 +388,14 @@ class TapeMachine: MasterBusEffect {
             let cL = max(-0.98, min(0.98, wetL))
             let cR = max(-0.98, min(0.98, wetR))
 
-            left[i] = dryL * (1 - mix) + cL * mix
-            right[i] = dryR * (1 - mix) + cR * mix
+            // Dry aligned to the wet read. The input envelope above keeps the
+            // undelayed dry.
+            dryLineL.write(dryL)
+            dryLineR.write(dryR)
+            let alignedDryL = dryLineL.read(offset: dryOffset)
+            let alignedDryR = dryLineR.read(offset: dryOffset)
+            left[i] = alignedDryL * (1 - mix) + cL * mix
+            right[i] = alignedDryR * (1 - mix) + cR * mix
         }
     }
 

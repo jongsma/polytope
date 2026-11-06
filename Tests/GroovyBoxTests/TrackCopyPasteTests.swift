@@ -154,7 +154,7 @@ struct TrackCopyPasteTests {
         #expect(t.rhythmMode == .manual)
         #expect(t.steps == Array(repeating: false, count: n))
         #expect(t.manualSteps == Array(repeating: false, count: n))
-        #expect(t.velocities == Array(repeating: 1.0, count: n))
+        #expect(t.velocities == Array(repeating: Velocity.defaultStored, count: n))
         #expect(t.notes == Array(repeating: "C2", count: n))
         #expect(t.patternOffset == 0)
         #expect(t.stemA == nil && t.stemB == nil)

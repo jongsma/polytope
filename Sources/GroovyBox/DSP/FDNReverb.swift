@@ -5,7 +5,7 @@ class FDNReverb: ReverbEffect {
     let name = "FDN"
     private let numLines = 8
     private var lines: [CircularBuffer]
-    private var lineLengths: [Int] = [0, 0, 0, 0, 0, 0, 0, 0]
+    private var lineLengths: [Int] = [Int](repeating: 0, count: 8)
     private var lossStates: [Float]
     // Pre-delay buffer
     private var preDelay: CircularBuffer
@@ -155,10 +155,13 @@ class FDNReverb: ReverbEffect {
         //
         // SIZE modulation: `size` is the effective size, so `lineLengths`
         // are the glide targets and the slews below chase them.
-        if size != cachedSize || decayS != cachedDecayS || sampleRate != cachedSampleRate {
+        // A sample-rate change counts as a fresh start (A14): every slew and
+        // gain ramp snaps to the new lengths.
+        let srChanged = sampleRate != cachedSampleRate
+        if size != cachedSize || decayS != cachedDecayS || srChanged {
             // Snap only for a fresh start (no history to glide through) or an
             // unmodulated knob turn (the reads jump exactly as before).
-            let fresh = cachedSize == -1
+            let fresh = cachedSize == -1 || srChanged
             let snap = fresh || (off.size == 0 && sizeSlewsSettled())
             cachedSize = size
             cachedDecayS = decayS
@@ -195,7 +198,7 @@ class FDNReverb: ReverbEffect {
         // PREDELAY glide, same rules as SIZE: snap on a fresh start or an
         // unmodulated knob turn, otherwise chase the new target.
         let newPreTarget = Float(preDelaySamples)
-        if preTarget == 0 || (off.predelay == 0 && preSlew.isSettled(at: preTarget)) {
+        if preTarget == 0 || srChanged || (off.predelay == 0 && preSlew.isSettled(at: preTarget)) {
             preSlew.reset(to: newPreTarget)
         }
         preTarget = newPreTarget

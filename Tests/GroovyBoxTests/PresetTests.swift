@@ -436,7 +436,7 @@ struct TrackLengthPersistenceTests {
     }
 
     static func reopen(_ pv: PatternView) throws -> PatternView {
-        let data = try GroovyPreset.from(patternView: pv, lfos: [], masterBus: nil).encode()
+        let data = try GroovyPreset.from(patternView: pv, lfos: [], envelopes: nil, masterBus: nil).encode()
         return try load(data)
     }
 
@@ -512,7 +512,7 @@ struct TrackLengthPersistenceTests {
         pv.setLength(16, for: "kick")
         pv.setLength(7, for: "clap")
         pv.setResetsAtMaster(true, for: "clap")
-        let preset = GroovyPreset.from(patternView: pv, lfos: [], masterBus: nil)
+        let preset = GroovyPreset.from(patternView: pv, lfos: [], envelopes: nil, masterBus: nil)
         #expect(preset.stepCount == pv.pending.masterLength)
         let back = try Self.load(preset.encode())
         #expect(Self.track(back, "kick").length == 16)

@@ -24,8 +24,8 @@ struct PhaseDistVoice {
     float sr = 44100, gain = 1, phase1 = 0, phase2 = 0;
     ExactDecay bodyEnv, distEnv;
     Biquad lp;
-    HighpassD hp;
-    float lastLp = -1, lastHp = -1;
+    OutputStage outStage;
+    float lastLp = -1;
     Smoother sm;
 
     /// PhaseDistEngine.distortPhase, verbatim.

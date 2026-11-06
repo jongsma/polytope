@@ -13,7 +13,6 @@ constexpr int32_t kChokeFade = 180;
 constexpr float kSilence = 0.0000316f;        // -90 dBFS
 constexpr int32_t kSilentRunEnd = 2205;       // 50 ms
 constexpr int32_t kEndFade = 64;              // linear end fade at maxLength
-constexpr uint32_t kTriggerSeed = 0x5EED;
 
 /// Seqlock reader. Never loops: a torn read keeps the previous `cur`
 /// and is retried next block.
@@ -79,18 +78,40 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
                              : (e.noteIndex >= GDSP_NOTE_COUNT ? GDSP_NOTE_COUNT - 1 : e.noteIndex);
     float cont[GDSP_SYNTH_SLOTS];
     gdsp::sanitizeParams(*info, params.cont, cont);
-    float noteHz = info->tonal ? cur.noteHz[ni] : 0.0f;
+    // A1: a non-finite or out-of-range published note plays a sane pitch.
+    float noteHz = info->tonal ? gdsp::sanitizeNoteHz(cur.noteHz[ni]) : 0.0f;
     float gain = e.stemB ? cur.gainDrifted[ni] : cur.gain[ni];
+    // Per-hit noise (A8): this trigger takes seed k of the track's bank,
+    // with that seed's aux and level scale on top of the calibrated gain.
+    // A non-finite or <= 0 scale marks a seed the setup never prepared (a
+    // hand-built setup): it plays at scale 1 with the seed-0 aux.
+    int32_t k = int32_t(h->hitCounter[e.track]++ % uint32_t(GDSP_SEED_BANK));
+#if defined(GDSP_DEBUG_PROBES)
+    if (h->pinnedSeed >= 0 && h->pinnedSeed < GDSP_SEED_BANK) { k = h->pinnedSeed; }
+#endif
+    const uint32_t seed = gdsp::bankSeed(e.track, k);
+    const float *aux = e.stemB ? cur.auxDrifted : cur.aux;
+    {
+        const float scale = e.stemB ? cur.seedScaleDrifted[k] : cur.seedScale[k];
+        if (k > 0 && std::isfinite(scale) && scale > 0) {
+            gain = gain * scale;
+            aux = e.stemB ? cur.auxSeedsDrifted[k - 1] : cur.auxSeeds[k - 1];
+        }
+    }
     // The voice keeps the base values (v.params); only its trigger sees the
-    // offset on trigger-time slots.
+    // offset on trigger-time slots. Envelopes add their level at the hit's
+    // own sample (ruling 8: the whole block's levels are already filled).
+    const int32_t at = e.offset < 0 ? 0 : (e.offset >= frames ? frames - 1 : e.offset);
+    const bool env = h->env.routesVoice(e.track, cur.engine);
     float trig[GDSP_SYNTH_SLOTS];
     for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) {
         trig[s] = cont[s];
-        if (!row || s >= info->slotCount) { continue; }
+        if ((!row && !env) || s >= info->slotCount) { continue; }
         const gdsp::SlotInfo &si = info->slots[s];
-        if (si.target && si.atTrigger && row[s] != 0) {
-            trig[s] = gdsp::modulated(cont[s], row[s], si.lo, si.hi, si.curve);
-        }
+        if (!si.target || !si.atTrigger) { continue; }
+        double off = row ? row[s] : 0.0;
+        if (env) { off += h->env.synthOffset(e.track, cur.engine, s, at); }
+        if (off != 0) { trig[s] = gdsp::modulated(cont[s], off, si.lo, si.hi, si.curve); }
     }
 
     // The trigger pitch: the note shifted by Tune (ruling R2). trig holds
@@ -100,8 +121,8 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
     int i = pickSlot(h);
     auto &v = h->slots[i];
     gdsp::VoiceInit in;
-    in.cont = trig; in.disc = params.disc; in.aux = e.stemB ? cur.auxDrifted : cur.aux;
-    in.noteHz = trigHz; in.gain = gain; in.sr = h->sampleRate; in.seed = kTriggerSeed;
+    in.cont = trig; in.disc = params.disc; in.aux = aux;
+    in.noteHz = trigHz; in.gain = gain; in.sr = h->sampleRate; in.seed = seed;
     in.hitLength = gdsp::hitLength(*info, h->sampleRate); in.smooth = h->smoothing;
     gdsp::voiceTrigger(h->voices[i], cur.engine, in);
     v.active = true;
@@ -120,10 +141,28 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
     v.fresh = true;
     v.panRole = e.panRole < 0 ? -1 : (e.panRole > 0 ? 1 : 0);
     v.pan = e.pan;
-    v.velocity = e.velocity;
+    v.velocity = gdsp::velocityGain(e.velocity);   // once per hit
     v.trackGain = e.gain;
     v.notePitch = noteHz;       // the untuned note; renderVoice applies live Tune
+    v.hasPrev = false;
     for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { v.params[s] = cont[s]; }
+#if defined(GDSP_DEBUG_PROBES)
+    for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { v.trigValue[s] = trig[s]; }
+#endif
+}
+
+/// Debug trace of one voiceRender call (the traced slot's live value).
+void traceCall(GDSPHandle *h, gdsp::VoiceSlot &v, int32_t at, const float *live) GDSP_NONBLOCKING {
+#if defined(GDSP_DEBUG_PROBES)
+    if (h->traceSlot < 0 || h->traceSlot >= GDSP_SYNTH_SLOTS) { return; }
+    if (v.traceCount < gdsp::VoiceSlot::kTraceMax) {
+        v.traceStart[v.traceCount] = at;
+        v.traceValue[v.traceCount] = live[h->traceSlot];
+        ++v.traceCount;
+    }
+#else
+    (void)h; (void)v; (void)at; (void)live;
+#endif
 }
 
 /// row / rowEngine as in handleTrigger: a voice of another engine than
@@ -147,16 +186,21 @@ void renderVoice(GDSPHandle *h, int i, const double *row, int32_t rowEngine, con
         double off = row && si.target ? row[s] : 0.0;
         live[s] = gdsp::modulated(v.params[s], off, si.lo, si.hi, si.curve);
     }
+    float tuneSemis = 0;
     if (info->tuneSlot >= 0) {
         // live[tuneSlot] holds the modulated Tune in semitones; voices read
         // Hz at that index (ruling R2).
+        tuneSemis = live[info->tuneSlot];
         live[info->tuneSlot] = gdsp::tunedHz(v.notePitch, live[info->tuneSlot]);
         // Latched per voice (B1): once Tune or Detune has been modulated, the
         // voice keeps the fractional length until it ends. An LFO passing
         // exactly 0 for a block would otherwise snap the target to the
         // truncated integer length and back (a pitch blip).
-        bool detune = info->detuneSlot >= 0 && row && row[info->detuneSlot] != 0;
-        if (row && (row[info->tuneSlot] != 0 || detune)) { v.fractionalLength = true; }
+        // Only target slots take the row (A1), as live[] above.
+        bool detune = info->detuneSlot >= 0 && row && info->slots[info->detuneSlot].target
+            && row[info->detuneSlot] != 0;
+        bool tune = row && info->slots[info->tuneSlot].target && row[info->tuneSlot] != 0;
+        if (tune || detune) { v.fractionalLength = true; }
     }
 
     float *tmp = h->tmp;
@@ -166,7 +210,112 @@ void renderVoice(GDSPHandle *h, int i, const double *row, int32_t rowEngine, con
     v.fresh = false;
     int n = frames - start;
     if (n > v.maxLength - v.samplesPlayed) { n = v.maxLength - v.samplesPlayed; }
-    float peak = n > 0 ? gdsp::voiceRender(h->voices[i], v.engine, live, v.fractionalLength, tmp + start, n) : 0;
+#if defined(GDSP_DEBUG_PROBES)
+    v.traceCount = 0;
+    v.traceEnd = n > 0 ? start + n : start;
+#endif
+    float peak = 0;
+    const gdsp::EnvBank &env = h->env;
+    if (n > 0 && env.routesVoice(v.track, v.engine)) {
+        // Envelope path (rulings 6, 7): sub-blocks of at most 32 samples
+        // cut at envelope triggers; each takes the envelope level at its
+        // last sample, and the voice's Smoother ramps between them. The
+        // block's own change (LFO, knob) is interpolated across the
+        // sub-blocks from the previous block's values, so it ramps over the
+        // whole block exactly as on the single-call path: unrouted slots
+        // in the value space the Smoother ramps in, routed slots in offset
+        // space under the envelope.
+        bool routed[GDSP_SYNTH_SLOTS] = {};
+        for (int r = 0; r < env.synthCount; ++r) {
+            const auto &rt = env.synth[r];
+            if (rt.track == v.track && rt.engine == v.engine && rt.slot < info->slotCount
+                && info->slots[rt.slot].target) {
+                routed[rt.slot] = true;
+            }
+        }
+        const bool hp = v.hasPrev;
+        float cur[GDSP_SYNTH_SLOTS];
+        float semis = tuneSemis;
+        const int end = start + n;
+        int a = start;
+        while (a < end) {
+            const int b = env.nextCut(a, end);
+            const bool last = b >= end;
+            const double frac = double(b - start) / double(n);
+            for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) {
+                if (s >= info->slotCount) { cur[s] = 0; continue; }
+                if (!routed[s]) {
+                    cur[s] = (hp && !last)
+                        ? float(double(v.prevLive[s]) + (double(live[s]) - double(v.prevLive[s])) * frac)
+                        : live[s];
+                    continue;
+                }
+                const auto &si = info->slots[s];
+                const double rowNow = row ? row[s] : 0.0;
+                double off = (hp && !last) ? v.prevRow[s] + (rowNow - v.prevRow[s]) * frac : rowNow;
+                off += env.synthOffset(v.track, v.engine, s, b - 1);
+                cur[s] = gdsp::modulated(v.params[s], off, si.lo, si.hi, si.curve);
+            }
+            if (info->tuneSlot >= 0) {
+                const int ts = info->tuneSlot;
+                // The Tune slot holds semitones until here (ruling R2).
+                if (routed[ts]) {
+                    semis = cur[ts];
+                    cur[ts] = gdsp::tunedHz(v.notePitch, cur[ts]);
+                } else {
+                    semis = (hp && !last)
+                        ? float(double(v.prevTuneSemis) + (double(tuneSemis) - double(v.prevTuneSemis)) * frac)
+                        : tuneSemis;
+                }
+                bool moved = (row && info->slots[ts].target && row[ts] != 0)
+                    || (routed[ts] && env.synthOffset(v.track, v.engine, ts, b - 1) != 0);
+                const int ds = info->detuneSlot;
+                if (ds >= 0) {
+                    moved = moved || (row && info->slots[ds].target && row[ds] != 0)
+                        || (routed[ds] && env.synthOffset(v.track, v.engine, ds, b - 1) != 0);
+                }
+                if (moved) { v.fractionalLength = true; }
+            }
+#if defined(GDSP_DEBUG_PROBES)
+            if (h->traceSlot >= 0 && h->traceSlot == info->tuneSlot) {
+                // Trace Tune in semitones, as the knob shows it.
+                float tmpLive[GDSP_SYNTH_SLOTS];
+                for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { tmpLive[s] = cur[s]; }
+                tmpLive[info->tuneSlot] = semis;
+                traceCall(h, v, a, tmpLive);
+            } else {
+                traceCall(h, v, a, cur);
+            }
+#endif
+            const float p = gdsp::voiceRender(h->voices[i], v.engine, cur, v.fractionalLength, tmp + a, b - a);
+            if (p > peak) { peak = p; }
+            a = b;
+        }
+        for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) {
+            v.prevLive[s] = cur[s];
+            v.prevRow[s] = row ? row[s] : 0.0;
+        }
+        v.prevTuneSemis = semis;
+        v.hasPrev = true;
+    } else if (n > 0) {
+#if defined(GDSP_DEBUG_PROBES)
+        if (h->traceSlot >= 0 && h->traceSlot == info->tuneSlot) {
+            float tmpLive[GDSP_SYNTH_SLOTS];
+            for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) { tmpLive[s] = live[s]; }
+            tmpLive[info->tuneSlot] = tuneSemis;
+            traceCall(h, v, start, tmpLive);
+        } else {
+            traceCall(h, v, start, live);
+        }
+#endif
+        peak = gdsp::voiceRender(h->voices[i], v.engine, live, v.fractionalLength, tmp + start, n);
+        for (int s = 0; s < GDSP_SYNTH_SLOTS; ++s) {
+            v.prevLive[s] = live[s];
+            v.prevRow[s] = row ? row[s] : 0.0;
+        }
+        v.prevTuneSemis = tuneSemis;
+        v.hasPrev = true;
+    }
     if (n > 0) {
         // Sample-aligned end fade over the last kEndFade samples before
         // maxLength: no click at the cut.
@@ -257,6 +406,8 @@ extern "C" void gdsp_publish_track(GDSPHandle *h, int32_t track, const GDSPTrack
 extern "C" void gdsp_reset(GDSPHandle *h) {
     if (!h) { return; }
     for (auto &v : h->slots) { v.active = false; v.fading = false; }
+    for (auto &c : h->hitCounter) { c = 0; }
+    h->env.reset();
 }
 
 extern "C" void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t eventCount,
@@ -281,6 +432,12 @@ extern "C" void gdsp_render(GDSPHandle *h, const GDSPEvent *events, int32_t even
     if (n > GDSP_MAX_EVENTS) { n = GDSP_MAX_EVENTS; }
     for (int k = 0; k < n; ++k) {
         const GDSPEvent &e = events[k];
+        if (e.type == GDSP_EVENT_PASS) {
+            // A master pass starts (A8): later triggers in this list take
+            // the new pass's seeds, earlier ones kept the old pass's.
+            for (auto &c : h->hitCounter) { c = 0; }
+            continue;
+        }
         if (e.track < 0 || e.track >= GDSP_MAX_TRACKS) { continue; }
         if (e.type == GDSP_EVENT_CHOKE) {
             // The fade starts at the choke's offset, or at the voice's
@@ -334,6 +491,8 @@ extern "C" float gdsp_debug_voice_length(const GDSPHandle *h, int32_t voiceSlot)
     switch (h->slots[voiceSlot].engine) {
     case GDSP_ENGINE_KARPLUS: return h->voices[voiceSlot].ks.length;
     case GDSP_ENGINE_WAVEGUIDE: return h->voices[voiceSlot].wg.length;
+    case GDSP_ENGINE_PITCHSWEEP:
+        return h->voices[voiceSlot].ps.additive ? 0.0f : float(h->voices[voiceSlot].ps.ksDelay);
     default: return 0;
     }
 }
@@ -350,6 +509,48 @@ extern "C" int32_t gdsp_debug_live_voices(const GDSPHandle *h) {
     return n;
 }
 
+extern "C" void gdsp_debug_trace_slot(GDSPHandle *h, int32_t slot) {
+    if (h) { h->traceSlot = slot; }
+}
+
+extern "C" int32_t gdsp_debug_voice_trace(const GDSPHandle *h, int32_t voiceSlot, int32_t *starts, float *values,
+                                          int32_t max) {
+#if defined(GDSP_DEBUG_PROBES)
+    if (!h || voiceSlot < 0 || voiceSlot >= GDSP_VOICE_SLOTS || max < 0) { return 0; }
+    const auto &v = h->slots[voiceSlot];
+    int32_t n = v.traceCount < max ? v.traceCount : max;
+    for (int32_t i = 0; i < n; ++i) {
+        if (starts) { starts[i] = v.traceStart[i]; }
+        if (values) { values[i] = v.traceValue[i]; }
+    }
+    if (starts && n < max) { starts[n] = v.traceEnd; }
+    return n;
+#else
+    (void)h; (void)voiceSlot; (void)starts; (void)values; (void)max;
+    return 0;
+#endif
+}
+
+extern "C" float gdsp_debug_voice_trigger_value(const GDSPHandle *h, int32_t voiceSlot, int32_t slot) {
+#if defined(GDSP_DEBUG_PROBES)
+    if (!h || voiceSlot < 0 || voiceSlot >= GDSP_VOICE_SLOTS || slot < 0 || slot >= GDSP_SYNTH_SLOTS) {
+        return NAN;
+    }
+    return h->slots[voiceSlot].trigValue[slot];
+#else
+    (void)h; (void)voiceSlot; (void)slot;
+    return NAN;
+#endif
+}
+
 extern "C" void gdsp_debug_set_smoothing(GDSPHandle *h, int32_t on) {
     if (h) { h->smoothing = on != 0; }
+}
+
+extern "C" void gdsp_debug_pin_seed(GDSPHandle *h, int32_t k) {
+#if defined(GDSP_DEBUG_PROBES)
+    if (h) { h->pinnedSeed = k >= 0 && k < GDSP_SEED_BANK ? k : -1; }
+#else
+    (void)h; (void)k;
+#endif
 }

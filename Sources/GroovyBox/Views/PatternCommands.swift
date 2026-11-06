@@ -102,19 +102,21 @@ struct PatternCommands: Commands {
         let forwarding = watch.isForwarding
         let history = engine.patternHistory
         let track = selectedTrack
+        // The hit-picking overlay edits no steps: pattern edits wait.
+        let picking = engine.modAssign.isPickingHits
 
         CommandGroup(replacing: .undoRedo) {
             Button(forwarding ? "Undo" : history.undoName.map { "Undo \($0)" } ?? "Undo") {
-                perform("undo:") { engine.undo() }
+                perform("undo:") { if !picking { engine.undo() } }
             }
             .keyboardShortcut("z", modifiers: .command)
-            .disabled(!forwarding && !history.canUndo)
+            .disabled(!forwarding && (picking || !history.canUndo))
 
             Button(forwarding ? "Redo" : history.redoName.map { "Redo \($0)" } ?? "Redo") {
-                perform("redo:") { engine.redo() }
+                perform("redo:") { if !picking { engine.redo() } }
             }
             .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(!forwarding && !history.canRedo)
+            .disabled(!forwarding && (picking || !history.canRedo))
         }
 
         CommandGroup(replacing: .pasteboard) {
@@ -131,16 +133,16 @@ struct PatternCommands: Commands {
             .disabled(!forwarding && track == nil)
 
             Button(forwarding ? "Paste" : "Paste Track") {
-                perform("paste:") { if let track { engine.pasteTrack(track) } }
+                perform("paste:") { if let track, !picking { engine.pasteTrack(track) } }
             }
             .keyboardShortcut("v", modifiers: .command)
-            .disabled(!forwarding && (track == nil || !engine.canPaste))
+            .disabled(!forwarding && (picking || track == nil || !engine.canPaste))
 
             Button(forwarding ? "Delete to Start of Line" : "Clear Pattern") {
-                perform("deleteToBeginningOfLine:") { if let track { engine.clearPattern(track) } }
+                perform("deleteToBeginningOfLine:") { if let track, !picking { engine.clearPattern(track) } }
             }
             .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(!forwarding && track == nil)
+            .disabled(!forwarding && (picking || track == nil))
 
             Button("Select All") {
                 perform("selectAll:") {}

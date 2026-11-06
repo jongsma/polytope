@@ -17,18 +17,18 @@ struct KarplusStrongEngine: SynthEngine {
 
     let paramHelp: [String: String] = [
         "ks_tune": "Tune in semitones around the step's note",
-        "ks_bend": "Pitch drop at the attack, semitones above the note (0-24)",
-        "bend_time": "Bend duration (s)",
-        "ks_ring": "How long the string rings, 60 dB decay time (s)",
-        "ks_brightness": "KS lowpass filter brightness (0.3-1)",
-        "ks_loop_drive": "In-loop saturation drive (0-1)",
-        "sub_level": "Sub oscillator level (0-0.8)",
-        "sub_decay": "Sub envelope decay (s)",
+        "ks_bend": "Pitch drop at the attack, semitones above the note",
+        "bend_time": "Bend duration",
+        "ks_ring": "How long the string rings, 60 dB decay time",
+        "ks_brightness": "KS lowpass filter brightness",
+        "ks_loop_drive": "In-loop saturation drive",
+        "sub_level": "Sub oscillator level",
+        "sub_decay": "Sub envelope decay",
         "sub_octave": "Sub oscillator an octave down or at the note",
-        "body_decay": "Body envelope decay (s)",
-        "harmonics": "Odd harmonic level (0-0.5)",
-        "drive": "Output saturation drive (0.5-6)",
-        "asym": "Asymmetric distortion (0-0.8)",
+        "body_decay": "Body envelope decay",
+        "harmonics": "2nd and 3rd harmonic level",
+        "drive": "Output saturation drive",
+        "asym": "Asymmetric distortion",
         "lp_cutoff": "Lowpass filter cutoff (Hz)"
     ]
 
@@ -37,6 +37,13 @@ struct KarplusStrongEngine: SynthEngine {
         "ks_ring": 0.05...8, "ks_brightness": 0.3...1, "ks_loop_drive": 0...1,
         "sub_level": 0...0.8, "sub_decay": 0.1...1, "sub_octave": 0...1, "body_decay": 0.1...0.8,
         "harmonics": 0...0.5, "drive": 0.5...6, "asym": 0...0.8, "lp_cutoff": 200...8000
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "ks_tune": .tune, "ks_bend": .semitones, "bend_time": .seconds, "ks_ring": .seconds,
+        "ks_brightness": .percent, "ks_loop_drive": .percent, "sub_level": .percent,
+        "sub_decay": .seconds, "sub_octave": .choice, "body_decay": .seconds,
+        "harmonics": .percent, "drive": .multiplier, "asym": .percent, "lp_cutoff": .hz
     ]
 
     var discreteParams: [String: [String]] { ["sub_octave": ["-1 OCT", "NOTE"]] }

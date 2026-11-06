@@ -3,9 +3,14 @@ import Foundation
 // Waveguide network delay -- 4 coupled delay lines connected via lossless
 // 2-port scattering junctions (Kelly-Lochbaum form).
 //
-// Resonant pitches are set by delay-line lengths (base frequency x preset
-// ratio). Scattering junctions exchange energy between lines, creating the
-// ringing, metallic, deeply resonant character. The ONLY energy sink is the
+// Resonant pitches are set by delay-line lengths. Junction J1 couples lines 0
+// and 3, J2 couples lines 1 and 2; a coupled pair rings at its own lowest
+// mode, not at either line's frequency. Each pair's line lengths are scaled
+// (per block, from the current IMPED, see `pairRoot`) so its lowest mode
+// lands on FREQ x the preset ratio of its first line (pair 0/3 on FREQ,
+// pair 1/2 on FREQ x line 1's ratio; A4, 2026-11-03). Scattering junctions exchange
+// energy between lines, creating the ringing, metallic, deeply resonant
+// character. The ONLY energy sink is the
 // per-line RT60 gain -- the junction is lossless at every impedance, so the
 // DECAY knob controls tail length identically regardless of IMPED.
 //
@@ -24,15 +29,19 @@ class WaveguideDelay: DelayEffect {
     // 4 delay lines.
     private var lines: [CircularBuffer]
     // Fractional read offsets (samples). Compensated for the damper's phase delay
-    // so the round-trip period equals sr/(freq*ratio).
-    private var readOffsets: [Float] = [0, 0, 0, 0]
+    // so the round-trip period equals sr*k/(freq*ratio), k the pair's root.
+    private var readOffsets: [Float] = [Float](repeating: 0, count: 4)
 
     // Per-line attenuation per round trip (computed from decay time).
-    private var lineGains: [Float] = [1, 1, 1, 1]
+    private var lineGains: [Float] = [Float](repeating: 1, count: 4)
+#if DEBUG
+    /// Test-only: the DECAY time (s) the last block's gains used.
+    fileprivate var lastDecaySeconds: Double = 0
+#endif
 
     // High-frequency damping state per line (one-pole LP).
     // Models air absorption -- HF dies faster than LF in real resonators.
-    private var hfState: [Float] = [0, 0, 0, 0]
+    private var hfState: [Float] = [Float](repeating: 0, count: 4)
 
     // DC-blocking highpass state per output channel.
     private var dcPrevIn: (Float, Float) = (0, 0)
@@ -42,6 +51,12 @@ class WaveguideDelay: DelayEffect {
     // cache-gate -- it only writes lineGains every block, never touches buffers.
     private var cachedPreset: Int = -1
     private var cachedFreq: Double = -1
+    // IMPED moves the pairs' lowest modes, so it retunes the line lengths
+    // too (-1: nothing cached yet).
+    private var cachedImpedance: Float = -1
+    // Line-length scale per pair (lines 0/3, lines 1/2): `pairRoot` of the
+    // pair at the current IMPED, so the pair's lowest mode is FREQ x ratio.
+    private var pairScale: (Double, Double) = (1, 1)
 
     private let maxLength: Int
     private let sampleRateF: Float
@@ -92,6 +107,9 @@ class WaveguideDelay: DelayEffect {
         // +2 capacity headroom so readLinear's idx0+1 tap never wraps past the
         // write head at the longest offset.
         lines = (0..<4).map { _ in CircularBuffer(capacity: max(4, sampleRate / 20 + 2)) }
+        // Initialise the lazy static table here (UI thread), not in the
+        // first `process` on the audio thread.
+        _ = Self.presetRatios.count
     }
 
     func reset() {
@@ -101,12 +119,36 @@ class WaveguideDelay: DelayEffect {
         dcPrevOut = (0, 0)
         cachedPreset = -1
         cachedFreq = -1
+        cachedImpedance = -1
         off = Offsets()
         mixRamp.reset()
         slew0.reset(to: readOffsets[0])
         slew1.reset(to: readOffsets[1])
         slew2.reset(to: readOffsets[2])
         slew3.reset(to: readOffsets[3])
+    }
+
+    /// The lowest mode of a lossless coupled pair, as a fraction `x` of
+    /// line A's frequency (mode = `x * fA`). Line A takes the junction's
+    /// `+c` (line 0, line 1), line B takes `-c` (line 3, line 2). The modes
+    /// satisfy `Z * tan(pi * x) + tan(pi * x * q) = 0` with `q = ratioA /
+    /// ratioB`; at `Z = 1` (pure swap) the root is `1 / (1 + q)`, one loop
+    /// through both lines. `f` is strictly increasing on `(lo, hi)`, from
+    /// minus infinity to a positive value, so 50 bisections in `Double`
+    /// find the root. No allocation; runs once per block at most.
+    static func pairRoot(impedance: Double, ratioA: Double, ratioB: Double) -> Double {
+        if abs(ratioB / ratioA - 1) < 1e-9 { return 0.5 }
+        let q = ratioA / ratioB
+        let lo = min(0.5, 0.5 / q)
+        let hi = min(max(0.5, 0.5 / q), 1.0)
+        var a = lo + 1e-12
+        var b = hi - 1e-12
+        for _ in 0..<50 {
+            let m = (a + b) * 0.5
+            let f = impedance * tan(Double.pi * m) + tan(Double.pi * m * q)
+            if f < 0 { a = m } else { b = m }
+        }
+        return (a + b) * 0.5
     }
 
     func applyModulation(_ mod: FXModulation) {
@@ -145,6 +187,9 @@ class WaveguideDelay: DelayEffect {
         // (The UI surfaces this in seconds via DelaySection's displayLabel.)
         let position = (lossRaw - 0.8) / 0.1999
         let decay    = 0.1 * pow(100.0, position)
+#if DEBUG
+        lastDecaySeconds = decay
+#endif
 
         // One-pole HF damper. 12 kHz cutoff: gentle enough that resonances below
         // ~5 kHz are barely tinted, but HF bleeds off over time. The damper adds
@@ -162,28 +207,42 @@ class WaveguideDelay: DelayEffect {
         // the buffer contents and just moving the read offsets chirps the pitch
         // rather than dropping to silence -- a chirp beats a gap.
         //
-        // FREQ modulation: `freq` is the effective freq, so the targets move
-        // with the LFO and the slews below glide the reads toward them.
-        if preset != cachedPreset || freq != cachedFreq {
+        // FREQ / IMPED modulation: `freq` and `impedance` are the effective
+        // values, so the targets move with the LFO and the slews below glide
+        // the reads toward them.
+        //
+        // Read the changed flags before anything overwrites the caches.
+        let presetChanged = preset != cachedPreset
+        let impedanceChanged = impedance != cachedImpedance
+        if presetChanged || freq != cachedFreq || impedanceChanged {
             // Snap only for an unmodulated knob turn (keeps the chirp exactly
             // as before); under modulation the glide carries the reads. A
             // fresh start (first block, or after reset) always snaps: the
             // lines hold no history to glide through.
             let fresh = cachedPreset == -1
-            let unmod = off.freq == 0
+            let unmod = off.freq == 0 && off.impedance == 0
             let snap0 = fresh || (unmod && slew0.isSettled(at: readOffsets[0]))
             let snap1 = fresh || (unmod && slew1.isSettled(at: readOffsets[1]))
             let snap2 = fresh || (unmod && slew2.isSettled(at: readOffsets[2]))
             let snap3 = fresh || (unmod && slew3.isSettled(at: readOffsets[3]))
             cachedPreset = preset
             cachedFreq = freq
+            cachedImpedance = impedance
             let ratios = WaveguideDelay.presetRatios[preset]
+            if presetChanged || impedanceChanged {
+                let z = Double(impedance)
+                pairScale.0 = Self.pairRoot(impedance: z, ratioA: ratios[0], ratioB: ratios[3])
+                pairScale.1 = Self.pairRoot(impedance: z, ratioA: ratios[1], ratioB: ratios[2])
+            }
             for i in 0..<4 {
-                // Round-trip period for resonance (freq*ratio) is sr/(freq*ratio).
+                // Line i alone would ring at freq*ratio with period sr/(freq*ratio).
+                // Scaled by its pair's root k, the pair's lowest mode lands on
+                // FREQ x the ratio of the pair's first line (A4).
                 // Subtract the damper's phase delay so the TOTAL loop length lands
                 // on the target period (fixes the integer-rounding detune: audit had
                 // Fifth@1500 at -53 c, Unison collapsing to one bin >= 1 kHz).
-                let period = Float(sr / (freq * ratios[i]))
+                let k = (i == 0 || i == 3) ? pairScale.0 : pairScale.1
+                let period = Float(sr * k / (freq * ratios[i]))
                 let offset = max(2.0, min(Float(maxLength), period - damperDelay))
                 readOffsets[i] = offset
             }
@@ -193,7 +252,7 @@ class WaveguideDelay: DelayEffect {
             if snap3 { slew3.reset(to: readOffsets[3]) }
         }
         let t0 = readOffsets[0], t1 = readOffsets[1], t2 = readOffsets[2], t3 = readOffsets[3]
-        let glide = off.freq != 0
+        let glide = off.freq != 0 || off.impedance != 0
             || !slew0.isSettled(at: t0) || !slew1.isSettled(at: t1)
             || !slew2.isSettled(at: t2) || !slew3.isSettled(at: t3)
         if !glide {
@@ -205,8 +264,13 @@ class WaveguideDelay: DelayEffect {
         // gain^(round_trips_in_decay) = 0.001 => gain = exp(-6.908*trip/decay),
         // trip = lineLength/sr. Recomputed every block so a DECAY drag retunes the
         // tail without ever clearing buffers.
+        // A13: the gains follow the slewed reads, at their block-start
+        // position (no per-sample exp). Settled, each slew sits on its
+        // target, so the unmodulated gains are unchanged.
+        let slewed = (slew0.current, slew1.current, slew2.current, slew3.current)
         for i in 0..<4 {
-            let trip = readOffsets[i] / sampleRateF
+            let len = i == 0 ? slewed.0 : (i == 1 ? slewed.1 : (i == 2 ? slewed.2 : slewed.3))
+            let trip = len / sampleRateF
             lineGains[i] = exp(-6.908 * trip / Float(decay))
         }
 
@@ -224,7 +288,12 @@ class WaveguideDelay: DelayEffect {
         //   reflection form fixes both: DECAY now sets the tail at any impedance.)
         //   At Z=1 -> r=0 -> c=0,s=1 -> pure swap (lossless crossover, the spec's
         //   stated z=1 behavior). At large Z -> r->1 -> near-identity (each line
-        //   reflects into itself). So IMPED is a pure coupling/tone control.
+        //   reflects into itself).
+        //   A pair's modes (line A on +c at fA, line B on -c at fB, lossless)
+        //   solve Z*tan(pi*f/fA) + tan(pi*f/fB) = 0; at Z=1 the lowest is
+        //   1/(1/fA + 1/fB), one loop through both lines. IMPED moves that
+        //   mode, so the line lengths above are retuned from it (`pairRoot`)
+        //   and the pair keeps ringing at FREQ x ratio at every IMPED.
         let r = (impedance - 1.0) / (impedance + 1.0)
         let c = r
         let s = sqrt(max(0, 1 - r * r))
@@ -369,3 +438,14 @@ extension WaveguideDelay {
     /// One period of the resonator loop.
     var longestDelaySamples: Int { Int(Float(Const.sampleRate) / Float(freqParam)) }
 }
+
+#if DEBUG
+extension WaveguideDelay {
+    /// Test-only: the per-line gains of the last block (A13).
+    func debugLineGains() -> [Float] { Array(lineGains) }
+    /// Test-only: the DECAY time (s) of the last block (`dl_loss` mapped).
+    func debugDecaySeconds() -> Double { lastDecaySeconds }
+    /// Test-only: the four read slews' current lengths.
+    func debugSlewCurrents() -> [Float] { [slew0.current, slew1.current, slew2.current, slew3.current] }
+}
+#endif

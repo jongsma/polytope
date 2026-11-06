@@ -227,7 +227,8 @@ func driveDelayModulated(_ engine: DelayEffect, signal: [Float],
 /// Reverb twin of `driveDelayModulated`.
 func driveReverbModulated(_ engine: ReverbEffect, signal: [Float],
                           offsets: (Int) -> [(ModTarget, Double)],
-                          blockSize: Int = 512, sampleRate: Int = 44100) -> [Float] {
+                          blockSize: Int = 512, sampleRate: Int = 44100,
+                          afterBlock: ((Int) -> Void)? = nil) -> [Float] {
     let table = ModOffsetTable(trackCount: 1)
     var out = [Float](repeating: 0, count: signal.count)
     var pos = 0, block = 0
@@ -240,6 +241,7 @@ func driveReverbModulated(_ engine: ReverbEffect, signal: [Float],
         var l = Array(signal[pos..<end]); var r = l
         engine.process(left: &l, right: &r, frameCount: n, sampleRate: sampleRate)
         out.replaceSubrange(pos..<end, with: l)
+        afterBlock?(block)
         pos = end; block += 1
     }
     return out

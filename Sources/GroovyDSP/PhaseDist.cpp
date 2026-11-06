@@ -57,7 +57,7 @@ void PhaseDistVoice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
     phase1 = 0; phase2 = 0;
     bodyEnv.trigger(in.cont[PD_BODY_DECAY], sr);
     distEnv.trigger(in.cont[PD_DIST_DECAY], sr);
-    lp.reset(); hp.reset(); lastLp = -1; lastHp = -1;
+    lp.reset(); outStage.reset(); lastLp = -1;
 }
 
 float PhaseDistVoice::render(const float *live, float *out, int frames, bool preSat) GDSP_NONBLOCKING {
@@ -72,7 +72,7 @@ float PhaseDistVoice::render(const float *live, float *out, int frames, bool pre
             distEnv.set(i, c[PD_DIST_DECAY], sr);
             float lc = 200 + (c[PD_BRIGHTNESS] * sr) * 0.4f;
             if (lc != lastLp) { lp.setLowpass(lc, sr); lastLp = lc; }
-            if (c[PD_HP] != lastHp) { hp.set(c[PD_HP], sr); lastHp = c[PD_HP]; }
+            outStage.setHp(c[PD_HP], sr);
         }
         float att = i < attackSamples ? float(i) / float(attackSamples) : 1.0f;
         float de = distEnv.next(i);
@@ -95,10 +95,7 @@ float PhaseDistVoice::render(const float *live, float *out, int frames, bool pre
         phase2 -= float(int(phase2));
 
         sig = lp.process(sig);
-        sig = hp.process(sig);
-        float y = preSat ? sig : saturate(sig * gain, c[PD_DRIVE]) * 0.5f;
-        out[f] = y;
-        peak = std::fmax(peak, std::fabs(y));
+        out[f] = outStage.process(sig, gain, c[PD_DRIVE], 0.5f, preSat, peak);
     }
     sm.end(live);
     return peak;

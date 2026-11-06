@@ -24,6 +24,9 @@ struct LTLayout {
     int layers = 0;
     int start[8] = {}, len[8] = {};
     int smackN = 0, toneN = 0, airStart = 0, airN = 0;
+    /// Body-layer fade length (10 ms, at most a layer): each layer fades
+    /// out over its last `min(fade, len)` samples instead of a hard cut.
+    int fade = 0;
     static LTLayout make(const float *cont, float sr, int n) GDSP_NONBLOCKING;
 };
 

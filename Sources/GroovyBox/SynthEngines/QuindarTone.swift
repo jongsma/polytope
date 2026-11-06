@@ -14,14 +14,14 @@ struct QuindarTone: SynthEngine {
 
     let paramHelp: [String: String] = [
         "tone_freq": "Tone frequency (2525=intro, 2475=outro)",
-        "tone_duration": "Tone length (s)",
-        "tone_level": "Tone output level (0-1)",
-        "noise_level": "Background noise level (0-0.6)",
+        "tone_duration": "Tone length",
+        "tone_level": "Tone output level",
+        "noise_level": "Background noise level",
         "noise_color": "Noise character (0=dark pink, 1=bright white)",
         "bw_lf_cut": "Bandwidth LF highpass cutoff (Hz)",
         "bw_hf_cut": "Bandwidth HF lowpass cutoff (Hz)",
-        "distort": "Vintage transistor distortion (0-1)",
-        "hum_level": "Mains hum bleed level (0-0.3)",
+        "distort": "Vintage transistor distortion",
+        "hum_level": "Mains hum bleed level",
         "hum_freq": "Mains frequency (50=EU, 60=US)"
     ]
 
@@ -30,6 +30,12 @@ struct QuindarTone: SynthEngine {
         "noise_level": 0...0.6, "noise_color": 0...1,
         "bw_lf_cut": 100...1000, "bw_hf_cut": 1500...8000,
         "distort": 0...1, "hum_level": 0...0.3, "hum_freq": 50...60
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "tone_freq": .hz, "tone_duration": .seconds, "tone_level": .percent,
+        "noise_level": .percent, "noise_color": .percent, "bw_lf_cut": .hz, "bw_hf_cut": .hz,
+        "distort": .percent, "hum_level": .percent, "hum_freq": .hz
     ]
 
     var streamKind: Int32 { Int32(GDSP_ENGINE_QUINDAR) }

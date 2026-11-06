@@ -11,6 +11,8 @@ import SwiftUI
 struct TransportToolbar: ToolbarContent {
     @Bindable var patternView: PatternView
     @Bindable var engine: SequencerEngine
+    /// Live recording: the Record button and the saved-take notice.
+    let recorder: LiveRecorder
     let isPlaying: Bool
     let onPlayToggle: () -> Void
     @Binding var masterVolume: Float
@@ -40,11 +42,22 @@ struct TransportToolbar: ToolbarContent {
             .keyboardShortcut("s", modifiers: .command)
             .tooltip("Save preset (⌘S)")
 
+            PresetMenu(engine: engine)
+
             Button { onExport?() } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
             .keyboardShortcut("e", modifiers: .command)
+            // One export at a time; disabling the button disables Cmd+E.
+            .disabled(ExportController.shared.isBusy)
+            // Outside `.disabled`, so it still explains a greyed-out Export.
             .tooltip("Export pattern (⌘E)")
+
+            // Only while an export runs or has just finished, so the idle
+            // toolbar is unchanged.
+            if ExportController.shared.phase != .idle {
+                ExportStatusItem(controller: .shared)
+            }
         }
 
         ToolbarItemGroup(placement: .primaryAction) {
@@ -105,6 +118,12 @@ struct TransportToolbar: ToolbarContent {
                 .frame(width: 8, height: 18)
             }
             .tooltip("Master volume and output meter")
+
+            if case .notice = recorder.phase {
+                RecordingStatusItem(recorder: recorder)
+            }
+
+            RecordButton(recorder: recorder, isReady: engine.isReady)
 
             Button(action: onPlayToggle) {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")

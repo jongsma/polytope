@@ -22,10 +22,10 @@ import GroovyDSP
 /// the 5 ms crossfade a straight level change (and the open path identical
 /// to an ungated effect). A new effect should keep that mix shape.
 ///
-/// Threading: `target` is a plain `Float` written on the UI thread and read
-/// once per block on the audio thread, the same accepted torn-read posture
-/// as the processors' `updateParams` (see `DelayProcessor.updateType`).
-/// `beginBlock` / `endBlock` run on the audio thread: no allocation and no
+/// Threading: `target` is written on the UI thread and read once per block
+/// on the audio thread; it is one atomic word (the `Float`'s bit pattern in
+/// a heap `GDSPAtomic`, release store / acquire load), so a read never
+/// tears. `beginBlock` / `endBlock` run on the audio thread: no allocation and no
 /// locks. All scratch is allocated in `init`, `GDSP_MAX_FRAMES` long by
 /// default. `settle()` writes `current`, so it runs only when the callback
 /// is not using this gate (transport stopped, export), or on the audio
@@ -43,8 +43,15 @@ final class FXSendGate {
         Int((Double(sampleRate) * 0.005).rounded())
     }
 
-    /// 1 open, 0 closed. Written on the UI thread.
-    var target: Float = 1
+    /// 1 open, 0 closed. Written on the UI thread, read on the audio
+    /// thread: stored as its bit pattern in `targetWord`.
+    var target: Float {
+        get { Float(bitPattern: UInt32(bitPattern: gdsp_atomic_load(targetWord))) }
+        set { gdsp_atomic_store(targetWord, Int32(bitPattern: newValue.bitPattern)) }
+    }
+
+    /// `target`'s bit pattern. Heap memory, never `&property`.
+    private let targetWord: UnsafeMutablePointer<GDSPAtomic>
 
     /// The audio thread's gain at the end of the last block.
     private(set) var current: Float = 1
@@ -62,10 +69,16 @@ final class FXSendGate {
     init(capacity: Int = Int(GDSP_MAX_FRAMES), sampleRate: Int = Const.sampleRate) {
         self.capacity = capacity
         self.rampSamples = max(1, Self.rampSamples(sampleRate: sampleRate))
+        targetWord = .allocate(capacity: 1)
+        targetWord.initialize(to: GDSPAtomic(v: Int32(bitPattern: Float(1).bitPattern)))
         dryL = [Float](repeating: 0, count: capacity)
         dryR = [Float](repeating: 0, count: capacity)
         gain = [Float](repeating: 0, count: capacity)
         oneMinusGain = [Float](repeating: 0, count: capacity)
+    }
+
+    deinit {
+        targetWord.deallocate()
     }
 
     /// True when the send is open and settled: `beginBlock` would do no work.

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct KnobView: View {
@@ -44,9 +45,23 @@ struct KnobView: View {
     var accessibilityUsesDisplayLabel: Bool = false
     /// Opt-in: spoken label when it must differ from the visible `label`.
     var accessibilityLabelOverride: String? = nil
+    /// Opt-in: spoken value when it must differ from the readout (the
+    /// VELOCITY knob reads "No steps held" instead of "--").
+    var accessibilityValueOverride: String? = nil
     /// Opt-in: the value a double-click resets to, instead of the middle
     /// of the range (TRACK LENGTH resets to the default track length).
     var resetValue: Double? = nil
+    /// Opt-in: told `true` when a pointer drag starts and `false` when it
+    /// ends, so a caller can make one drag one undo step (the VELOCITY
+    /// knob). Arrow keys, VoiceOver and the double-click reset are not
+    /// drags and do not call it.
+    var onEditingChanged: ((Bool) -> Void)? = nil
+    /// Opt-in: colour of the value readout instead of `.primary` (the PITCH
+    /// FDBK readout turns `Color.pink` above 1, the runaway warning).
+    var valueColor: Color? = nil
+    /// Opt-in: how far the parameter label may shrink to fit the 64pt
+    /// slot (ATTACK CURVE passes 0.6); 1 keeps it at full size.
+    var labelMinimumScale: CGFloat = 1
 
     /// True when the knob must redraw at display refresh: only a target
     /// bound to at least one LFO shows a halo. Unbound knobs (and knobs
@@ -67,6 +82,13 @@ struct KnobView: View {
     static func tooltipText(label: String, help: String?) -> String {
         guard let help, !help.isEmpty else { return label }
         return label + "\n" + help
+    }
+
+    /// The spoken value: the override, else the display label when the
+    /// knob opts in, else a percentage.
+    static func accessibilityValueText(override: String?, displayLabel: String?,
+                                       normalized: Double) -> String {
+        override ?? displayLabel ?? String(format: "%.0f%%", normalized * 100)
     }
 
     static func focusRingCornerRadius(bound: Bool) -> CGFloat {
@@ -90,7 +112,14 @@ struct KnobView: View {
     }
 
     @Environment(\.theme) private var theme
-    @State private var dragStartValue: Double?
+    /// The pointer drag in progress (knob or Option-drag LFO amount).
+    @State private var drag: KnobDrag?
+    /// True while a pointer drag is live; SwiftUI resets it on end and on
+    /// cancel, so a cancelled drag (no `onEnded`) is closed in `onChange`.
+    @GestureState private var dragLive = false
+    /// Set by `assignableTarget` outside assign mode: an Option-drag on a
+    /// bound knob edits the LFO amount through it.
+    @Environment(\.knobAmountDrag) private var knobAmountDrag
     @FocusState private var isFocused: Bool
 
     /// True when the knob currently shows a halo (a bound LFO target).
@@ -142,19 +171,32 @@ struct KnobView: View {
         }
         .gesture(
             DragGesture(minimumDistance: 2)
-                .onChanged { drag in
-                    if dragStartValue == nil {
-                        dragStartValue = normalizedValue
+                .updating($dragLive) { _, state, _ in state = true }
+                .onChanged { change in
+                    if drag == nil {
+                        // Option is read once, at drag start.
+                        let option = NSEvent.modifierFlags.contains(.option)
+                        let amountStart = option ? knobAmountDrag?.begin() : nil
+                        let d = KnobDrag(startNorm: normalizedValue, option: option,
+                                         amountStart: amountStart)
+                        drag = d
+                        // LFO edits are not in undo: no editing bracket.
+                        if !d.editsAmount { onEditingChanged?(true) }
                     }
-                    let divisor = 200 * Preferences.shared.knobDragSensitivity.multiplier
-                    let delta = -drag.translation.height / divisor
-                    let newNorm = min(1, max(0, (dragStartValue ?? normalizedValue) + delta))
-                    value = denormalize(Self.snapped(norm: newNorm, detents: detents))
+                    guard let d = drag else { return }
+                    let output = d.output(translationY: change.translation.height,
+                                          sensitivity: Preferences.shared.knobDragSensitivity.multiplier)
+                    KnobDrag.apply(output,
+                                   setValue: { value = denormalize(Self.snapped(norm: $0, detents: detents)) },
+                                   setAmount: { knobAmountDrag?.change($0) })
                 }
-                .onEnded { _ in
-                    dragStartValue = nil
-                }
+                .onEnded { _ in endDrag() }
         )
+        // A cancelled drag never calls `onEnded`: close it here, so a stale
+        // amount-mode drag cannot capture the next plain drag.
+        .onChange(of: dragLive) { _, live in
+            if !live, drag != nil { endDrag() }
+        }
         .onTapGesture(count: 2) {
             guard Preferences.shared.doubleClickResetEnabled else { return }
             let mid = resetValue ?? (range.lowerBound + range.upperBound) / 2
@@ -180,6 +222,17 @@ struct KnobView: View {
             nudge(amount: -stepFor(modifiers: press.modifiers))
             return .handled
         })
+    }
+
+    /// End the pointer drag: an amount drag tells the LFO action, a knob
+    /// drag closes its editing bracket.
+    private func endDrag() {
+        if drag?.editsAmount == true {
+            knobAmountDrag?.end()
+        } else {
+            onEditingChanged?(false)
+        }
+        drag = nil
     }
 
     /// Normalised position after an arrow-key nudge of `amount` (signed).
@@ -300,13 +353,14 @@ struct KnobView: View {
                 // optional `unit` suffix.
                 Text(resolvedValueLabel)
                     .font(.mono(.caption, weight: .semibold))
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(valueColor ?? Color.primary)
                     .lineLimit(1)
                     .monospacedDigit()
                 Text(label)
                     .font(.mono(.callout, weight: .semibold))
                     .foregroundStyle(Color.secondary.opacity(0.6))
                     .lineLimit(1)
+                    .minimumScaleFactor(labelMinimumScale)
             }
         }
         .frame(width: Self.slotWidth)
@@ -316,10 +370,10 @@ struct KnobView: View {
         .padding(.horizontal, modulationLookup != nil ? 8 : 0)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabelOverride ?? label)
-        .accessibilityValue(
-            accessibilityUsesDisplayLabel && displayLabel != nil
-                ? displayLabel!
-                : String(format: "%.0f%%", normalizedValue * 100))
+        .accessibilityValue(Self.accessibilityValueText(
+            override: accessibilityValueOverride,
+            displayLabel: accessibilityUsesDisplayLabel ? displayLabel : nil,
+            normalized: normalizedValue))
         .accessibilityAdjustableAction { direction in
             let normStep = 1.0 / 20.0
             let norm = normalizedValue
@@ -339,20 +393,7 @@ struct KnobView: View {
     /// decimals below. The optional `unit` is appended.
     private var resolvedValueLabel: String {
         if let displayLabel { return displayLabel }
-        let scaled = value * valueScale
-        let absVal = abs(scaled)
-        let formatted: String
-        if absVal >= 1000 {
-            formatted = String(format: "%.1fk", scaled / 1000)
-        } else if absVal >= 100 {
-            formatted = String(format: "%.0f", scaled)
-        } else if absVal >= 10 {
-            formatted = String(format: "%.1f", scaled)
-        } else {
-            formatted = String(format: "%.2f", scaled)
-        }
-        if let unit { return formatted + unit }
-        return formatted
+        return KnobReadout.format(value * valueScale, unit: unit)
     }
 
     /// Normalize value to 0-1, applying curve (inverse power)

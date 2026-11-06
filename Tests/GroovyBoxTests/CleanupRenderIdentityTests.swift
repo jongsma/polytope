@@ -10,6 +10,7 @@ import Foundation
 /// suite, copy the printed hashes). The hashes also depend on the platform
 /// libm, so an OS or toolchain update can move them with no code change:
 /// re-check fidelity, then re-record, as for `FMBitIdentityTests`.
+/// Re-recorded for the velocity curve (velocity editing item); full-velocity identity is `VelocityIdentityTests`.
 ///
 /// The mix hashes read `Preferences.shared.safetyClipCeiling`
 /// (ExportSnapshot.swift:141). No test writes it, so the results stay
@@ -76,24 +77,32 @@ struct CleanupRenderIdentityTests {
                                         output: output, configure: configure)
     }
 
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func defaultMix() {
         let b = Self.render(output: .mix)
         Self.expectAudible("default mix", b)
-        Self.check("default mix", b, 0xc964_ca03_80e8_62cd)
+        Self.check("default mix", b, 0xd372_4424_5a0a_8a81)
     }
 
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func defaultStems() {
         let b = Self.render(output: .stems)
         Self.expectAudible("default stems", b)
-        Self.check("default stems", b, 0x21b2_f1af_a5f5_01e1)
+        Self.check("default stems", b, 0xa65d_f5c8_e81a_0c61)
     }
 
+    /// Re-recorded for the ladder drift (filter follow-ups C5: kick on LADDER).
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func steadyFilter() {
         let b = Self.render(output: .mix, configure: Self.filtered)
         Self.expectAudible("steady filter", b)
-        Self.check("steady filter", b, 0x4167_de1b_722c_6d28)
+        Self.check("steady filter", b, 0x1658_b599_22e4_485d)
     }
 
+    /// RING OUT with FREQ LFOs on kick and snare. Re-recorded for C1 (RING
+    /// OUT primes with block-0 modulation): block 0 no longer ramps from the
+    /// unmodulated cutoff. Re-recorded for the ladder drift (C5: kick on LADDER).
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func lfoFilter() throws {
         let pattern = Self.guardPattern()
         let snare = try #require(pattern.trackIndex(for: "snare"))
@@ -107,7 +116,7 @@ struct CleanupRenderIdentityTests {
         ]
         let b = Self.render(output: .mix, lfos: [lfo], configure: Self.filtered)
         Self.expectAudible("lfo filter", b)
-        Self.check("lfo filter", b, 0xbf2c_6901_a0ad_3108)
+        Self.check("lfo filter", b, 0x81a4_796c_ed8a_c475)
     }
 
     /// The filtered setup reaches the tracks: kick and snare stems change,

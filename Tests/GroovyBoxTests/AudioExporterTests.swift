@@ -169,6 +169,8 @@ struct AudioExporterTests {
         t.stemA = a
         t.stemB = b
         t.steps = zip(a, b).map { $0 || $1 }
+        // The expected hits below are at full velocity.
+        t.velocities = [Float](repeating: 1.0, count: Const.maxSteps)
         pattern.tracks[0] = t
         return pattern
     }
@@ -178,13 +180,16 @@ struct AudioExporterTests {
     }
 
     /// One calibrated hit of the track-0 setup's base params, as the
-    /// streamed voice renders it (seed 0x5EED, no note), at velocity 1.
-    private func streamedHit(_ setup: GDSPTrackSetup, frames: Int) -> [Float] {
+    /// streamed voice renders the track's hit `k` (bank seed k and its
+    /// level scale, A8; no note), at velocity 1.
+    private func streamedHit(_ setup: GDSPTrackSetup, k: Int = 0, frames: Int) -> [Float] {
         var p = setup.base
         var out = [Float](repeating: 0, count: frames)
         let gain = withUnsafeBytes(of: setup.gain) { $0.bindMemory(to: Float.self)[0] }
+        let scale = withUnsafeBytes(of: setup.seedScale) { $0.bindMemory(to: Float.self)[k] }
         out.withUnsafeMutableBufferPointer { b in
-            _ = gdsp_render_hit(setup.engine, &p, 0, gain, StreamedEngines.calibrationSeed,
+            _ = gdsp_render_hit(setup.engine, &p, 0, k == 0 ? gain : gain * scale,
+                                StreamedEngines.bankSeed(track: 0, k: k),
                                 Int32(Const.sampleRate), b.baseAddress!, Int32(frames))
         }
         return out
@@ -194,17 +199,26 @@ struct AudioExporterTests {
         zip(a, b).map { abs($0 - $1) }.max() ?? 0
     }
 
-    @Test("Separate stem hits mirror each other at drift 0 and diverge with drift")
+    @Test("Separate stem hits play the base params at drift 0 and diverge with drift")
     func driftSeparateHits() {
         let sps = SequencerPosition.stepSamples(bpm: 120)
         let window = 8 * sps
+        let n = 8192
         for (drift, shouldMatch) in [(Float(0), true), (Float(0.8), false)] {
-            let out = renderDrift(driftPattern(stemA: [0], stemB: [8], drift: drift))
-            // Stem A hard-ish left at step 0, stem B hard-ish right at step 8:
-            // left channel of A vs right channel of B.
-            let d = maxDiff(out.left[0..<window], out.right[window..<(2 * window)])
+            let pattern = driftPattern(stemA: [0], stemB: [8], drift: drift)
+            let setups = makeStreamedSetups(pattern: pattern)
+            let out = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], setups: setups, dry: true)
+            // Stem A hard-ish left at step 0 (the track's hit 0), stem B
+            // hard-ish right at step 8 (hit 1, A8): each channel at full
+            // level through the soft clip.
+            let hitA = streamedHit(setups[0], k: 0, frames: n).map { tanh($0) * Const.softClipCeiling }
+            let hitB = streamedHit(setups[0], k: 1, frames: n).map { tanh($0) * Const.softClipCeiling }
+            #expect(maxDiff(out.left[0..<n], hitA[...]) < 1e-6, "stem A plays hit 0")
+            let d = maxDiff(out.right[window..<(window + n)], hitB[...])
             if shouldMatch {
-                #expect(d < 1e-6, "drift 0 stems should be mirror images, diff \(d)")
+                #expect(d < 1e-6, "drift 0 stem B plays the base params on its own seed, diff \(d)")
+                #expect(maxDiff(out.left[0..<window], out.right[window..<(2 * window)]) > 1e-3,
+                        "per-hit noise: stems A and B differ")
             } else {
                 #expect(d > 1e-3, "drifted stem B should differ from stem A, diff \(d)")
             }
@@ -217,18 +231,21 @@ struct AudioExporterTests {
         let setups = makeStreamedSetups(pattern: pattern)
         let out = ExportTestSupport.mix(pattern: pattern, trackIndices: [0], setups: setups,
                                         dry: true)
-        #expect(maxDiff(out.left[...], out.right[...]) < 1e-6)
+        // Per-hit noise (A8): stem A is the track's hit 0, stem B hit 1.
+        #expect(maxDiff(out.left[...], out.right[...]) > 1e-3, "the stems play different noise")
 
         // Live pan law per voice: L = min(1, 1 - pan), R = min(1, 1 + pan).
-        // Stem A at -spread plus stem B at +spread gives 1 + (1 - spread)
-        // on each channel.
-        let plain = streamedHit(setups[0], frames: 8192)
+        // Stem A at -spread (L 1, R 1 - spread), stem B at +spread
+        // (L 1 - spread, R 1).
+        let hitA = streamedHit(setups[0], k: 0, frames: 8192)
+        let hitB = streamedHit(setups[0], k: 1, frames: 8192)
         let spread = pattern.tracks[0].panSpread
-        let channelGain = min(1, 1 + spread) + min(1, 1 - spread)
+        let near = min(1, 1 + spread), far = min(1, 1 - spread)
         var worst: Float = 0
-        for i in 0..<plain.count {
-            let expected = tanh(plain[i] * channelGain) * Const.softClipCeiling
-            worst = max(worst, abs(out.left[i] - expected))
+        for i in 0..<hitA.count {
+            let left = tanh(hitA[i] * near + hitB[i] * far) * Const.softClipCeiling
+            let right = tanh(hitA[i] * far + hitB[i] * near) * Const.softClipCeiling
+            worst = max(worst, abs(out.left[i] - left), abs(out.right[i] - right))
         }
         #expect(worst < 1e-6, "coincident hit should sum both voices, diff \(worst)")
 
@@ -261,6 +278,8 @@ struct AudioExporterTests {
         t.pan = pan
         t.steps = [Bool](repeating: false, count: 16)
         t.steps[0] = true
+        // The expected hit below is at full velocity.
+        t.velocities = [Float](repeating: 1.0, count: Const.maxSteps)
         t.stemA = nil
         t.stemB = nil
         pattern.tracks[0] = t

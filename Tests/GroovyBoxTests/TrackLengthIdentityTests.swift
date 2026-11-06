@@ -12,6 +12,7 @@ import Foundation
 /// printed hashes). The hashes also depend on the platform libm, so an OS or
 /// toolchain update can move them with no code change: re-check fidelity,
 /// then re-record, as for `FMBitIdentityTests`.
+/// Re-recorded for the velocity curve (velocity editing item); full-velocity identity is `VelocityIdentityTests`.
 ///
 /// The guard covers the loaded pattern (`pending`) rendered on a fresh engine
 /// with default params; it does not cover the file's params, FX or master bus.
@@ -148,37 +149,41 @@ struct TrackLengthIdentityTests {
         #expect(stem.left != stem.right)
     }
 
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func old16Mix() throws {
         try Self.run("old16 mix", Self.old16(), steps: 16, output: .mix,
-                      mix: 0x5ad1_5b2b_dd1b_02f5)
+                      mix: 0x722a_470d_1030_289a)
     }
 
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func old16Stems() throws {
         try Self.run("old16 stems", Self.old16(), steps: 16, output: .stems,
                       stems: [
-            "kick": 0xbb0f_33c7_98c8_c2a5,
-            "snare": 0x4ffb_5316_3e1d_5f35,
-            "hihat": 0xd52e_8425_0103_efbd,
-            "openhat": 0x0371_efb4_4ebb_0cd5,
-            "clap": 0x2adf_2e83_2750_57c7,
-            "bass": 0x96b5_9d37_314b_e2f9,
+            "kick": 0xc2b8_af49_e60a_717d,
+            "snare": 0x1deb_1ac3_cb7b_65f1,
+            "hihat": 0x9917_8cf2_ab36_97d5,
+            "openhat": 0xa502_5ad5_b12b_5075,
+            "clap": 0x50f5_5d69_0ee1_098a,
+            "bass": 0xbbab_48b5_c594_bb09,
         ])
     }
 
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func old32Mix() throws {
         try Self.run("old32 mix", Self.old32(), steps: 32, output: .mix,
-                      mix: 0x2c2f_d267_aa56_9b45)
+                      mix: 0x903c_7db5_40c8_2711)
     }
 
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     @Test func old32Stems() throws {
         try Self.run("old32 stems", Self.old32(), steps: 32, output: .stems,
                       stems: [
-            "kick": 0x6051_5033_d47b_c045,
-            "snare": 0xed27_940a_e021_f7c5,
-            "hihat": 0xba23_d753_a05f_c84d,
-            "openhat": 0x2c16_79cf_5b12_c815,
-            "clap": 0x3e44_a095_a985_2e71,
-            "bass": 0xcaf1_a820_89f7_13c5,
+            "kick": 0x674e_e8d0_d69b_4265,
+            "snare": 0x9959_5a74_c66f_594d,
+            "hihat": 0x7fe8_38d3_e390_79e5,
+            "openhat": 0xca21_0bcc_187b_2621,
+            "clap": 0x7b06_8413_4209_926d,
+            "bass": 0x05a1_7281_e1cd_2a4d,
         ])
     }
 }

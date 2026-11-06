@@ -16,20 +16,20 @@ struct FM2OpEngine: SynthEngine {
     ]
 
     let paramHelp: [String: String] = [
-        "fm_algo": "Algorithm number (1-4)",
+        "fm_algo": "Algorithm number",
         "fm_tune": "Tune in semitones around the step's note",
-        "fm_attack": "Attack ramp time (s)",
+        "fm_attack": "Attack ramp time",
         "fm_drive": "Output saturation drive",
         "fm_hp": "Highpass filter cutoff (Hz)",
-        "op1_freq": "Op1 frequency ratio (0.5-16)",
+        "op1_freq": "Op1 frequency ratio",
         "op1_wave": "Op1 waveform",
-        "op1_level": "Op1 output level (0-1)",
-        "op1_decay": "Op1 amplitude decay (s)",
-        "op2_freq": "Op2 frequency ratio (0.5-16)",
+        "op1_level": "Op1 output level",
+        "op1_decay": "Op1 amplitude decay",
+        "op2_freq": "Op2 frequency ratio",
         "op2_wave": "Op2 waveform",
-        "op2_level": "Op2 output / mod depth (0-1)",
-        "op2_decay": "Op2 amplitude decay (s)",
-        "op2_feedback": "Op2 self-feedback (0-1)"
+        "op2_level": "Op2 output / mod depth",
+        "op2_decay": "Op2 amplitude decay",
+        "op2_feedback": "Op2 self-feedback"
     ]
 
     let discreteParams: [String: [String]] = [
@@ -42,6 +42,13 @@ struct FM2OpEngine: SynthEngine {
         "fm_algo": 1...4, "fm_tune": -12...12, "fm_attack": 0.001...0.05, "fm_drive": 0.5...11, "fm_hp": 20...400,
         "op1_freq": 0.5...16, "op1_wave": 0...3, "op1_level": 0...1, "op1_decay": 0.01...2,
         "op2_freq": 0.5...16, "op2_wave": 0...3, "op2_level": 0...1, "op2_decay": 0.01...2, "op2_feedback": 0...1
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "fm_algo": .choice, "fm_tune": .tune, "fm_attack": .seconds, "fm_drive": .multiplier,
+        "fm_hp": .hz, "op1_freq": .multiplier, "op1_wave": .choice, "op1_level": .percent,
+        "op1_decay": .seconds, "op2_freq": .multiplier, "op2_wave": .choice, "op2_level": .percent,
+        "op2_decay": .seconds, "op2_feedback": .percent
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {

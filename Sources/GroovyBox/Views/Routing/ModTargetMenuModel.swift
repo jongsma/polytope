@@ -4,7 +4,10 @@ import Foundation
 /// section per `ModTarget.Group`, delay / reverb split into one submenu
 /// per type. Targets not playable on the binding's track right now are
 /// listed with an "(inactive)" suffix so a binding can be prepared
-/// before switching type. Unimplemented targets are hidden.
+/// before switching type. Unimplemented targets are hidden, and so is the
+/// pan control the track cannot hear (A12): `pan` on a multi-stem track,
+/// `panSpread` on a single-stem one. An existing binding on a hidden
+/// target keeps its row and keeps working.
 enum ModTargetMenuModel {
     struct Entry: Hashable {
         let target: ModTarget
@@ -34,12 +37,16 @@ enum ModTargetMenuModel {
 
     static func sections(for fx: TrackFXUIState,
                          sound: SoundMenu = SoundMenu(engineName: "", params: nil),
-                         implemented: Set<ModTarget> = ModTarget.implemented) -> [Section] {
+                         implemented: Set<ModTarget> = ModTarget.implemented,
+                         multiStem: Bool = false) -> [Section] {
         let currentDelay = Int(fx.delayType)
         let currentReverb = Int(fx.reverbType)
         var result: [Section] = []
         for group in ModTarget.Group.allCases {
-            let targets = ModTarget.allCases.filter { $0.group == group && implemented.contains($0) }
+            let silent: ModTarget = multiStem ? .pan : .panSpread
+            let targets = ModTarget.allCases.filter {
+                $0.group == group && implemented.contains($0) && $0 != silent
+            }
             guard !targets.isEmpty else { continue }
             switch group {
             case .sound:

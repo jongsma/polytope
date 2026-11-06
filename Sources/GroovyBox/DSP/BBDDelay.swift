@@ -179,7 +179,9 @@ class BBDDelay: DelayEffect {
     func updateParams(_ params: [String: Double]) {
         chip     = max(0, min(3, Int(params["dl_chip"]      ?? 0)))
         delayMs  = Float(max(1, params["dl_time"]           ?? 200))
-        feedback = Float(min(0.98, max(0, params["dl_feedback"] ?? 0.5)))
+        // `dl_feedback` is shared by every delay type (PITCH runs to 1.2);
+        // BBD keeps its own knob maximum.
+        feedback = Float(min(0.9, max(0, params["dl_feedback"] ?? 0.5)))
         drive    = Float(max(0.1, params["dl_drive"]        ?? 1.0))
         tone     = Float(max(0, min(1, params["dl_tone"]    ?? 0.5)))
         lfoRate  = Float(max(0, params["dl_lfo_rate"]       ?? 0))
@@ -303,10 +305,14 @@ class BBDDelay: DelayEffect {
         let lpCutoff = lpCutoffClock + (lpCutoffTone - lpCutoffClock) * tone
         let lpCoeff = 1 - exp(-2 * Float.pi * min(lpCutoff, sr * 0.49) / sr)
 
-        // Hoist tanhApprox(drive) and saturation denominator to avoid recomputation
-        // in the register-advance loop (called ~9 times/sample at short delays).
-        let tDriveHoisted = tanhApprox(drive)
-        let denom = 0.5 * (drive + tDriveHoisted)
+        // Wet makeup, outside the feedback loop. The in-loop saturator is
+        // tanh(D*x)/D (slope 1 at every DRIVE), so the loop gain stays at FDBK and
+        // the repeats always die away (CLAUDE.md gotcha: gain above 1 inside a
+        // feedback loop self-sustains). The level compensation that used to sit
+        // in the loop, D / (0.5 * (D + tanh(D))), now scales the wet output, so
+        // the first echo keeps its old level. A per-block scalar: under DRIVE
+        // modulation the old in-loop denominator stepped per block too.
+        let wetGain = drive / (0.5 * (drive + tanhApprox(drive)))
 
         for i in 0..<frameCount {
             let dryL = left[i]
@@ -350,7 +356,7 @@ class BBDDelay: DelayEffect {
             while stateL.clockAccum >= 1.0 {
                 stateL.clockAccum -= 1.0
                 let saturated = saturate(aaOutL + stateL.lastOutput * feedback,
-                                         drive: drive, denom: denom, chip: chip)
+                                         drive: drive, chip: chip)
                 stateL.shiftRegister[stateL.writeIdx] = saturated
                 stateL.writeIdx = (stateL.writeIdx + 1) % stages
                 stateL.lastOutput = stateL.shiftRegister[stateL.writeIdx]
@@ -376,7 +382,7 @@ class BBDDelay: DelayEffect {
             } else {
                 wetL = reconInL
             }
-            left[i] = dryL * (1 - mixNow) + wetL * mixNow
+            left[i] = dryL * (1 - mixNow) + wetL * wetGain * mixNow
 
             // --- Right channel ---
             var aaInR = dryR
@@ -389,7 +395,7 @@ class BBDDelay: DelayEffect {
             while stateR.clockAccum >= 1.0 {
                 stateR.clockAccum -= 1.0
                 let saturated = saturate(aaOutR + stateR.lastOutput * feedback,
-                                         drive: drive, denom: denom, chip: chip)
+                                         drive: drive, chip: chip)
                 stateR.shiftRegister[stateR.writeIdx] = saturated
                 stateR.writeIdx = (stateR.writeIdx + 1) % stages
                 stateR.lastOutput = stateR.shiftRegister[stateR.writeIdx]
@@ -409,7 +415,7 @@ class BBDDelay: DelayEffect {
             } else {
                 wetR = reconInR
             }
-            right[i] = dryR * (1 - mixNow) + wetR * mixNow
+            right[i] = dryR * (1 - mixNow) + wetR * wetGain * mixNow
         }
         if mixRamping { mixRamp.land() }
     }
@@ -417,7 +423,7 @@ class BBDDelay: DelayEffect {
     // MARK: - Saturation
 
     @inline(__always)
-    private func saturate(_ x: Float, drive: Float, denom: Float, chip: Int) -> Float {
+    private func saturate(_ x: Float, drive: Float, chip: Int) -> Float {
         // Guard non-finite input: return 0 so NaN/Inf cannot enter the shift
         // register.  Without this, tanhApprox(NaN) returned NaN for chips 0-2,
         // causing permanent NaN propagation (audit 2026-06-12: chips 0-2 failed,
@@ -428,48 +434,35 @@ class BBDDelay: DelayEffect {
             // PT2399: harder clip with slight asymmetry (-1.2/+1.0 rails model the
             // internal op-amp headroom of the original chip).
             //
-            // Normalize-after-clip (d8615e5 invariant adapted for hard clip):
-            // clip asymmetrically, then divide by the same arithmetic-mean
-            // denominator used for the MN chips.  This keeps the output RMS
-            // within +-2 dB across the drive range while still providing harder
-            // character at higher drive.
-            //
-            // Calibration basis (probe, 440 Hz 0.5-amp sine, chip=3, mix=1, fb=0):
-            //   drive 0.5: -0.7 dB rel drive=1
-            //   drive 1.0:  0.0 dB (reference)
-            //   drive 2.0: +1.5 dB
-            //   drive 3.0: +1.1 dB
-            // All within +-2 dB; red (uncompensated) was +6 dB at drive=0.5 ref.
+            // Slope-1 clip: clip(D*x)/D has slope 1 below the rails at every
+            // DRIVE, so the loop gain stays at FDBK and the repeats always die
+            // away (CLAUDE.md gotcha: gain above 1 inside a feedback loop
+            // self-sustains). DRIVE moves the rails (+1/D, -1.2/D), so it
+            // changes the character, not the small-signal gain. The level
+            // makeup D / (0.5 * (D + tanh(D))) sits outside the loop on the wet
+            // output (wetGain in process()), so the first echo keeps the level
+            // it had when the makeup was in the loop.
             //
             // The asymmetric DC offset from the -1.2/+1.0 rails is removed by the
             // 5 Hz HP dc-blocker applied after the reconstruction LP in process().
-            let clipped = max(-1.2, min(1.0, x * drive))
-            // Denominator computed in process() from pre-clamped drive >= 0.1
-            return clipped / denom
+            // drive >= 0.1 (clamped in updateParams), so the division is safe.
+            return max(-1.2, min(1.0, x * drive)) / drive
         } else {
             // MN family (chips 0-2): soft tanh saturation.
             //
-            // Gain-compensated saturation (d8615e5 spirit: drive changes character,
-            // not volume): apply saturation to the driven signal, then normalize by
-            // an arithmetic-mean denominator that compensates the amplitude swing
-            // across the drive range.
+            // Slope-1 saturation: tanh(D*x)/D has slope 1 at x = 0 for every
+            // DRIVE and below 1 elsewhere, so the loop gain never exceeds FDBK
+            // and the repeats always die away (CLAUDE.md gotcha: gain above 1
+            // inside a feedback loop self-sustains). DRIVE changes the
+            // character (how early it bends), not the small-signal gain.
             //
-            // Form: tanhApprox(x*drive) / (0.5*(drive + tanhApprox(drive)))
-            //
-            // This arithmetic-mean denominator balances two extremes:
-            //   * drive alone (large denominator, attenuates) -- old t/drive form
-            //   * tanhApprox(drive) alone (too small, amplifies mid signals)
-            // The arithmetic mean gives near-unity RMS across the drive range.
-            //
-            // Calibration basis (probe, 440 Hz 0.5-amp sine, chip=0, mix=1, fb=0):
-            //   drive 0.5: -0.4 dB rel drive=1
-            //   drive 1.0:  0.0 dB (reference)
-            //   drive 2.0: +0.3 dB
-            //   drive 3.0: -0.2 dB
-            // All within +-0.5 dB; the old t/drive form gave -2.7 dB at drive=3.
-            let t = tanhApprox(x * drive)
-            // Denominator computed in process() from pre-clamped drive >= 0.1
-            return t / denom
+            // The level makeup D / (0.5 * (D + tanh(D))) used to sit here, in
+            // the loop, where it gave up to 1.6x loop gain and the repeats grew
+            // into a sustained tone. It now scales the wet output (wetGain in
+            // process()), outside the loop, so the first echo keeps its level:
+            // tanh(D*x)/D * D/denom == tanh(D*x)/denom, today's in-loop form.
+            // drive >= 0.1 (clamped in updateParams), so the division is safe.
+            return tanhApprox(x * drive) / drive
         }
     }
 

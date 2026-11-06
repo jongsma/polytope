@@ -10,6 +10,7 @@ struct UnstreamedTestEngine: SynthEngine {
     var isTonal: Bool { tonal }
     let defaultParams: [String: Double] = ["level": 0.8]
     let paramRanges: [String: ClosedRange<Double>] = ["level": 0...1]
+    let paramUnits: [String: ParamUnit] = ["level": .percent]
 
     init(tonal: Bool = false) { self.tonal = tonal }
 

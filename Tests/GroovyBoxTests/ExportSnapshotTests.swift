@@ -44,7 +44,7 @@ struct ExportSnapshotTests {
         let engine = SequencerEngine()
         engine.setGroove("Swing 65%")
         var expected = engine.patternView.pending
-        expected.recomputeGrooveSamples(stepSamples: SequencerPosition.stepSamples(bpm: expected.bpm))
+        expected.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: expected.bpm))
         let snap = engine.makeExportSnapshot(dry: false)
         #expect(!expected.grooveOffsetSamples.isEmpty)
         #expect(snap.pattern.bpm == expected.bpm)
@@ -102,6 +102,7 @@ struct ExportSnapshotTests {
         engine.setAnalogParams(["tape_bypass": 0])
         engine.rebuildMasterChain(preferenceLimiterCeiling: -0.3)
         let snap = engine.makeExportSnapshot(dry: false)
+        engine.masterBusChain.adoptPending()
         let live = engine.masterBusChain.effects
         let copy = snap.masterBusChain.effects
         #expect(copy.map { String(describing: type(of: $0)) } == live.map { String(describing: type(of: $0)) })

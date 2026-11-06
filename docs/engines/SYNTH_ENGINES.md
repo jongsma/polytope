@@ -1,6 +1,6 @@
 # Synthesis Engines
 
-The answer to life, the universe, and everything may be 42, but the answer to a good kick drum is 52 Hz with a pitch drop of 3.8.
+The answer to life, the universe, and everything may be 42, but the answer to a good kick drum is 52 Hz with a pitch drop of 2.
 
 ---
 
@@ -8,9 +8,12 @@ The answer to life, the universe, and everything may be 42, but the answer to a 
 
 Every registered engine is rendered live by the C++ core (`Sources/GroovyDSP/`); there is no pre-rendered playback path any more. Streamed engines: Waveguide (B1), the four default-kit percussion engines (B2: PitchSweepDrum, DualOscNoise, MetallicPartials, LayeredTransient), the tonal KarplusStrong (the default bass) and Modal (B3), FM2Op, FM4Op and PhaseDist (B4), and VOSIM, Pulsar, Stochastic and Scanned (B5); QuindarTone (post-B5 cleanup, unregistered). Each hit is a voice in the streaming pool, so a Sound knob bound to an LFO sweeps inside a ringing hit. The Swift engine stays the reference: with no LFO bound, each streamed hit matches the seeded Swift render (fidelity tests, RMS error at most -60 dB).
 
-- **Seed and noise streams.** Every streamed trigger and every calibration uses seed `0x5EED` (`StreamedEngines.calibrationSeed`, C++ `kTriggerSeed`), so hits are identical. Each noise source draws from its own numbered stream of that seed (`streamRng(seed, k)` in C++, `VoiceRng.stream(seed, k)` in Swift, bit-identical), so the Swift reference and the C++ voice see the same noise.
+- **Seed and noise streams (per-hit noise, A8, v0.9 clean-ups).** Each track has a bank of 4 seeds, `gdsp_bank_seed(track, k) = 0x5EED + 4 * track + k` (`StreamedEngines.bankSeed`; the track is its index in `Const.tracks`). The pool keeps a per-track hit counter and each trigger takes `k = counter++ % 4`, so successive hits and a same-step stem A / stem B pair play different noise. The counters reset with the pool (`gdsp_reset`, at transport start) and at every master-pattern pass start (`GDSP_EVENT_PASS`, queued before that step's triggers), so a LOOP export equals playback pass for pass; the cost is that the noise variation repeats per pattern pass. Track 0's first hit (seed `0x5EED`, `StreamedEngines.calibrationSeed`) is the hit the seeded Swift reference renders. Each noise source draws from its own numbered stream of the seed (`streamRng(seed, k)` in C++, `VoiceRng.stream(seed, k)` in Swift, bit-identical), so the Swift reference and the C++ voice see the same noise.
+- **Per-seed level matching.** Gains are calibrated with seed 0. Each seed k > 0 gets its own `prepare` aux (`auxSeeds`) and a level scale (`seedScale`), the factor that gives seed k the post-saturation output RMS of seed 0 at the reference note (C2 on tonal engines): first the pre-saturation RMS ratio, then, when it misses by more than 0.05 dB, one multiplicative and one log-space secant step. Engines without noise keep scale 1. The scale multiplies the fixed per-voice gain, so normalisation stays ahead of saturation. Measured worst spread of four successive hits against the first, every engine at C1 / C2 / C3 / B3: 0.228 dB (Waveguide B3).
 - **`prepare` and aux.** A few steps of the Swift engines look at a whole buffer: `pinkNoise` normalises each pink buffer by its own peak, and LayeredTransient runs its tone band-pass twice over one buffer. A per-engine `prepare` computes those constants off the audio thread for each published setup (base and drifted params), into the 16-float `aux` array of the track setup: pink peaks, and the band-pass end state of the clap's first tone pass.
-- **Hit length and calibration.** Percussion hits are `sr / 2` samples long, the length of the Swift reference render. Percussion calibrates once per track (one gain for every note slot), tonal engines once per note. The gain is fixed per voice, applied where Swift normalises, before saturation.
+- **Hit length and calibration.** Percussion hits are `sr / 2` samples long, the length of the Swift reference render. Percussion calibrates once per track (one gain for every note slot), tonal engines once per note. A knob change on a tonal track publishes twice (A9): first a setup that calibrates only the notes the track plays plus C2 (other notes copy the nearest calibrated gain, the lower one on a tie), then the full 21 notes; a newer knob value abandons a running calibration between notes and between the seeds of the seed-scale step (v0.9 known issues). Scanned's phase 1 reuses the seed scales of the track's last fresh-scale setup (cached per track by the publisher, keyed by engine, drift and menus; `StreamedEngines.reusesSeedScales`), so it renders only the reference note and the playing notes; phase 2 recomputes them, so the final setup equals a one-shot calibration byte for byte. Reuse is limited to exciter shapes that draw nothing from the seed (every shape but Noise), where every scale is exactly 1 and the reuse is exact; the Noise exciter's scales move with the knobs by up to 2.9 dB (`sc_brightness`) and 21.6 dB (`sc_nonlin`) across their ranges, so it always recalibrates. Release worst knob-drag latency to the first publish (worst of 9, `calibrationLatency`, asserted at 50 ms): Waveguide 12.5 ms, with drift 26.8 ms, Scanned heavy (128 masses, sim speed 4) with drift 16.6 ms for one playing note and 44.1 ms for four (before the reuse: 48.8 and 68.9 ms). Scanned heavy with the Noise exciter and drift still takes about 95 ms (one note) and 125 ms (four). The gain is fixed per voice, applied where Swift normalises, before saturation.
+- **Note sanitising and sample-rate caps.** A tonal note is sanitised at trigger, calibration and `render_hit` (`gdsp::sanitizeNoteHz`): NaN or <= 0 plays the fallback C2, anything else is clamped to 8...8000 Hz (the note table spans 32.7-246.9 Hz, so real notes are untouched). Delay-line storage is sized for `gdsp::kMaxSampleRate` (96 kHz): each Waveguide voice derives its power-of-two line mask, and each PitchSweepDrum voice its KS-membrane cap (`int(sr / 80) + 2`), from the sample rate at trigger; at 44.1 kHz both are what they always were.
+- **Velocity.** A step's velocity scales its hit once, at trigger (`gdsp::velocityGain` in `DSPCore.h`, applied in `handleTrigger`), on a decibel-linear curve over 24 dB: with `n = max(v * 127, 1)`, the gain is `10^(-24 (127 - n) / 126 / 20)`. Full velocity (127, `v >= 1`) is exactly 1.0, so full-velocity sessions render bit-identically to before the curve; 64 is -12 dB, 1 is -24 dB, and 0 is silent. The event queue carries the stored velocity; the curve lives only in the pool. `gdsp_velocity_gain` exposes it for tests.
 - **Structural params.** A param that only sets the layout of a hit is read from the base params at trigger and is not an LFO target (no green ring in assign mode). A param with a structural and a live part takes the structural part at trigger and modulates only the live part. Each engine below lists its own.
 - **Tune slot.** Tonal engines have a Tune knob (semitones, -12 to +12, default 0, shown as signed "st": "+7.0 st"): Waveguide `wg_tune`, KarplusStrong `ks_tune`, Modal `body_tune`, FM2Op / FM4Op `fm_tune`, PhaseDist `pd_tune`, Vosim `vo_tune`, Pulsar `pu_tune`, Scanned `sc_tune`. The sounding pitch is the step's note times `2^(tune / 12)`. The engine table's `tuneSlot` holds semitones; the pool converts it to Hz (`gdsp::tunedHz`) before a voice sees it, so voices read Hz at the same slot index. A trigger with no note plays the fallback note C2 (65.41 Hz) for both pitch and calibrated gain. An LFO on Tune gives vibrato at small depths and sweeps at large ones, around the note (C1 and D1 included). Old `*_pitch` / `body_freq` / `note_hz` values are dropped on load (`ParamMigration`); their LFO bindings move to Tune. TimbreDrift skips the Tune keys, and the randomiser rolls Tune within -7 to +7.
 - **Latched cut fades.** Where a structural cut stops a stage whose live decay an LFO can lengthen (DualOscNoise body, MetallicPartials hit end, LayeredTransient tone and air, Modal body and strike), the voice fades that stage into the cut over its last 64 samples (`CutFade`, `DSPCore.h`). The fade latches only once that decay has been modulated in the hit, so unmodulated hits stay bit-identical to the Swift render; modulated hits change slightly (they lose at most 1.5 ms before the cut, instead of clicking).
@@ -24,7 +27,7 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 **Technique:** Pitch-dropping sine wave with sub oscillator, Karplus-Strong membrane texture, and transient click. Pre-saturation asymmetric waveshaping for analog character.
 
 **Signal chain:**
-1. Sine oscillator with exponential pitch sweep (body_freq * pitch_drop -> body_freq)
+1. Sine oscillator with exponential pitch sweep (body_freq * (1 + 2^pitch_drop) -> body_freq, clamped 10-1200 Hz)
 2. Short Karplus-Strong burst for membrane texture
 3. High-frequency click transient (bandpass filtered noise)
 4. Sub-bass sine oscillator
@@ -35,15 +38,15 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
 | body_freq | 30-120 | 52 | Fundamental frequency |
-| pitch_drop | 1-5 | 3.8 | Pitch sweep multiplier |
+| pitch_drop | 1-5 | 2.0 | Pitch sweep multiplier |
 | pitch_time | 0.01-0.15 | 0.038 | Sweep duration (seconds) |
-| body_decay | 0.05-0.5 | 0.32 | Body envelope decay |
+| body_decay | 0.05-0.5 | 0.1625 | Body envelope decay |
 | click_tone | 800-6000 | 2800 | Click center frequency |
 | click_decay | 0.002-0.02 | 0.006 | Click envelope decay |
 | click_level | 0-1 | 0.55 | Click mix level |
 | sub_level | 0-0.8 | 0.35 | Sub oscillator level |
 | drive | 0.5-11 | 2.2 | Saturation drive. This one goes to eleven. |
-| asym | 0-1 | 0.4 | Asymmetric waveshaping (pre-saturation bias) |
+| asym | 0-1 | 0.0 | Asymmetric waveshaping (pre-saturation bias) |
 | tone_fold | 0-1 | 0.0 | Wave-folding amount |
 | hp_freq | 10-80 | 28 | High-pass filter cutoff |
 
@@ -58,26 +61,28 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 **Signal chain:**
 1. Two sine oscillators at head_freq and head_freq2, phase-coupled via FM
 2. Head ring control scales decay from tight percussive to sustained tonal
-3. Shell body mode (two-harmonic sine burst at 120/190 Hz)
+3. Shell body mode (two-harmonic sine burst at body_freq and 1.58 x body_freq, cut at 4 x body_decay)
 4. Pink noise through bandpass at wire_tone with tonal wire ring
 5. Mix heads + wire + body
 6. Drive + wave-folding distortion
 
-**Parameters (12):**
+**Parameters (14):**
 | Parameter | Range | Default | Description |
 |-----------|-------|---------|-------------|
-| head_freq | 80-400 | 195 | Top head frequency |
-| head_freq2 | 150-600 | 312 | Bottom head frequency |
-| coupling | 0-0.8 | 0.28 | Phase coupling between heads |
-| head_decay | 0.01-0.2 | 0.048 | Head envelope decay |
-| head_ring | 0-1 | 0.5 | Head tonal ring (0=tight, 1=full ring) |
-| wire_decay | 0.04-0.5 | 0.14 | Wire noise decay |
-| wire_mix | 0.1-0.9 | 0.58 | Wire level in mix |
-| wire_tone | 2000-12000 | 5800 | Wire bandpass center |
-| wire_ring | 0-1 | 0.5 | Wire tonal ring (0=noise, 1=pitched) |
-| body_mode | 0-1 | 0.15 | Shell body level |
-| drive | 0.5-5 | 1.6 | Saturation drive |
-| fold_amt | 0-0.8 | 0.2 | Wave-folding amount |
+| head_freq | 80-400 | 177 | Top head frequency |
+| head_freq2 | 150-600 | 286 | Bottom head frequency |
+| coupling | 0-0.8 | 0.16 | Phase coupling between heads |
+| head_decay | 0.01-0.2 | 0.016 | Head envelope decay |
+| head_ring | 0-1 | 0.20 | Head tonal ring (0=tight, 1=full ring) |
+| wire_decay | 0.04-0.5 | 0.08 | Wire noise decay |
+| head_wire | 0.1-0.9 | 0.30 | Wire level in mix |
+| wire_tone | 2000-12000 | 4500 | Wire bandpass center |
+| wire_ring | 0-1 | 0.18 | Wire tonal ring (0=noise, 1=pitched) |
+| body_level | 0-1 | 0.40 | Shell body level |
+| body_freq | 60-250 | 120 | Shell body resonance frequency |
+| body_decay | 0.01-0.12 | 0.035 | Shell body envelope decay |
+| drive | 0.5-5 | 1.4 | Saturation drive |
+| fold_amt | 0-0.8 | 0.16 | Wave-folding amount |
 
 **Streamed (C++, B2):** every continuous param is an LFO target. `body_decay` is split: the body cut (`4 x body_decay`) comes from the base value at trigger, and the live value drives the body envelope. Once `body_decay` is modulated, the body fades into its cut (latched cut fade). The wire pink peak comes from `prepare`.
 
@@ -99,10 +104,10 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 |-----------|-------|---------|-------------|
 | decay | 0.008-1.2 | 0.038 | Amplitude envelope decay |
 | base_freq | 1500-8000 | 7000 | Fundamental frequency |
-| n_partials | 3-10 | 5 | Number of partials |
+| tone_partials | 3-10 | 5 | Number of partials (menu) |
 | inharmonicity | 0-0.8 | 0.55 | Partial spacing randomness |
-| plate_mode | 0-1 | 0.08 | Plate resonance amount |
-| noise_color | 0-1 | 0.72 | Pink noise brightness |
+| plate_shimmer | 0-1 | 0.08 | Plate resonance amount |
+| noise_color | 0-1 | 0.72 | Noise blend, white (0) to pink (1) |
 | drive | 0.5-4 | 1.6 | Saturation drive |
 
 **Streamed (C++, B2):** every continuous param is an LFO target; `tone_partials` (the partial count) is a menu and is read at trigger. `decay` is split: the hit length comes from the base value at trigger, and the live value drives the partial, plate, tonal and noise envelopes. Once `decay` is modulated, the tonal + noise sum fades into the hit end (latched cut fade). The pink peak comes from `prepare`. A closed hat chokes a ringing streamed open hat over 180 samples.
@@ -115,7 +120,7 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 
 **Signal chain:**
 1. Smack: white noise burst + click sine, bandpass at 2 kHz, ~5ms
-2. Body: N staggered noise layers (pink+white), bandpass 600-1560 Hz per layer, spread over body_spread ms
+2. Body: N staggered noise layers (pink+white), bandpass 600-1440 Hz per layer, spread over body_spread ms; each layer lasts 50 ms and fades out over its last 10 ms (raised cosine) instead of a hard cut
 3. Tone: pink noise through double-filtered resonant bandpass at tone_freq
 4. Air: coloured noise (pink/white blend) + resonant ring at 3.2 kHz, crossfade onset
 5. Wave fold + asymmetric saturation + highpass at 120 Hz
@@ -137,7 +142,7 @@ These engines produce unpitched sounds and do not respond to per-step pitch.
 | drive | 0.5-6 | 2.0 | Saturation drive |
 | fold_amt | 0-0.8 | 0.1 | Wave-folding amount |
 
-**Streamed (C++, B2):** every continuous param is an LFO target except the structural `body_layers`, `body_spread` and `air_start`, which set the layout of the clap and are read at trigger only (no green ring in assign mode; an old binding to them is inactive). `air_decay` is split: the air length comes from the base value at trigger, and the live value drives the air and ring envelopes. The tone stops at a fixed 60 ms. Once `tone_decay` or `air_decay` is modulated, that stage fades into its cut (latched cut fade). `prepare` supplies the pink peaks of each layer, the tone and the air, and the end state of the tone band-pass's first pass.
+**Streamed (C++, B2):** every continuous param is an LFO target except the structural `body_layers`, `body_spread` and `air_start`, which set the layout of the clap and are read at trigger only (no green ring in assign mode; an old binding to them is inactive). `air_decay` is split: the air length comes from the base value at trigger, and the live value drives the air and ring envelopes. The tone stops at a fixed 60 ms. Each body layer fades out over its last 10 ms (raised cosine, 0 on its last sample; `LTLayout::fade`, and the Swift reference alike) inside its 50 ms, so a layer no longer ends in a step (v0.9 known issues: an isolated layer's last 1 ms went from -18.7 dB to -44.8 dB of its loudest 1 ms; 5 ms measured -35.6 dB, held up by the 120 Hz output high-pass ringing; the whole-hit RMS moved -0.019 dB). Once `tone_decay` or `air_decay` is modulated, that stage fades into its cut (latched cut fade). `prepare` supplies the pink peaks of each layer, the tone and the air, and the end state of the tone band-pass's first pass.
 
 ---
 
@@ -183,7 +188,7 @@ These engines follow the per-step note, offset by their Tune knob. On the bass t
    - Below 80 Hz: switches to additive synthesis (avoids long delay lines)
 2. Bend on the whole sound: pitch(t) = note * 2^((ks_bend / 12) * exp(-t / bend_time)), applied to the string length, the additive partials, the harmonics and the sub
 3. Sub-bass sine oscillator
-4. Harmonic partials (odd harmonics)
+4. Harmonic partials (2nd and 3rd harmonics)
 5. Lowpass filter at lp_cutoff
 6. Asymmetric saturation + drive
 7. Body decay envelope
@@ -201,7 +206,7 @@ These engines follow the per-step note, offset by their Tune knob. On the bass t
 | sub_decay | 0.1-1 | 0.45 | Sub envelope decay |
 | sub_octave | -1 OCT / NOTE | -1 OCT | Sub oscillator an octave down or at the note (discrete) |
 | body_decay | 0.1-0.8 | 0.30 | Body envelope decay |
-| harmonics | 0-0.5 | 0.18 | Odd harmonic level |
+| harmonics | 0-0.5 | 0.18 | 2nd and 3rd harmonic level |
 | drive | 0.5-6 | 1.9 | Saturation drive |
 | asym | 0-0.8 | 0.35 | Asymmetric distortion |
 | lp_cutoff | 200-8000 | 1400 | Lowpass filter cutoff |
@@ -217,8 +222,8 @@ These engines follow the per-step note, offset by their Tune knob. On the bass t
 
 **Signal chain:**
 1. Strike: white noise burst bandpass filtered at strike_freq
-2. Body: sum of N sinusoidal modes at frequencies note * n^body_spread + inharm * n^2
-3. Higher modes decay faster (decay / (1 + n * 0.3)) and are quieter (1/n)
+2. Body: sum of N sinusoidal modes at frequencies note * n^body_spread + inharm * n^2 * note
+3. Higher modes decay faster (decay / (1 + (n - 1) * 0.3)) and are quieter (1/n)
 4. Asymmetric saturation + highpass
 
 **Parameters (10):**
@@ -255,7 +260,7 @@ These engines follow the per-step note, offset by their Tune knob. On the bass t
 | # | Waveform | Character |
 |---|----------|-----------|
 | 0 | Sine | Pure, clean FM |
-| 1 | Half sine | Brighter, odd harmonics |
+| 1 | Half sine | Brighter, even harmonics |
 | 2 | Abs sine | Octave up, even harmonics |
 | 3 | Squared sine | Softer, mellower |
 
@@ -309,13 +314,13 @@ preserve character on those slots.
 | # | Waveform | Character |
 |---|---|---|
 | 0 | Sine | Pure |
-| 1 | Half Sine | Bright, odd harmonics |
+| 1 | Half Sine | Bright, even harmonics |
 | 2 | Abs Sine | Octave up, even harmonics |
 | 3 | Squared | Sine^2 -- mellow, smoothed |
 | 4 | Quarter Sine | Sharp, very bright |
 | 5 | Alt Sine | PWM character |
-| 6 | Half Sine Sq | Soft odd-harmonic |
-| 7 | Abs Sine Sq | Soft octave up |
+| 6 | Half Sine Sq | Soft, even harmonics |
+| 7 | Abs Sine Sq | Same wave as Squared (abs(sin)^2 = sin^2) |
 
 **Parameters (28):**
 | Parameter | Range | Default | Description |
@@ -341,19 +346,18 @@ fundamental.
 
 ---
 
-### Waveguide -- Bidirectional Delay Line
+### Waveguide -- Delay-Line Loop
 
-**Technique:** Two coupled delay lines (forward/backward) forming a resonant loop with scattering junctions. Configurable exciter, junction filtering, and nonlinear feedback produce sounds from plucked strings to blown pipes to distorted feedback textures.
+**Technique:** A single forward delay line one cycle of the note long, closed into a loop through a one-pole lowpass, a damping gain and a one-sample backward return. Configurable exciter, scattering loss and nonlinear feedback produce sounds from plucked strings to blown pipes to distorted feedback textures.
 
 **Signal chain:**
-1. Exciter injected into forward delay line at configurable position
-2. Forward line -> Junction B (single-pole lowpass + damping)
-3. Backward line -> Junction A (scattering + tanh nonlinearity)
-4. Re-inject into forward line (loop)
-5. Body resonance bandpass at pitch + wet/dry mix
-6. Saturation + highpass
+1. Exciter written into the line at the configurable position
+2. Fractional read of the line -> one-pole lowpass (brightness) -> damping gain, returned through a one-sample backward stage
+3. Scatter loss, then optional nonlinearity (tanh blend + darkening filter) with a clip at 0.95, written back into the line (loop)
+4. Body resonance bandpass at pitch, blended by body; wet/dry mix against the raw exciter
+5. Output: highpass, then normalise (fixed per-note gain), then saturation, then x0.5 level match
 
-**Streamed:** Waveguide is the first engine rendered live by the C++ core (`Sources/GroovyDSP/`, `GroovyDSP`) as a live voice in the streaming pool. The setup publisher calibrates it: one gain per note (`1 / pre-saturation peak`, taken over 44100 samples, fixed per voice so a knob drag never changes a ringing voice's level), published to the audio thread. With no LFO bound it matches the Swift `WaveguideEngine.render` (fidelity tests). Every continuous parameter is an LFO target ("Sound" section of the binding menu), so it can sweep inside a hit. Body bandpass and highpass coefficients are recomputed every 16 samples; brightness, damping, scatter, nonlin, body, drive, hp and mix are ramped per sample; pitch and detune glide the delay length by at most 0.5 samples per sample. Once a voice's pitch or detune has been modulated it keeps the exact fractional delay length until it ends (an unmodulated voice uses the Swift reference's truncated integer length), so an LFO passing exactly 0 does not blip the pitch. A voice that reaches its 1 s maximum length fades linearly over its last 64 samples, like the Swift render's trim fade. `wg_excite_time` and `wg_position` shape the exciter and are read at trigger time only, so an LFO on them is sampled at each trigger: it changes each new hit, not a ringing one (fixed in B2, ruling H; before, the trigger ignored the LFO offset). Noise exciters use a seeded RNG (hashed SplitMix64); every streamed hit uses the calibration seed `0x5EED`, so hits are identical. Switching a track off Waveguide publishes the new engine's setup, and the next hit plays it. See `docs/plans/2026-10-12-realtime-voices-b1-design.md`.
+**Streamed:** Waveguide is the first engine rendered live by the C++ core (`Sources/GroovyDSP/`, `GroovyDSP`) as a live voice in the streaming pool. The setup publisher calibrates it: one gain per note (`1 / pre-saturation peak`, taken over 44100 samples, fixed per voice so a knob drag never changes a ringing voice's level), published to the audio thread. With no LFO bound it matches the Swift `WaveguideEngine.render` (fidelity tests). Every continuous parameter is an LFO target ("Sound" section of the binding menu), so it can sweep inside a hit. Body bandpass and highpass coefficients are recomputed every 16 samples; brightness, damping, scatter, nonlin, body, drive, hp and mix are ramped per sample; pitch and detune glide the delay length by at most 0.5 samples per sample. Once a voice's pitch or detune has been modulated it keeps the exact fractional delay length until it ends (an unmodulated voice uses the Swift reference's truncated integer length), so an LFO passing exactly 0 does not blip the pitch. A voice that reaches its 1 s maximum length fades linearly over its last 64 samples, like the Swift render's trim fade. `wg_excite_time` and `wg_position` shape the exciter and are read at trigger time only, so an LFO on them is sampled at each trigger: it changes each new hit, not a ringing one (fixed in B2, ruling H; before, the trigger ignored the LFO offset). Noise exciters use a seeded RNG (hashed SplitMix64); each hit takes the next seed of the track's 4-seed bank (see "Seed and noise streams" above). Switching a track off Waveguide publishes the new engine's setup, and the next hit plays it. See `docs/plans/2026-10-12-realtime-voices-b1-design.md`.
 
 **Exciter types:**
 | # | Type | Character |
@@ -419,7 +423,7 @@ fundamental.
 **Technique:** Curtis Roads' Pulsar synthesis. A short windowed waveform (pulsaret) repeats at the fundamental frequency, occupying only a fraction of each period (duty cycle). As duty shrinks, the harmonic spectrum explodes. The pulsaret shape and formant control define the timbre.
 
 **Signal chain:**
-1. Per pitch period: render pulsaret of period * duty samples
+1. Per pitch period: render pulsaret of period * duty * width samples
 2. Pulsaret = windowed oscillator (sine/gaussian/triangle/square window)
 3. Internal oscillator blends between pitch-locked and formant frequency
 4. Masking LFO modulates duty cycle for timbral tremolo
@@ -465,7 +469,7 @@ fundamental.
 2. Interpolate between points (6 modes)
 3. Bit crush (optional)
 4. Resonant bandpass (optional)
-5. Saturation + wave fold + soft compression + highpass
+5. Wave fold + highpass + saturation
 
 **Distributions:**
 | # | Distribution | Character |
@@ -589,7 +593,7 @@ fundamental.
 | sc_damping | 0.99-0.9999 | 0.998 | Energy retention |
 | sc_strike | 0-1 | 0.8 | Initial displacement |
 | sc_strike_pos | 0.01-0.99 | 0.25 | Strike position on chain |
-| sc_nonlin | 0-1 | 0 | Spring nonlinearity |
+| sc_nonlin | 0-0.5 | 0 | Spring nonlinearity |
 | sc_body_decay | 0.05-2 | 0.5 | Amplitude decay |
 | sc_brightness | 0-1 | 0.7 | Post lowpass |
 | sc_drive | 0.5-11 | 1.5 | Output saturation |

@@ -413,7 +413,7 @@ extension TrackFXUIState {
         // DelaySection.swift
         clamp(\.delayType, 0...5, whole: true)       // none + 5 types in the chip picker
         clamp(\.dlTime, 10...2000)                   // TIME knobs (250 / 1365 / 2000): union
-        clamp(\.dlFeedback, 0...0.9)                 // FDBK knobs (0.9 / 0.85)
+        clamp(\.dlFeedback, 0...1.2)                 // FDBK knobs (0.9 / 0.85 / 1.2)
         clamp(\.dlMix, 0...1)
         clamp(\.dlSteps, 4...32, whole: true)
         clamp(\.dlTaps, 1...16, whole: true)

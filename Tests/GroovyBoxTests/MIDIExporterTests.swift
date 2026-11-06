@@ -54,4 +54,17 @@ struct MIDIExporterTests {
         let header = String(data: data.prefix(4), encoding: .ascii)
         #expect(header == "MThd")
     }
+
+    @Test("Velocity exports as rounded units: n / 127 -> n, 0.5 -> 64")
+    func velocityRounds() {
+        for (stored, expected) in [(Float(64) / 127, UInt8(64)), (0.5, 64), (1.0, 127)] {
+            var pattern = SequencerPattern()
+            pattern.tracks[0].steps[0] = true
+            pattern.tracks[0].velocities[0] = stored
+            let events = MIDIExporter.generateEvents(pattern: pattern, trackIndex: 0,
+                                                     steps: 16, repetitions: 1)
+            let noteOn = events.first { $0.status & 0xF0 == 0x90 }
+            #expect(noteOn?.data2 == expected, "stored \(stored)")
+        }
+    }
 }

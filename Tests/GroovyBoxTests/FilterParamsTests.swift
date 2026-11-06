@@ -42,7 +42,7 @@ struct FilterParamsTests {
     func driveBindingEnablesFilter() {
         let engine = SequencerEngine()
         #expect(engine.patternView.trackFX("kick").filterOn == false)
-        engine.modAssign.begin(forLFOIndex: 0)
+        engine.modAssign.begin(.lfo(0))
         engine.modAssign.commit(target: LFOTarget(trackIndex: 0, kind: .filterDrive), on: engine)
         #expect(engine.lfos[0].bindings.first?.target.kind == .filterDrive)
         #expect(engine.patternView.trackFX("kick").filterOn == true)

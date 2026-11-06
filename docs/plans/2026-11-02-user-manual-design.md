@@ -1,6 +1,6 @@
 # Polytope Manual (Beta) -- Design
 
-Status: **approved by the user** (2026-11-02; builder check done, its questions settled). Built as two Loop queue items, both last in the batch: **A** the manual (window, search, context help, Part 1, completeness test), then **B** Part 2 In depth.
+Status: **approved by the user** (2026-11-02; builder check done, its questions settled); item A built (plan `docs/plans/2026-11-02-user-manual-a-plan.md`); item B built (plan `docs/plans/2026-11-03-user-manual-b-plan.md`). Built as two Loop queue items, both last in the batch: **A** the manual (window, search, context help, Part 1, completeness test), then **B** Part 2 In depth.
 
 ## Why
 

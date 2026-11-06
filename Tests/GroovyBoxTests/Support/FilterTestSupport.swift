@@ -33,6 +33,35 @@ enum FilterTest {
         return out
     }
 
+    /// A bank with the ladder drift bypassed (the nominal circuit, the
+    /// pre-drift ladder bit for bit): for characterisation tests that
+    /// measure the circuit's law, which drift deviates from per track.
+    static func nominalBank() -> FilterBank {
+        let bank = FilterBank(sampleRate: sr)
+        gdsp_debug_filter_bypass_drift(bank.handle, 1)
+        return bank
+    }
+
+    /// Mono in on both sides, both channels out (`render`'s blocks and
+    /// schedule): the sides differ by their dither.
+    static func renderStereo(_ input: [Float], params: GDSPFilterParams, block: Int = 512,
+                             bank: FilterBank = FilterBank(sampleRate: sr), channel: Int = 0,
+                             schedule: ((Int) -> GDSPFilterParams)? = nil) -> (left: [Float], right: [Float]) {
+        var outL = [Float](repeating: 0, count: input.count)
+        var outR = [Float](repeating: 0, count: input.count)
+        var l = [Float](repeating: 0, count: block)
+        var r = [Float](repeating: 0, count: block)
+        var start = 0, b = 0
+        while start < input.count {
+            let n = min(block, input.count - start)
+            for i in 0..<n { l[i] = input[start + i]; r[i] = input[start + i] }
+            bank.process(channel: channel, left: &l, right: &r, count: n, params: schedule?(b) ?? params)
+            for i in 0..<n { outL[start + i] = l[i]; outR[start + i] = r[i] }
+            start += n; b += 1
+        }
+        return (outL, outR)
+    }
+
     /// Peak amplitude of the sine at integer `freq` Hz in the last half
     /// second of `x` (exact DFT bin: window 22050 samples, freq even).
     static func toneAmp(_ x: [Float], freq: Int) -> Float {

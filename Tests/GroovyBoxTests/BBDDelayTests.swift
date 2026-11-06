@@ -471,4 +471,31 @@ struct BBDDelayTests {
         #expect(proxy200 < proxy50,
                 "Bandwidth pin: 200 ms delay HF-proxy \(proxy200) must be < 50 ms proxy \(proxy50) (slower clock = darker)")
     }
+
+    // MARK: - feedbackDiesAway
+
+    // The in-loop saturator has slope 1 at every DRIVE, so the loop gain is FDBK
+    // and the repeats always fall (CLAUDE.md gotcha: gain above 1 inside a feedback
+    // loop self-sustains). Full-scale input on every chip; the loudest sample must
+    // lie in the first echo, never in a later repeat.
+    // The bar is -90 dB: 120 round trips in 30 s, so -60 dB would admit a
+    // loop gain up to 1.05 x FDBK; -90 dB admits at most 1.02 x (a correct
+    // loop sits near -110 dB before its losses).
+    @Test("FDBK 0.9 at DRIVE 3 dies below -90 dB within 30 s", arguments: [0, 1, 2, 3])
+    func feedbackDiesAway(chip: Int) {
+        let e = BBDDelay(sampleRate: 44100)
+        e.updateParams(["dl_chip": Double(chip), "dl_time": 250, "dl_feedback": 0.9,
+                        "dl_drive": 3, "dl_tone": 0.5, "dl_lfo_rate": 0, "dl_lfo_depth": 0, "dl_mix": 1])
+        var sig = [Float](repeating: 0, count: 44100 * 30)
+        let burst = renderSine(freq: 200, amp: 1.0, seconds: 0.1)
+        sig.replaceSubrange(0..<burst.count, with: burst)
+        let out = driveDelayEngine(e, signal: sig)
+        let peak = out.map(abs).max()!
+        let lastSecond = out.suffix(44100).map(abs).max()!
+        #expect(peak > 0.05)
+        // The loudest sample lies in the first echo (250 ms after the 0.1 s burst), never later.
+        let peakIndex = out.indices.max { abs(out[$0]) < abs(out[$1]) }!
+        #expect(peakIndex < Int(0.40 * 44100), "chip \(chip): peak at \(peakIndex)")
+        #expect(lastSecond < peak * 3.2e-5, "chip \(chip): \(20 * log10(lastSecond / peak)) dB")
+    }
 }

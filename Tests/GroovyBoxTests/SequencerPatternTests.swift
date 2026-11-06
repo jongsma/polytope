@@ -20,11 +20,11 @@ struct SequencerPatternTests {
         }
     }
 
-    @Test("Default velocities are 1.0")
+    @Test("Default velocities are 100/127")
     func defaultVelocities() {
         let pattern = SequencerPattern()
         for track in pattern.tracks {
-            #expect(track.velocities.allSatisfy { $0 == 1.0 })
+            #expect(track.velocities.allSatisfy { $0 == Velocity.defaultStored })
         }
     }
 
@@ -70,10 +70,23 @@ struct SequencerPatternTests {
         p.tracks[1].length = 16
         p.tracks[2].length = 35
         #expect(p.masterLength == 35)
-        p.recomputeGrooveSamples(stepSamples: 1000)
+        p.preparePublished(stepSamples: 1000)
         #expect(p.publishedMasterLength == 35)
         #expect(p.clampingLengths(to: 16).masterLength == 16)
         #expect(p.clampingLengths(to: 16).tracks[0].length == 7)
+    }
+
+    @Test("preparePublished fills every track's note indices (A7)")
+    func preparePublishedFillsNoteIndices() {
+        var p = SequencerPattern()
+        let t = p.tracks.count - 1
+        p.tracks[t].notes[0] = "E1"
+        p.tracks[t].notes[1] = "B3"
+        p.tracks[t].notes[2] = "X9"
+        #expect(p.tracks[t].publishedNoteIndices.isEmpty)
+        p.preparePublished(stepSamples: 1000)
+        #expect(Array(p.tracks[t].publishedNoteIndices.prefix(3)) == [2, 20, 7])
+        for track in p.tracks { #expect(track.publishedNoteIndices.count == Const.maxSteps) }
     }
 
     @Test func arraysAreMaxSteps() {

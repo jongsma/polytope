@@ -40,6 +40,19 @@ class EuclideanDelay: DelayEffect {
     private var prevTapCount: Int       = 0
     private var crossfadeRemain: Int    = 0   // samples of crossfade left; 0 = none
     private var crossfadeTotal: Int     = 0   // total crossfade length (set alongside remain)
+    // Slot multiples of the previous tap set (capacity 16), read by the
+    // modulated-time path: under TIME modulation a STEPS / TAPS change
+    // crossfades from the old set at prevTapSlots * spp to the new one at
+    // tapSlots * spp (A11).
+    private var prevTapSlots: [Int]     = [Int](repeating: 0, count: 16)
+    // True when the pending crossfade comes from a STEPS / TAPS change (the
+    // slot sets differ). A TIME-only change under modulation needs none:
+    // the glide carries it, as before.
+    private var crossfadeSlots: Bool    = false
+#if DEBUG
+    /// Test-only: the last block took the modulated-time (glide) path.
+    private(set) var debugGliding = false
+#endif
 
     private var cachedSteps: Int = 0
     private var cachedTaps: Int = 0
@@ -77,6 +90,18 @@ class EuclideanDelay: DelayEffect {
     // Slot multiple of each active tap (tap offset = slot * samplesPerStep),
     // preallocated to 16 like tapOffsets; read by the modulated time path.
     private var tapSlots: [Int] = [Int](repeating: 0, count: 16)
+    /// The Euclidean pattern of `patternSteps` / `patternTaps` (capacity
+    /// 32, never reassigned). On the live path a steps / taps change
+    /// arrives as a prepared `EuclideanLayout` that `updateParams(_:prepared:)`
+    /// copies in; only the off-thread paths (init, plain `updateParams`)
+    /// generate it themselves.
+    private var patternBuf: [Bool] = [Bool](repeating: false, count: 32)
+    private var patternSteps: Int = 0
+    private var patternTaps: Int = 0
+    /// `rebuildTaps` scratch, capacity 16, never reassigned.
+    private var newOffsets: [Int] = [Int](repeating: 0, count: 16)
+    private var newGains: [Float] = [Float](repeating: 0, count: 16)
+    private var newSlots: [Int] = [Int](repeating: 0, count: 16)
     // Unmodulated samples-per-step from the last rebuildTaps.
     private var baseSpp: Float = 0
     // Gliding samples-per-step for TIME modulation (tape-style bend).
@@ -106,12 +131,13 @@ class EuclideanDelay: DelayEffect {
         bufferCapacity = maxSamples
         bufferL = CircularBuffer(capacity: maxSamples)
         bufferR = CircularBuffer(capacity: maxSamples)
-        // Pre-build tap offsets with default params so the first process() call
-        // (on the audio thread) never has to allocate.  Construction always
-        // happens on the UI thread (inside SequencerEngine.setTrackDelay ->
-        // DelayProcessor.updateType), before the effect reference is published to
-        // the audio thread.  Const.sampleRate is fixed at 44100; same rate used
-        // in updateParams (deliberate -- matches the session rate assumption).
+        // Pre-build the pattern and tap offsets with default params so the
+        // first process() call (on the audio thread) never has to allocate.
+        // Construction happens on the UI thread (`DelayProcessor` builds the
+        // effect and publishes it in a `DelayConfig`). Const.sampleRate is
+        // fixed at 44100; same rate used in updateParams (deliberate --
+        // matches the session rate assumption).
+        generatePatternIfNeeded()
         rebuildTaps(sampleRate: 44100)
         sppSlew.reset(to: baseSpp)
         slewBase = baseSpp
@@ -125,10 +151,12 @@ class EuclideanDelay: DelayEffect {
         dcPrevInR = 0; dcPrevOutR = 0
         crossfadeRemain = 0  // cancel any in-flight crossfade -- buffer is cleared
         crossfadeTotal  = 0
+        crossfadeSlots  = false
         off = Offsets()
         mixRamp.reset()
-        // Rebuild tap offsets on the calling thread (the UI thread, e.g.
-        // SequencerEngine.clearFXTails; export builds fresh processors).
+        // Rebuild tap offsets on the calling thread (quiescent: no render
+        // running, e.g. SequencerEngine.clearFXTails; export builds fresh
+        // processors). No allocation: the pattern is already buffered.
         // tapOffsets must be repopulated here because clear() zeroes the circular
         // buffer but does not touch tapOffsets; without a rebuild the next process()
         // call would read stale (possibly empty) offsets and produce no wet signal.
@@ -142,23 +170,81 @@ class EuclideanDelay: DelayEffect {
         slewBase = baseSpp
     }
 
+    /// The clamped steps / taps `params` select (as `updateParams` reads them).
+    static func layoutKey(_ params: [String: Double]) -> (steps: Int, taps: Int) {
+        (max(4, min(32, Int(params["dl_steps"] ?? 16))),
+         max(1, min(16, Int(params["dl_taps"] ?? 5))))
+    }
+
+    /// UI thread: a new `EuclideanLayout` when there is no previous params
+    /// or the clamped steps / taps changed; nil otherwise (the processor
+    /// carries the previous layout forward).
+    static func prepare(_ params: [String: Double], previous: [String: Double]?,
+                        sampleRate: Int) -> AnyObject? {
+        let key = layoutKey(params)
+        if let previous {
+            let old = layoutKey(previous)
+            if old.steps == key.steps && old.taps == key.taps { return nil }
+        }
+        return EuclideanLayout(steps: key.steps, taps: key.taps)
+    }
+
+    /// Off the audio thread (tests, standalone use): generates the pattern
+    /// itself when steps / taps changed.
     func updateParams(_ params: [String: Double]) {
-        steps    = max(4, min(32, Int(params["dl_steps"]    ?? 16)))
-        taps     = max(1, min(16, Int(params["dl_taps"]     ?? 5)))
+        readParams(params)
+        generatePatternIfNeeded()
+        rebuildTaps(sampleRate: 44100)  // Const.sampleRate is fixed at 44100; cache key has no sr
+    }
+
+    /// Audio thread, at adoption: the layout for these steps / taps comes
+    /// prepared (`prepare`, carried forward by the processor), so nothing
+    /// allocates. The layout is copied into `patternBuf`, never stored.
+    func updateParams(_ params: [String: Double], prepared: AnyObject?) {
+        readParams(params)
+        if let layout = prepared as? EuclideanLayout,
+           layout.steps == steps, layout.taps == taps {
+            if patternSteps != steps || patternTaps != taps {
+                for i in 0..<steps { patternBuf[i] = layout.pattern[i] }
+                patternSteps = steps
+                patternTaps = taps
+            }
+        } else {
+            // Not reached through the processor; correct, but allocates.
+            generatePatternIfNeeded()
+        }
+        rebuildTaps(sampleRate: 44100)
+    }
+
+    /// Off the audio thread: regenerate `patternBuf` when steps / taps changed.
+    private func generatePatternIfNeeded() {
+        guard steps != patternSteps || taps != patternTaps else { return }
+        let generated = EuclideanGenerator(k: taps, n: steps).generate()
+        for i in 0..<steps { patternBuf[i] = generated[i] }
+        patternSteps = steps
+        patternTaps = taps
+    }
+
+    private func readParams(_ params: [String: Double]) {
+        (steps, taps) = Self.layoutKey(params)
         stepMs   = Float(params["dl_time"]     ?? 60)
-        feedback = Float(params["dl_feedback"] ?? 0.4)
+        // `dl_feedback` is shared by every delay type (PITCH runs to 1.2);
+        // Euclidean keeps its own knob maximum.
+        feedback = Float(min(0.9, params["dl_feedback"] ?? 0.4))
         tapDecay = Float(params["dl_decay"]    ?? 0.75)
         lpCutoff = Float(params["dl_filter"]   ?? 6000)
         mix      = Float(params["dl_mix"]      ?? 0.5)
         syncOn   = (params["dl_sync"] ?? 0) != 0
         divBase  = params["dl_div"] ?? 5
         bpm      = params["dl_bpm"] ?? 120
-        // Rebuild tap offsets here on the UI thread so process() never allocates.
-        // If the tap layout changed, begin a one-block crossfade from the old set.
-        rebuildTaps(sampleRate: 44100)  // Const.sampleRate is fixed at 44100; cache key has no sr
     }
 
-    // MARK: - Tap rebuild (called eagerly from init, reset, and updateParams on UI thread)
+    // MARK: - Tap rebuild
+    //
+    // Called from init and reset (off the audio thread) and from both
+    // updateParams paths; on the live path that is the audio thread, at
+    // adoption. Reads `patternBuf` and writes preallocated arrays only: no
+    // allocation, lock or free.
 
     private func rebuildTaps(sampleRate: Int) {
         let sr = Float(sampleRate)
@@ -176,8 +262,9 @@ class EuclideanDelay: DelayEffect {
         let maxSppForGrid = (bufferCapacity - 1) / steps  // steps*spp < capacity
         let samplesPerStep = min(rawSpp, maxSppForGrid)
 
-        let pattern = EuclideanGenerator(k: taps, n: steps).generate()
-
+        // `patternBuf` holds the pattern of `steps` / `taps` (callers
+        // ensure it); if a rebuild changed the layout, begin a one-block
+        // crossfade from the old set. No allocation.
         // Capture current tap set before overwriting, for crossfade.
         // Only set up a crossfade if the layout actually changed (not on first build
         // or reset, where crossfadeRemain is already 0 and buffers are silent).
@@ -188,10 +275,12 @@ class EuclideanDelay: DelayEffect {
             for i in 0..<tapCount {
                 prevTapOffsets[i] = tapOffsets[i]
                 prevTapGains[i]   = tapGains[i]
+                prevTapSlots[i]   = tapSlots[i]
             }
             prevTapCount    = tapCount
             crossfadeRemain = 512  // one block; total also set for small-block continuity
             crossfadeTotal  = 512
+            crossfadeSlots  = steps != cachedSteps || taps != cachedTaps
         }
 
         cachedSteps = steps; cachedTaps = taps; cachedTime = stepMs
@@ -217,13 +306,11 @@ class EuclideanDelay: DelayEffect {
         // Pre-Task-3 cost: pow(tapDecay, Float(tapIdx)) called once per tap per sample.
         // At 44100 Hz with 16 taps: 705600 pow() calls/second; now 0.
         var newCount = 0
-        var newOffsets = [Int](repeating: 0, count: 16)
-        var newGains   = [Float](repeating: 0, count: 16)
-        var newSlots   = [Int](repeating: 0, count: 16)
+        for i in 0..<16 { newOffsets[i] = 0; newGains[i] = 0; newSlots[i] = 0 }
         var tapIdx = 0
         // First pass: non-zero slots (i > 0) in slot order.
-        for (i, active) in pattern.enumerated() {
-            if active && i > 0 {
+        for i in 0..<steps {
+            if patternBuf[i] && i > 0 {
                 newOffsets[newCount] = i * samplesPerStep
                 newSlots[newCount]   = i
                 newGains[newCount]   = pow(tapDecay, Float(tapIdx))
@@ -235,7 +322,7 @@ class EuclideanDelay: DelayEffect {
         // receives the highest tap-index gain decay, i.e. lowest amplitude).
         // The clamp on samplesPerStep above guarantees steps*spp < capacity,
         // so this offset is always safe to read.
-        if pattern.first == true {
+        if patternBuf[0] {
             newOffsets[newCount] = steps * samplesPerStep
             newSlots[newCount]   = steps
             newGains[newCount]   = pow(tapDecay, Float(tapIdx))
@@ -304,10 +391,11 @@ class EuclideanDelay: DelayEffect {
         let decay    = Float(ModTarget.dlDecay.modulated(Double(tapDecay), by: off.decay, delayType: 1))
 
         // Defensive rebuild: params can only diverge from cache via updateParams,
-        // which already calls rebuildTaps on the UI thread before returning.  init
-        // pre-builds defaults so the first process() call never reaches this path
-        // either.  This guard is kept as a safety net against future code paths
-        // that might update typed params without calling rebuildTaps.
+        // which already calls rebuildTaps (at adoption, before this block's
+        // process).  init pre-builds defaults so the first process() call never
+        // reaches this path either.  This guard is kept as a safety net against
+        // future code paths that might update typed params without calling
+        // rebuildTaps; it does not allocate.
         if steps != cachedSteps || taps != cachedTaps || stepMs != cachedTime {
             rebuildTaps(sampleRate: sampleRate)
         }
@@ -353,12 +441,19 @@ class EuclideanDelay: DelayEffect {
         let glide = targetSpp != baseSpp || !sppSlew.isSettled(at: baseSpp)
         let sppMaxStep = SlewedLength.maxStepPerSample / Float(steps)
         if glide {
-            // The glide replaces the tap-set crossfade.
-            crossfadeRemain = 0
-            crossfadeTotal  = 0
+            // A TIME-only change: the glide replaces the tap-set crossfade.
+            // A STEPS / TAPS change keeps it: the glide path crossfades the
+            // old and new slot sets at the gliding spp (A11).
+            if !crossfadeSlots {
+                crossfadeRemain = 0
+                crossfadeTotal  = 0
+            }
         } else {
             sppSlew.reset(to: baseSpp)
         }
+#if DEBUG
+        debugGliding = glide
+#endif
 
         // Effective feedback: normalise by tapGainSum so the total loop gain stays
         // below 1 when the tap weights alone would already exceed unity.
@@ -415,6 +510,23 @@ class EuclideanDelay: DelayEffect {
                     let o = Float(tapSlots[ti]) * spp
                     wetL += bufferL.readLinear(offset: o) * g
                     wetR += bufferR.readLinear(offset: o) * g
+                }
+                if xfadeTotal > 0 && (xfadeDone + i) < xfadeTotal {
+                    // A STEPS / TAPS change during the glide: the same
+                    // linear ramp as the unmodulated crossfade, with the old
+                    // set read at its own slots on the gliding spp (A11).
+                    let t = Float(xfadeDone + i) / Float(xfadeTotal)
+                    var wOldL: Float = 0; var wOldR: Float = 0
+                    for ti in 0..<prevTapCount {
+                        let g = prevTapGains[ti]
+                        // The old set may have more steps than the new
+                        // spp clamp allows for; keep its reads in the buffer.
+                        let o = min(Float(prevTapSlots[ti]) * spp, Float(bufferCapacity - 2))
+                        wOldL += bufferL.readLinear(offset: o) * g
+                        wOldR += bufferR.readLinear(offset: o) * g
+                    }
+                    wetL = t * wetL + (1.0 - t) * wOldL
+                    wetR = t * wetR + (1.0 - t) * wOldR
                 }
             } else if xfadeTotal > 0 && (xfadeDone + i) < xfadeTotal {
                 // During crossfade: blend old and new tap sets.
@@ -483,5 +595,20 @@ extension EuclideanDelay {
     var longestDelaySamples: Int {
         let spp = min(Int(stepMs * Float(Const.sampleRate) / 1000), (bufferCapacity - 1) / steps)
         return steps * spp
+    }
+}
+
+/// The Euclidean tap pattern for one steps / taps pair, built on the UI
+/// thread by `EuclideanDelay.prepare` and carried in the delay's published
+/// config; the effect copies it and never keeps a reference.
+final class EuclideanLayout {
+    let steps: Int
+    let taps: Int
+    let pattern: [Bool]
+
+    init(steps: Int, taps: Int) {
+        self.steps = steps
+        self.taps = taps
+        pattern = EuclideanGenerator(k: taps, n: steps).generate()
     }
 }

@@ -19,6 +19,7 @@ protocol SendGatedFXProcessor: AnyObject {
     func updateType(_ newType: Int, sampleRate: Int)
     func updateParams(_ params: [String: Double])
     func setSendOpen(_ open: Bool)
+    func adoptPending()
     func process(left: inout [Float], right: inout [Float], frameCount: Int, sampleRate: Int)
     func reset()
 }
@@ -64,6 +65,7 @@ struct FXSendGateTests {
         let p = DelayProcessor()
         p.updateType(type, sampleRate: sr)
         p.updateParams(delayParams(type: type, mix: mix))
+        p.adoptPending()
         return p
     }
 
@@ -71,6 +73,7 @@ struct FXSendGateTests {
         let p = ReverbProcessor()
         p.updateType(type, sampleRate: sr)
         p.updateParams(reverbParams(type: type, mix: mix))
+        p.adoptPending()
         return p
     }
 
@@ -328,6 +331,30 @@ struct FXSendGateTests {
         #expect(Self.rms(ref.r) > 1e-5, "\(c): right tail is silent, the check is vacuous")
     }
 
+    @Test("the send target is one atomic word: values set on another thread read back equal")
+    func targetIsAtomicWord() {
+        let processor = Self.delayProcessor(type: 1)
+        nonisolated(unsafe) let gate = processor.sendGate
+        for value: Float in [0, 0.5, 1] {
+            // The audio side's gain is elsewhere until the new target lands.
+            #expect(processor.sendGain != value)
+            #expect(gate.target != value)
+            let done = DispatchSemaphore(value: 0)
+            let writer = Thread {
+                gate.target = value
+                done.signal()
+            }
+            writer.start()
+            done.wait()
+            #expect(gate.target == value)
+            #expect(processor.sendTarget == value)
+            // This thread as the audio thread: one block longer than the
+            // 5 ms ramp lands the gain on the new target.
+            _ = Self.render(processor, input: Self.zeros(seconds: 0.02))
+            #expect(processor.sendGain == value, "the audio side did not reach \(value)")
+        }
+    }
+
     @Test("reset snaps the send to its target")
     func resetSnapsSend() {
         let d = Self.delayProcessor(type: 1)
@@ -349,6 +376,7 @@ struct FXSendGateTests {
         _ = Self.render(p, input: Self.sine(seconds: 0.1))
         p.updateType(newType, sampleRate: Self.sr)
         p.updateParams(Self.params(kind, type: newType))
+        p.adoptPending()
         #expect(p.sendTarget == 0)
 
         let x = Self.sine(seconds: 0.2, offset: 4410)

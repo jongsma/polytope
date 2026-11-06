@@ -50,6 +50,9 @@ import GroovyDSP
 ///   later pass (the recorded one included) is on the grid of playback's
 ///   second pass (its first block cut to `blockSize - N % blockSize`), so
 ///   with a tail shorter than `N` the file is the second pass of playback.
+///   Every pass starts at master step 0, where the callback queues a
+///   `GDSP_EVENT_PASS` that restarts the per-hit seed counters (A8), as
+///   in playback: every pass, the file included, plays the same noise.
 /// - RING OUT: record from cold; from the boundary at `N` on, the pattern
 ///   is a copy with every step off and rendering goes on until the tails
 ///   die. End rule, measured before the master bus (so a noise floor the
@@ -70,6 +73,16 @@ import GroovyDSP
 ///
 /// A final partial block renders a full block and keeps only what is
 /// needed. Runs on any thread except the audio thread; allocates freely.
+///
+/// Progress (`render(..., progress:)`): after every block the render
+/// reports frames done against a budget (`ExportProgress`). Dry: `N`.
+/// LOOP: `N * max(1, ceil(cap / N))` warm-up frames (cap =
+/// `loopWarmUpCapSeconds`) plus `N` recorded; warm-up reports frames
+/// rendered, the recorded pass the warm-up budget plus its own frames, so
+/// an early steady state jumps to the warm-up budget. RING OUT: `N +
+/// ringOutCapSeconds`, frames rendered. Every mode reports the full budget
+/// at the end. Before every block the render checks `isCancelled` and, if
+/// set, stops and returns `nil`. Progress never changes what is rendered.
 enum OfflineRender {
     static let blockSize = 512
     /// RING OUT: -60 dBFS.
@@ -105,14 +118,71 @@ enum OfflineRender {
 
     enum Output { case mix, stems }
 
+    /// RING OUT priming (filter follow-ups C1): block 0's LFO offsets,
+    /// accumulated on `exportCopy()` copies of `lfos` (the export's own LFOs
+    /// are not advanced), with block 0's frame count, BPM and grid position.
+    static func blockZeroModulation(lfos: [LFO], bpm: Double, gridSteps: Double,
+                                    frames: Int) -> ModOffsetTable {
+        let table = ModOffsetTable(trackCount: Const.tracks.count)
+        accumulateLFOs(lfos: lfos.map { $0.exportCopy() }, table: table, frameCount: frames, bpm: bpm,
+                       gridSteps: gridSteps)
+        return table
+    }
+
+    /// The tracks whose filter an envelope with a TRIGGER (a track or selected hits) moves (an FX
+    /// route on one of the four filter targets): RING OUT arms them to prime
+    /// on their first sub-block (plan ruling 18).
+    static func envelopeFilterTracks(_ configs: [GDSPEnvConfig]) -> Set<Int> {
+        let filterTargets: Set<Int32> = [Int32(GDSP_MODTARGET_FILTER_FREQ), Int32(GDSP_MODTARGET_FILTER_RES),
+                                         Int32(GDSP_MODTARGET_FILTER_DRIVE), Int32(GDSP_MODTARGET_FILTER_BASS)]
+        var out = Set<Int>()
+        for c in configs where c.hasTrigger {
+            let routes = withUnsafeBytes(of: c.routes) { Array($0.bindMemory(to: GDSPEnvRoute.self)) }
+            for r in routes.prefix(Int(max(0, min(c.routeCount, Int32(GDSP_ENV_ROUTES)))))
+            where r.dest == Int32(GDSP_ENV_DEST_FX) && filterTargets.contains(r.slot) && r.amount != 0 {
+                out.insert(Int(r.track))
+            }
+        }
+        return out
+    }
+
+    /// Re-primes every track channel of the snapshot's filter bank to its
+    /// block-0 targets (`modulation`, nil for a row with no offset, as the
+    /// callback passes it), so block 0 starts on the modulated cutoff with
+    /// no ramp. A channel in `armed` (an envelope moves its filter) is
+    /// armed instead: it primes itself to the targets of the first
+    /// sub-block it processes, envelopes included (ruling 18). The master
+    /// channel (no LFO path) keeps the snapshot's prime.
+    static func primeTrackFilters(_ snapshot: ExportSnapshot, modulation: ModOffsetTable,
+                                  armed: Set<Int> = []) {
+        for t in snapshot.trackFX.indices where t < Int(GDSP_MAX_TRACKS) {
+            if armed.contains(t) {
+                snapshot.filterBank.armPrime(channel: t)
+                continue
+            }
+            let row = modulation.modulation(track: t)
+            snapshot.filterBank.prime(channel: t, params: FXProcessor.filterParams(
+                state: snapshot.trackFX[t], modulation: row.hasAnyOffset ? row : nil))
+        }
+    }
+
     /// `render(steps:)` for the export sheet's LENGTH choice:
     /// `ExportLength.steps(length, snapshot.pattern)` steps, REPEAT times,
     /// as one continuous run (R9).
     static func render(_ snapshot: ExportSnapshot, trackIndices: [Int], length: ExportLengthChoice,
                        repetitions: Int, tail: ExportTail, output: Output) -> [StereoBuffer] {
+        render(snapshot, trackIndices: trackIndices, length: length, repetitions: repetitions,
+               tail: tail, output: output, progress: nil) ?? []
+    }
+
+    /// As `render(_:trackIndices:length:repetitions:tail:output:)`, reporting
+    /// to `progress`; `nil` when the export was cancelled.
+    static func render(_ snapshot: ExportSnapshot, trackIndices: [Int], length: ExportLengthChoice,
+                       repetitions: Int, tail: ExportTail, output: Output,
+                       progress: ExportProgress?) -> [StereoBuffer]? {
         render(snapshot, trackIndices: trackIndices,
                steps: ExportLength.steps(length, snapshot.pattern),
-               repetitions: repetitions, tail: tail, output: output)
+               repetitions: repetitions, tail: tail, output: output, progress: progress)
     }
 
     /// Mix: one buffer named "mix". Stems: one buffer per selected track, in
@@ -120,11 +190,22 @@ enum OfflineRender {
     /// The snapshot is consumed (single use).
     static func render(_ snapshot: ExportSnapshot, trackIndices: [Int], steps: Int,
                        repetitions: Int, tail: ExportTail, output: Output) -> [StereoBuffer] {
+        render(snapshot, trackIndices: trackIndices, steps: steps, repetitions: repetitions,
+               tail: tail, output: output, progress: nil) ?? []
+    }
+
+    /// As `render(_:trackIndices:steps:repetitions:tail:output:)`, reporting
+    /// to `progress`; `nil` when the export was cancelled.
+    static func render(_ snapshot: ExportSnapshot, trackIndices: [Int], steps: Int,
+                       repetitions: Int, tail: ExportTail, output: Output,
+                       progress: ExportProgress?) -> [StereoBuffer]? {
+        if progress?.isCancelled == true { return nil }
         let tracks = trackIndices.filter { $0 >= 0 && $0 < snapshot.pattern.tracks.count }
         let stepSamples = SequencerPosition.stepSamples(bpm: snapshot.pattern.bpm)
         let length = stepSamples * max(0, steps) * max(0, repetitions)
 
         guard !tracks.isEmpty, length > 0 else {
+            progress?.report(rendered: 1, of: 1)
             switch output {
             case .mix:
                 let silent = [Float](repeating: 0, count: length)
@@ -142,17 +223,36 @@ enum OfflineRender {
         if steps < pattern.masterLength {
             pattern = pattern.clampingLengths(to: steps)
         }
-        pattern.recomputeGrooveSamples(stepSamples: stepSamples)
+        pattern.preparePublished(stepSamples: stepSamples)
 
-        let pass = Pass(snapshot: snapshot, pattern: pattern, tracks: tracks, output: output)
+        let pass = Pass(snapshot: snapshot, pattern: pattern, tracks: tracks, output: output,
+                        progress: progress)
         if snapshot.dry {
+            pass.total = length
             pass.renderDry(length: length)
         } else {
             switch tail {
-            case .loop: pass.renderLoop(length: length)
-            case .ringOut: pass.renderRingOut(length: length)
+            case .loop:
+                pass.total = Pass.loopWarmUpBudget(length: length) + length
+                pass.renderLoop(length: length)
+            case .ringOut:
+                pass.total = length + OfflineRender.ringOutCapSeconds * Const.sampleRate
+                // Start every track filter on block 0's modulated targets, so
+                // a FREQ LFO does not ramp from the unmodulated knob over
+                // block 0; a filter an envelope moves is armed to prime on
+                // its first sub-block. LOOP keeps the snapshot's prime (its warm-up makes
+                // block 0 moot); the master filter has no LFO path.
+                let frames = OfflineRender.blockSize
+                let modulation = blockZeroModulation(
+                    lfos: snapshot.lfos, bpm: pattern.bpm,
+                    gridSteps: pass.position.gridSteps(afterFrames: frames), frames: frames)
+                primeTrackFilters(snapshot, modulation: modulation,
+                                  armed: envelopeFilterTracks(snapshot.envelopes))
+                pass.renderRingOut(length: length)
             }
         }
+        if pass.cancelled { return nil }
+        pass.reportProgress(pass.total)
         return pass.buffers()
     }
 
@@ -196,7 +296,19 @@ enum OfflineRender {
         /// RING OUT: the hold for this export (`OfflineRender.ringOutHold(_:pattern:)`).
         let hold: Int
 
-        init(snapshot: ExportSnapshot, pattern: SequencerPattern, tracks: [Int], output: Output) {
+        /// Where progress goes; `nil` reports nothing and never cancels.
+        let progress: ExportProgress?
+        /// The progress budget in frames (see `OfflineRender`).
+        var total = 1
+        /// Set once a block found the export cancelled; the mode unwinds.
+        var cancelled = false
+        /// LOOP: set for the recorded pass: `rendered` at its start and the
+        /// warm-up budget its progress starts from.
+        var recordStart: (rendered: Int, budget: Int)?
+
+        init(snapshot: ExportSnapshot, pattern: SequencerPattern, tracks: [Int], output: Output,
+             progress: ExportProgress?) {
+            self.progress = progress
             self.snapshot = snapshot
             self.pattern = pattern
             var silent = pattern
@@ -237,6 +349,11 @@ enum OfflineRender {
             for (t, setup) in snapshot.setups.enumerated() {
                 streaming.publish(track: t, setup: setup)
             }
+            // The live envelopes, adopted at the first block's
+            // `gdsp_env_process`.
+            if !snapshot.envelopes.isEmpty {
+                streaming.publishEnvelopes(snapshot.envelopes)
+            }
             // As `SequencerEngine.prepareTransport`: the first block hits
             // the step-0 boundary at its first sample.
             position.reset(bpm: pattern.bpm)
@@ -251,13 +368,34 @@ enum OfflineRender {
             ablRaw.deallocate()
         }
 
+        // MARK: Progress
+
+        /// LOOP: the warm-up's share of the budget, `N * max(1, ceil(cap / N))`,
+        /// the most the warm-up renders.
+        static func loopWarmUpBudget(length: Int) -> Int {
+            let cap = OfflineRender.loopWarmUpCapSeconds * Const.sampleRate
+            return length * max(1, (cap + length - 1) / length)
+        }
+
+        func reportProgress(_ frames: Int) {
+            progress?.report(rendered: frames, of: total)
+        }
+
+        /// Checked before every block: true once the export is cancelled.
+        func shouldStop() -> Bool {
+            if !cancelled, let progress, progress.isCancelled { cancelled = true }
+            return cancelled
+        }
+
         // MARK: Modes
 
         func renderDry(length: Int) {
             while recordedCount < length {
+                if shouldStop() { return }
                 let n = OfflineRender.blockSize
                 block(frames: n)
                 record(count: min(n, length - recordedCount))
+                reportProgress(rendered)
             }
         }
 
@@ -270,6 +408,7 @@ enum OfflineRender {
             var previous: (l: [[Float]], r: [[Float]])?
             while true {
                 loopPass(length: length, phase: phase, endsSilent: true)
+                if cancelled { return }
                 warmed += length
                 restart()
                 phase = laterPhase
@@ -287,6 +426,8 @@ enum OfflineRender {
                 }
                 previous = current
             }
+            let warmBudget = Self.loopWarmUpBudget(length: length)
+            recordStart = (rendered: rendered, budget: warmBudget)
             loopPass(length: length, phase: phase, endsSilent: false)
         }
 
@@ -304,12 +445,18 @@ enum OfflineRender {
         func loopPass(length: Int, phase: Int, endsSilent: Bool) {
             var done = 0
             while done < length {
+                if shouldStop() { return }
                 let n = min(OfflineRender.blockSize - (phase + done) % OfflineRender.blockSize,
                             length - done)
                 if endsSilent && done + n == length { swapToSilentAtNextBoundary() }
                 block(frames: n)
                 record(count: n)
                 done += n
+                if let recordStart {
+                    reportProgress(recordStart.budget + (rendered - recordStart.rendered))
+                } else {
+                    reportProgress(rendered)
+                }
             }
         }
 
@@ -325,11 +472,13 @@ enum OfflineRender {
         func renderRingOut(length: Int) {
             let cap = length + OfflineRender.ringOutCapSeconds * Const.sampleRate
             while true {
+                if shouldStop() { return }
                 let n = OfflineRender.blockSize
                 // The block that reaches N plays the boundary at N: no new hits from there.
                 if rendered < length && rendered + n >= length { swapToSilentAtNextBoundary() }
                 block(frames: n)
                 record(count: n, trackLoud: true)
+                reportProgress(rendered)
                 if rendered >= cap || rendered >= ringOutEnd(length: length) { break }
             }
             let end = min(ringOutEnd(length: length), cap)
@@ -401,8 +550,8 @@ enum OfflineRender {
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackDelays: &snapshot.trackDelays,
-                trackReverbs: &snapshot.trackReverbs,
+                trackDelays: snapshot.trackDelays,
+                trackReverbs: snapshot.trackReverbs,
                 masterFX: &snapshot.masterFX,
                 filterBank: snapshot.filterBank,
                 masterBusChain: snapshot.masterBusChain,

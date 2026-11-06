@@ -150,7 +150,7 @@ struct SynthTargetTests {
         let engine = SequencerEngine()
         let name = Const.tracks[2]
         engine.setEngine(track: name, engine: WaveguideEngine())
-        engine.modAssign.begin(forLFOIndex: 1)
+        engine.modAssign.begin(.lfo(1))
         engine.modAssign.commit(target: LFOTarget(trackIndex: 2, kind: .synth, param: "wg_brightness"),
                                        on: engine)
         #expect(engine.lfos[1].bindings.first?.target.synthSlot == 2)

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
 @Suite("Delay Tests")
 struct DelayTests {
@@ -45,6 +46,111 @@ struct DelayTests {
         buf.clear()
         #expect(buf.read(offset: 1) == 0.0)
         #expect(buf.writePos == 0)
+    }
+
+    @Test("a prepared Euclidean layout renders bitwise like the generator, every steps / taps pair, also after a hop")
+    func euclideanLayoutMatchesGenerator() {
+        func impulse() -> ([Float], [Float]) {
+            var l = [Float](repeating: 0, count: 4096)
+            l[0] = 1
+            return (l, l)
+        }
+        func params(_ steps: Int, _ taps: Int) -> [String: Double] {
+            // 2 ms steps: even 32 steps (2822 samples) fit in the 4096-frame
+            // render, so every slot's echo is heard.
+            ["dl_steps": Double(steps), "dl_taps": Double(taps),
+             "dl_time": 2, "dl_mix": 1, "dl_feedback": 0.3]
+        }
+        // A non-default layout every effect starts from in the hop case.
+        let start = params(7, 3)
+        var mismatches: [String] = []
+        // `updateParams(_:prepared:)` regenerates a layout whose grid does
+        // not match, so a wrong-grid layout would still render like the
+        // generator: check the grid itself before feeding it.
+        var wrongGrid: [String] = []
+        func checkGrid(_ layout: AnyObject?, _ steps: Int, _ taps: Int, _ label: String) {
+            guard let l = layout as? EuclideanLayout, l.steps == steps, l.taps == taps else {
+                wrongGrid.append(label)
+                return
+            }
+        }
+        for hop in [false, true] {
+            for steps in 4...32 {
+                for taps in 1...16 {
+                    let p = params(steps, taps)
+                    let plain = EuclideanDelay(sampleRate: 44100)
+                    let fed = EuclideanDelay(sampleRate: 44100)
+                    if hop {
+                        plain.updateParams(start)
+                        let first = EuclideanDelay.prepare(start, previous: nil, sampleRate: 44100)
+                        fed.updateParams(start, prepared: first)
+                        // As the processor does: a new layout, or the previous
+                        // one carried forward.
+                        let next = EuclideanDelay.prepare(p, previous: start, sampleRate: 44100) ?? first
+                        checkGrid(first, 7, 3, "hop start")
+                        checkGrid(next, steps, taps, "hop \(steps)/\(taps)")
+                        plain.updateParams(p)
+                        fed.updateParams(p, prepared: next)
+                    } else {
+                        plain.updateParams(p)
+                        let layout = EuclideanDelay.prepare(p, previous: nil, sampleRate: 44100)
+                        #expect(layout is EuclideanLayout)
+                        checkGrid(layout, steps, taps, "\(steps)/\(taps)")
+                        fed.updateParams(p, prepared: layout)
+                    }
+                    var (pl, pr) = impulse()
+                    var (fl, fr) = impulse()
+                    plain.process(left: &pl, right: &pr, frameCount: 4096, sampleRate: 44100)
+                    fed.process(left: &fl, right: &fr, frameCount: 4096, sampleRate: 44100)
+                    if pl.map(\.bitPattern) != fl.map(\.bitPattern) || pr.map(\.bitPattern) != fr.map(\.bitPattern) {
+                        mismatches.append("\(hop ? "hop " : "")\(steps)/\(taps)")
+                    }
+                    if steps == 32 && taps == 16 && !hop {
+                        // The longest grid's last echo lands inside the render.
+                        let tail = pl[2600...].contains { abs($0) > 1e-6 }
+                        #expect(tail, "the 32-step echoes fall outside the render; the check is partial")
+                    }
+                }
+            }
+        }
+        #expect(mismatches.isEmpty, "differs at \(mismatches)")
+        #expect(wrongGrid.isEmpty, "layouts for the wrong grid at \(wrongGrid)")
+    }
+
+    @Test("Euclidean prepare builds a layout only for a new effect or a steps / taps change")
+    func euclideanPrepareOnlyOnLayoutChange() {
+        let a: [String: Double] = ["dl_steps": 16, "dl_taps": 5, "dl_time": 60]
+        var b = a; b["dl_time"] = 90
+        var c = a; c["dl_taps"] = 7
+        #expect(EuclideanDelay.prepare(a, previous: nil, sampleRate: 44100) is EuclideanLayout)
+        let noLayout = EuclideanDelay.prepare(b, previous: a, sampleRate: 44100) == nil
+        #expect(noLayout)
+        let layout = EuclideanDelay.prepare(c, previous: a, sampleRate: 44100) as? EuclideanLayout
+        #expect(layout?.taps == 7 && layout?.steps == 16)
+        #expect(layout?.pattern == EuclideanGenerator(k: 7, n: 16).generate())
+    }
+
+    @Test("a PerBand delay given 4 bands through prepare: its first process neither allocates nor frees")
+    func perBandFirstProcessNoAlloc() {
+        let params: [String: Double] = ["dl_bands": 4, "dl_mix": 1]
+        let effect = PerBandDelay(sampleRate: 44100)
+        // The test keeps the prepared bank alive, as the processor's slot does.
+        let bank = PerBandDelay.prepare(params, previous: nil, sampleRate: 44100)
+        let hasBank = bank != nil
+        #expect(hasBank, "4 bands need a prepared bank")
+        let none3 = PerBandDelay.prepare(["dl_bands": 3], previous: nil, sampleRate: 44100) == nil
+        let noneSame = PerBandDelay.prepare(["dl_bands": 4, "dl_base": 90], previous: params, sampleRate: 44100) == nil
+        #expect(none3 && noneSame, "a bank only for a band count other than the initial or previous one")
+        effect.updateParams(params, prepared: bank)
+        var l = [Float](repeating: 0, count: 512)
+        var r = [Float](repeating: 0, count: 512)
+        l[0] = 1; r[0] = 1
+        gdsp_malloc_counter_begin()
+        effect.process(left: &l, right: &r, frameCount: 512, sampleRate: 44100)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "the first process allocated or freed \(n) times")
+        #expect(l.allSatisfy { $0.isFinite })
+        withExtendedLifetime(bank) {}
     }
 
     @Test("DelayProcessor type 0 is passthrough")

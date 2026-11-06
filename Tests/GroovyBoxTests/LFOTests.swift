@@ -5,6 +5,13 @@ import Foundation
 @Suite("LFO")
 struct LFOTests {
 
+    @Test("a fresh LFO's audio-side config equals its observed fields")
+    func initialRuntimeMatchesConfig() {
+        let lfo = LFO()
+        #expect(lfo.runtime.latest == lfo.config)
+        #expect(lfo.runtime.current.pointee == lfo.config)
+    }
+
     @Test("Sine LFO outputs zero at phase 0 and one at phase 0.25")
     func sineShape() {
         var lfo = LFO(enabled: true, rateHz: 1.0, shape: .sine, phase: 0, sampleHoldValue: 0)

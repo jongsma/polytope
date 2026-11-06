@@ -227,50 +227,87 @@ struct LFOBinding: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
-/// Low-Frequency Oscillator. Free-running, block-rate evaluated.
-/// Carries a `bindings` list mapping it to per-track FX parameters.
-/// Future slices add BPM-sync, phase offset, assign-mode UI, and
-/// envelope followers atop the same routing model.
-///
-/// **Reference type with split observation.** `@Observable` on the
-/// user-facing fields (`enabled` / `rateHz` / `shape` / `bindings` /
-/// `rateMode` / `division` / `phaseOffset`) so SwiftUI's `@Bindable`
-/// can round-trip popover changes correctly. `@ObservationIgnored`
-/// on `phase` and `sampleHoldValue` so the audio thread can mutate
-/// them ~200x/sec without firing SwiftUI invalidation.
-///
-/// Threading: UI thread writes the user-facing fields. Audio thread
-/// reads those + mutates `phase` and `sampleHoldValue`. UI
-/// never reads `phase` / `sampleHoldValue`. Single-aligned-property
-/// reads/writes are atomic on Apple platforms; no locks needed.
-@Observable
-final class LFO: @unchecked Sendable {
+/// One binding as the audio thread applies it: plain values, flattened
+/// from `LFOBinding` / `LFOTarget` by `LFO.publishConfig()`.
+struct LFORoute: Equatable, Sendable {
+    var enabled: Bool
+    var amount: Double
+    var trackIndex: Int
+    var kind: ModTarget
+    var synthSlot: Int
+    var synthEngine: Int32
+
+    init(_ b: LFOBinding) {
+        enabled = b.enabled
+        amount = b.amount
+        trackIndex = b.target.trackIndex
+        kind = b.target.kind
+        synthSlot = b.target.synthSlot
+        synthEngine = b.target.synthEngine
+    }
+}
+
+/// Everything the audio thread reads of an `LFO`'s user-facing fields,
+/// handed over whole through `LFO.runtime` (full state, never a delta).
+struct LFOConfig: Equatable, Sendable {
     var enabled: Bool
     var rateHz: Double
     var shape: LFOShape
+    var rateMode: LFORateMode
+    var division: LFODivision
+    var phaseOffset: Double
+    var polarity: LFOPolarity
+    var routes: [LFORoute]
+}
+
+/// Low-Frequency Oscillator. Free-running, block-rate evaluated.
+/// Carries a `bindings` list mapping it to per-track FX parameters.
+///
+/// **Reference type with split observation.** `@Observable` on the
+/// user-facing fields (`enabled` / `rateHz` / `shape` / `bindings` /
+/// `rateMode` / `division` / `phaseOffset` / `polarity`) so SwiftUI's
+/// `@Bindable` can round-trip popover changes correctly.
+/// `@ObservationIgnored` on `phase`, `sampleHoldValue` and
+/// `lastGridCycles` so the audio thread can mutate them ~200x/sec
+/// without firing SwiftUI invalidation.
+///
+/// Threading: the UI thread writes the user-facing fields; each write
+/// (in-place ones such as `bindings[0].amount = x` included) publishes
+/// the whole `LFOConfig` to `runtime`, a `TripleBuffer` (`batch` makes a
+/// group of writes one publish). The audio thread never reads an observed
+/// field: `tick` adopts the newest config (`runtime.acquire()`) and reads
+/// it in place through `runtime.current`, as `accumulateLFOs` does after
+/// `tick`; no copy of it outlives the next `tick`. The audio thread
+/// mutates `phase`, `sampleHoldValue` and `lastGridCycles`; the UI reads
+/// `phase` only for the monitor display.
+@Observable
+final class LFO: @unchecked Sendable {
+    var enabled: Bool { didSet { publishConfig() } }
+    var rateHz: Double { didSet { publishConfig() } }
+    var shape: LFOShape { didSet { publishConfig() } }
 
     /// Maximum bindings per LFO.
     static let maxBindings = 4
 
     /// Configured destinations. UI-enforced max of `maxBindings`. Audio
-    /// path applies all of them per block.
-    var bindings: [LFOBinding] = []
+    /// path applies all of them per block (as `LFOConfig.routes`).
+    var bindings: [LFOBinding] = [] { didSet { publishConfig() } }
 
     /// Rate source. `.free` uses `rateHz`; `.sync` derives its phase
     /// from the grid position and `division` per audio block.
-    var rateMode: LFORateMode = .free
+    var rateMode: LFORateMode = .free { didSet { publishConfig() } }
 
     /// Active division when `rateMode == .sync`.
-    var division: LFODivision = .quarter
+    var division: LFODivision = .quarter { didSet { publishConfig() } }
 
     /// Cycle-fraction offset (0..1). Shifts the shape's read position
     /// without mutating the running `phase`, so edits don't snap the
     /// underlying counter.
-    var phaseOffset: Double = 0
+    var phaseOffset: Double = 0 { didSet { publishConfig() } }
 
     /// Bipolar (both ways around the knob) or unipolar (knob towards
-    /// each binding's amount). Read by the audio thread like `shape`.
-    var polarity: LFOPolarity = .bipolar
+    /// each binding's amount). Read by the audio thread through `runtime`.
+    var polarity: LFOPolarity = .bipolar { didSet { publishConfig() } }
 
     /// Audio-thread-mutated. Observation deliberately suppressed.
     @ObservationIgnored
@@ -286,6 +323,18 @@ final class LFO: @unchecked Sendable {
     @ObservationIgnored
     var lastGridCycles: Double?
 
+    /// UI -> audio hand-off of the config. Writer: `publishConfig()` (UI
+    /// thread); reader: `tick` (audio thread), then `accumulateLFOs`.
+    @ObservationIgnored
+    let runtime: TripleBuffer<LFOConfig>
+
+    /// UI thread: nesting depth of `batch`; publishes wait until it is 0.
+    @ObservationIgnored
+    private var batchDepth = 0
+    /// UI thread: a write inside `batch` asked for a publish.
+    @ObservationIgnored
+    private var batchDirty = false
+
     init(enabled: Bool = false,
          rateHz: Double = 1.0,
          shape: LFOShape = .sine,
@@ -296,6 +345,64 @@ final class LFO: @unchecked Sendable {
         self.shape = shape
         self.phase = phase
         self.sampleHoldValue = sampleHoldValue
+        // Every slot starts on the config of these fields (the rest are
+        // the property defaults), which is what `publishConfig()` would
+        // build here.
+        runtime = TripleBuffer(LFOConfig(
+            enabled: enabled, rateHz: rateHz, shape: shape,
+            rateMode: .free, division: .quarter, phaseOffset: 0,
+            polarity: .bipolar, routes: []))
+    }
+
+    /// The config of the current observed fields. UI thread.
+    var config: LFOConfig {
+        LFOConfig(enabled: enabled, rateHz: rateHz, shape: shape,
+                  rateMode: rateMode, division: division,
+                  phaseOffset: phaseOffset, polarity: polarity,
+                  routes: bindings.map(LFORoute.init))
+    }
+
+    /// Publish the current fields to the audio thread (deferred to the
+    /// end of the outermost `batch`). UI thread; allocates.
+    func publishConfig() {
+        if batchDepth > 0 {
+            batchDirty = true
+            return
+        }
+        publishNow()
+    }
+
+#if DEBUG
+    /// Publishes made (tests). UI thread; never read by the callback.
+    @ObservationIgnored
+    private(set) var debugPublishCount = 0
+#endif
+
+    private func publishNow() {
+#if DEBUG
+        debugPublishCount += 1
+#endif
+        runtime.publish(config)
+    }
+
+    /// Run `body` with publishing suspended, then publish once if it
+    /// wrote anything, so a preset load never plays half an LFO.
+    func batch(_ body: () -> Void) {
+        Self.batch([self], body)
+    }
+
+    /// `batch` over several LFOs at once: each publishes at most once,
+    /// after `body`.
+    static func batch(_ lfos: [LFO], _ body: () -> Void) {
+        for lfo in lfos { lfo.batchDepth += 1 }
+        body()
+        for lfo in lfos {
+            lfo.batchDepth -= 1
+            if lfo.batchDepth == 0 && lfo.batchDirty {
+                lfo.batchDirty = false
+                lfo.publishNow()
+            }
+        }
     }
 
     /// Advance phase by one audio block, return current bipolar
@@ -311,14 +418,17 @@ final class LFO: @unchecked Sendable {
     /// it falls back to accumulating from the exact BPM. Free-rate LFOs
     /// ignore `gridSteps`.
     func tick(frames: Int, sampleRate: Double, bpm: Double, gridSteps: Double? = nil) -> Float {
+        runtime.acquire()
+        let config = runtime.current
         let prevPhase = phase
         // Cycles this block advanced (unwrapped); 0 when unknown.
         var advance = 0.0
-        switch rateMode {
+        switch config.pointee.rateMode {
         case .free:
-            advance = rateHz * Double(frames) / sampleRate
+            advance = config.pointee.rateHz * Double(frames) / sampleRate
             phase = (phase + advance).truncatingRemainder(dividingBy: 1.0)
         case .sync:
+            let division = config.pointee.division
             if let gridSteps {
                 let cycles = gridSteps * division.cyclesPerBeat / 4.0
                 if let last = lastGridCycles { advance = cycles - last }
@@ -333,6 +443,8 @@ final class LFO: @unchecked Sendable {
 
         // phaseOffset shifts the read position only; `phase` keeps
         // advancing continuously regardless of offset edits.
+        let phaseOffset = config.pointee.phaseOffset
+        let shape = config.pointee.shape
         let outputPhase = (phase + phaseOffset).truncatingRemainder(dividingBy: 1.0)
         let prevOutputPhase = (prevPhase + phaseOffset).truncatingRemainder(dividingBy: 1.0)
         // A wrap draws; so does a block of a whole cycle or more, whose
@@ -340,10 +452,6 @@ final class LFO: @unchecked Sendable {
         if shape == .sampleHold && (outputPhase < prevOutputPhase || advance >= 1) {
             sampleHoldValue = Float.random(in: -1...1)
         }
-        return shapeOutput(phase: outputPhase)
-    }
-
-    private func shapeOutput(phase: Double) -> Float {
-        Float(shape.output(phase: phase, held: Double(sampleHoldValue)))
+        return Float(shape.output(phase: outputPhase, held: Double(sampleHoldValue)))
     }
 }

@@ -21,9 +21,11 @@ struct LadderFilterTests {
         T.params(on: on, type: type, cutoff: cutoff, res: res, drive: drive, model: ladder, slope: slope, bass: bass)
     }
 
-    static func gainDb(_ p: GDSPFilterParams, freq: Int, amp: Float) -> Double {
+    /// `nominal`: on `FilterTest.nominalBank()` (drift bypassed).
+    static func gainDb(_ p: GDSPFilterParams, freq: Int, amp: Float, nominal: Bool = false) -> Double {
         let x = renderSine(freq: Float(freq), amp: amp, seconds: 1)
-        return Double(20 * log10(T.toneAmp(T.render(x, params: p), freq: freq) / amp))
+        let bank = nominal ? T.nominalBank() : FilterBank(sampleRate: T.sr)
+        return Double(20 * log10(T.toneAmp(T.render(x, params: p, bank: bank), freq: freq) / amp))
     }
 
     // MARK: - Linear response
@@ -34,13 +36,15 @@ struct LadderFilterTests {
         (hp, s12, Float(0.707)), (hp, s12, Float(5)), (bp, s12, Float(5)),
     ])
     func ladderSmallSignal(type: Int32, slope: Int32, res: Float) {
+        // Nominal bank (filter follow-ups C5): the reference is the nominal
+        // linear ladder, and drift moves the measured left side's poles.
         let fc = 1000.0, amp: Float = 0.001
         let k = T.ladderK(res, type: Int(type), slope: Int(slope))
         for f in [100, 1000, 2000, 8000] {
             let want = T.ladderDb(type: Int(type), slope: Int(slope), fc: fc, k: k, f: Double(f), rate: 88200)
             guard want > -40 else { continue }
             let got = Self.gainDb(Self.lad(type: type, slope: slope, cutoff: Float(fc), res: res, bass: 0),
-                                  freq: f, amp: amp)
+                                  freq: f, amp: amp, nominal: true)
             #expect(abs(got - want) < 0.1, "type \(type) slope \(slope) RES \(res) at \(f) Hz: \(got) vs \(want)")
         }
     }
@@ -314,9 +318,31 @@ struct LadderFilterTests {
 
     @Test("NOTCH nulls FREQ by at least 30 dB at RES 0.707, 2, 5, 10", arguments: [Int32(0), Int32(1)])
     func ladderNotchDepth(slope: Int32) {
+        // Nominal bank (C5): the NOTCH is a pole mix whose zero at FREQ
+        // relies on four matched stages; drift's per-stage mismatch (not a
+        // cutoff shift) leaves a residual there. This is the nominal law
+        // (-58 dB at RES 10); the drift-on depth is `ladderNotchDepthDrift`.
         for res: Float in [0.707, 2, 5, 10] {
-            let depth = Self.gainDb(Self.lad(type: Self.notch, slope: slope, res: res), freq: 1000, amp: 0.01)
+            let depth = Self.gainDb(Self.lad(type: Self.notch, slope: slope, res: res), freq: 1000, amp: 0.01,
+                                    nominal: true)
             #expect(depth < -30, "slope \(slope) RES \(res) notch depth \(depth) dB")
+        }
+    }
+
+    @Test("with drift on, NOTCH still nulls FREQ by at least 25 dB at RES 0.707, 2, 5, 10, every channel and side",
+          arguments: [Int32(0), Int32(1)])
+    func ladderNotchDepthDrift(slope: Int32) {
+        // Drift on (filter follow-ups C5, drift and final review): the
+        // per-stage mismatch leaves a residual at the notch zero. Over all
+        // 7 channels and both sides, 12 / 24 dB, shallowest / deepest:
+        // RES 0.707 -39.5...-64.9 / -38.8...-55.7, RES 2 -37.9...-56.3 /
+        // -37.2...-48.1, RES 5 -33.2...-39.6 / -31.8...-38.3, RES 10
+        // -28.1...-35.8 / -26.2...-34.4 dB (nominal -80...-58). Bar -25 dB.
+        for res: Float in [0.707, 2, 5, 10] {
+            let p = Self.lad(type: Self.notch, slope: slope, res: res)
+            for r in Self.gainDbAllChannels(p, freq: 1000, amp: 0.01) {
+                #expect(r.db < -25, "slope \(slope) RES \(res) channel \(r.channel) side \(r.side): notch depth \(r.db) dB")
+            }
         }
     }
 
@@ -451,10 +477,43 @@ struct LadderFilterTests {
     /// read the NOTCH seed-cap regressions these bars caught (+1.02 /
     /// +1.24 dB) 15 dB under the bar. Every caller reads the same value as
     /// the inline peak it replaced (2026-10-30).
-    static func handoverPeakDb(_ x: [Float], from: GDSPFilterParams, to: GDSPFilterParams) -> Float {
+    /// `handoverPeakDb` with drift on, for every filter channel (tracks and
+    /// master) and both sides: (channel, side 0 L / 1 R, peak dB).
+    static func handoverPeakDbAllChannels(_ x: [Float], from: GDSPFilterParams, to: GDSPFilterParams)
+        -> [(channel: Int, side: Int, db: Float)] {
         let blocks = 3 * T.sr / 512
-        let sa = T.render(x, params: from), sb = T.render(x, params: to)
-        let y = T.render(x, params: from, schedule: { k in k < blocks ? from : to })
+        var out: [(channel: Int, side: Int, db: Float)] = []
+        for c in 0..<FilterBank.channelCount {
+            let sa = T.renderStereo(x, params: from, channel: c), sb = T.renderStereo(x, params: to, channel: c)
+            let y = T.renderStereo(x, params: from, channel: c, schedule: { k in k < blocks ? from : to })
+            for (side, ys, a, b) in [(0, y.left, sa.left, sb.left), (1, y.right, sa.right, sb.right)] {
+                let r = ScreamFilterTests.handoverBars(ys, a: a, b: b, at: blocks * 512, freq: to.cutoffHz,
+                                                       peakFloor: 0)
+                out.append((c, side, r.peakDb))
+            }
+        }
+        return out
+    }
+
+    /// Small-signal gain (dB) at `freq` with drift on, for every filter
+    /// channel and both sides.
+    static func gainDbAllChannels(_ p: GDSPFilterParams, freq: Int, amp: Float) -> [(channel: Int, side: Int, db: Double)] {
+        let x = renderSine(freq: Float(freq), amp: amp, seconds: 1)
+        var out: [(channel: Int, side: Int, db: Double)] = []
+        for c in 0..<FilterBank.channelCount {
+            let y = T.renderStereo(x, params: p, channel: c)
+            out.append((c, 0, Double(20 * log10(T.toneAmp(y.left, freq: freq) / amp))))
+            out.append((c, 1, Double(20 * log10(T.toneAmp(y.right, freq: freq) / amp))))
+        }
+        return out
+    }
+
+    static func handoverPeakDb(_ x: [Float], from: GDSPFilterParams, to: GDSPFilterParams,
+                               nominal: Bool = false) -> Float {
+        let blocks = 3 * T.sr / 512
+        func bank() -> FilterBank { nominal ? T.nominalBank() : FilterBank(sampleRate: T.sr) }
+        let sa = T.render(x, params: from, bank: bank()), sb = T.render(x, params: to, bank: bank())
+        let y = T.render(x, params: from, bank: bank(), schedule: { k in k < blocks ? from : to })
         return ScreamFilterTests.handoverBars(y, a: sa, b: sb, at: blocks * 512, freq: to.cutoffHz, peakFloor: 0).peakDb
     }
 
@@ -495,8 +554,35 @@ struct LadderFilterTests {
         // the fit +0.00 / +0.49 (2026-10-28).
         let x = [Float](repeating: 0, count: 6 * T.sr)
         let from = ScreamFilterTests.scr(ScreamFilterTests.clip, type: Self.notch, slope: slope, cutoff: 110, res: res)
-        let over = Self.handoverPeakDb(x, from: from, to: Self.lad(type: Self.notch, slope: slope, cutoff: 110, res: res))
+        // Nominal bank (C5): the seed cap is fitted to the nominal free ring,
+        // and drift's per-stage mismatch moves the NOTCH residual; the
+        // drift-on case is `ladderNotchSeedCapDrift`.
+        let over = Self.handoverPeakDb(x, from: from, to: Self.lad(type: Self.notch, slope: slope, cutoff: 110, res: res),
+                                       nominal: true)
         #expect(over <= 1, "slope \(slope) RES \(res) CLIP -> LADDER NOTCH at 110 Hz: peak \(over) dB")
+    }
+
+    @Test("with drift on, a screaming CLIP into LADDER NOTCH at 110 Hz peaks within the accepted bars, every channel and side")
+    func ladderNotchSeedCapDrift() {
+        // Drift on (drift and final review): these handovers overshoot the
+        // +1 dB bar. The seed cap is fitted to the nominal free ring, and a
+        // drifted ladder's NOTCH passes more of it. Worst over all 7
+        // channels and both sides: CLIP 12 at RES 17.6 +2.11 dB (track 0
+        // right; nominal +0.49), CLIP 24 at RES 18.5 +1.48 dB (track 3
+        // left; +1.10...+1.48 on four channels; nominal +0.00). Accepted by
+        // ruling (final review) at +2.4 / +1.75 dB, so they neither grow nor
+        // pass silently.
+        let x = [Float](repeating: 0, count: 6 * T.sr)
+        for (slope, res, bar) in [(Int32(0), Float(17.6), Float(2.4)), (Self.s24, Float(18.5), Float(1.75))] {
+            let from = ScreamFilterTests.scr(ScreamFilterTests.clip, type: Self.notch, slope: slope, cutoff: 110, res: res)
+            let to = Self.lad(type: Self.notch, slope: slope, cutoff: 110, res: res)
+            let r = Self.handoverPeakDbAllChannels(x, from: from, to: to)
+            let worst = r.map(\.db).max() ?? 0
+            #expect(worst > 1, "slope \(slope): the known overshoot is gone (worst \(worst) dB): tighten the bar back to +1")
+            for c in r {
+                #expect(c.db <= bar, "slope \(slope) RES \(res) channel \(c.channel) side \(c.side): peak \(c.db) dB")
+            }
+        }
     }
 
     @Test("a 0 dBFS kick at a handover into a self-oscillating LADDER HP 24 / LP 24 peaks within +1 dB")
@@ -1125,25 +1211,11 @@ struct LadderFilterTests {
                      bass: Float(b % 11) / 10)
         }
         let y = T.render(x, params: Self.lad(), schedule: sched)
-        #expect(fingerprint(y) == Self.pinnedFingerprint, "fingerprint \(fingerprint(y))")
+        FilterReference.check("ladderBitIdentity", FilterReference.summary(y), FilterReference.ladderBitIdentity)
     }
-    /// Recorded on the first green run (plan Task 1), re-pinned for the
-    /// RES feel re-map at BASS 1 (fix round 1), for the native RES law
-    /// (filter character Task 1), for the level-dependent saturation
-    /// (filter character Task 2) and for the BASS shelf and floor with the
-    /// output-side weight 0.2 (filter character Task 3) and for the ladder
-    /// weight (ladder fatness Task 1: shelf at FREQ / 2, output gain 1.2,
-    /// raised RES table, headroom 1.2; fix round 1: DRIVE 1 headroom 0.8),
-    /// re-pinned for the asymmetric stage outputs and the 8 Hz output HP,
-    /// 2026-10-24 Task 2 (3232674499150411838 before), re-pinned for the
-    /// thermal sag and re-fitted trim, 2026-10-24 Task 4
-    /// (17481475387346411544 before), re-pinned for stage 3's bias +0.10
-    /// and the output gain 1.203, by-ear tuning 2026-10-25
-    /// (9050741285180740274 before), and for the output gain back at 1.2
-    /// (6037931092791676055 before; the make-up reference 1.47 does not
-    /// reach this RES 12 render); update only for an intended ladder DSP
-    /// change, and say so in the commit.
-    static let pinnedFingerprint: UInt64 = 17920244592291908783
+    // Tolerance reference `FilterReference.ladderBitIdentity` (C3, drift
+    // on; the FNV pin's history is in git); update only for an intended
+    // ladder DSP change, and say so in the commit.
 
     /// One ladder engine, a SLOPE and TYPE change in one step every 6
     /// 64-frame blocks (RES 6, 300 Hz sine, FREQ 800): curvature-spike ratio

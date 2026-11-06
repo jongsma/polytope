@@ -396,6 +396,33 @@ struct ReverbCalibrationTests {
                 "Spring T60 (label 2 s) measured \(t60) s, want 2.0 +-40%")
     }
 
+    /// A3 (2026-11-03): the driver saturator's makeup compensates level at
+    /// the -12 dBFS calibration point, so DRIVE changes grit, not level.
+    /// Both channels carry the same sine, so `monoIn` is the 0.25 input.
+    /// Measured 2026-11-03: spread 14.5 dB before (-23.9 dB at DRIVE 0.5,
+    /// -9.4 dB at 3.0), 0.34 dB after.
+    @Test("Spring DRIVE keeps the level within 1.5 dB at -12 dBFS")
+    func springDriveLevelFlat() {
+        let sine = renderSine(freq: 220, amp: 0.25, seconds: 2)
+        var levels: [Float] = []
+        for d in [0.5, 1.0, 1.2, 2.0, 3.0] {
+            var p = springDefaults
+            p["rv_drive"] = d
+            p["rv_mix"] = 1
+            let e = SpringReverb(sampleRate: 44100)
+            e.updateParams(p)
+            let out = driveReverbModulated(e, signal: sine, offsets: { _ in [] })
+            levels.append(rmsDb(Array(out[22050..<88200])))
+        }
+        let spread = levels.max()! - levels.min()!
+        #expect(spread < 1.5, "DRIVE level spread \(spread) dB: \(levels)")
+    }
+
+    @Test("Spring DRIVE makeup is exactly 1 at the default 1.2")
+    func springMakeupIsOneAtDefault() {
+        #expect(SpringReverb.driveMakeup(1.2) == 1)
+    }
+
     @Test("Spring BOUNCE preserves energy: b 0.5 tail within 6 dB of b 0")
     func bouncePreservesEnergy() {
         // Red: rotating circulant eigenvalue min |.|=0.5 at b=0.5 -> tail RMS

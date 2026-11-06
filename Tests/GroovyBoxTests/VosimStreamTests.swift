@@ -71,8 +71,9 @@ struct VosimStreamTests {
                                                   slot: 0, offset: offset, hz: hz)
             #expect(x.allSatisfy { $0.isFinite })
             // Every 0.1 s window in the first 0.5 s has signal.
+            let window = Const.sampleRate / 10
             for w in 0..<5 {
-                let win = x[(w * 4410)..<((w + 1) * 4410)]
+                let win = x[(w * window)..<((w + 1) * window)]
                 #expect(win.map { abs($0) }.max()! > 1e-4, "offset \(offset) window \(w)")
             }
         }

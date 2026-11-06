@@ -96,7 +96,7 @@ struct CrushSection: View {
             let assigning = engine.modAssign.isAssigning && !isMasterView
             if isOn || assigning {
                 HStack(spacing: 12) {
-                    ModKnobView(label: "RATE", target: .crushRate, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.crushRate, color: color, help: "Sample-rate reduction (1–44 kHz)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
+                    ModKnobView(label: "RATE", target: .crushRate, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.crushRate, color: color, help: "Sample-rate reduction: holds each sample for RATE samples (1 = no reduction, 44 = about 1 kHz)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
                     ModKnobView(label: "BITS", target: .crushBits, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.crushBits, color: color, unit: "bit", help: "Bit-depth reduction (1–16 bit)", assigning: assigning, knobOpacity: isOn ? 1 : 0.5, showsModulation: !isMasterView)
                 }
             }
@@ -139,7 +139,7 @@ struct StutterSection: View {
                     engine: engine,
                     keyPath: \.stutterLen,
                     color: color,
-                    help: "Stutter division (1/N of a step)",
+                    help: "Stutter loop length: repeats the last LEN steps (shown as a fraction of 16 steps)",
                     assigning: assigning,
                     knobOpacity: isOn ? 1 : 0.5,
                     showsModulation: !isMasterView

@@ -149,7 +149,7 @@ struct LFOBindingMuteTests {
     func dragUnmutes() {
         let engine = SequencerEngine()
         engine.lfos[0].bindings = [LFOBinding(target: Self.fx, amount: 0.1, enabled: false)]
-        engine.modAssign.begin(forLFOIndex: 0)
+        engine.modAssign.begin(.lfo(0))
         #expect(engine.modAssign.setAmount(0.5, target: Self.fx, on: engine))
         #expect(engine.lfos[0].bindings.count == 1)
         #expect(engine.lfos[0].bindings[0].amount == 0.5)
@@ -160,7 +160,7 @@ struct LFOBindingMuteTests {
     func dragLeavesOtherLFOMuted() {
         let engine = SequencerEngine()
         engine.lfos[1].bindings = [LFOBinding(target: Self.fx, amount: 0.1, enabled: false)]
-        engine.modAssign.begin(forLFOIndex: 0)
+        engine.modAssign.begin(.lfo(0))
         #expect(engine.modAssign.setAmount(0.5, target: Self.fx, on: engine))
         #expect(engine.lfos[1].bindings[0].enabled == false)
         #expect(engine.lfos[1].bindings[0].amount == 0.1)
@@ -170,7 +170,7 @@ struct LFOBindingMuteTests {
     func clickLeavesMuted() {
         let engine = SequencerEngine()
         engine.lfos[0].bindings = [LFOBinding(target: Self.fx, amount: 0.1, enabled: false)]
-        engine.modAssign.begin(forLFOIndex: 0)
+        engine.modAssign.begin(.lfo(0))
         engine.modAssign.commit(target: Self.fx, on: engine)
         #expect(engine.lfos[0].bindings.count == 1)
         #expect(engine.lfos[0].bindings[0].enabled == false)
@@ -182,7 +182,7 @@ struct LFOBindingMuteTests {
         engine.lfos[0].bindings = (0..<4).map {
             LFOBinding(target: LFOTarget(trackIndex: $0, kind: .filterFreq), amount: 0.2, enabled: false)
         }
-        engine.modAssign.begin(forLFOIndex: 0)
+        engine.modAssign.begin(.lfo(0))
         engine.modAssign.commit(target: LFOTarget(trackIndex: 5, kind: .filterRes), on: engine)
         #expect(engine.lfos[0].bindings.count == 4)
     }

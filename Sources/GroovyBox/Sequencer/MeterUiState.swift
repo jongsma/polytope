@@ -19,8 +19,8 @@ final class MeterUiState: @unchecked Sendable {
     private var pollTimer: Timer?
 
     /// Run first on every poll tick (main thread, 30 Hz while playing).
-    /// `SequencerEngine` hangs its render-callback hand-off here
-    /// (`pollAudioThread`: the step indicator and dirty pattern edits).
+    /// `SequencerEngine` hangs its playhead read here (`pollAudioThread`:
+    /// the step indicator and page Follow).
     @ObservationIgnored var onPoll: (() -> Void)?
     private var injectedPeakHoldDuration: Float?  // For testing
 
@@ -46,9 +46,9 @@ final class MeterUiState: @unchecked Sendable {
 
     func start() {
         guard pollTimer == nil else { return }
-        // Common run-loop modes, so the poll (meters, step indicator,
-        // dirty-edit flush) keeps running while a menu or a slider drag
-        // tracks (same as DynamicsPanel's meter timer).
+        // Common run-loop modes, so the poll (meters, step indicator)
+        // keeps running while a menu or a slider drag tracks (same as
+        // DynamicsPanel's meter timer).
         let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             self?.tick(dt: 1.0 / 30.0)
         }

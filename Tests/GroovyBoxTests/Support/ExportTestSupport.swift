@@ -26,7 +26,7 @@ enum ExportTestSupport {
             publisher.waitUntilIdle()
         }
         for (i, lfo) in lfos.enumerated() where i < engine.lfos.count {
-            engine.lfos[i] = lfo
+            engine.lfos[i].copyState(from: lfo)
         }
         configure(engine)
         let snap = engine.makeExportSnapshot(dry: dry)
@@ -54,5 +54,26 @@ enum ExportTestSupport {
         render(pattern: pattern, trackIndices: trackIndices, steps: steps,
                repetitions: repetitions, setups: setups, lfos: lfos, dry: dry, tail: tail,
                output: .mix, configure: configure)[0]
+    }
+}
+
+extension LFO {
+    /// Test support: take `other`'s config (one publish) and running state.
+    /// `SequencerEngine.lfos` is a `let` (plan review 6), so tests copy an
+    /// LFO into the engine's instead of replacing it.
+    func copyState(from other: LFO) {
+        batch {
+            enabled = other.enabled
+            rateHz = other.rateHz
+            shape = other.shape
+            bindings = other.bindings
+            rateMode = other.rateMode
+            division = other.division
+            phaseOffset = other.phaseOffset
+            polarity = other.polarity
+        }
+        phase = other.phase
+        sampleHoldValue = other.sampleHoldValue
+        lastGridCycles = other.lastGridCycles
     }
 }

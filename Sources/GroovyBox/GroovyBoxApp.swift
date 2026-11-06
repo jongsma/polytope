@@ -2,8 +2,12 @@ import SwiftUI
 
 @main
 struct GroovyBoxApp: App {
+    /// Asks before quitting during an export.
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var preferences = Preferences.shared
     @State private var engine: SequencerEngine
+    /// Live recording of the master output (one per app, beside the engine).
+    @State private var recorder: LiveRecorder
 
     init() {
         // Ensure the app is a regular foreground app that receives keyboard input.
@@ -43,16 +47,24 @@ struct GroovyBoxApp: App {
             // Launch seeding is not an edit the user can undo.
             engine.patternHistory.clear()
         }
+        let recorder = LiveRecorder(
+            tap: engine.recordingTap, transport: engine,
+            presetName: { engine.patternView.presetName },
+            settings: { Preferences.shared.takeSettings(defaultFolder: RecordingFolder.defaultFolder()) })
+        _recorder = State(initialValue: recorder)
+        engine.isRecordingTake = { [weak recorder] in recorder?.isRecording ?? false }
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,
             object: nil,
             queue: .main
-        ) { [engine] _ in
+        ) { [engine, recorder] _ in
             // queue: .main guarantees this closure runs on the main thread;
             // assumeIsolated asserts that and satisfies the @MainActor requirement
             // without an async hop.
             MainActor.assumeIsolated {
+                // First: a take in progress is finalised before anything else.
+                recorder.finishForQuit()
                 do {
                     let dir = try SessionPersistence.defaultDirectory()
                     try SessionPersistence.save(patternView: engine.patternView, engine: engine, to: dir)
@@ -62,6 +74,10 @@ struct GroovyBoxApp: App {
                 }
             }
         }
+
+        // Parse the manual off the main thread, so opening it or searching
+        // it does not wait on the parse.
+        Task.detached(priority: .utility) { for page in ManualBook.pages { _ = page.blocks } }
     }
 
     private var currentTheme: Theme {
@@ -77,7 +93,7 @@ struct GroovyBoxApp: App {
         let theme = currentTheme
 
         WindowGroup(id: "main") {
-            ContentView(engine: engine)
+            ContentView(engine: engine, recorder: recorder)
                 .frame(minWidth: 1080, minHeight: 760)
                 .environment(\.theme, theme)
                 .environment(\.preferences, preferences)
@@ -86,7 +102,7 @@ struct GroovyBoxApp: App {
         .defaultSize(width: 1300, height: 880)
         .commands {
             PatternCommands(engine: engine)
-            FileCommands(engine: engine)
+            FileCommands(engine: engine, recorder: recorder)
             HelpCommands()
         }
 
@@ -122,10 +138,49 @@ struct GroovyBoxApp: App {
         .defaultPosition(.center)
         .windowResizability(.contentMinSize)
 
+        Window(ManualWindow.title, id: ManualWindow.sceneID) {
+            ManualWindow(navigator: .shared)
+                .environment(\.theme, theme)
+                .environment(\.preferences, preferences)
+                .preferredColorScheme(theme.preferredColorScheme)
+        }
+        .defaultSize(width: 900, height: 640)
+        .windowResizability(.contentMinSize)
+
         Settings {
-            PreferencesView(preferences: preferences)
+            PreferencesView(preferences: preferences, presetName: engine.patternView.presetName)
                 .environment(\.theme, theme)
                 .preferredColorScheme(theme.preferredColorScheme)
+        }
+    }
+}
+
+/// Guards quitting while an audio export runs: during the render it asks
+/// whether to cancel it and quit; during the write it waits for the files.
+/// The session save on quit stays on `willTerminateNotification`.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            Self.terminateReply(ExportController.shared) {
+                ExportAlerts.quitDuringExport().runModal() == .alertSecondButtonReturn
+            }
+        }
+    }
+
+    /// `askToQuit` shows the quit-during-export alert and returns true for
+    /// Quit. After Quit the export may have finished or begun writing while
+    /// the alert was up, so `confirmQuit` decides.
+    @MainActor
+    static func terminateReply(_ controller: ExportController,
+                               askToQuit: () -> Bool) -> NSApplication.TerminateReply {
+        switch controller.quitDecision {
+        case .now:
+            return .terminateNow
+        case .askToCancel:
+            return askToQuit() ? controller.confirmQuit() : .terminateCancel
+        case .waitForWrite:
+            controller.replyToTerminateWhenDone = true
+            return .terminateLater
         }
     }
 }

@@ -12,6 +12,7 @@ LTLayout LTLayout::make(const float *cont, float sr, int n) GDSP_NONBLOCKING {
     int layers = int(cont[LT_BODY_LAYERS]);
     layers = layers < 1 ? 1 : (layers > 8 ? 8 : layers);
     int layerDuration = imin(int(sr * 0.05f), n);
+    o.fade = imin(int(sr * 0.01f), layerDuration);
     float spread = cont[LT_BODY_SPREAD];
     int denom = layers - 1 > 1 ? layers - 1 : 1;
     for (int l = 0; l < layers; ++l) {
@@ -102,14 +103,21 @@ float LayeredVoice::render(const float *live, float *out, int frames, bool preSa
             if (c[LT_SMACK_LEVEL] > 0.001f) { sig = v * (c[LT_SMACK_LEVEL] * 1.8f) + sig; }
         }
 
-        // Stage 2: staggered body layers.
+        // Stage 2: staggered body layers. Each layer fades out over its
+        // last 10 ms (raised cosine, 0 on its last sample) instead of a hard
+        // cut, inside its length.
         for (int l = 0; l < L.layers; ++l) {
             int j = i - L.start[l];
             if (j < 0 || j >= L.len[l]) { continue; }
             float pk = layerPink[l].next(layerPinkRng[l].bipolar()) / peaks[l];
             float w = layerWhiteRng[l].bipolar();
             float x = w * 0.3f + pk * 0.7f;
-            float v = layerBp[l].process(x) * expEnvAt(j, 0.018f, sr);
+            int fadeN = imin(L.fade, L.len[l]);
+            float e = expEnvAt(j, 0.018f, sr);
+            if (j >= L.len[l] - fadeN) {
+                e = e * (0.5f * (1.0f + std::cos(kSwiftPi * float(j - (L.len[l] - fadeN) + 1) / float(fadeN))));
+            }
+            float v = layerBp[l].process(x) * e;
             if (c[LT_BODY_LEVEL] > 0.001f) {
                 sig = v * (c[LT_BODY_LEVEL] * (1.0f + float(l) * 0.12f) * 2.0f) + sig;
             }

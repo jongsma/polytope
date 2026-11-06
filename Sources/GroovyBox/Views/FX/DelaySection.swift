@@ -123,7 +123,8 @@ struct DelaySection: View {
         case 4: // Pitch-Shift
             pitchTimeControl
             shiftMenu
-            ModKnobView(label: "FDBK", target: .dlFeedback, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.dlFeedback, color: color, help: "Overall feedback coefficient (0–0.85)", assigning: assigning)
+            ModKnobView(label: "FDBK", target: .dlFeedback, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.dlFeedback, color: color, help: "Feedback (0–1.2). Above 1 the shifted echoes keep stacking into an endless wash until you turn it down", assigning: assigning,
+                        valueColor: DelayKnobs.feedbackRunsAway(patternView.trackFX(track).dlFeedback) ? Color.pink : nil)
             ModKnobView(label: "GRAIN", target: .dlGrain, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.dlGrain, color: color, help: "Granular read head window size (ms)", assigning: assigning)
             ModKnobView(label: "FILTER", target: .dlFilter, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.dlFilter, color: color, unit: "Hz", help: "Lowpass cutoff on feedback path (Hz)", assigning: assigning)
             ModKnobView(label: "MIX", target: .dlMix, track: track, trackIndex: trackIndex, patternView: patternView, engine: engine, keyPath: \.dlMix, color: color, unit: "%", valueScale: 100, help: "Dry/wet mix (%)", assigning: assigning)
@@ -226,4 +227,11 @@ struct DelaySection: View {
         ])
         .notMappable()
     }
+}
+
+/// Pure helpers for the delay knobs.
+enum DelayKnobs {
+    /// True when the PITCH FDBK is past 1, where the loop runs away into an
+    /// endless wash; the FDBK readout is tinted `Color.pink` then.
+    static func feedbackRunsAway(_ v: Double) -> Bool { v > 1 }
 }

@@ -29,7 +29,7 @@ Working tree not clean, or an `item/*` branch or a `.superpowers/sdd/` workspace
 ## 4. Build
 - Branch `item/<topic>` from the loop branch, in its own worktree.
 - `superpowers:subagent-driven-development` with the plan: an implementer and a task reviewer per task, the fix loop, one final whole-branch review and one fix wave. The design is the binding authority; record every decision as a `Ruling:` in the ledger. Follow the user's memory rules (subagents always, review loop for DSP and refactors).
-- Docs as CLAUDE.md asks: README / `TODO.md` / `docs/engines/*` / `docs/UI_GUIDELINES.md` / `docs/testing.md`, the design's status line, and a release-note line in the current DRAFT entry of `ReleaseNotes.swift` when users would notice the change.
+- Docs as CLAUDE.md asks: README / `TODO.md` / `docs/engines/*` / `docs/UI_GUIDELINES.md` / `docs/testing.md`, the in-app manual pages (`Sources/GroovyBox/Manual/Pages/`) when users would notice the change, the design's status line, and a release-note line in the current DRAFT entry of `ReleaseNotes.swift` when users would notice the change.
 
 ## 5. Verify
 Run the `groovy-verify` skill on the item branch. Red? Fix (through the implementer, not yourself) and verify again.

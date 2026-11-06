@@ -1,17 +1,17 @@
 import SwiftUI
 
 /// Top-of-window banner shown while assign-mode is active. Tells the
-/// user which LFO they're binding and offers an explicit cancel.
+/// user which source (LFO or envelope) they're binding and offers an explicit cancel.
 /// Rendered as `.overlay(alignment: .top)` on the main `ContentView`
-/// body, gated by `engine.modAssign.assigningLFO != nil`.
+/// body, gated by `engine.modAssign.assigning != nil`.
 struct AssignmentBanner: View {
     @Bindable var engine: SequencerEngine
     @Environment(\.theme) private var theme
 
     var body: some View {
-        if let i = engine.modAssign.assigningLFO {
+        if let source = engine.modAssign.assigning {
             HStack(spacing: 12) {
-                Text("Assigning LFO \(i + 1) -- click a knob with a green ring to bind")
+                Text("Assigning \(source.title) -- click a knob with a green ring to bind")
                     .font(.mono(.callout, weight: .semibold))
                     .foregroundStyle(.white)
 

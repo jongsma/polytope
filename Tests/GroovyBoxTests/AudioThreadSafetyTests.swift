@@ -84,7 +84,7 @@ struct AudioThreadSafetyTests {
 
             // Same as SequencerEngine.start().
             position.reset(bpm: pattern.bpm)
-            pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
+            pattern.preparePublished(stepSamples: position.stepSamples)
             position.armForStart()
             streaming.reset()
             setFrames(capacity)
@@ -119,7 +119,7 @@ struct AudioThreadSafetyTests {
                 streaming: streaming,
                 trackFX: &trackFX, lfos: lfos, modTable: modTable,
                 mixRamps: &mixRamps, modMonitor: modMonitor,
-                trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+                trackDelays: trackDelays, trackReverbs: trackReverbs,
                 masterFX: &masterFX, filterBank: filterBank,
                 masterBusChain: masterBusChain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
@@ -228,6 +228,23 @@ struct AudioThreadSafetyTests {
         let mine = gdsp_malloc_counter_end()
         #expect(otherCount.pointee >= 3, "the other thread counts its own allocations")
         #expect(mine == 0, "another thread's allocations must not count here, got \(mine)")
+    }
+
+    // MARK: - LFO warm-up list
+
+    /// `warmAudioThreadGlobals` reads every observed `LFO` property once
+    /// (`lfoWarmReads`); a property it missed would allocate its key path
+    /// on the first block. The `@Observable` macro stores each observed
+    /// property as `_name`, next to `_$observationRegistrar`.
+    @Test("the LFO warm-up list names every observed LFO property")
+    func lfoWarmListMatchesObservedProperties() {
+        let observed = Set(Mirror(reflecting: LFO()).children.compactMap { child -> String? in
+            guard let label = child.label, label.hasPrefix("_"),
+                  label != "_$observationRegistrar" else { return nil }
+            return String(label.dropFirst())
+        })
+        #expect(!observed.isEmpty)
+        #expect(observed == Set(SequencerEngine.lfoWarmReads.map(\.name)))
     }
 
     // MARK: - First step
@@ -385,6 +402,9 @@ struct AudioThreadSafetyTests {
         let ablRaw: UnsafeMutableRawPointer
         let abl: UnsafeMutablePointer<AudioBufferList>
         static let maxFrames = Int(GDSP_MAX_FRAMES)
+        /// Output capacity: room for a callback larger than the scratch
+        /// buffers (`renderBlock` renders it in chunks).
+        static let bufferFrames = 2 * maxFrames
 
         init(_ configure: (PatternView) -> Void = { _ in }) {
             SequencerEngine.warmAudioThreadGlobals()
@@ -395,8 +415,8 @@ struct AudioThreadSafetyTests {
             publisher.publishAll(tracks: engine.patternView.pending.tracks,
                                  userParams: engine.patternView.params)
             publisher.waitUntilIdle()
-            left = .allocate(capacity: Self.maxFrames)
-            right = .allocate(capacity: Self.maxFrames)
+            left = .allocate(capacity: Self.bufferFrames)
+            right = .allocate(capacity: Self.bufferFrames)
             let size = MemoryLayout<AudioBufferList>.size + MemoryLayout<AudioBuffer>.size
             ablRaw = .allocate(byteCount: size, alignment: MemoryLayout<AudioBufferList>.alignment)
             abl = ablRaw.bindMemory(to: AudioBufferList.self, capacity: 1)
@@ -453,9 +473,8 @@ struct AudioThreadSafetyTests {
         rig.render(samples: S + 300)   // steps 0 and 1 have started
 
         for round in 0..<4 {
-            // UI side: an edit (published, or flushed by the poll).
+            // UI side: an edit (published at once, no poll).
             rig.engine.patternView.setStep(track: Self.kick, step: 4 + round, active: true)
-            rig.engine.pollAudioThread()
             let want = Self.signature(rig.engine.patternView.pending)
 
             gdsp_malloc_counter_begin()
@@ -491,6 +510,131 @@ struct AudioThreadSafetyTests {
         #expect(n == 0, "choking blocks allocated or freed \(n) times")
         let peak = (0..<512).map { abs(rig.left[$0]) }.max() ?? 0
         #expect(peak.isFinite)
+    }
+
+    @Test("four envelopes bound to Sound, filter, level and delay targets render without allocating")
+    @MainActor
+    func envelopesBoundAndTriggeringNoAlloc() throws {
+        let rig = EngineRig { pv in
+            pv.clearAll()
+            pv.setGroove("Shuffle")
+            for t in Const.tracks {
+                for s in 0..<16 { pv.setStep(track: t, step: s, active: true) }
+                var ui = pv.trackFX(t)
+                ui.filterOn = true
+                ui.filterFreq = 800
+                ui.delayType = 1
+                pv.setTrackFX(t, ui)
+            }
+        }
+        let engine = rig.engine
+        engine.applyAllTrackFX()
+        let n = Const.tracks.count
+        let triggers = ["kick", "snare", "hihat", "bass"].map { Const.tracks.firstIndex(of: $0)! }
+        TriggerEnvelope.batch(engine.envelopes) {
+            for (e, env) in engine.envelopes.enumerated() {
+                let synthTrack = (triggers[e] + 1) % n
+                let synth = engine.patternView.pending.tracks[synthTrack].engine
+                let keys = StreamedEngines.targetKeys(for: synth) ?? []
+                let key = keys.first { $0.hasSuffix("_tune") } ?? keys.first ?? "ks_tune"
+                env.trigger = triggers[e]
+                env.attackMs = Double(e) * 2
+                env.decayMs = 60
+                env.gateSteps = 2
+                env.bindings = [
+                    LFOBinding(target: LFOTarget(trackIndex: synthTrack, kind: .synth, param: key), amount: 0.4),
+                    LFOBinding(target: LFOTarget(trackIndex: (triggers[e] + 2) % n, kind: .filterFreq), amount: 0.5),
+                    LFOBinding(target: LFOTarget(trackIndex: (triggers[e] + 3) % n, kind: .gain), amount: -0.3),
+                    LFOBinding(target: LFOTarget(trackIndex: (triggers[e] + 4) % n, kind: .dlMix), amount: 0.3),
+                ]
+            }
+            engine.resolveSynthSlots()
+        }
+        #expect(engine.streaming.lastEnvelopes.allSatisfy { $0.routeCount == 4 })
+        var peaks: Float = 0
+        for block in 0..<64 {
+            // UI side, between blocks: an edit republishes the bank.
+            if block % 3 == 0 {
+                engine.envelopes[block % 4].decayMs = 40 + Double(block)
+            }
+            if block % 8 == 4 {
+                engine.envelopes[1].bindings[1].amount = block % 16 == 4 ? -0.5 : 0.5
+            }
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let allocs = gdsp_malloc_counter_end()
+            #expect(allocs == 0, "block \(block): \(allocs) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite && rig.right[$0].isFinite }, "block \(block)")
+            for e in 0..<4 { peaks = max(peaks, gdsp_env_block_peak(engine.streaming.handle, Int32(e))) }
+            if block % 8 == 7 {
+                // The per-sample paths actually ran.
+                #expect(peaks > 0, "envelopes fired")
+            }
+        }
+        #expect((0..<256).contains { rig.left[$0] != 0 }, "the render is audible")
+    }
+
+    @Test("selected-hit envelopes render without allocating")
+    @MainActor
+    func selectedHitEnvelopesNoAlloc() throws {
+        let rig = EngineRig { pv in
+            pv.clearAll()
+            pv.setGroove("Shuffle")
+            for t in Const.tracks {
+                for s in 0..<16 { pv.setStep(track: t, step: s, active: true) }
+                var ui = pv.trackFX(t)
+                ui.filterOn = true
+                ui.filterFreq = 800
+                ui.delayType = 1
+                pv.setTrackFX(t, ui)
+            }
+            pv.setMuted(track: "hihat", muted: true)
+        }
+        let engine = rig.engine
+        engine.applyAllTrackFX()
+        let n = Const.tracks.count
+        let triggers = ["kick", "snare", "hihat", "bass"].map { Const.tracks.firstIndex(of: $0)! }
+        let snare = Const.tracks.firstIndex(of: "snare")!, hihat = Const.tracks.firstIndex(of: "hihat")!
+        TriggerEnvelope.batch(engine.envelopes) {
+            for (e, env) in engine.envelopes.enumerated() {
+                let synthTrack = (triggers[e] + 1) % n
+                let synth = engine.patternView.pending.tracks[synthTrack].engine
+                let keys = StreamedEngines.targetKeys(for: synth) ?? []
+                let key = keys.first { $0.hasSuffix("_tune") } ?? keys.first ?? "ks_tune"
+                env.trigger = triggers[e]
+                env.attackMs = Double(e) * 2
+                env.decayMs = 60
+                env.gateSteps = 2
+                env.bindings = [
+                    LFOBinding(target: LFOTarget(trackIndex: synthTrack, kind: .synth, param: key), amount: 0.4),
+                    LFOBinding(target: LFOTarget(trackIndex: (triggers[e] + 2) % n, kind: .filterFreq), amount: 0.5),
+                    LFOBinding(target: LFOTarget(trackIndex: (triggers[e] + 3) % n, kind: .gain), amount: -0.3),
+                    LFOBinding(target: LFOTarget(trackIndex: (triggers[e] + 4) % n, kind: .dlMix), amount: 0.3),
+                ]
+            }
+            // ENV 3: selected hits on two tracks (one muted), odd steps grooved.
+            engine.envelopes[2].selectedHits = [EnvelopeHit(track: snare, step: 1), EnvelopeHit(track: snare, step: 6),
+                                                EnvelopeHit(track: hihat, step: 3), EnvelopeHit(track: hihat, step: 8),
+                                                EnvelopeHit(track: hihat, step: 13)]
+            engine.envelopes[2].source = .selectedHits
+            engine.resolveSynthSlots()
+        }
+        #expect(engine.streaming.lastEnvelopes[2].trigger == -1)
+        #expect(engine.streaming.lastEnvelopes[2].hasTrigger)
+        var peaks = [Float](repeating: 0, count: 4)
+        for block in 0..<64 {
+            if block % 3 == 0 {
+                engine.envelopes[block % 4].decayMs = 40 + Double(block)
+            }
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let allocs = gdsp_malloc_counter_end()
+            #expect(allocs == 0, "block \(block): \(allocs) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite && rig.right[$0].isFinite }, "block \(block)")
+            for e in 0..<4 { peaks[e] = max(peaks[e], gdsp_env_block_peak(engine.streaming.handle, Int32(e))) }
+        }
+        #expect(peaks.allSatisfy { $0 > 0 }, "every envelope fired, the selected-hit one too: \(peaks)")
+        #expect((0..<256).contains { rig.left[$0] != 0 }, "the render is audible")
     }
 
     @Test("bypassing and un-bypassing a track with delay and reverb does not allocate")
@@ -530,6 +674,669 @@ struct AudioThreadSafetyTests {
         }
     }
 
+    // MARK: - FX controls hand-off
+
+    @Test("FX controls changed between every block do not allocate or free")
+    func fxControlsChangeEveryBlockNoAlloc() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 2) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        var fx = engine.patternView.trackFX(Self.kick).toFXState()
+        fx.filterOn = true
+        fx.crushOn = true
+        fx.stutterOn = true
+        engine.setTrackFX(index: Self.kickIndex, state: fx)
+        var master = engine.patternView.trackFX(PatternView.masterFXKey).toFXState()
+        master.filterOn = true
+        engine.setMasterFX(state: master)
+        rig.render(samples: rig.stepSamples)
+
+        for block in 0..<64 {
+            // UI side, outside the counted region.
+            fx.filterFreq = block % 2 == 0 ? 400 : 2500
+            fx.crushBits = 4 + block % 8
+            fx.stutterLen = 1 + block % 4
+            engine.setTrackFX(index: Self.kickIndex, state: fx)
+            master.filterFreq = block % 2 == 0 ? 8000 : 3000
+            engine.setMasterFX(state: master)
+            // Published, not yet adopted by the audio side.
+            #expect(engine.testTrackFXStates[Self.kickIndex].controls == fx.controls)
+            #expect(engine.testTrackFXStatesAudio[Self.kickIndex].controls != fx.controls,
+                    "block \(block): the audio side changed before a render")
+            #expect(engine.testMasterFXStateAudio.filterFreq != master.filterFreq,
+                    "block \(block): the master audio side changed before a render")
+
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "block \(block)")
+            #expect(engine.testTrackFXStatesAudio[Self.kickIndex].controls == fx.controls,
+                    "block \(block): the track controls were not adopted")
+            #expect(engine.testMasterFXStateAudio.controls == master.controls,
+                    "block \(block): the master controls were not adopted")
+        }
+    }
+
+    @Test("a stutter length published through the hand-off restarts the capture on the audio thread")
+    func stutterLengthChangeRecaptures() {
+        let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
+        let engine = rig.engine
+        var fx = engine.patternView.trackFX(Self.kick).toFXState()
+        fx.stutterOn = true
+        fx.stutterLen = 2
+        engine.setTrackFX(index: Self.kickIndex, state: fx)
+        let S = rig.stepSamples
+        rig.render(samples: 2 * S + 512)
+        func audio() -> (captured: Bool, count: Int, len: Int) {
+            let s = engine.testTrackFXStatesAudio[Self.kickIndex]
+            return (s.stutterCaptured, s.stutterCaptureCount, s.stutterLen)
+        }
+        #expect(audio().captured, "the 2-step stutter should be captured by now")
+
+        fx.stutterLen = 4
+        engine.setTrackFX(index: Self.kickIndex, state: fx)
+        #expect(engine.testTrackFXStates[Self.kickIndex].stutterLen == 4)
+        let before = audio()
+        #expect(before.len == 2 && before.captured,
+                "the audio side must not see the new length before a render")
+        rig.render(frames: 256)
+        let after = audio()
+        #expect(after.len == 4)
+        #expect(after.captured == false, "the length change must restart the capture")
+        #expect(after.count <= 256 && after.count < S * 4)
+    }
+
+    @Test("FX controls set while stopped play from the first block")
+    func controlsSetWhileStoppedPlayFromFirstBlock() {
+        let rig = EngineRig()
+        let engine = rig.engine
+        var fx = engine.patternView.trackFX(Self.kick).toFXState()
+        fx.filterOn = true
+        fx.filterType = 0
+        fx.filterFreq = 200
+        engine.setTrackFX(index: Self.kickIndex, state: fx)
+        var master = engine.patternView.trackFX(PatternView.masterFXKey).toFXState()
+        master.crushOn = true
+        master.crushBits = 6
+        engine.setMasterFX(state: master)
+        // Published (the UI view) but not yet on the audio side.
+        #expect(engine.testTrackFXStates[Self.kickIndex].filterFreq == 200)
+        #expect(engine.testMasterFXState.crushOn && engine.testMasterFXState.crushBits == 6)
+        let pre = engine.testTrackFXStatesAudio[Self.kickIndex]
+        #expect(!pre.filterOn && pre.filterFreq != 200)
+        #expect(!engine.testMasterFXStateAudio.crushOn && engine.testMasterFXStateAudio.crushBits != 6)
+
+        rig.render(frames: 256)
+        let s = engine.testTrackFXStatesAudio[Self.kickIndex]
+        #expect(s.filterOn)
+        #expect(s.filterType == 0)
+        #expect(s.filterFreq == 200)
+        let m = engine.testMasterFXStateAudio
+        #expect(m.crushOn && m.crushBits == 6)
+    }
+
+    // MARK: - LFO config hand-off
+
+    static func kickBinding(_ kind: ModTarget, amount: Double = 0.5) -> LFOBinding {
+        LFOBinding(target: LFOTarget(trackIndex: kickIndex, kind: kind), amount: amount)
+    }
+
+    @Test("LFO bindings and config changed between every block do not allocate or free")
+    func bindingsSwapDuringRenderNoAllocNoFree() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 2) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        let lfo = engine.lfos[0]
+        lfo.enabled = true
+        lfo.bindings = [Self.kickBinding(.gain)]
+        rig.render(samples: rig.stepSamples)
+
+        let kinds: [ModTarget] = [.gain, .filterFreq, .pan, .crushBits]
+        let shapes = LFOShape.allCases
+        var adopted = lfo.runtime.current.pointee
+        var changes = 0
+        for block in 0..<64 {
+            // UI side, outside the counted region.
+            switch block % 5 {
+            case 0:
+                let n = 1 + block % 4
+                lfo.bindings = (0..<n).map { Self.kickBinding(kinds[$0], amount: 0.1 * Double($0 + 1)) }
+            case 1: lfo.bindings[0].amount = block % 2 == 0 ? 0.3 : -0.4
+            case 2: lfo.rateHz = 0.5 + Double(block % 7)
+            case 3: lfo.shape = shapes[block % shapes.count]
+            default: lfo.enabled.toggle()
+            }
+            let want = lfo.config
+            #expect(lfo.runtime.latest == want, "block \(block): the write was not published")
+            if want != adopted {
+                changes += 1
+                #expect(lfo.runtime.current.pointee == adopted,
+                        "block \(block): the audio side changed before a render")
+            }
+
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "block \(block)")
+            #expect(lfo.runtime.current.pointee == want, "block \(block): not adopted")
+            adopted = want
+        }
+        #expect(changes >= 40, "only \(changes) blocks changed the config")
+    }
+
+    @Test("a rate set after init reaches tick")
+    func lfoConfigReachesTick() {
+        let lfo = LFO()
+        lfo.rateHz = 2
+        _ = lfo.tick(frames: 44100, sampleRate: 44100, bpm: 120)
+        let whole = lfo.phase.truncatingRemainder(dividingBy: 1)
+        #expect(min(abs(whole), abs(1 - whole)) < 1e-12)
+
+        let other = LFO()
+        other.rateHz = 1.5
+        _ = other.tick(frames: 44100, sampleRate: 44100, bpm: 120)
+        #expect(abs(other.phase - 0.5) < 1e-12, "1.5 Hz for a second is half a cycle, got \(other.phase)")
+    }
+
+    @Test("every kind of LFO write publishes, in place ones included")
+    func bindingWritersPublish() {
+        let lfo = LFO()
+        lfo.bindings = [Self.kickBinding(.gain)]
+        #expect(lfo.runtime.latest.routes == [LFORoute(Self.kickBinding(.gain))])
+
+        lfo.bindings[0].enabled = false
+        #expect(lfo.runtime.latest.routes[0].enabled == false)
+        lfo.bindings[0].target.synthSlot = 3
+        #expect(lfo.runtime.latest.routes[0].synthSlot == 3)
+        lfo.bindings[0].amount = -0.25
+        #expect(lfo.runtime.latest.routes[0].amount == -0.25)
+        lfo.bindings.append(Self.kickBinding(.pan))
+        #expect(lfo.runtime.latest.routes.count == 2)
+        #expect(lfo.runtime.latest.routes[1].kind == .pan)
+        lfo.rateHz += 1
+        #expect(lfo.runtime.latest.rateHz == 2)
+        lfo.enabled = true
+        lfo.shape = .square
+        lfo.rateMode = .sync
+        lfo.division = .eighth
+        lfo.phaseOffset = 0.25
+        lfo.polarity = .unipolar
+        #expect(lfo.runtime.latest == lfo.config)
+    }
+
+    @Test("batch publishes once, and a preset load publishes once per LFO")
+    @MainActor
+    func batchPublishesOnce() throws {
+        let lfo = LFO()
+        let before = lfo.runtime.publishCountForTesting
+        lfo.batch {
+            lfo.enabled = true
+            lfo.rateHz = 3
+            lfo.shape = .saw
+            lfo.bindings = [Self.kickBinding(.gain)]
+            lfo.bindings[0].amount = 0.7
+            lfo.rateMode = .sync
+            lfo.division = .half
+            lfo.phaseOffset = 0.1
+            lfo.polarity = .unipolar
+        }
+        #expect(lfo.runtime.publishCountForTesting == before + 1)
+        #expect(lfo.runtime.latest == lfo.config)
+
+        // A preset whose LFOs all differ from the defaults.
+        let src = SequencerEngine()
+        for (i, l) in src.lfos.enumerated() {
+            l.enabled = true
+            l.rateHz = 0.5 + Double(i)
+            l.shape = .triangle
+            l.bindings = [Self.kickBinding(.gain, amount: 0.2), Self.kickBinding(.pan, amount: 0.3)]
+            l.rateMode = .sync
+            l.division = .eighth
+            l.phaseOffset = 0.2
+            l.polarity = .unipolar
+        }
+        let preset = try GroovyPreset.decode(
+            from: GroovyPreset.from(patternView: src.patternView, engine: src).encode())
+        let dst = SequencerEngine()
+        dst.patternView.loadPreset(preset)
+        let counts = dst.lfos.map { $0.runtime.publishCountForTesting }
+        SessionPersistence.applyLFOs(from: preset, to: dst)
+        for (i, l) in dst.lfos.enumerated() {
+            #expect(l.runtime.publishCountForTesting == counts[i] + 1, "LFO \(i)")
+            #expect(l.runtime.latest == l.config, "LFO \(i)")
+            #expect(l.runtime.latest.rateHz == 0.5 + Double(i), "LFO \(i)")
+        }
+    }
+
+    // MARK: - Delay and reverb config hand-off
+
+    /// Set the kick lane's UI FX through `change` and push it to the engine.
+    static func editKickFX(_ engine: SequencerEngine, _ change: (inout TrackFXUIState) -> Void) {
+        var ui = engine.patternView.trackFX(kick)
+        change(&ui)
+        engine.patternView.setTrackFX(kick, ui)
+        engine.applyTrackFX(index: kickIndex)
+    }
+
+    @Test("delay and reverb type swaps, the first from 0, neither allocate nor free on the render thread")
+    @MainActor
+    func fxTypeSwapNoAllocNoFree() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 4) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        rig.render(samples: rig.stepSamples)
+        let delay = engine.testDelayProcessors[Self.kickIndex]
+        let reverb = engine.testReverbProcessors[Self.kickIndex]
+        #expect(delay.adoptedEffectForTesting == nil && reverb.adoptedEffectForTesting == nil)
+
+        // The first change is 0 -> 1; then every delay and reverb type; then off.
+        let swaps: [(delay: Int, reverb: Int)] = [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (5, 6), (0, 0)]
+        for (round, swap) in swaps.enumerated() {
+            Self.editKickFX(engine) { ui in
+                ui.delayType = Double(swap.delay)
+                ui.reverbType = Double(swap.reverb)
+            }
+            let wantDelay = delay.latestEffectForTesting.map(ObjectIdentifier.init)
+            let wantReverb = reverb.latestEffectForTesting.map(ObjectIdentifier.init)
+            if round > 0 && swaps[round - 1].delay != swap.delay {
+                #expect(delay.adoptedEffectForTesting.map(ObjectIdentifier.init) != wantDelay,
+                        "round \(round): the delay swapped before a render")
+            }
+            if round > 0 && swaps[round - 1].reverb != swap.reverb {
+                #expect(reverb.adoptedEffectForTesting.map(ObjectIdentifier.init) != wantReverb,
+                        "round \(round): the reverb swapped before a render")
+            }
+            for block in 0..<8 {
+                gdsp_malloc_counter_begin()
+                rig.render(frames: 256)
+                let n = gdsp_malloc_counter_end()
+                #expect(n == 0, "round \(round) (delay \(swap.delay), reverb \(swap.reverb)) block \(block): \(n) allocations or frees")
+                #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "round \(round) block \(block)")
+            }
+            #expect(delay.adoptedEffectForTesting.map(ObjectIdentifier.init) == wantDelay, "round \(round)")
+            #expect(reverb.adoptedEffectForTesting.map(ObjectIdentifier.init) == wantReverb, "round \(round)")
+            #expect((wantDelay == nil) == (swap.delay == 0) && (wantReverb == nil) == (swap.reverb == 0))
+        }
+    }
+
+    @Test("a PITCH delay track with SHIFT and GRAIN changing every block does not allocate")
+    @MainActor
+    func pitchShiftTrackNoAlloc() throws {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 4) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        Self.editKickFX(engine) { $0.delayType = 4; $0.dlShift = 7; $0.dlGrain = 60 }
+        rig.render(samples: rig.stepSamples)
+        let delay = engine.testDelayProcessors[Self.kickIndex]
+        let effect = try #require(delay.adoptedEffectForTesting as? PitchShiftDelay)
+        for block in 0..<64 {
+            Self.editKickFX(engine) { ui in
+                ui.dlShift = block % 2 == 0 ? -12 : 7
+                ui.dlGrain = block % 4 < 2 ? 30 : 120
+            }
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite && rig.right[$0].isFinite }, "block \(block)")
+        }
+        #expect(delay.adoptedEffectForTesting === effect, "the same effect played throughout")
+        var stats = GDSPPitchShiftStats()
+        gdsp_debug_pitchshift_stats(effect.handleForTesting, &stats)
+        #expect(stats.splices > 0 && stats.searches > 0, "splices \(stats.splices), searches \(stats.searches)")
+    }
+
+    @Test("several delay type swaps between two blocks: only the last plays, nothing is freed on the render thread")
+    @MainActor
+    func swapBurstBetweenBlocks() {
+        let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
+        let engine = rig.engine
+        rig.render(samples: rig.stepSamples)
+        let delay = engine.testDelayProcessors[Self.kickIndex]
+        let ui = engine.patternView.trackFX(Self.kick)
+        var instances: [ObjectIdentifier] = []
+        for type in [1, 2, 1] {
+            var u = ui
+            u.delayType = Double(type)
+            engine.setTrackDelay(index: Self.kickIndex, type: type, params: u.delayParams(bpm: engine.patternView.bpm))
+            if let e = delay.latestEffectForTesting { instances.append(ObjectIdentifier(e)) }
+        }
+        #expect(instances.count == 3 && Set(instances).count == 3, "each swap builds a new effect")
+        #expect(delay.adoptedEffectForTesting == nil, "nothing adopted before the render")
+
+        gdsp_malloc_counter_begin()
+        rig.render(frames: 256)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "the adopting block allocated or freed \(n) times")
+        let adopted = delay.adoptedEffectForTesting.map(ObjectIdentifier.init)
+        #expect(adopted == instances[2], "the second Euclidean instance must play")
+        #expect(adopted == delay.latestEffectForTesting.map(ObjectIdentifier.init))
+        #expect(delay.adoptedEffectForTesting is EuclideanDelay)
+    }
+
+    @Test("an export right after a delay type swap sees the new delay's longest echo")
+    @MainActor
+    func exportSnapshotSeesNewDelayType() {
+        let engine = SequencerEngine()
+        Self.editKickFX(engine) { ui in
+            ui.delayType = 1
+            ui.dlTime = 400
+        }
+        let snap = engine.makeExportSnapshot(dry: false)
+
+        let ui = engine.patternView.trackFX(Self.kick)
+        let ref = DelayProcessor()
+        ref.configure(type: 1, params: ui.delayParams(bpm: engine.patternView.bpm), sendOpen: true)
+        ref.adoptPending()
+        #expect(ref.longestDelaySamples > 0)
+        #expect(snap.trackDelays[Self.kickIndex].longestDelaySamples == ref.longestDelaySamples)
+    }
+
+    @Test("delay and reverb params decoded from preset JSON adopt without allocating")
+    @MainActor
+    func jsonDecodedParamsNoAlloc() throws {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 4) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        // Same types as the decoded state, so the effects exist; the
+        // decoded params then arrive as a params-only publish.
+        Self.editKickFX(engine) { ui in
+            ui.delayType = 2
+            ui.reverbType = 3
+        }
+        rig.render(samples: rig.stepSamples)
+
+        let json = """
+        {"delayType": 2, "dlTime": 310, "dlFeedback": 0.55, "dlMix": 0.4, "dlDrive": 1.6,
+         "dlTone": 0.3, "reverbType": 3, "rvDecay": 4.2, "rvMix": 0.45, "rvDamping": 0.6}
+        """
+        let decoded = try JSONDecoder().decode(TrackFXUIState.self, from: Data(json.utf8))
+        #expect(decoded.dlTime == 310 && decoded.rvDecay == 4.2)
+        let delay = engine.testDelayProcessors[Self.kickIndex]
+        let reverb = engine.testReverbProcessors[Self.kickIndex]
+        let delayPublishes = delay.publishCountForTesting
+        let reverbPublishes = reverb.publishCountForTesting
+        engine.patternView.setTrackFX(Self.kick, decoded)
+        engine.applyTrackFX(index: Self.kickIndex)
+        // One params-only publish each, not yet adopted.
+        #expect(delay.publishCountForTesting == delayPublishes + 1)
+        #expect(reverb.publishCountForTesting == reverbPublishes + 1)
+        let wantDelay = decoded.delayParams(bpm: engine.patternView.bpm)
+        #expect(delay.latestParamsForTesting == wantDelay)
+        #expect(reverb.latestParamsForTesting == decoded.reverbParams)
+        #expect(delay.adoptedParamsForTesting != wantDelay)
+        #expect(reverb.adoptedParamsForTesting != decoded.reverbParams)
+
+        for block in 0..<9 {
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block)\(block == 0 ? " (adopting)" : ""): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "block \(block)")
+            if block == 0 {
+                #expect(delay.adoptedParamsForTesting == wantDelay, "the delay params were not adopted")
+                #expect(reverb.adoptedParamsForTesting == decoded.reverbParams, "the reverb params were not adopted")
+            }
+        }
+    }
+
+    @Test("the first block after clearFXTails allocates nothing, for every delay and reverb type",
+          arguments: [(1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6)])
+    @MainActor
+    func firstBlockAfterClearFXTailsNoAlloc(delayType: Int, reverbType: Int) {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 4) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        Self.editKickFX(engine) { ui in
+            ui.delayType = Double(delayType)
+            ui.reverbType = Double(reverbType)
+        }
+        rig.render(samples: 2 * rig.stepSamples)
+        // Quiescent: no render runs between these calls (as at New Pattern).
+        engine.clearFXTails()
+        for block in 0..<4 {
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "delay \(delayType) reverb \(reverbType) block \(block): \(n) allocations or frees")
+        }
+    }
+
+    @Test("Euclidean steps, taps and time changed between every block do not allocate or free")
+    @MainActor
+    func euclidParamsEveryBlockNoAlloc() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 2) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        rig.render(samples: rig.stepSamples)
+        let delay = engine.testDelayProcessors[Self.kickIndex]
+        for block in 0..<64 {
+            // The first change is the type 0 -> 1 switch.
+            Self.editKickFX(engine) { ui in
+                ui.delayType = 1
+                ui.dlSteps = Double(4 + (block * 5) % 29)
+                ui.dlTaps = Double(1 + (block * 3) % 16)
+                ui.dlTime = block % 2 == 0 ? 60 : 125
+            }
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "block \(block)")
+            #expect(delay.adoptedEffectForTesting is EuclideanDelay)
+        }
+    }
+
+    @Test("PerBand BANDS changed while rendering, and type swaps through PerBand, do not allocate or free")
+    @MainActor
+    func bandsChangeNoAllocNoFree() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 2) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        rig.render(samples: rig.stepSamples)
+        let delay = engine.testDelayProcessors[Self.kickIndex]
+        #expect(delay.adoptedEffectForTesting == nil)
+
+        // The first change is type 0 -> 3 with 4 bands; then BANDS cycles;
+        // then 3 -> 1 -> 3.
+        var steps: [(type: Int, bands: Int)] = [(3, 4)]
+        for _ in 0..<4 { steps += [(3, 2), (3, 3), (3, 4), (3, 3), (3, 2)] }
+        steps += [(1, 2), (3, 2)]
+        for (block, step) in steps.enumerated() {
+            Self.editKickFX(engine) { ui in
+                ui.delayType = Double(step.type)
+                ui.dlBands = Double(step.bands)
+                ui.dlMix = 0.8
+            }
+            for sub in 0..<2 {
+                gdsp_malloc_counter_begin()
+                rig.render(frames: 256)
+                let n = gdsp_malloc_counter_end()
+                #expect(n == 0, "change \(block) (type \(step.type), bands \(step.bands)) block \(sub): \(n) allocations or frees")
+                #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "change \(block) block \(sub)")
+            }
+            if step.type == 3 {
+                let active = (delay.adoptedEffectForTesting as? PerBandDelay)?.activeBandCountForTesting
+                #expect(active == step.bands, "change \(block): \(String(describing: active)) bands play")
+            }
+        }
+        #expect(delay.adoptedEffectForTesting is PerBandDelay)
+    }
+
+    // MARK: - Master-bus chain hand-off
+
+    @Test("master-bus param, bypass and rebuild edits between every block do not allocate or free")
+    func masterChainEditsNoAllocNoFree() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 2) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        rig.render(samples: rig.stepSamples)
+        // Every stage is switched on and off in turn (each visit flips it),
+        // so each one processes, and resets on un-bypass, on the audio
+        // thread under the counter.
+        let stages = ["comp", "tape", "xform", "valve", "bus"]
+        var visits = 0
+        for block in 0..<80 {
+            // UI side, outside the counted region.
+            if block % 8 == 7 {
+                engine.rebuildMasterChain(preferenceLimiterCeiling: -0.3)
+            } else if block % 2 == 0 {
+                engine.setDynamicsParams(["comp_threshold": block % 4 == 0 ? -18 : -9,
+                                          "comp_ratio": 2 + Double(block % 3)])
+            } else {
+                let stage = stages[visits % stages.count]
+                let off: Double = (visits / stages.count) % 2 == 0 ? 0 : 1
+                visits += 1
+                if stage == "comp" {
+                    engine.setDynamicsParams(["comp_bypass": off])
+                } else {
+                    engine.setAnalogParams(["\(stage)_bypass": off])
+                }
+            }
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "block \(block)")
+        }
+    }
+
+    /// The live tape stage's output for a block of silence after the chain
+    /// adopts, against a freshly reset tape with the same params, after
+    /// (when `toggle`) switching tape off and on again between two blocks.
+    static func tapeTailAfterAdoption(toggle: Bool) -> (live: [Float], fresh: [Float]) {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 2) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        engine.setAnalogParams(["tape_bypass": 0, "tape_drive": 3, "tape_mix": 1])
+        rig.render(samples: 4 * rig.stepSamples)   // the tape now holds a tail
+        if toggle {
+            // Two publishes the audio thread never sees apart: it only ever
+            // adopts the second, whose bypass equals what it already plays.
+            engine.setAnalogParams(["tape_bypass": 1])
+            engine.setAnalogParams(["tape_bypass": 0])
+        }
+        // The chain's own entry point adopts first, as the callback does;
+        // silence in, so the compressor in front passes zeros.
+        var zl = [Float](repeating: 0, count: 256), zr = [Float](repeating: 0, count: 256)
+        engine.masterBusChain.process(left: &zl, right: &zr, frameCount: 256, sampleRate: Const.sampleRate)
+        let tape = engine.masterBusChain.effects.first { $0 is TapeMachine }!
+
+        let ref = TapeMachine(sampleRate: Const.sampleRate)
+        ref.updateParams(engine.dynamicsParamsCache.merging(engine.analogParamsCache) { _, new in new })
+        ref.reset()
+        var rl = [Float](repeating: 0, count: 256), rr = [Float](repeating: 0, count: 256)
+        ref.process(left: &rl, right: &rr, frameCount: 256, sampleRate: Const.sampleRate)
+
+        var liveL = [Float](repeating: 0, count: 512), liveR = liveL
+        var freshL = [Float](repeating: 0, count: 512), freshR = freshL
+        tape.process(left: &liveL, right: &liveR, frameCount: 512, sampleRate: Const.sampleRate)
+        ref.process(left: &freshL, right: &freshR, frameCount: 512, sampleRate: Const.sampleRate)
+        return (liveL + liveR, freshL + freshR)
+    }
+
+    @Test("a master stage switched off and on between two blocks still resets on the audio thread")
+    func unbypassResetSurvivesSkippedConfig() {
+        let toggled = Self.tapeTailAfterAdoption(toggle: true)
+        #expect(toggled.live.map(\.bitPattern) == toggled.fresh.map(\.bitPattern),
+                "the re-enabled tape must start from a reset state")
+        // Control: without the toggle the tape keeps its tail, so the check
+        // above can tell the two apart.
+        let kept = Self.tapeTailAfterAdoption(toggle: false)
+        #expect(kept.live.map(\.bitPattern) != kept.fresh.map(\.bitPattern),
+                "the control tape holds no tail; the reset check is vacuous")
+    }
+
+    @Test("a rebuild while playing installs new effects that keep the pushed params")
+    func rebuildWhilePlayingKeepsParams() {
+        let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
+        let engine = rig.engine
+        let chain = engine.masterBusChain
+        rig.render(samples: rig.stepSamples)
+        func adoptedComp() -> BusCompressor? {
+            chain.adoptedEffectsForTesting.first { $0 is BusCompressor } as? BusCompressor
+        }
+        let old = adoptedComp()
+        let oldThreshold = old?.thresholdForTesting
+        #expect(old != nil)
+        #expect(oldThreshold != -24)
+        engine.setDynamicsParams(["comp_threshold": -24])
+        engine.rebuildMasterChain(preferenceLimiterCeiling: -0.3)
+        // Not rendered yet: the audio side still plays the old compressor,
+        // untouched by the UI thread.
+        #expect(adoptedComp() === old, "the audio side adopts only when it renders")
+        #expect(adoptedComp()?.thresholdForTesting == oldThreshold,
+                "the UI thread must not write the playing compressor")
+        rig.render(frames: 256)
+        let comp = adoptedComp()
+        #expect(comp != nil && comp! !== old, "the rebuild must install a new compressor")
+        #expect(comp?.thresholdForTesting == -24)
+    }
+
+    @Test("a same-type delay publish with empty params moves the borrowed PerBand bank with the adopted config")
+    @MainActor
+    func emptyParamsPublishKeepsBorrowedBank() {
+        let rig = EngineRig { pv in
+            for s in stride(from: 0, to: 16, by: 2) { pv.setStep(track: Self.kick, step: s, active: true) }
+        }
+        let engine = rig.engine
+        Self.editKickFX(engine) { ui in
+            ui.delayType = 3
+            ui.dlBands = 4
+        }
+        rig.render(samples: rig.stepSamples)
+        let delay = engine.testDelayProcessors[Self.kickIndex]
+
+        /// After a render: the effect borrows exactly the adopted config's bank.
+        func checkBorrow(_ label: String) {
+            guard let effect = delay.adoptedEffectForTesting as? PerBandDelay else {
+                Issue.record("\(label): no PerBand delay adopted")
+                return
+            }
+            let prepared = delay.adoptedPreparedForTesting
+            #expect(prepared != nil, "\(label): the adopted config holds no bank")
+            if let prepared {
+                #expect(effect.borrowedBankAddressForTesting == Unmanaged.passUnretained(prepared).toOpaque(),
+                        "\(label): the effect borrows a bank its adopted config does not hold")
+            }
+        }
+        checkBorrow("4 bands")
+
+        // Same type, empty params: the band count drops to the default 3,
+        // so the config carries a new bank.
+        delay.updateParams([:])
+        let publishes: [(String, () -> Void)] = [
+            ("2 bands", { Self.editKickFX(engine) { ui in ui.dlBands = 2 } }),
+            ("4 bands again", { Self.editKickFX(engine) { ui in ui.dlBands = 4 } }),
+        ]
+        for round in 0...publishes.count {
+            if round > 0 { publishes[round - 1].1() }
+            let label = round == 0 ? "empty params" : publishes[round - 1].0
+            for block in 0..<2 {
+                gdsp_malloc_counter_begin()
+                rig.render(frames: 256)
+                let n = gdsp_malloc_counter_end()
+                #expect(n == 0, "\(label) block \(block): \(n) allocations or frees")
+                #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "\(label) block \(block)")
+            }
+            checkBorrow(label)
+        }
+        let effect = delay.adoptedEffectForTesting as? PerBandDelay
+        #expect(effect?.activeBandCountForTesting == 4)
+    }
+
     @Test("a burst of edits from another thread: the last one plays")
     func editBurstNotLost() {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
@@ -538,7 +1345,6 @@ struct AudioThreadSafetyTests {
         let ui = Thread {
             for k in 1...100 {
                 engine.patternView.setGain(track: Self.kick, gain: Float(k) / 200)
-                if k % 3 == 0 { engine.pollAudioThread() }
                 usleep(50)
             }
             done.signal()
@@ -549,8 +1355,6 @@ struct AudioThreadSafetyTests {
         }
         // This thread is the UI thread from here on.
         let S = rig.stepSamples
-        rig.render(samples: S)
-        engine.pollAudioThread()
         rig.render(samples: S)
         let kickGain = engine.renderedPatternForTesting.tracks[Self.kickIndex].gain
         #expect(kickGain == 0.5, "the last edit (0.5) must play, got \(kickGain)")
@@ -580,9 +1384,7 @@ struct AudioThreadSafetyTests {
         let ui = Thread {
             for preset in presets {
                 engine.patternView.loadPreset(preset)
-                engine.pollAudioThread()
                 usleep(200)
-                engine.pollAudioThread()
             }
             done.signal()
         }
@@ -702,42 +1504,97 @@ struct AudioThreadSafetyTests {
         #expect(kickOut.contains { $0 != 0 }, "the kick on step 0 sounds after New")
     }
 
-    @Test("an edit made while the callback is stalled arrives after it resumes; an export in between leaves the handoff alone")
+    @Test("edits made while the callback is stalled play at the next boundary after it resumes; an export in between leaves the handoff alone")
     @MainActor
     func swapSurvivesStall() {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
         let engine = rig.engine
         let S = rig.stepSamples
         rig.render(samples: S + S / 2)            // mid step 1
+        let before = Self.signature(engine.renderedPatternForTesting)
 
         // Edit A, then the callback stalls before the boundary (no render
         // calls, as when the host stops pulling audio for a while).
         engine.patternView.setStep(track: Self.kick, step: 3, active: true)
-        // Edit B while stalled, then an export runs (it never pauses or
-        // touches the live engine, so the handoff must come through
-        // unchanged), with UI polls.
-        engine.patternView.setStep(track: "snare", step: 5, active: true)
-        #expect(engine.patternView.handoff.dirty, "B waits: the callback has not taken A")
-        engine.pollAudioThread()
-        #expect(engine.patternView.handoff.dirty, "no flush while the callback is stalled")
+        // An export runs (it never pauses or touches the live engine, so
+        // the handoff must come through unchanged), then edit B.
         _ = OfflineRender.render(engine.makeExportSnapshot(dry: false),
                                  trackIndices: [Self.kickIndex], steps: 2, repetitions: 1,
                                  tail: .loop, output: .mix)
-        engine.pollAudioThread()
+        engine.patternView.setStep(track: "snare", step: 5, active: true)
         let want = Self.signature(engine.patternView.pending)
 
-        // The callback resumes: two boundaries with a poll between.
+        // The callback resumes inside step 1: the old pattern still plays.
+        rig.render(samples: S / 4)
+        #expect(Self.signature(engine.renderedPatternForTesting) == before,
+                "the old pattern plays until the boundary")
+        // Next boundary, no poll anywhere: both edits play.
         gdsp_malloc_counter_begin()
         rig.render(samples: S)
-        let n1 = gdsp_malloc_counter_end()
-        engine.pollAudioThread()
-        #expect(!engine.patternView.handoff.dirty, "the poll publishes B once A is taken")
-        gdsp_malloc_counter_begin()
-        rig.render(samples: S)
-        let n2 = gdsp_malloc_counter_end()
-        #expect(n1 == 0 && n2 == 0, "resumed blocks allocated or freed \(n1) + \(n2) times")
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "the resumed block allocated or freed \(n) times")
         #expect(Self.signature(engine.renderedPatternForTesting) == want,
-                "both edits play after the stall")
+                "both edits play at the next boundary after the stall")
+    }
+
+    @Test("two publishes within one step: the newest plays at the next boundary, without a poll")
+    func editPlaysAtNextBoundaryWithoutPoll() {
+        let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
+        let engine = rig.engine
+        let S = rig.stepSamples
+        rig.render(samples: S + S / 2)            // mid step 1
+        engine.patternView.setStep(track: Self.kick, step: 2, active: true)    // A
+        let afterA = Self.signature(engine.patternView.pending)
+        engine.patternView.setGain(track: Self.kick, gain: 0.3)                // B
+        let afterB = Self.signature(engine.patternView.pending)
+        #expect(afterA != afterB)
+        rig.render(samples: S)                    // crosses one boundary
+        #expect(Self.signature(engine.renderedPatternForTesting) == afterB,
+                "the newest publish (B) plays, with A in it")
+    }
+
+    @Test("a burst of publishes from a UI thread while rendering neither allocates nor frees on the render thread")
+    func publishBurstDuringRenderNoAllocNoFree() {
+        let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
+        let engine = rig.engine
+        rig.render(frames: 256)                   // first block outside the count
+        let S = rig.stepSamples
+        // Step boundaries the render thread has crossed during the burst.
+        // Heap memory, so the C atomic has a stable address.
+        let boundaries = UnsafeMutablePointer<GDSPAtomic>.allocate(capacity: 1)
+        boundaries.initialize(to: GDSPAtomic(v: 0))
+        defer { boundaries.deallocate() }
+        let done = DispatchSemaphore(value: 0)
+        let ui = Thread {
+            // Publish (never gain 0.5) until 3 boundaries were crossed
+            // under the burst and at least 2 000 edits went out, then end
+            // on 0.5.
+            var k = 0
+            while k < 2000 || gdsp_atomic_load(boundaries) < 3 {
+                k += 1
+                engine.patternView.setGain(track: Self.kick, gain: Float(k % 1000 + 1) / 4000)
+            }
+            engine.patternView.setGain(track: Self.kick, gain: 0.5)
+            done.signal()
+        }
+        var total = 0
+        var blocks = 0
+        var rendered = 0
+        ui.start()
+        while done.wait(timeout: .now()) == .timedOut {
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 128)
+            total += Int(gdsp_malloc_counter_end())
+            blocks += 1
+            rendered += 128
+            gdsp_atomic_store(boundaries, Int32(rendered / S))
+        }
+        #expect(total == 0, "\(blocks) blocks under a publish burst allocated or freed \(total) times")
+        #expect(rendered / S >= 3, "the burst spanned \(rendered / S) step boundaries")
+        // This thread is the UI thread from here on.
+        rig.render(samples: S)
+        let kickGain = engine.renderedPatternForTesting.tracks[Self.kickIndex].gain
+        #expect(kickGain == 0.5, "the last edit (0.5) must play, got \(kickGain)")
     }
 
     @Test("the step indicator follows the rendered step via the poll, without dispatch")
@@ -772,7 +1629,6 @@ struct AudioThreadSafetyTests {
         for round in 0..<3 {
             if round == 1 {
                 engine.patternView.setLength(20, for: "bass")   // master 35 -> 20, one publish
-                engine.pollAudioThread()
             }
             gdsp_malloc_counter_begin()
             rig.render(samples: 40 * S)
@@ -846,25 +1702,28 @@ struct AudioThreadSafetyTests {
         // 1. Undo across a length change. Shrink, let the callback take it,
         //    then undo: the length and every track row change in one go.
         pv.setAllLengths(8)
-        rig.render(samples: S)                    // adopts and acknowledges the 8-step pattern
+        rig.render(samples: S)                    // adopts the 8-step pattern
         #expect(engine.renderedPatternForTesting.masterLength == 8)
+        let undoBefore = pv.handoff.publishCountForTesting
         engine.undo()
         let afterUndo = Self.signature(pv.pending)
         #expect(pv.masterLength == 16)
+        #expect(pv.handoff.publishCountForTesting == undoBefore + 1, "the undo publishes once")
         gdsp_malloc_counter_begin()
         rig.render(samples: S)                    // next step boundary, no poll in between
         let n1 = gdsp_malloc_counter_end()
         #expect(n1 == 0, "the undo swap allocated or freed \(n1) times")
         #expect(Self.signature(engine.renderedPatternForTesting) == afterUndo,
                 "the undo plays whole at the next boundary, not its length change alone")
-        #expect(!pv.handoff.dirty, "nothing of the undo is left waiting")
 
         // 2. A brush onto a Euclidean row converts it to Manual and sets
         //    the cell; both land in the same publish.
         pv.setRhythmMode(track: "snare", mode: .euclidean(EuclideanGenerator(k: 3, n: pv.masterLength)))
-        rig.render(samples: S)                    // adopts and acknowledges the Euclidean row
+        rig.render(samples: S)                    // adopts the Euclidean row
         let cell = (0..<pv.masterLength).first { !pv.isStepActive(track: "snare", step: $0) }!
+        let brushBefore = pv.handoff.publishCountForTesting
         pv.applyBrush(track: "snare", step: cell, active: true)
+        #expect(pv.handoff.publishCountForTesting == brushBefore + 1, "the brush publishes once")
         let afterBrush = Self.signature(pv.pending)
         gdsp_malloc_counter_begin()
         rig.render(samples: S)
@@ -872,7 +1731,6 @@ struct AudioThreadSafetyTests {
         #expect(n2 == 0, "the brush swap allocated or freed \(n2) times")
         #expect(Self.signature(engine.renderedPatternForTesting) == afterBrush,
                 "the brushed cell plays at the next boundary with the conversion")
-        #expect(!pv.handoff.dirty, "nothing of the brush is left waiting")
     }
 
     // MARK: - Atomics
@@ -907,5 +1765,68 @@ struct AudioThreadSafetyTests {
         }
         #expect(torn == 0, "\(torn) data words not visible after the acquire")
         #expect(gdsp_atomic_load(flag) == -rounds)
+    }
+
+    // MARK: - Live recording
+
+    /// Kick on step 0 and hats on every step, as the recording tests use.
+    static func recordingRig() -> EngineRig {
+        EngineRig { pv in
+            pv.setStep(track: Self.kick, step: 0, active: true)
+            for s in 0..<16 { pv.setStep(track: "hihat", step: s, active: true) }
+        }
+    }
+
+    @Test("renderBlock with recording on neither allocates nor frees")
+    func recordingOnRenderBlockNoAlloc() {
+        let rig = Self.recordingRig()
+        rig.engine.recordingTap.request(true)
+        rig.render(frames: 256)
+        rig.render(frames: 256)
+        gdsp_malloc_counter_begin()
+        for _ in 0..<20 { rig.render(frames: 256) }
+        rig.render(frames: 5000)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "recording blocks allocated or freed \(n) times")
+        #expect(rig.engine.recordingTap.capturedFrames == Int64(2 * 256 + 20 * 256 + 5000))
+    }
+
+    @Test("a recording overflow neither allocates nor frees")
+    func recordingOverflowNoAlloc() {
+        let rig = Self.recordingRig()
+        let tap = RecordingTap(capacityFrames: 1024)
+        tap.request(true)
+        var total: Int64 = 0
+        for _ in 0..<4 {
+            rig.render(frames: 512)
+            gdsp_malloc_counter_begin()
+            tap.capture(rig.abl, frameCount: 512)
+            total += gdsp_malloc_counter_end()
+        }
+        #expect(total == 0, "captures allocated or freed \(total) times")
+        #expect(tap.overflowed)
+        #expect(tap.capturedFrames == 1024)
+    }
+
+    @Test("recording does not change the output")
+    func recordingDoesNotChangeTheOutput() {
+        let plain = Self.recordingRig()
+        let recording = Self.recordingRig()
+        recording.engine.recordingTap.setGain(0.5)
+        recording.engine.recordingTap.request(true)
+        var peak: Float = 0
+        var differing = 0
+        for _ in 0..<40 {
+            plain.render(frames: 256)
+            recording.render(frames: 256)
+            for i in 0..<256 {
+                if plain.left[i].bitPattern != recording.left[i].bitPattern
+                    || plain.right[i].bitPattern != recording.right[i].bitPattern { differing += 1 }
+                peak = max(peak, abs(plain.left[i]), abs(plain.right[i]))
+            }
+        }
+        #expect(differing == 0, "\(differing) samples differ with recording on")
+        #expect(peak > 0.01, "the render is silent (peak \(peak))")
+        #expect(recording.engine.recordingTap.capturedFrames == 40 * 256)
     }
 }

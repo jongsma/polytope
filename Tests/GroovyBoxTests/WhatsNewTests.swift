@@ -87,7 +87,7 @@ struct WhatsNewTests {
         let d = WhatsNew.launchDecision(current: id([0, 8, 0], 7), lastShown: id([0, 8, 0], 4), notes: fixture)
         let (sel, rec) = try #require(shown(d))
         #expect(sel.entries.map(\.build) == [id([0, 8, 0], 7), id([0, 8, 0], 5)])
-        #expect(sel.headline == "Since build 0.8.0 (4) \u{2013} 2 builds")
+        #expect(sel.headline == "Beta 0.8.0 (build 7) \u{2013} 2 builds since 0.8.0 (4)")
         #expect(sel.knownIssues?.items == ["issue 7"])
         #expect(rec == id([0, 8, 0], 7))
     }
@@ -96,12 +96,12 @@ struct WhatsNewTests {
         let d = WhatsNew.launchDecision(current: id([0, 8, 0], 5), lastShown: id([0, 8, 0], 3), notes: fixture)
         let (sel, _) = try #require(shown(d))
         #expect(sel.entries.map(\.build) == [id([0, 8, 0], 5), id([0, 8, 0], 4)])
-        #expect(sel.headline == "Since build 0.8.0 (3) \u{2013} 2 builds")
+        #expect(sel.headline == "Beta 0.8.0 (build 5) \u{2013} 2 builds since 0.8.0 (3)")
 
         let d2 = WhatsNew.launchDecision(current: id([0, 8, 0], 7), lastShown: id([0, 8, 0], 5), notes: fixture)
         let (sel2, _) = try #require(shown(d2))
         #expect(sel2.entries.count == 1)
-        #expect(sel2.headline == "Build 0.8.0 (7) \u{2013} 2026-10-31")
+        #expect(sel2.headline == "Beta 0.8.0 (build 7) \u{2013} 2026-10-31")
     }
 
     @Test func buildWithoutEntryShowsNothing() {
@@ -144,11 +144,33 @@ struct WhatsNewTests {
         let full = WhatsNewSelection(entries: [entry([0, 8, 0], 7)], since: nil)
         #expect(full.groups[0].sections.map(\.heading) == ["New", "Changed"])
         #expect(full.knownIssues?.heading == "Known issues")
+        #expect(full.comingNext == nil)
+    }
+
+    @Test func headlineSaysBetaBeforeOneZero() {
+        let beta = WhatsNewSelection(entries: [entry([0, 9, 0], 4, date: "2026-11-06")], since: nil)
+        #expect(beta.headline == "Beta 0.9.0 (build 4) \u{2013} 2026-11-06")
+        let release = WhatsNewSelection(entries: [entry([1, 0, 0], 5, date: "2027-01-01")], since: nil)
+        #expect(release.headline == "Version 1.0.0 (build 5) \u{2013} 2027-01-01")
+    }
+
+    @Test func comingNextShowsNewestEntryOnly() {
+        var newest = entry([0, 9, 0], 1)
+        newest.comingNext = ["plan 1"]
+        var older = entry([0, 8, 0], 7)
+        older.comingNext = ["old plan"]
+        let sel = WhatsNewSelection(entries: [newest, older], since: nil)
+        #expect(sel.comingNext?.heading == "Coming next")
+        #expect(sel.comingNext?.items == ["plan 1"])
+        older.comingNext = []
+        newest.comingNext = []
+        let none = WhatsNewSelection(entries: [newest, older], since: nil)
+        #expect(none.comingNext == nil)
     }
 
     @Test func singleBuildHeadline() {
         let one = WhatsNewSelection(entries: [entry([0, 8, 0], 7)], since: nil)
-        #expect(one.headline == "Build 0.8.0 (7) \u{2013} 2026-10-31")
+        #expect(one.headline == "Beta 0.8.0 (build 7) \u{2013} 2026-10-31")
         #expect(one.showsGroupTitles == false)
         #expect(one.groups[0].title == "0.8.0 (7) \u{2013} 2026-10-31")
         let two = WhatsNewSelection(entries: [entry([0, 8, 0], 7), entry([0, 8, 0], 5)], since: nil)

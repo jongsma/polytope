@@ -18,18 +18,18 @@ struct ScannedEngine: SynthEngine {
 
     let paramHelp: [String: String] = [
         "sc_tune": "Tune in semitones around the step's note",
-        "sc_shape": "Initial chain shape (0-7)",
-        "sc_masses": "Number of masses in chain (16-128)",
-        "sc_stiffness": "Spring constant (0.01-1)",
-        "sc_damping": "Energy retention per step (0.99-0.9999)",
-        "sc_strike": "Initial displacement magnitude (0-1)",
-        "sc_strike_pos": "Strike position on chain (0.01-0.99)",
-        "sc_nonlin": "Spring nonlinearity (0-0.5)",
-        "sc_body_decay": "Amplitude decay (s)",
-        "sc_brightness": "Post lowpass brightness (0-1)",
+        "sc_shape": "Initial chain shape",
+        "sc_masses": "Number of masses in chain",
+        "sc_stiffness": "Spring constant",
+        "sc_damping": "Energy retention per step",
+        "sc_strike": "Initial displacement magnitude",
+        "sc_strike_pos": "Strike position on chain",
+        "sc_nonlin": "Spring nonlinearity",
+        "sc_body_decay": "Amplitude decay",
+        "sc_brightness": "Post lowpass brightness",
         "sc_drive": "Output saturation drive",
         "sc_hp": "Highpass filter cutoff (Hz)",
-        "sc_sim_speed": "Physics simulation speed (0.5-4)"
+        "sc_sim_speed": "Physics simulation speed"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -38,6 +38,13 @@ struct ScannedEngine: SynthEngine {
         "sc_strike_pos": 0.01...0.99, "sc_nonlin": 0...0.5,
         "sc_body_decay": 0.05...2, "sc_brightness": 0...1,
         "sc_drive": 0.5...11, "sc_hp": 20...400, "sc_sim_speed": 0.5...4
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "sc_tune": .tune, "sc_shape": .choice, "sc_masses": .count, "sc_stiffness": .percent,
+        "sc_damping": .percentFine, "sc_strike": .percent, "sc_strike_pos": .percent,
+        "sc_nonlin": .percent, "sc_body_decay": .seconds, "sc_brightness": .percent,
+        "sc_drive": .multiplier, "sc_hp": .hz, "sc_sim_speed": .multiplier
     ]
 
     let discreteParams: [String: [String]] = [

@@ -38,8 +38,7 @@ struct MasterAnalogUIState: Equatable {
     var valveEven: Double = 0
     var valveOutGain: Double = 0.7
     var valveMix: Double = 0.6
-    // No UI control yet -- reserved tube-type selector; "valve_tube" is
-    // already part of the engine params contract, do not remove.
+    // Tube type: the VALVE section's TUBE menu (index into the engine's tube table).
     var valveTube: Double = 0
 
     // Console Bus

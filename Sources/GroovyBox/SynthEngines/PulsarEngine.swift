@@ -18,18 +18,18 @@ struct PulsarEngine: SynthEngine {
 
     let paramHelp: [String: String] = [
         "pu_tune": "Tune in semitones around the step's note",
-        "pu_duty": "Duty cycle (0.05-1)",
+        "pu_duty": "Duty cycle",
         "pu_shape": "Pulsaret window shape",
         "pu_formant": "Internal oscillator frequency (Hz)",
-        "pu_formant_mix": "Pitch-locked vs formant blend (0-1)",
-        "pu_masking": "Duty cycle LFO modulation depth (0-1)",
+        "pu_formant_mix": "Pitch-locked vs formant blend",
+        "pu_masking": "Duty cycle LFO modulation depth",
         "pu_mask_rate": "Masking LFO rate (Hz)",
-        "pu_body_decay": "Overall amplitude decay (s)",
-        "pu_brightness": "Post-filter brightness (0-1)",
-        "pu_noise": "Noise in pulsaret (0-0.5)",
+        "pu_body_decay": "Overall amplitude decay",
+        "pu_brightness": "Post-filter brightness",
+        "pu_noise": "Noise in pulsaret",
         "pu_drive": "Output saturation drive",
         "pu_hp": "Highpass filter cutoff (Hz)",
-        "pu_width": "Pulsaret window width multiplier (0.5-2)"
+        "pu_width": "Pulsaret window width multiplier"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -38,6 +38,13 @@ struct PulsarEngine: SynthEngine {
         "pu_masking": 0...1, "pu_mask_rate": 0.5...20,
         "pu_body_decay": 0.05...1, "pu_brightness": 0...1,
         "pu_noise": 0...0.5, "pu_drive": 0.5...11, "pu_hp": 20...400, "pu_width": 0.5...2
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "pu_tune": .tune, "pu_duty": .percent, "pu_shape": .choice, "pu_formant": .hz,
+        "pu_formant_mix": .percent, "pu_masking": .percent, "pu_mask_rate": .hz,
+        "pu_body_decay": .seconds, "pu_brightness": .percent, "pu_noise": .percent,
+        "pu_drive": .multiplier, "pu_hp": .hz, "pu_width": .multiplier
     ]
 
     let discreteParams: [String: [String]] = [

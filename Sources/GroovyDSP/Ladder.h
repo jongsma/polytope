@@ -269,8 +269,13 @@ struct LadderState {
     /// One tick with its per-control factors precomputed (the caller holds
     /// them per frame, CPU; `ladderStep` in Filter.cpp): gt = g0
     /// `ladderPitchTrim`(k), m = `ladderMakeup`(k, h, kMakeupRef), ih = 1 / h.
-    LadderOut tickPre(double xin0, double gt, double k, double m, double ih, double thermA) GDSP_NONBLOCKING {
+    /// `gm`: the four stages' drift multipliers on g (filter follow-ups C5:
+    /// `GDSPFilterBank::drift`); all 1.0 reproduces the nominal ladder bit
+    /// for bit (g * 1.0 == g).
+    LadderOut tickPre(double xin0, double gt, double k, double m, double ih, double thermA,
+                      const double *gm) GDSP_NONBLOCKING {
         const double g = gt * (1.0 - kThermCents * std::fmin(therm, 1.0));
+        const double g1 = g * gm[0], g2 = g * gm[1], g3 = g * gm[2], g4 = g * gm[3];
         // Oscillation make-up (`ladderMakeup`): in / m, out x m.
         const double xin = xin0 / m;
         double u = 0, y1 = 0, y2 = 0, y3 = 0, y4 = 0;
@@ -284,11 +289,11 @@ struct LadderState {
             }
             // Stage i: y_i = a_i y_{i-1} + c_i, a_i = g si / (1 + g so_i),
             // c_i = s_i / (1 + g so_i).
-            const double d1 = 1.0 / (1.0 + g * (1.0 - kOutSat + kOutSat * sig[1]));
-            const double d2 = 1.0 / (1.0 + g * (1.0 - kOutSat + kOutSat * sig[2]));
-            const double d3 = 1.0 / (1.0 + g * (1.0 - kOutSat + kOutSat * sig[3]));
-            const double d4 = 1.0 / (1.0 + g * (1.0 - kOutSat + kOutSat * sig[4]));
-            const double a1 = g * sig[0] * d1, a2 = g * sig[1] * d2, a3 = g * sig[2] * d3, a4 = g * sig[3] * d4;
+            const double d1 = 1.0 / (1.0 + g1 * (1.0 - kOutSat + kOutSat * sig[1]));
+            const double d2 = 1.0 / (1.0 + g2 * (1.0 - kOutSat + kOutSat * sig[2]));
+            const double d3 = 1.0 / (1.0 + g3 * (1.0 - kOutSat + kOutSat * sig[3]));
+            const double d4 = 1.0 / (1.0 + g4 * (1.0 - kOutSat + kOutSat * sig[4]));
+            const double a1 = g1 * sig[0] * d1, a2 = g2 * sig[1] * d2, a3 = g3 * sig[2] * d3, a4 = g4 * sig[3] * d4;
             const double c1 = s[0] * d1, c2 = s[1] * d2, c3 = s[2] * d3, c4 = s[3] * d4;
             const double loopGain = a1 * a2 * a3 * a4;
             const double rest = ((c1 * a2 + c2) * a3 + c3) * a4 + c4;

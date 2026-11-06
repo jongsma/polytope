@@ -39,6 +39,38 @@ struct ManualControls: View {
                 .accessibilityLabel("Shift pattern one step later")
                 .tooltip("Shift the row one step later. The last step wraps to the start; velocities and notes move with their hits.")
             }
+
+            group("TRANSFORM") {
+                Button("Invert") {
+                    patternView.invertManual(track: track)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel("Invert pattern")
+                .tooltip("Flip every step in the row: hits become rests and rests become hits.")
+
+                Button("Reverse") {
+                    patternView.reverseManual(track: track)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .accessibilityLabel("Reverse pattern")
+                .tooltip("Play the row backwards. Velocities and notes move with their hits.")
+
+                Menu("Invert To") {
+                    ForEach(Const.tracks.filter { $0 != track }, id: \.self) { other in
+                        Button(patternView.displayName(for: other)) {
+                            patternView.invertManual(track: track, onto: other)
+                        }
+                    }
+                }
+                .menuStyle(.button)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .accessibilityLabel("Invert pattern onto another track")
+                .tooltip("Write the inverse of this row onto another track, which becomes a Manual row and keeps its length. This row stays as it is.")
+            }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)

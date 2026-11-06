@@ -78,6 +78,25 @@ struct KeyboardNavigationTests {
         #expect(column == 0 && engine.paging.page == 0)
     }
 
+    @Test("An arrow key that turns the page lets the held steps go; one within the page keeps them")
+    @MainActor
+    func cursorPageTurnClearsHeldSteps() {
+        let engine = SequencerEngine()
+        let pv = engine.patternView
+        pv.loadDefaultsFromEngines()
+        pv.setRhythmMode(track: "kick", mode: .manual)
+        pv.setLength(32, for: "kick")
+        pv.setStep(track: "kick", step: 2, active: true)
+        pv.toggleHeld(track: "kick", step: 2)
+        #expect(pv.heldSteps != nil)
+        _ = engine.moveCursor(column: 3, delta: 1)
+        #expect(engine.paging.page == 0)
+        #expect(pv.heldSteps != nil)
+        _ = engine.moveCursor(column: 15, delta: 1)
+        #expect(engine.paging.page == 1)
+        #expect(pv.heldSteps == nil)
+    }
+
     @Test("With every track at 16 the arrow keys wrap the 16 columns as before")
     @MainActor
     func cursorSixteenSteps() {

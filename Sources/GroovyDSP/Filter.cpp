@@ -1,4 +1,5 @@
 #include "Filter.h"
+#include "VoicePool.h"
 
 using namespace gdsp;
 
@@ -36,7 +37,12 @@ constexpr float kBreathAttackS = 0.005f;
 constexpr float kBreathReleaseS = 0.3f;
 constexpr float kBreathSmoothS = 0.015f;
 
-struct Targets { float logHz, r, r24, drive; bool on; int tap; float k, bass, res, kClip, kDiode; };
+// kClip / kDiode are computed only when `hasKClip` / `hasKDiode` (the
+// target's scream voicing, or both when `sanitize` is asked for both).
+struct Targets {
+    float logHz, r, r24, drive; bool on; int tap; float k, bass, res, kClip, kDiode;
+    bool hasKClip, hasKDiode;
+};
 
 /// Raised-cosine shape of a 0...1 fade position: no slope corner at
 /// either end, so a crossfade on a ringing filter does not click.
@@ -44,7 +50,7 @@ float fadeShape(float m) GDSP_NONBLOCKING { return 0.5f - 0.5f * std::cos(float(
 
 float clampf(float v, float lo, float hi) GDSP_NONBLOCKING { return std::fmin(std::fmax(v, lo), hi); }
 
-Targets sanitize(const GDSPFilterParams &p, float sr) GDSP_NONBLOCKING {
+Targets sanitize(const GDSPFilterParams &p, float sr, bool bothScream) GDSP_NONBLOCKING {
     const float hz = std::isfinite(p.cutoffHz) ? clampf(p.cutoffHz, kMinHz, kMaxHzFraction * sr) : 1000.0f;
     const float res = std::isfinite(p.res) ? p.res : 2.0f;
     const float drive = std::isfinite(p.drive) ? clampf(p.drive, 0.0f, 1.0f) : 0.0f;
@@ -54,9 +60,13 @@ Targets sanitize(const GDSPFilterParams &p, float sr) GDSP_NONBLOCKING {
     const int slope = p.slope == GDSP_FILTER_SLOPE_24 ? GDSP_FILTER_SLOPE_24 : GDSP_FILTER_SLOPE_12;
     const float bass = std::isnan(p.bass) ? 1.0f : clampf(p.bass, 0.0f, 1.0f);
     const int voice = p.voice == GDSP_FILTER_VOICE_DIODE ? GDSP_FILTER_VOICE_DIODE : GDSP_FILTER_VOICE_CLIP;
+    const bool scream = model == GDSP_FILTER_MODEL_SCREAM;
+    const bool hasKClip = bothScream || (scream && voice == GDSP_FILTER_VOICE_CLIP);
+    const bool hasKDiode = bothScream || (scream && voice == GDSP_FILTER_VOICE_DIODE);
     return {std::log(hz), svfDamping(res), svf24Damping(res), drive, p.on != 0, filterTap(model, slope, type, voice),
             ladderFeedback(res), bass, clampf(res, 0.5f, 20.0f),
-            screamFeedback(GDSP_FILTER_VOICE_CLIP, res), screamFeedback(GDSP_FILTER_VOICE_DIODE, res)};
+            hasKClip ? screamFeedback(GDSP_FILTER_VOICE_CLIP, res) : 0.0f,
+            hasKDiode ? screamFeedback(GDSP_FILTER_VOICE_DIODE, res) : 0.0f, hasKClip, hasKDiode};
 }
 
 /// Drive constants for one DRIVE value: input gain, output trim, bias and
@@ -220,6 +230,7 @@ struct TickCtx {
     float ladHpCoef;         // the ladder's 8 Hz output high-pass coefficient at 2x (`hpTick`)
     double thermA;           // the ladder's thermal one-pole coefficient at 2x (tau 0.3 s, `LadderState::therm`)
     const float *w;          // per-tap weights during a fade (null when steady)
+    const double *gm[2];     // per side: the ladder's stage drift multipliers (`GDSPFilterBank::drift`)
     // During a fade: the taps with weight, in tap order (so grouped by
     // engine: SVF 12, SVF 24, ladder), and each engine's [begin, end) in it.
     int n;
@@ -277,7 +288,7 @@ float tapsOne(FilterChannel &c, int s, double v0, const TickCtx &x) GDSP_NONBLOC
         case kEngineLadder: {
             const LadderStep &l = x.ls[s];
             const LadderOut o = c.ladder[s].tickPre(bassIn(c.ladShelf[s], v0, x.shelfGLad, l.floor, l.shelf), l.gt,
-                                                    l.k, l.m, l.ih, x.thermA);
+                                                    l.k, l.m, l.ih, x.thermA, x.gm[s]);
             return float(hpTick(c.ladHp[s], double(ladderSelect(type, (x.tap >> 2) & 1, o, l.kOut, l.bassK)),
                                 x.ladHpCoef));
         }
@@ -312,7 +323,7 @@ float tapsOne(FilterChannel &c, int s, double v0, const TickCtx &x) GDSP_NONBLOC
     if (x.begin[kEngineLadder] < x.end[kEngineLadder]) {
         const LadderStep &l = x.ls[s];
         const LadderOut o = c.ladder[s].tickPre(bassIn(c.ladShelf[s], v0, x.shelfGLad, l.floor, l.shelf), l.gt, l.k,
-                                                l.m, l.ih, x.thermA);
+                                                l.m, l.ih, x.thermA, x.gm[s]);
         float yl = 0.0f, wl = 0.0f;
         for (int i = x.begin[kEngineLadder]; i < x.end[kEngineLadder]; ++i) {
             const int t = x.taps[i];
@@ -450,37 +461,132 @@ void startFade(FilterChannel &c, int tap, float res) GDSP_NONBLOCKING {
     c.tap = tap;
 }
 
-uint64_t ditherSeed(int channel) { return 0x5EEDF117ull + uint64_t(channel); }
+uint64_t ditherSeed(int channel) GDSP_NONBLOCKING { return 0x5EEDF117ull + uint64_t(channel); }
+
+// Ladder drift (filter follow-ups C5): stage spread within +-1 % (zero
+// mean, so no per-track pitch offset) and an L / R mismatch of +-0.25 %
+// per side (up to 0.5 % between sides, mono pitch centred).
+constexpr double kDriftStage = 0.01;
+constexpr double kDriftSide = 0.0025;
+constexpr double kNoDrift[4] = {1.0, 1.0, 1.0, 1.0};
+
+/// Draws channel `channel`'s drift table from its own seed: the side term
+/// e first, then per side the four stage terms d_i (uniform, mean removed,
+/// scaled back into +-1 % if the removal pushed one past it).
+void drawDrift(double (&m)[2][4], int channel) {
+    Rng r(0xD21F7000ull + uint64_t(channel));
+    const double e = kDriftSide * double(r.bipolar());
+    for (int s = 0; s < 2; ++s) {
+        double d[4], mean = 0.0;
+        for (int i = 0; i < 4; ++i) { d[i] = kDriftStage * double(r.bipolar()); mean += d[i]; }
+        mean *= 0.25;
+        double peak = 0.0;
+        for (int i = 0; i < 4; ++i) { d[i] -= mean; peak = std::fmax(peak, std::fabs(d[i])); }
+        if (peak > kDriftStage) {
+            const double scale = kDriftStage / peak;
+            for (int i = 0; i < 4; ++i) { d[i] *= scale; }
+        }
+        const double side = s == 0 ? e : -e;
+        for (int i = 0; i < 4; ++i) { m[s][i] = (1.0 + d[i]) * (1.0 + side); }
+    }
+}
 } // namespace
 
 extern "C" GDSPFilterBank *gdsp_filter_create(int32_t sampleRate) {
     auto *b = new GDSPFilterBank();
     b->sampleRate = float(sampleRate > 0 ? sampleRate : 44100);
-    for (int i = 0; i < GDSP_FILTER_CHANNELS; ++i) { b->ch[i].dither = Rng(ditherSeed(i)); }
+    for (int i = 0; i < GDSP_FILTER_CHANNELS; ++i) {
+        b->ch[i].dither = Rng(ditherSeed(i));
+        drawDrift(b->drift[i], i);
+    }
     return b;
 }
 
 extern "C" void gdsp_filter_destroy(GDSPFilterBank *b) { delete b; }
 
-extern "C" void gdsp_filter_reset(GDSPFilterBank *b, int32_t channel) {
-    if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return; }
+namespace {
+void resetChannel(GDSPFilterBank *b, int32_t channel) GDSP_NONBLOCKING {
     FilterChannel &c = b->ch[channel];
     c = FilterChannel();
     c.dither = Rng(ditherSeed(channel));
+    b->hasPrevBase[channel] = false;
+    b->hasPrevNorm[channel] = false;
 }
 
-extern "C" void gdsp_filter_prime(GDSPFilterBank *b, int32_t channel, const GDSPFilterParams *params) {
-    if (!b || !params || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return; }
-    gdsp_filter_reset(b, channel);
+/// Record a call's block targets (and knob positions, or none).
+void recordBase(GDSPFilterBank *b, int32_t channel, const GDSPFilterParams &p, const float *norm) GDSP_NONBLOCKING {
+    float *pb = b->prevBase[channel];
+    pb[0] = p.cutoffHz; pb[1] = p.res; pb[2] = p.drive; pb[3] = p.bass;
+    b->hasPrevBase[channel] = true;
+    if (norm) {
+        for (int t = 0; t < 4; ++t) { b->prevNorm[channel][t] = norm[t]; }
+    }
+    b->hasPrevNorm[channel] = norm != nullptr;
+}
+
+/// gdsp_filter_prime's body; also run on the audio thread by an armed
+/// channel (gdsp_filter_arm_prime) before its first call.
+void primeChannel(GDSPFilterBank *b, int32_t channel, const GDSPFilterParams &params) GDSP_NONBLOCKING {
+    resetChannel(b, channel);
     FilterChannel &c = b->ch[channel];
-    const Targets t = sanitize(*params, b->sampleRate);
+    const Targets t = sanitize(params, b->sampleRate, true);
     c.logHz = t.logHz; c.r = t.r; c.r24 = t.r24; c.drive = t.drive; c.k = t.k; c.bass = t.bass;
     c.kClip = t.kClip; c.kDiode = t.kDiode; c.res = t.res;
+    c.kClipStale = false; c.kDiodeStale = false;
     c.tap = t.tap;
     c.nFades = 0;
     c.primed = true;
     c.on = t.on;
     c.onGain = t.on ? 1.0f : 0.0f;
+    recordBase(b, channel, params, nullptr);
+}
+
+void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
+                  int32_t frames, const GDSPFilterParams *params) GDSP_NONBLOCKING;
+
+/// Start of a process call: clear the channel's trace.
+void traceBegin(GDSPFilterBank *b, int32_t channel, int32_t frames) GDSP_NONBLOCKING {
+#if defined(GDSP_DEBUG_PROBES)
+    b->traceCount[channel] = 0;
+    b->traceEnd[channel] = frames;
+#else
+    (void)b; (void)channel; (void)frames;
+#endif
+}
+
+/// One filter call of the current process call: prime an armed channel
+/// to these targets first, record the trace, run the filter.
+void callBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right, int32_t at,
+               int32_t frames, const GDSPFilterParams &params) GDSP_NONBLOCKING {
+    if (b->armPrime[channel]) {
+        primeChannel(b, channel, params);
+        b->armPrime[channel] = false;
+    }
+#if defined(GDSP_DEBUG_PROBES)
+    int32_t &n = b->traceCount[channel];
+    if (n < GDSPFilterBank::kTraceMax) {
+        b->traceStart[channel][n] = at;
+        b->traceHz[channel][n] = params.cutoffHz;
+        ++n;
+    }
+#endif
+    processBlock(b, channel, left + at, right + at, frames, &params);
+}
+} // namespace
+
+extern "C" void gdsp_filter_reset(GDSPFilterBank *b, int32_t channel) {
+    if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return; }
+    resetChannel(b, channel);
+}
+
+extern "C" void gdsp_filter_prime(GDSPFilterBank *b, int32_t channel, const GDSPFilterParams *params) {
+    if (!b || !params || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return; }
+    primeChannel(b, channel, *params);
+}
+
+extern "C" void gdsp_filter_arm_prime(GDSPFilterBank *b, int32_t channel) {
+    if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return; }
+    b->armPrime[channel] = true;
 }
 
 extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *left, float *right,
@@ -488,9 +594,86 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
     if (!b || !params || !left || !right || frames <= 0 || channel < 0 || channel >= GDSP_FILTER_CHANNELS) {
         return;
     }
+    traceBegin(b, channel, frames);
+    callBlock(b, channel, left, right, 0, frames, *params);
+    recordBase(b, channel, *params, nullptr);
+}
+
+extern "C" void gdsp_filter_process_env(GDSPFilterBank *b, int32_t channel, float *left, float *right,
+                                        int32_t frames, const GDSPFilterParams *params, const float *norm,
+                                        const GDSPHandle *h, int32_t track) GDSP_NONBLOCKING {
+    if (!b || !params || !left || !right || frames <= 0 || channel < 0 || channel >= GDSP_FILTER_CHANNELS) {
+        return;
+    }
+    traceBegin(b, channel, frames);
+    // Ruling 6: without a non-zero envelope on this track's filter, the
+    // single-call path, as gdsp_filter_process. So too for a call longer
+    // than the block the envelopes ran (gdsp_env_process, at most
+    // GDSP_MAX_FRAMES): their levels end there. Callers chunk, so this
+    // only guards misuse.
+    if (!h || !norm || !h->env.routesFilter(track) || frames > h->env.frames) {
+        callBlock(b, channel, left, right, 0, frames, *params);
+        recordBase(b, channel, *params, norm);
+        return;
+    }
+    const EnvBank &env = h->env;
+    // The block's own change ramps over the whole block (as the single
+    // call does): unrouted targets are interpolated from the last call's
+    // targets across the sub-blocks (FREQ in log Hz, the filter's ramp
+    // space; the others linearly), routed ones in knob space under the
+    // envelope. An armed channel primes instead (no ramp).
+    const bool hp = b->hasPrevBase[channel] && !b->armPrime[channel];
+    const bool hn = hp && b->hasPrevNorm[channel];
+    float pb[4], pn[4];
+    for (int t = 0; t < 4; ++t) { pb[t] = b->prevBase[channel][t]; pn[t] = b->prevNorm[channel][t]; }
+    const float base[4] = {params->cutoffHz, params->res, params->drive, params->bass};
+    const float maxHz = kMaxHzFraction * b->sampleRate;
+    int32_t a = 0;
+    while (a < frames) {
+        const int32_t e = env.nextCut(a, frames);
+        const bool last = e >= frames;
+        const double frac = double(e) / double(frames);
+        GDSPFilterParams p = *params;
+        for (int t = 0; t < 4; ++t) {
+            // Ruling 9: a routed target is the knob position plus the
+            // envelope offset at the sub-block's last sample, in double,
+            // cast once.
+            const double off = env.filterOffset(track, t, e - 1);
+            float v = base[t];
+            if (off != 0.0) {
+                const KnobLaw &law = kFilterLaws[t];
+                const double n0 = (hn && !last) ? double(pn[t]) + (double(norm[t]) - double(pn[t])) * frac
+                                                : double(norm[t]);
+                v = float(knobValue(n0 + off, law.lo, law.hi, law.curve));
+            } else if (hp && !last && pb[t] != base[t]
+                       && std::isfinite(pb[t]) && std::isfinite(base[t])) {
+                if (t == 0) {
+                    const double l0 = std::log(double(clampf(pb[t], kMinHz, maxHz)));
+                    const double l1 = std::log(double(clampf(base[t], kMinHz, maxHz)));
+                    v = float(std::exp(l0 + (l1 - l0) * frac));
+                } else {
+                    v = float(double(pb[t]) + (double(base[t]) - double(pb[t])) * frac);
+                }
+            }
+            switch (t) {
+            case 0: p.cutoffHz = v; break;
+            case 1: p.res = v; break;
+            case 2: p.drive = v; break;
+            default: p.bass = v; break;
+            }
+        }
+        callBlock(b, channel, left, right, a, e - a, p);
+        a = e;
+    }
+    recordBase(b, channel, *params, norm);
+}
+
+namespace {
+void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
+                  int32_t frames, const GDSPFilterParams *params) GDSP_NONBLOCKING {
     FilterChannel &c = b->ch[channel];
     const float sr = b->sampleRate;
-    const Targets t = sanitize(*params, sr);
+    Targets t = sanitize(*params, sr, false);
 
     // Off and fully faded: audio untouched. Turning on from there starts
     // from cleared state.
@@ -498,11 +681,44 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
     c.on = t.on;
     if (!c.on && c.onGain <= 0.0f) { return; }
 
+    // Scream k per voicing: needed when a fade runs or starts in this block
+    // (both voicings, as before), or when the target plays that voicing's
+    // engine. A voicing not needed is held (no ramp) and flagged stale; a
+    // needed one is rebuilt from `c.res` if stale. screamFeedback clamps
+    // RES itself, so screamFeedback(v, c.res) is the k the old code landed
+    // on at the end of the previous block: bit-identical.
+    const bool fading = t.tap != (c.primed ? c.tap : t.tap) || (c.primed && c.nFades > 0);
+    const bool needClip = fading || tapEngine(t.tap) == kEngineClip;
+    const bool needDiode = fading || tapEngine(t.tap) == kEngineDiode;
+    if (needClip) {
+        if (!t.hasKClip) { t.kClip = screamFeedback(GDSP_FILTER_VOICE_CLIP, t.res); t.hasKClip = true; }
+    } else {
+        t.kClip = c.kClip;
+        c.kClipStale = true;
+    }
+    if (needDiode) {
+        if (!t.hasKDiode) { t.kDiode = screamFeedback(GDSP_FILTER_VOICE_DIODE, t.res); t.hasKDiode = true; }
+    } else {
+        t.kDiode = c.kDiode;
+        c.kDiodeStale = true;
+    }
+
     if (!c.primed || b->rampsDisabled) {
         c.logHz = t.logHz; c.r = t.r; c.r24 = t.r24; c.drive = t.drive; c.k = t.k; c.bass = t.bass;
         c.kClip = t.kClip; c.kDiode = t.kDiode; c.res = t.res;
+        // Only a computed k clears the flag; a carried (held) one stays stale.
+        if (t.hasKClip) { c.kClipStale = false; }
+        if (t.hasKDiode) { c.kDiodeStale = false; }
     }
     if (!c.primed) { c.tap = t.tap; c.nFades = 0; c.primed = true; }
+    if (needClip && c.kClipStale) {
+        c.kClip = screamFeedback(GDSP_FILTER_VOICE_CLIP, c.res);
+        c.kClipStale = false;
+    }
+    if (needDiode && c.kDiodeStale) {
+        c.kDiode = screamFeedback(GDSP_FILTER_VOICE_DIODE, c.res);
+        c.kDiodeStale = false;
+    }
     if (t.tap != c.tap) { startFade(c, t.tap, t.res); }
 
     const float inv = 1.0f / float(frames);
@@ -575,6 +791,7 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
     x.ladHpCoef = 1.0f - float(std::exp(-2.0 * kPi * 8.0 / (2.0 * double(sr))));
     // The ladder's thermal sag: tau 0.3 s at 2x, from the rate per block.
     x.thermA = 1.0 / (0.3 * 2.0 * double(sr));
+    for (int s = 0; s < 2; ++s) { x.gm[s] = b->driftBypassed ? kNoDrift : b->drift[channel][s]; }
 
     // The drive runs a chunk ahead of the filters (CPU, ladder warmth Task
     // 5): the upsampler, drive, ADAA and dither of every frame in the chunk
@@ -585,10 +802,26 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
     // breathing, the DIODE top stage) then no longer wait on both drive
     // samples' latency before the frame's first tick.
     double vIn[kDriveChunk][2][2];
+    // Steady block (filter follow-ups C2): no control ramps, no fade runs
+    // and the filter is on at full gain. Bit-identical: adding a zero step
+    // after frame 0 changes nothing, so frame 0's controls are every frame's.
+    const bool driveRamps = dd.gain != 0.0f || dd.trim != 0.0f || dd.bias != 0.0f || dd.w != 0.0f;
+    const bool steady = dLog == 0.0f && dR == 0.0f && dR24 == 0.0f && dK == 0.0f && dBass == 0.0f &&
+                        dKc == 0.0f && dKd == 0.0f && dRes == 0.0f && !driveRamps && dhLad == 0.0 &&
+                        c.nFades == 0 && c.on && c.onGain >= 1.0f;
+#if defined(GDSP_DEBUG_PROBES)
+    if (steady) { ++b->steadyBlocks[channel]; }
+#endif
+    // The per-frame controls the side loop reads (set on frame 0 of a steady block).
+    float onMix = 0.0f, breathT = 0.0f;
+    double lb = 0.0, lw = 0.0;
+    bool diodeOn = false, breathRuns = false;
     for (int i0 = 0; i0 < frames; i0 += kDriveChunk) {
         const int i1 = frames - i0 < kDriveChunk ? frames : i0 + kDriveChunk;
         for (int i = i0; i < i1; ++i) {
-            ds.gain += dd.gain; ds.trim += dd.trim; ds.bias += dd.bias; ds.w += dd.w;
+            // A steady drive adds its zero steps on frame 0 only: the first add
+            // can turn a -0.0 into +0.0, every later one is exact (review 3).
+            if (driveRamps || i == 0) { ds.gain += dd.gain; ds.trim += dd.trim; ds.bias += dd.bias; ds.w += dd.w; }
             if (biasRamps) { ds.biasOff = std::tanh(ds.bias); }
             for (int s = 0; s < 2; ++s) {
                 float e = 0, o = 0;
@@ -598,103 +831,110 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
             }
         }
         for (int i = i0; i < i1; ++i) {
-            c.logHz += dLog; c.r += dR; c.r24 += dR24; c.k += dK; c.bass += dBass;
-            c.kClip += dKc; c.kDiode += dKd; c.res += dRes;
-            hLad += dhLad;
-            x.g = freqRamps ? std::tan(piOverOs * std::exp(double(c.logHz))) : gSteady;
-            c.gLast = x.g;
-            x.r = double(c.r);
-            x.r24 = double(c.r24);
-            x.bpGain = 2.0f * std::fmax(c.r, kMinBpR);
-            x.bpGain24 = 2.0f * std::fmax(c.r24, kMinBpR);
-            x.w = nullptr;
-            // Per engine: running, and its BASS boost weight. The weight
-            // follows the fade, so a type change never steps a loop's input
-            // level. Only the ladder and the scream engines use BASS.
-            const int steadyE = tapEngine(c.tap);
-            bool ladderOn = steadyE == kEngineLadder;
-            float bassW = ladderOn ? ladderBassWeight(c.tap & 3) : 0.0f;
-            bool clipOn = steadyE == kEngineClip, diodeOn = steadyE == kEngineDiode;
-            float bassWc = clipOn ? screamBassWeight(c.tap & 3) : 0.0f;
-            float bassWd = diodeOn ? screamBassWeight(c.tap & 3) : 0.0f;
-            if (c.nFades > 0) {
-                // The BASS boost weights follow the fade with the smootherstep
-                // shape (wb): the loop input's boost (up to 1 + k = 19 x on
-                // DIODE) then starts and ends a TYPE fade with no curvature
-                // step. With the raised cosine the boost's curvature stepped at
-                // the fade start, which HP's direct paths passed as a kink (DIODE
-                // HP 24 -> LP 12 at RES 14: 3.9 x the steady curvature).
-                float wb[kFilterTaps];
-                mixWeights(c, w);
-                mixWeights(c, wb, true);
-                advanceFades(c);
-                x.n = 0;
-                bool lOn = false, sOn[2] = {false, false};
-                float ladderW = 0.0f, bw = 0.0f, ladderP = 0.0f, bp = 0.0f;  // smootherstep, plain sums
-                float sw[2] = {0.0f, 0.0f}, sbw[2] = {0.0f, 0.0f};  // CLIP, DIODE
-                float sp[2] = {0.0f, 0.0f}, sbp[2] = {0.0f, 0.0f};
-                for (int e = 0; e < kFilterEngines; ++e) {
-                    x.begin[e] = x.n;
-                    for (int j = tapRange(e).first; j < tapRange(e).last; ++j) {
-                        if (w[j] > 0.0f) {
-                            x.taps[x.n++] = j;
-                            if (e == kEngineLadder) {
-                                lOn = true;
-                                ladderW += wb[j];
-                                bw += wb[j] * ladderBassWeight(j & 3);
-                                ladderP += w[j];
-                                bp += w[j] * ladderBassWeight(j & 3);
-                            }
-                            if (e >= kEngineClip) {
-                                sOn[e - kEngineClip] = true;
-                                sw[e - kEngineClip] += wb[j];
-                                sbw[e - kEngineClip] += wb[j] * screamBassWeight(j & 3);
-                                sp[e - kEngineClip] += w[j];
-                                sbp[e - kEngineClip] += w[j] * screamBassWeight(j & 3);
+            // A steady block computes the per-frame controls on frame 0 and
+            // reuses them: every step is zero, no fade runs and the on-gain
+            // is settled at 1, so frame 0's values hold for the whole block.
+            if (!steady || i == 0) {
+                c.logHz += dLog; c.r += dR; c.r24 += dR24; c.k += dK; c.bass += dBass;
+                c.kClip += dKc; c.kDiode += dKd; c.res += dRes;
+                hLad += dhLad;
+                x.g = freqRamps ? std::tan(piOverOs * std::exp(double(c.logHz))) : gSteady;
+                c.gLast = x.g;
+                x.r = double(c.r);
+                x.r24 = double(c.r24);
+                x.bpGain = 2.0f * std::fmax(c.r, kMinBpR);
+                x.bpGain24 = 2.0f * std::fmax(c.r24, kMinBpR);
+                x.w = nullptr;
+                // Per engine: running, and its BASS boost weight. The weight
+                // follows the fade, so a type change never steps a loop's input
+                // level. Only the ladder and the scream engines use BASS.
+                const int steadyE = tapEngine(c.tap);
+                bool ladderOn = steadyE == kEngineLadder;
+                float bassW = ladderOn ? ladderBassWeight(c.tap & 3) : 0.0f;
+                bool clipOn = steadyE == kEngineClip;
+                diodeOn = steadyE == kEngineDiode;
+                float bassWc = clipOn ? screamBassWeight(c.tap & 3) : 0.0f;
+                float bassWd = diodeOn ? screamBassWeight(c.tap & 3) : 0.0f;
+                if (c.nFades > 0) {
+                    // The BASS boost weights follow the fade with the smootherstep
+                    // shape (wb): the loop input's boost (up to 1 + k = 19 x on
+                    // DIODE) then starts and ends a TYPE fade with no curvature
+                    // step. With the raised cosine the boost's curvature stepped at
+                    // the fade start, which HP's direct paths passed as a kink (DIODE
+                    // HP 24 -> LP 12 at RES 14: 3.9 x the steady curvature).
+                    float wb[kFilterTaps];
+                    mixWeights(c, w);
+                    mixWeights(c, wb, true);
+                    advanceFades(c);
+                    x.n = 0;
+                    bool lOn = false, sOn[2] = {false, false};
+                    float ladderW = 0.0f, bw = 0.0f, ladderP = 0.0f, bp = 0.0f;  // smootherstep, plain sums
+                    float sw[2] = {0.0f, 0.0f}, sbw[2] = {0.0f, 0.0f};  // CLIP, DIODE
+                    float sp[2] = {0.0f, 0.0f}, sbp[2] = {0.0f, 0.0f};
+                    for (int e = 0; e < kFilterEngines; ++e) {
+                        x.begin[e] = x.n;
+                        for (int j = tapRange(e).first; j < tapRange(e).last; ++j) {
+                            if (w[j] > 0.0f) {
+                                x.taps[x.n++] = j;
+                                if (e == kEngineLadder) {
+                                    lOn = true;
+                                    ladderW += wb[j];
+                                    bw += wb[j] * ladderBassWeight(j & 3);
+                                    ladderP += w[j];
+                                    bp += w[j] * ladderBassWeight(j & 3);
+                                }
+                                if (e >= kEngineClip) {
+                                    sOn[e - kEngineClip] = true;
+                                    sw[e - kEngineClip] += wb[j];
+                                    sbw[e - kEngineClip] += wb[j] * screamBassWeight(j & 3);
+                                    sp[e - kEngineClip] += w[j];
+                                    sbp[e - kEngineClip] += w[j] * screamBassWeight(j & 3);
+                                }
                             }
                         }
+                        x.end[e] = x.n;
                     }
-                    x.end[e] = x.n;
+                    // The smootherstep and raised-cosine shapes are both positive
+                    // wherever the other is (0 < m < 1), so an engine with weight has
+                    // a positive smootherstep sum: the plain-weight mean of its own
+                    // taps is only a guard against 0 / 0 (never another engine's
+                    // tap, which `c.tap` may be).
+                    ladderOn = lOn;
+                    if (ladderOn) { bassW = ladderW > 0.0f ? bw / ladderW : bp / ladderP; }
+                    clipOn = sOn[0];
+                    if (clipOn) { bassWc = sw[0] > 0.0f ? sbw[0] / sw[0] : sbp[0] / sp[0]; }
+                    diodeOn = sOn[1];
+                    if (diodeOn) { bassWd = sw[1] > 0.0f ? sbw[1] / sw[1] : sbp[1] / sp[1]; }
+                    x.w = w;
                 }
-                // The smootherstep and raised-cosine shapes are both positive
-                // wherever the other is (0 < m < 1), so an engine with weight has
-                // a positive smootherstep sum: the plain-weight mean of its own
-                // taps is only a guard against 0 / 0 (never another engine's
-                // tap, which `c.tap` may be).
-                ladderOn = lOn;
-                if (ladderOn) { bassW = ladderW > 0.0f ? bw / ladderW : bp / ladderP; }
-                clipOn = sOn[0];
-                if (clipOn) { bassWc = sw[0] > 0.0f ? sbw[0] / sw[0] : sbp[0] / sp[0]; }
-                diodeOn = sOn[1];
-                if (diodeOn) { bassWd = sw[1] > 0.0f ? sbw[1] / sw[1] : sbp[1] / sp[1]; }
-                x.w = w;
-            }
-            c.onGain = c.on ? std::fmin(1.0f, c.onGain + fadeStep) : std::fmax(0.0f, c.onGain - fadeStep);
-            const float onMix = fadeShape(c.onGain);
-            x.topT = diodeTopBlend(c.res);
-            x.ls[0] = {0, 0, 0, 0, hLad, 0, 1, 0, 0};
-            if (ladderOn || diodeOn) {
-                const double g2 = halfTan(x.g);
-                x.shelfGLad = shelfG(g2);
-                x.shelfGDio = shelfG(halfTan(g2));
-            }
-            const double lb = double(c.bass), lw = double(bassW);
-            const bool breathRuns = breathGate && ladderOn;
-            // While the breathing runs each side builds its own step below.
-            if (ladderOn && !breathRuns) { x.ls[0] = ladderStep(double(c.k), double(c.k), lb, lw, hLad, x.g); }
-            x.ls[1] = x.ls[0];
-            // The breathing's depth this frame (0 at RES 15 and below, so k_eff
-            // = k exactly on a ramp that crosses 15).
-            const float breathT = clampf((c.res - kBreathResStart) / kBreathResSpan, 0.0f, 1.0f);
-            if (clipOn) {
-                const double k = double(c.kClip);
-                x.cs = {clipG(x.g, k), k, double(c.bass * bassWc), double(c.bass) * k, 0.0, 0.0, 0.0};
-            }
-            if (diodeOn) {
-                const double k = double(c.kDiode), b = double(c.bass), w = double(bassWd), b0 = DiodeState::kBassFloor;
-                const double dc = b0 + (1.0 - b0) * b;  // DC boost per k at weight 1
-                x.ds = {diodeG(x.g, k), k, w * dc, k * dc, w * b0 * k, w * (1.0 - b0) * b * k,
-                        1.0 / (DiodeState::kLoopHeadroom * diodeKneeScale(k))};
+                c.onGain = c.on ? std::fmin(1.0f, c.onGain + fadeStep) : std::fmax(0.0f, c.onGain - fadeStep);
+                onMix = fadeShape(c.onGain);
+                x.topT = diodeTopBlend(c.res);
+                x.ls[0] = {0, 0, 0, 0, hLad, 0, 1, 0, 0};
+                if (ladderOn || diodeOn) {
+                    const double g2 = halfTan(x.g);
+                    x.shelfGLad = shelfG(g2);
+                    x.shelfGDio = shelfG(halfTan(g2));
+                }
+                lb = double(c.bass);
+                lw = double(bassW);
+                breathRuns = breathGate && ladderOn;
+                // While the breathing runs each side builds its own step below.
+                if (ladderOn && !breathRuns) { x.ls[0] = ladderStep(double(c.k), double(c.k), lb, lw, hLad, x.g); }
+                x.ls[1] = x.ls[0];
+                // The breathing's depth this frame (0 at RES 15 and below, so k_eff
+                // = k exactly on a ramp that crosses 15).
+                breathT = clampf((c.res - kBreathResStart) / kBreathResSpan, 0.0f, 1.0f);
+                if (clipOn) {
+                    const double k = double(c.kClip);
+                    x.cs = {clipG(x.g, k), k, double(c.bass * bassWc), double(c.bass) * k, 0.0, 0.0, 0.0};
+                }
+                if (diodeOn) {
+                    const double k = double(c.kDiode), b = double(c.bass), w = double(bassWd), b0 = DiodeState::kBassFloor;
+                    const double dc = b0 + (1.0 - b0) * b;  // DC boost per k at weight 1
+                    x.ds = {diodeG(x.g, k), k, w * dc, k * dc, w * b0 * k, w * (1.0 - b0) * b * k,
+                            1.0 / (DiodeState::kLoopHeadroom * diodeKneeScale(k))};
+                }
             }
             for (int s = 0; s < 2; ++s) {
                 const float dry = io[s][i];
@@ -735,6 +975,44 @@ extern "C" void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *l
     if (!c.finite()) { c.resetDsp(); }
     if (!c.on && c.onGain <= 0.0f) { c.resetDsp(); c.primed = false; }
 }
+} // namespace
+
+extern "C" int32_t gdsp_debug_filter_trace(const GDSPFilterBank *b, int32_t channel, int32_t *starts,
+                                           float *cutoffHz, int32_t max) {
+#if defined(GDSP_DEBUG_PROBES)
+    if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS || max < 0) { return 0; }
+    int32_t n = b->traceCount[channel] < max ? b->traceCount[channel] : max;
+    for (int32_t i = 0; i < n; ++i) {
+        if (starts) { starts[i] = b->traceStart[channel][i]; }
+        if (cutoffHz) { cutoffHz[i] = b->traceHz[channel][i]; }
+    }
+    if (starts && n < max) { starts[n] = b->traceEnd[channel]; }
+    return n;
+#else
+    (void)b; (void)channel; (void)starts; (void)cutoffHz; (void)max;
+    return 0;
+#endif
+}
+
+extern "C" int32_t gdsp_debug_filter_steady_blocks(const GDSPFilterBank *b, int32_t channel) {
+#if defined(GDSP_DEBUG_PROBES)
+    if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return 0; }
+    return b->steadyBlocks[channel];
+#else
+    (void)b; (void)channel;
+    return 0;
+#endif
+}
+
+extern "C" void gdsp_debug_env_filter_knob(int32_t target, float *lo, float *hi, float *curve) {
+    float l = NAN, h = NAN, c = NAN;
+    if (target >= 0 && target < 4) {
+        l = kFilterLaws[target].lo; h = kFilterLaws[target].hi; c = kFilterLaws[target].curve;
+    }
+    if (lo) { *lo = l; }
+    if (hi) { *hi = h; }
+    if (curve) { *curve = c; }
+}
 
 extern "C" void gdsp_debug_filter_disable_ramps(GDSPFilterBank *b, int32_t disable) {
     if (b) { b->rampsDisabled = disable != 0; }
@@ -748,6 +1026,22 @@ extern "C" void gdsp_debug_halfband_up(const float *in, float *out2x, int32_t fr
 extern "C" void gdsp_debug_halfband_down(const float *in2x, float *out, int32_t frames) {
     Halfband2x hb;
     for (int i = 0; i < frames; ++i) { out[i] = hb.down(in2x[2 * i], in2x[2 * i + 1]); }
+}
+
+extern "C" void gdsp_debug_filter_bypass_drift(GDSPFilterBank *b, int32_t bypass) {
+    if (b) { b->driftBypassed = bypass != 0; }
+}
+
+extern "C" double gdsp_debug_filter_drift(const GDSPFilterBank *b, int32_t channel, int32_t side, int32_t stage) {
+    if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS || side < 0 || side > 1 || stage < 0 || stage > 3) {
+        return 1.0;
+    }
+    return b->drift[channel][side][stage];
+}
+
+extern "C" float gdsp_debug_filter_cutoff_hz(const GDSPFilterBank *b, int32_t channel) {
+    if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return 0.0f; }
+    return std::exp(b->ch[channel].logHz);
 }
 
 extern "C" float gdsp_debug_filter_diode_gr(const GDSPFilterBank *b, int32_t channel) {

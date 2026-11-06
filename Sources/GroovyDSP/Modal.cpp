@@ -52,7 +52,10 @@ float ModalVoice::render(const float *live, float *out, int frames, bool preSat)
             }
             float sf = c[MD_STRIKE_FREQ];
             if (!coefValid || sf != lastStrikeFreq) { strikeBp.setBandpass(sf, sf * 0.8f, sr); }
-            strikeEnv.set(std::fmax(c[MD_STRIKE_DECAY], 0.0001f), sr);
+            if (i < strikeN) {
+                float sd = std::fmax(c[MD_STRIKE_DECAY], 0.0001f);
+                if (!coefValid || sd != lastStrikeDecay) { strikeEnv.set(sd, sr); lastStrikeDecay = sd; }
+            }
             float hz = c[MD_HP_FREQ];
             if (!coefValid || hz != lastHp) { hp.set(hz, sr); }
             coefValid = true;

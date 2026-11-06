@@ -8,16 +8,16 @@ class SpringReverb: ReverbEffect {
     private var springBuffers: [[CircularBuffer]]
     // Pre-computed allpass lengths per spring per stage (hoisted from per-sample Int conversion).
     // Recomputed per-block when tension or sampleRate changes.
-    private var springLengths: [[Int]] = Array(repeating: Array(repeating: 0, count: 4), count: 3)
+    private var springLengths: [[Int]] = (0..<3).map { _ in [Int](repeating: 0, count: 4) }
     private var cachedTension: Float = -1
     private var cachedSampleRate: Int = 0
     // Feedback state per spring
-    private var springState: [Float] = [0, 0, 0]
+    private var springState: [Float] = [Float](repeating: 0, count: 3)
     // Input HP state
     private var hpStateL: Float = 0
     private var hpStateR: Float = 0
     // Damping LP state per spring
-    private var lpState: [Float] = [0, 0, 0]
+    private var lpState: [Float] = [Float](repeating: 0, count: 3)
     // Output tone tilt (per channel lowpass for the dark/bright blend)
     private var toneStateL: Float = 0
     private var toneStateR: Float = 0
@@ -66,6 +66,15 @@ class SpringReverb: ReverbEffect {
     // ramp the same way (stepping them clicks).
     private var toneRamp = BlockRamp()
     private var toneCoeffRamp = BlockRamp()
+    // Under DRIVE modulation the drive and its level makeup ramp together
+    // (same `modulated` flag and frames), so the tanh argument and its
+    // compensation never disagree within a block.
+    private var driveRamp = BlockRamp()
+    private var makeupRamp = BlockRamp()
+    /// Test probe: a non-MIX ramp (feedback, tone, drive) ramped last block.
+    var debugRampedTargets: Bool {
+        feedbackRamp.lastBlockRamped || toneRamp.lastBlockRamped || driveRamp.lastBlockRamped
+    }
 
     // Mean raw allpass chain length per spring (sum of all stage lengths
     // / 3), in samples at 44.1 kHz. Computed once here: `process` used to
@@ -99,7 +108,18 @@ class SpringReverb: ReverbEffect {
         feedbackRamp.reset()
         toneRamp.reset()
         toneCoeffRamp.reset()
+        driveRamp.reset()
+        makeupRamp.reset()
         // cachedTension == -1 makes the next process() snap every slew.
+    }
+
+    /// Level makeup for the driver saturator: peak-normalised at a -12 dBFS
+    /// input (0.25) and referenced to the default DRIVE 1.2, so DRIVE changes
+    /// grit, not level. Both tanh calls share one Float expression, so
+    /// `driveMakeup(1.2)` is exactly 1 and default-DRIVE renders do not move.
+    static func driveMakeup(_ drive: Float) -> Float {
+        func t(_ d: Float) -> Float { tanh(0.25 * d) }
+        return t(1.2) / t(drive)
     }
 
     func applyModulation(_ mod: FXModulation) {
@@ -221,6 +241,8 @@ class SpringReverb: ReverbEffect {
             feedbackRamp.reset()
             toneRamp.reset()
             toneCoeffRamp.reset()
+            driveRamp.reset()
+            makeupRamp.reset()
         }
         let fbRamping = feedbackRamp.beginBlock(target: feedbackTarget, modulated: glide || off.decay != 0,
                                                 frames: frameCount)
@@ -228,6 +250,10 @@ class SpringReverb: ReverbEffect {
         // Result discarded: toneCoeffRamp moves in lockstep with toneRamp
         // (same `modulated` flag and frames), so `toneRamping` covers both.
         _ = toneCoeffRamp.beginBlock(target: toneCoeff, modulated: off.tone != 0, frames: frameCount)
+        let makeup = Self.driveMakeup(drive)
+        let driveRamping = driveRamp.beginBlock(target: drive, modulated: off.drive != 0, frames: frameCount)
+        // Result discarded: makeupRamp moves in lockstep with driveRamp.
+        _ = makeupRamp.beginBlock(target: makeup, modulated: off.drive != 0, frames: frameCount)
 
         // Per-block NaN guard: springState[0] is the representative feedback state.
         // Spring buffers also store NaN (NaN * g = NaN) -- clear them all on poison.
@@ -246,9 +272,14 @@ class SpringReverb: ReverbEffect {
             let dryR = right[i]
             let monoIn = (dryL + dryR) * 0.5
 
-            // Soft saturation (driver nonlinearity). Drive is character, not
-            // volume -- do NOT divide by drive afterwards (see d8615e5).
-            let saturated = tanh(monoIn * drive)
+            // Soft saturation (driver nonlinearity), then level makeup. The
+            // old "do NOT divide by drive (d8615e5)" rule is overturned by A3
+            // (2026-11-03): the makeup is level compensation measured at a
+            // -12 dBFS input, so DRIVE changes grit, not level. It is exactly
+            // 1 at the default DRIVE 1.2.
+            let driveNow = driveRamping ? driveRamp.next() : drive
+            let makeupNow = driveRamping ? makeupRamp.next() : makeup
+            let saturated = tanh(monoIn * driveNow) * makeupNow
 
             // Input highpass
             hpStateL = hpCoeff * (hpStateL + saturated - hpStateR)
@@ -350,6 +381,7 @@ class SpringReverb: ReverbEffect {
         // Land the ramps exactly on this block's values.
         if fbRamping { feedbackRamp.land() }
         if toneRamping { toneRamp.land(); toneCoeffRamp.land() }
+        if driveRamping { driveRamp.land(); makeupRamp.land() }
     }
 
     /// TEST ONLY -- never call from `process` (it allocates when `out`

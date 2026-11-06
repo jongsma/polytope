@@ -18,6 +18,7 @@ A Swift and C++ fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) 
 - **14 synthesis engines** -- from analog kick to FM synthesis to Xenakis stochastic noise
 - **SynthEngine protocol** -- pluggable engines per track, any engine on any lane
 - **Live voices** -- a real-time C++ render core streams every synth engine, so LFOs can sweep their Sound knobs (Tune included) inside a hit. Every continuous Sound knob is an LFO target, except the few structural ones that set a hit's layout (the clap's `body_layers`, `body_spread` and `air_start`, Modal's `body_modes`, Scanned's `sc_masses`); menu params are held per hit
+- **Trigger envelopes** -- 4 envelopes (ENV 1-4) in the LFO Routing window, each started by one track's hits (muted tracks too) or by hits picked on the grid (Selected hits), with ATTACK CURVE, ATTACK, DECAY, SUSTAIN, RELEASE and GATE (steps), scaled by velocity, and up to 4 bindings to the same targets as an LFO. Sound knobs and track filters follow each hit within 32 samples; the other FX and the mixer once per block. A small tag on the trigger track's name lists the envelopes it drives
 - **LFO modulation** -- 4 LFOs, each with up to 4 bindings to any track FX knob, track level, pan or pan spread, or a Sound (synth) knob of a live engine. Each binding has a signed amount set by dragging on the knob in assign mode, can be switched off in the LFO window without losing its target and amount, and each LFO has a bipolar / unipolar switch. The LFO window picks the shape with icon buttons, sets the rate on a knob (free Hz, or note values with SYNC) and the start phase on a second knob, and shows a live one-bar display of the LFO output with a playhead
 - **Zero-lag sequencer** -- AVAudioSourceNode callback, changes heard on next step
 - **Pattern rotation** -- shift any generated pattern to start on the offbeat
@@ -25,11 +26,13 @@ A Swift and C++ fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) 
 - **Sound presets** -- save a track's engine, parameters and FX chain to a built-in library and load it onto any track from the SOUND menu. Pattern presets now also keep every track's FX and the whole master bus (filter / crush / stutter, compressor, limiter, tape, transformer, valve, console bus).
 - **Mutate, randomise, back** -- per track, nudge or re-roll the sound (synth parameters) or the pattern (the rhythm generator's settings) from buttons next to ENGINE and RHYTHM; Back steps through the last 16 rolls.
 - **Synth engine selector** -- switch any engine to any track, knobs update dynamically
+- **Polytope Manual (beta)** -- a searchable in-app manual; Help > Polytope Manual (Option-Cmd-?) opens it, and the ? buttons in the editor, Mixer, LFO Routing, Export and Preferences open it at their chapter. Part 1 (Using Polytope) covers every control; Part 2 (In depth) explains how each engine, rhythm algorithm, filter, delay, reverb and master-bus stage works
 - **What's New** -- a window shown once per new build with what changed since the build you last opened and the current known issues; Help > What's New in Polytope reopens it
 - **Track rename** -- editable display names per lane
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
 - **Per-track length and pages** -- every track has its own length from 1 to 64 steps (TRACK tab). It either keeps running on its own cycle (KEEP RUNNING) or restarts when the longest track wraps (RESET AT MASTER), so a 7-step hi-hat can drift against a 16-step kick. Past 16 steps the grid shows 16 at a time: page buttons (1-16, 17-32, ...) pick the page, and FOLLOW (on by default for each session) turns the page with the playhead. FOLLOW flips only when the playhead crosses into a page, so a page you pick by hand stays until the next crossing, and the page is held while you drag a brush stroke. Cells past a track's end show stripes and cannot be edited.
 - **Choke groups** -- put any track in choke group 1, 2 or 3 (CHOKE pulldown on the TRACK tab, chip in the grid) and the sounds in a group cut each other off; HIHAT and OPEN start in group 1
+- **Live recording** -- Record (Cmd+R) streams the master output, exactly as heard, to a 24-bit 44.1 kHz WAV or AIFF take in Music > Polytope > Recordings while you play: knob moves, mutes, preset changes and New Pattern all land in one take. Takes save automatically with a "Saved" notice and Show in Finder; Settings > Recording sets the folder, the name prefix, the date format, the preset name and the format. A writer that falls behind or a full disk stops the take cleanly and keeps what was written
 - **Lock-free audio thread** -- double-buffered pattern state, no allocations
 - **Block-based audio pipeline** -- 4-pass architecture with vDSP/Accelerate throughout
 - **Master bus dynamics** -- SSL-style compressor with parallel compression (NY mix) and brickwall limiter
@@ -299,6 +302,8 @@ groovy.swift/
 │   ├── Views/
 │   │   ├── TransportBar.swift
 │   │   ├── BPMControl.swift
+│   │   ├── ExportStatusItem.swift       # Toolbar export progress, Cancel, Reveal in Finder
+│   │   ├── RecordButton.swift           # Toolbar Record button, elapsed time, saved-take notice
 │   │   ├── SequencerGrid.swift
 │   │   ├── TrackRow.swift
 │   │   ├── EditorPanel.swift
@@ -331,11 +336,22 @@ groovy.swift/
 │   │       ├── VerticalFader.swift
 │   │       ├── MeterView.swift
 │   │       └── PanSpreadIndicator.swift
+│   ├── Manual/                          # In-app manual: pages, search, navigator
+│   ├── Presets/                         # Preset browser, library, factory starters
+│   ├── Recording/
+│   │   ├── RecordingTap.swift           # Swift wrapper of the C++ recording ring (master-output tap)
+│   │   ├── TakeFileWriter.swift         # Streaming 24-bit WAV / AIFF writer, crash-safe header patches
+│   │   ├── TakeNaming.swift             # Take names, date formats, " 2" on a clash
+│   │   ├── LiveRecorder.swift           # Record / Stop, the writer queue, notices
+│   │   └── RecordingFolder.swift        # Recordings folder, bookmark, fallback
 │   ├── Export/
 │   │   ├── OfflineRender.swift          # Export render through the live pipeline (LOOP / RING OUT)
 │   │   ├── ExportSnapshot.swift         # Private DSP state for one export; TAIL choice
 │   │   ├── ExportLFOFit.swift           # LFO fit note for looping exports
 │   │   ├── AudioExporter.swift          # WAV/AIFF writing, mix and stems
+│   │   ├── ExportProgress.swift         # Render progress and cancel, shared with the render
+│   │   ├── BackgroundExport.swift       # Render and write an export off the main thread
+│   │   ├── ExportController.swift       # App-level export state: phase, progress, quit guard
 │   │   ├── ExportView.swift             # Export UI
 │   │   └── MIDIExporter.swift           # MIDI file export
 │   └── Theme/
@@ -376,11 +392,14 @@ groovy.swift/
 | Undo / Redo (Cmd+Z / Cmd+Shift+Z) | Step back or forward through pattern edits (clicks, strokes, fills, shift, rhythm changes, Mutate, Randomise, Back, note edits, paste, clear); up to 64 steps, cleared when a preset opens or on New Pattern |
 | Copy / Paste Track (Cmd+C / Cmd+V) | Copy the selected track's pattern, generator settings and sound (engine and params), and paste them onto another track; FX, mix, name and colour stay |
 | New Pattern (Cmd+N) | File menu. Stops playback and resets the session to a blank pattern (the preference defaults: steps, rhythm modes, engines, track FX, LFOs and bindings, mixer, master bus, BPM, names, colours); preferences, master volume and the track clipboard stay. Asks first, and the answer defaults to Cancel; save first if you want the old pattern |
+| Help > Polytope Manual (Option-Cmd-?) | Open the searchable manual |
 | Help > What's New in Polytope | Show the current build's release notes |
 | Clear Pattern (Cmd+Delete) | Empty the selected track's steps and put it in Manual mode; the sound and FX stay |
 | SHIFT `<` `>` (Manual panel) | Move the row one step earlier / later; velocities and notes move with their hits |
+| INVERT / REVERSE / INVERT TO (Manual panel) | Flip every step, play the row backwards, or write this row's inverse onto another track (which becomes Manual and keeps its length) |
 | Page buttons / FOLLOW | Appear when a track is longer than 16 steps. A page button shows steps 17-32 and so on; FOLLOW turns the page when the playhead crosses into one. Picking a page by hand holds until the next crossing |
 | TRACK tab (editor) | LENGTH (1-64), KEEP RUNNING / RESET AT MASTER, and CHOKE for the selected track. Length and reset are saved with the pattern |
+| Export (Cmd+E) | Audio exports render and write in the background: the toolbar shows a progress bar and Cancel, then "Exported to <folder>" with Reveal in Finder. One export at a time; quitting during an export asks first |
 | Export LENGTH | Longest track (the master length) or Full cycle (until every track lines up again; ignores empty, muted and solo-hidden tracks and is capped at 10 minutes, REPEAT included) |
 | Click track name | Select for editing, opens editor panel |
 | Algorithm picker | Switch rhythm algorithm for selected track |

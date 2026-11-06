@@ -53,6 +53,13 @@ float VosimVoice::render(const float *live, float *out, int frames, bool preSat)
             float level = k == 0 ? 1.0f : c[VO_F2_LEVEL];
             if (level < 0.001f) { continue; }
             int p = q / ps[k];
+            // The `(p + 1) * ps[k] > period` half is unreachable while
+            // perPulse = period / pulses >= 1 (ps[k] <= perPulse, so
+            // pulses * ps[k] <= period), which holds for every note of
+            // the note table (period >= 89 samples at 44.1 kHz, at most
+            // 16 pulses). Only a pitch above sr / pulses (period < pulses,
+            // perPulse clamped to 1, e.g. a sanitised hostile note) reaches
+            // it. Kept to mirror the Swift reference.
             if (p >= pulses || (p + 1) * ps[k] > period) { continue; }
             int s = q - p * ps[k];
             float pulseAmp = std::pow(c[VO_PULSE_DECAY], float(p) * 2.0f) * level;

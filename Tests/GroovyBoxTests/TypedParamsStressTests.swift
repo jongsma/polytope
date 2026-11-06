@@ -22,14 +22,16 @@ struct TypedParamsStressTests {
 
         // Writer: hammer updateParams from a background queue
         let writer = Task.detached(priority: .userInitiated) {
+            // Seeded (A16): a failure repeats the same parameter sequence.
+            var rng = SplitMix64(seed: 0x5EED)
             while Date() < end {
                 let p: [String: Double] = [
-                    "comp_threshold": Double.random(in: -30 ... 0),
-                    "comp_ratio": Double.random(in: 1 ... 20),
-                    "comp_attack": Double.random(in: 0.1 ... 100),
-                    "comp_release": Double.random(in: 0 ... 500),
-                    "comp_makeup": Double.random(in: 0 ... 12),
-                    "comp_mix": Double.random(in: 0 ... 1)
+                    "comp_threshold": Double.random(in: -30 ... 0, using: &rng),
+                    "comp_ratio": Double.random(in: 1 ... 20, using: &rng),
+                    "comp_attack": Double.random(in: 0.1 ... 100, using: &rng),
+                    "comp_release": Double.random(in: 0 ... 500, using: &rng),
+                    "comp_makeup": Double.random(in: 0 ... 12, using: &rng),
+                    "comp_mix": Double.random(in: 0 ... 1, using: &rng)
                 ]
                 comp.updateParams(p)
             }
@@ -74,11 +76,14 @@ struct TypedParamsStressTests {
         let sampleRate = 44100
 
         let writer = Task.detached(priority: .userInitiated) {
+            // Seeded (A16). Keys are sorted so the draws map to the same
+            // keys on every run (dictionary order is randomised).
+            var rng = SplitMix64(seed: 0x5EED)
             while Date() < end {
                 var p: [String: Double] = [:]
                 for e in chain.effects {
-                    for (k, v) in e.defaultParams {
-                        p[k] = v * Double.random(in: 0.5 ... 1.5)
+                    for (k, v) in e.defaultParams.sorted(by: { $0.key < $1.key }) {
+                        p[k] = v * Double.random(in: 0.5 ... 1.5, using: &rng)
                     }
                 }
                 chain.updateParams(p)

@@ -1,6 +1,6 @@
 # Live Recording -- Design
 
-Status: **approved by the user** (2026-11-04; builder check done, its questions settled as Claude's calls below).
+Status: **Implemented 2026-11-04**; plan `docs/plans/2026-11-04-live-recording-plan.md`. (Approved by the user 2026-11-04; builder check done, its questions settled as Claude's calls below. The plan review replaced the AVAudioFile writer with a plain streaming 24-bit PCM writer for crash safety.)
 
 ## Why
 

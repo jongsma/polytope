@@ -115,28 +115,33 @@ struct ReverbTests {
                    sampleRate: 44100)
         #expect(!left.contains { $0.isNaN || $0.isInfinite }, "No NaN/Inf")
     }
-    @Test("DRIVE knob adds level instead of attenuating")
-    func driveAddsLevel() {
-        func renderRMS(drive: Double) -> Float {
+    /// A3 (2026-11-03) overturned "DRIVE adds level": the saturator's
+    /// makeup holds the level (`ReverbCalibrationTests.springDriveLevelFlat`),
+    /// so DRIVE must still change the character. Each render is scaled to
+    /// unit RMS; a pure gain change would leave them equal.
+    @Test("DRIVE knob changes character, not just level")
+    func driveChangesCharacter() {
+        func renderUnitRMS(drive: Double) -> [Float] {
             let rv = SpringReverb(sampleRate: 44100)
-            var l = [Float](repeating: 0, count: 44100)
-            var r = [Float](repeating: 0, count: 44100)
-            // Short constant-level burst so saturation has a steady peak to act on.
-            for i in 0..<100 { l[i] = 0.5; r[i] = 0.5 }
+            var l = renderSine(freq: 220, amp: 0.5, seconds: 1)
+            var r = l
             let p: [String: Double] = [
                 "rv_tension": 0.5, "rv_decay": 2.0, "rv_bounce": 0.3,
                 "rv_tone": 0.55, "rv_damping": 0.3, "rv_drive": drive, "rv_mix": 1.0
             ]
             rv.updateParams(p)
-            rv.process(left: &l, right: &r, frameCount: 44100,
+            rv.process(left: &l, right: &r, frameCount: l.count,
                        sampleRate: 44100)
-            let sq = l.map { $0 * $0 }.reduce(0, +)
-            return (sq / Float(l.count)).squareRoot()
+            let rms = (l.map { $0 * $0 }.reduce(0, +) / Float(l.count)).squareRoot()
+            return l.map { $0 / rms }
         }
-        let rmsLow = renderRMS(drive: 0.5)
-        let rmsHigh = renderRMS(drive: 3.0)
-        #expect(rmsHigh > rmsLow * 1.1,
-                "drive=3.0 should produce at least as much level as drive=0.5, got \(rmsHigh) vs \(rmsLow)")
+        let low = renderUnitRMS(drive: 0.5)
+        let high = renderUnitRMS(drive: 3.0)
+        var diff: Float = 0
+        for i in 0..<low.count { diff += (low[i] - high[i]) * (low[i] - high[i]) }
+        let relDiff = (diff / Float(low.count)).squareRoot()
+        // Measured 0.040 (2026-11-03); a DRIVE that only scaled level reads 0.
+        #expect(relDiff > 0.01, "drive 0.5 vs 3.0 differ only by gain: normalised RMS difference \(relDiff)")
     }
 
     @Test("Asymmetric input produces energy in both wet channels")

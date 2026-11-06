@@ -9,6 +9,23 @@ struct StreamedKitTests {
     static let percussion: [any SynthEngine] = [PitchSweepDrum(), DualOscNoise(), MetallicPartials(),
                                                 LayeredTransient()]
 
+    @Test("the cached target keys match the C++ table (A6)")
+    func targetCacheMatchesTable() {
+        for entry in StreamedEngines.registry {
+            guard let e = SynthEngines.named(entry.name) else {
+                Issue.record("\(entry.name) not found")
+                continue
+            }
+            let keys = StreamedEngines.slotKeys(for: e) ?? []
+            #expect(keys.count == Int(gdsp_slot_count(entry.kind)), "\(entry.name)")
+            for (slot, key) in keys.enumerated() {
+                #expect(StreamedEngines.isTarget(key, engine: e) == (gdsp_slot_is_target(entry.kind, Int32(slot)) != 0),
+                        "\(entry.name).\(key)")
+            }
+            #expect(!StreamedEngines.isTarget("not_a_key", engine: e))
+        }
+    }
+
     @Test("mixed engines on six tracks: no allocation over 2,000 blocks")
     func noAllocationMixed() {
         let h = gdsp_create(44100)!

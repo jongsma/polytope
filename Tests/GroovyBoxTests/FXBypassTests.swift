@@ -138,7 +138,7 @@ struct FXBypassTests {
         let engine = SequencerEngine()
         engine.setFXBypassed(true, scope: .track(Self.kick))
         #expect(engine.patternView.trackFX(Self.kick).filterOn == false)
-        engine.modAssign.begin(forLFOIndex: 0)
+        engine.modAssign.begin(.lfo(0))
         engine.modAssign.commit(target: LFOTarget(trackIndex: 0, kind: .filterFreq), on: engine)
         #expect(engine.patternView.trackFX(Self.kick).filterOn == true)
         #expect(engine.testTrackFXStates[0].filterOn == false)

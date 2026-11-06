@@ -66,6 +66,8 @@ class GranularReverb: ReverbEffect {
     // init / reset on its own values).
     private var densityNormRamp = BlockRamp()
     private var feedbackRamp = BlockRamp()
+    /// Test probe: a non-MIX ramp (density norm, feedback) ramped last block.
+    var debugRampedTargets: Bool { densityNormRamp.lastBlockRamped || feedbackRamp.lastBlockRamped }
 
     init(sampleRate: Int) {
         voices = [Grain](repeating: Grain(), count: 16)
@@ -75,7 +77,8 @@ class GranularReverb: ReverbEffect {
     }
 
     func reset() {
-        voices = [Grain](repeating: Grain(), count: maxVoices)
+        // In place, so the array keeps its own storage (no allocation).
+        for v in 0..<maxVoices { voices[v] = Grain() }
         bufferL.clear()
         bufferR.clear()
         spawnCounter = 0

@@ -260,7 +260,9 @@ struct MasterBusTests {
         }
     }
 
-    @Test("TapeMachine mix=0 is dry signal")
+    // The dry path is delayed to sit on the wet read (255 samples at the
+    // nominal 256-sample read offset), so MIX blends two aligned copies.
+    @Test("TapeMachine mix=0 is the dry signal, 255 samples late")
     func tapeMachineDryMix() {
         let tape = TapeMachine(sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 1024)
@@ -273,8 +275,72 @@ struct MasterBusTests {
         tape.updateParams(params)
         tape.process(left: &left, right: &right, frameCount: 1024,
                      sampleRate: 44100)
+        for i in 0..<255 {
+            #expect(left[i] == 0, "Mix 0: dry not yet arrived at \(i)")
+        }
+        for i in 255..<1024 {
+            #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be the delayed dry signal at \(i)")
+        }
+    }
+
+    // MIX 0.5 must not comb: one aligned peak, nothing before it, no second copy.
+    @Test("TapeMachine at MIX 0.5 gives one aligned impulse peak")
+    func tapeHalfMixSinglePeak() {
+        func render(mix: Double) -> [Float] {
+            let tape = TapeMachine(sampleRate: 44100)
+            var params = tape.defaultParams
+            params["tape_flutter"] = 0
+            params["tape_wow"] = 0
+            params["tape_noise"] = 0
+            params["tape_mix"] = mix
+            tape.updateParams(params)
+            tape.bypass = false
+            let n = 4096
+            var left = [Float](repeating: 0, count: n)
+            var right = [Float](repeating: 0, count: n)
+            left[100] = 0.5
+            right[100] = 0.5
+            tape.process(left: &left, right: &right, frameCount: n, sampleRate: 44100)
+            return left
+        }
+        func argmax(_ x: [Float]) -> Int { x.indices.max { abs(x[$0]) < abs(x[$1]) }! }
+        // The dry (MIX 0) and the wet (MIX 1) copies each peak at 355 on
+        // their own: a shift of either copy would comb at MIX 0.5.
+        let dry = render(mix: 0), wet = render(mix: 1)
+        #expect(abs(argmax(dry) - 355) <= 1, "dry peak at \(argmax(dry))")
+        let pw = argmax(wet)
+        #expect(abs(pw - 355) <= 1, "wet peak at \(pw)")
+        // The wet ring: the last sample above 5 % of the wet peak.
+        let wetPeak = abs(wet[pw])
+        let ringEnd = wet.indices.last { abs(wet[$0]) >= 0.05 * wetPeak } ?? pw
+        let ring = max(4, ringEnd - pw)
+
+        let left = render(mix: 0.5)
+        let p = argmax(left)
+        #expect(abs(p - 355) <= 3, "peak at \(p)")
+        let early = left[0..<340].map(abs).max()!
+        #expect(early < 1e-3 * abs(left[p]), "before the peak: \(early) vs \(abs(left[p]))")
+        // Nothing outside the aligned peak and the wet ring: no second copy.
+        let outside = left.indices.filter { $0 < p - 4 || $0 > p + ring }.map { abs(left[$0]) }.max() ?? 0
+        #expect(outside < 0.05 * abs(left[p]), "second copy: \(outside) vs \(abs(left[p])), ring \(ring)")
+    }
+
+    // Re-enabling TAPE must not replay dry audio from before the bypass.
+    @Test("TapeMachine reset clears the dry delay line")
+    func resetClearsDryLine() {
+        let tape = TapeMachine(sampleRate: 44100)
+        var params = tape.defaultParams
+        params["tape_mix"] = 0
+        tape.updateParams(params)
+        var left = [Float](repeating: 0.8, count: 1024)
+        var right = [Float](repeating: 0.8, count: 1024)
+        tape.process(left: &left, right: &right, frameCount: 1024, sampleRate: 44100)
+        tape.reset()
+        left = [Float](repeating: 0, count: 1024)
+        right = [Float](repeating: 0, count: 1024)
+        tape.process(left: &left, right: &right, frameCount: 1024, sampleRate: 44100)
         for i in 0..<1024 {
-            #expect(abs(left[i] - 0.5) < 0.001, "Mix 0 should be dry signal")
+            #expect(left[i] == 0 && right[i] == 0, "stale dry at \(i): \(left[i]), \(right[i])")
         }
     }
 
@@ -513,11 +579,11 @@ struct MasterBusTests {
         let bypassRms = rms(bypassL)
         let tapeRms = rms(tapeL)
         let db = 20 * log10(tapeRms / bypassRms)
-        // This multi-tone sine reads mildly HOT (~+0.56 dB at makeup 1.85),
+        // This multi-tone sine reads mildly HOT (+1.06 dB at makeup 1.70),
         // and that is correct. Tape is a LEVEL-DEPENDENT saturator: the makeup
-        // gain (1.85) is calibrated for typical drum-PROGRAM level (see
+        // gain (1.70) is calibrated for typical drum-PROGRAM level (see
         // tapeLevelNeutralProgram and the makeup comment in TapeMachine.swift),
-        // where a solo kick loses ~5-6 dB and broadband program sits near or
+        // where a solo kick loses ~4-5 dB and broadband program sits near or
         // slightly above bypass. This quiet, low-crest multi-tone sine sits in
         // the saturator's quieter/more-linear region, so the program-calibrated
         // makeup over-compensates it slightly -- it reads mildly hot. That is
@@ -525,33 +591,36 @@ struct MasterBusTests {
         // level-dependent saturator, NOT a regression.
         // History: at the prior linear-region-calibrated makeup (1.735) this
         // fixture read -0.04 dB; the rejected 2.0 pushed it to +1.28 dB
-        // (overcook). At 1.85 it sits in the +0.3..+1.0 dB band -- mildly hot,
+        // (overcook). At the old 1.85 (dry unaligned) it read +0.56 dB -- mildly hot,
         // not aggressively so. Measured 2026-06-17 with an ad-hoc probe.
+        // A2 (2026-11-03): the dry path is now aligned with the wet, so dry and
+        // wet sum in phase instead of combing; the makeup dropped to 1.70 and
+        // this fixture reads +1.06 dB. The band is unchanged.
         #expect(db > 0.0 && db < 1.5,
-                "low-level multi-tone sine should read mildly hot (program-calibrated makeup 1.85): got \(db) dB (tape=\(tapeRms), bypass=\(bypassRms))")
+                "low-level multi-tone sine should read mildly hot (program-calibrated makeup 1.70): got \(db) dB (tape=\(tapeRms), bypass=\(bypassRms))")
     }
 
     @Test("Tape makeup is calibrated for drum-program level (kick + broadband)")
     func tapeLevelNeutralProgram() {
         // PRIMARY neutrality pin for the tape stage. Tape is a level-DEPENDENT
         // saturator (J-A hysteresis + Langevin), so it cannot be neutral at all
-        // levels: the makeup (1.85) is calibrated for typical drum-PROGRAM level.
+        // levels: the makeup (1.70) is calibrated for typical drum-PROGRAM level.
         //
         // Two fixture families exercise the two ends of program material:
         //   - solo KICK (loud, low-frequency, tonal body): the level LOSER --
         //     the J-A magnetization update scales with per-sample dH and crushes
         //     sustained LF. Full compensation needs makeup ~3.6-3.9, far above
-        //     the clip ceiling, so the residual is CLIP-LIMITED to ~-5.8 to -6.4 dB
-        //     at makeup 1.85. Pinned to that documented band, not +-1.5.
+        //     the clip ceiling, so the residual is CLIP-LIMITED to ~-4.3 to -4.8 dB
+        //     at makeup 1.70 (-5.8 to -6.4 dB at the old 1.85 before A2). Pinned to that documented band, not +-1.5.
         //   - BROADBAND drum (noise+tone bursts): transient/wideband material
-        //     is NOT lost; it reads mildly hot (+0.6..+2.2 dB ONE-SIDED) --
+        //     is NOT lost; it reads about neutral to mildly hot (-0.2..+2.2 dB) --
         //     louder/slower broadband is closer to neutral, quieter/faster-decay
         //     broadband is hotter because it spends more energy in the
         //     saturator's quieter region where the program-level makeup
         //     over-compensates (same level-dependence that makes the sine hot).
-        //     Pinned to a one-sided (0.0, 3.0) band documenting mildly hot.
+        //     Pinned to a (-0.5, 3.0) band documenting about neutral to mildly hot.
         //
-        // Measured basis 2026-06-17 (ad-hoc probe, tape_noise=0, makeup 1.85):
+        // Historical basis 2026-06-17 (ad-hoc probe, tape_noise=0, makeup 1.85, before A2):
         //   kick p0.8 -5.79 dB, peak 0.557
         //   kick p0.7 -6.39 dB, peak 0.478
         //   broadband p0.75 +1.47 dB, peak 0.645
@@ -559,8 +628,22 @@ struct MasterBusTests {
         //   broadband p0.6  +2.16 dB, peak 0.484
         //   all program fixture wet-only peaks < 0.82 -- +-0.98 clamp dormant.
         // The rejected makeup 2.0 had broadband fixture peaks near 0.98 and
-        // fired the safety clamp on dense program; 1.85 keeps all individual
+        // fired the safety clamp on dense program; 1.70 keeps all individual
         // program fixtures clip-clean. See the makeup comment in TapeMachine.swift.
+        //
+        // A2 (2026-11-03): the figures above were measured with the dry path
+        // 255 samples ahead of the wet, so at MIX 0.85 dry and wet combed.
+        // With the dry aligned they sum in phase instead, about +1.2 dB louder.
+        // The makeup dropped to 1.70, between the two limits (kick p0.8 under
+        // -4.5 dB needs <= ~1.66, broadband p0.7 over 0 dB needs >= ~1.745,
+        // so no single makeup fits the old bands). The bands moved by the
+        // smallest amount that fits: kick upper limit -4.5 -> -4.0 dB,
+        // broadband lower limit 0.0 -> -0.5 dB. Measured at 1.70:
+        //   kick p0.8 -4.33 dB, peak 0.651
+        //   kick p0.7 -4.81 dB, peak 0.542
+        //   broadband p0.75 +1.57 dB, peak 0.681
+        //   broadband p0.7  -0.21 dB, peak 0.473
+        //   broadband p0.6  +2.19 dB, peak 0.525
         let sr = 44100
         let n = sr  // 1 second
 
@@ -619,10 +702,10 @@ struct MasterBusTests {
             return l
         }
 
-        // -- Kick: clip-limited residual at makeup 1.85. Pinned to the achievable
-        //    band (-7.0 .. -4.5 dB), NOT neutral, because full compensation needs
-        //    makeup ~3.6 which would clip program material. Measured: p0.8 -5.79 dB,
-        //    p0.7 -6.39 dB -- both inside (-7.0, -4.5).
+        // -- Kick: clip-limited residual at makeup 1.70. Pinned to the achievable
+        //    band (-7.0 .. -4.0 dB), NOT neutral, because full compensation needs
+        //    makeup ~3.6 which would clip program material. Measured: p0.8 -4.33 dB,
+        //    p0.7 -4.81 dB -- both inside (-7.0, -4.0).
         let kicks: [(String, [Float])] = [
             ("kick p0.8 4hit", kick(peak: 0.8, hits: 4)),
             ("kick p0.7 4hit", kick(peak: 0.7, hits: 4)),
@@ -630,19 +713,17 @@ struct MasterBusTests {
         for (label, src) in kicks {
             let out = render(src)
             let db = 20 * log10(rms(out) / rms(src))
-            #expect(db > -7.0 && db < -4.5,
-                    "kick [\(label)] clip-limited residual should sit in (-7.0, -4.5) dB at makeup 1.85: got \(db) dB")
+            #expect(db > -7.0 && db < -4.0,
+                    "kick [\(label)] clip-limited residual should sit in (-7.0, -4.0) dB at makeup 1.70: got \(db) dB")
             #expect(peak(out) < 0.95,
                     "kick [\(label)] output peak must stay clip-clean: got \(peak(out))")
         }
 
-        // -- Broadband: mildly hot at makeup 1.85 -- ONE-SIDED band (0.0, 3.0).
-        //    Measured: p0.75 +1.47 dB, p0.7 +0.64 dB, p0.6 +2.16 dB.
-        //    All fixtures read hot (level-dependent saturator with a program-level
-        //    makeup over-compensates quieter/faster-decay material), but none
-        //    approach neutral from the cold side -- the band is NOT symmetric.
-        //    A symmetric +-3.0 band would hide this one-sided behaviour; the
-        //    one-sided (0.0, 3.0) documents "mildly hot" explicitly.
+        // -- Broadband: about neutral to mildly hot at makeup 1.70 -- band (-0.5, 3.0).
+        //    Measured: p0.75 +1.57 dB, p0.7 -0.21 dB, p0.6 +2.19 dB.
+        //    Quieter/faster-decay material reads hotter (level-dependent saturator
+        //    with a program-level makeup); the band is NOT symmetric.
+        //    A symmetric +-3.0 band would hide this one-sided behaviour.
         //    All output peaks < 0.70 -- +-0.98 clamp is dormant.
         let broadband: [(String, [Float])] = [
             ("bb p0.75 d50 8", drums(peak: 0.75, decay: 50, hits: 8,  tone: 90)),
@@ -652,8 +733,8 @@ struct MasterBusTests {
         for (label, src) in broadband {
             let out = render(src)
             let db = 20 * log10(rms(out) / rms(src))
-            #expect(db > 0.0 && db < 3.0,
-                    "broadband program [\(label)] should read mildly hot (0.0, 3.0) dB at makeup 1.85: got \(db) dB")
+            #expect(db > -0.5 && db < 3.0,
+                    "broadband program [\(label)] should sit in (-0.5, 3.0) dB at makeup 1.70: got \(db) dB")
             #expect(peak(out) < 0.95,
                     "broadband [\(label)] output peak must stay clip-clean: got \(peak(out))")
         }

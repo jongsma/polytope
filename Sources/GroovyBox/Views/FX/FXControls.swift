@@ -86,14 +86,14 @@ extension PatternView {
 
 extension SequencerEngine {
     /// `ModulationLookup` closure for KnobView halos: live per-block
-    /// offset from `modMonitor` plus a bound flag (any LFO binding on
+    /// offset from `modMonitor` plus a bound flag (any LFO or envelope binding on
     /// the target, regardless of amount -- drives the static affordance)
     /// and the reach below / above (see `ModulationLookup.reach`) that
     /// drives the range band.
     func modulationLookup(trackIndex: Int, kind: ModTarget) -> () -> ModulationLookup? {
         return {
             let target = LFOTarget(trackIndex: trackIndex, kind: kind)
-            let r = ModulationLookup.reach(lfos: self.lfos) { $0.target == target }
+            let r = ModulationLookup.reach(lfos: self.lfos, envelopes: self.envelopes) { $0.target == target }
             return ModulationLookup(
                 offset: self.modMonitor.read(trackIndex: trackIndex, kind: kind),
                 bound: r.bound,
@@ -110,7 +110,7 @@ extension SequencerEngine {
     func modulationLookup(trackIndex: Int, synthParam key: String) -> () -> ModulationLookup? {
         return {
             var slot = -1
-            let r = ModulationLookup.reach(lfos: self.lfos) { binding in
+            let r = ModulationLookup.reach(lfos: self.lfos, envelopes: self.envelopes) { binding in
                 let hit = binding.target.kind == .synth && binding.target.trackIndex == trackIndex
                     && binding.target.param == key
                 if hit { slot = binding.target.synthSlot }
@@ -147,6 +147,8 @@ struct ModKnobView: View {
     var knobOpacity: Double = 1
     /// False hides the LFO halo (the master view has no LFO targets).
     var showsModulation: Bool = true
+    /// Colour of the value readout (nil: the default `.primary`).
+    var valueColor: Color? = nil
 
     var body: some View {
         let fx = patternView.trackFX(track)
@@ -156,7 +158,8 @@ struct ModKnobView: View {
                  value: patternView.fxBinding(track, keyPath),
                  range: knob.range, color: color, curve: knob.curve,
                  unit: unit, valueScale: valueScale, help: help,
-                 modulationLookup: showsModulation ? engine.modulationLookup(trackIndex: trackIndex, kind: target) : nil)
+                 modulationLookup: showsModulation ? engine.modulationLookup(trackIndex: trackIndex, kind: target) : nil,
+                 valueColor: valueColor)
             .opacity(knobOpacity)
             .assignableTarget(LFOTarget(trackIndex: trackIndex, kind: target),
                               engine: engine, enabled: assigning)

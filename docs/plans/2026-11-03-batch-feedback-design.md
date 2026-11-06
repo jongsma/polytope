@@ -1,6 +1,6 @@
 # Batch Feedback: Manual Subchapters, Shift-Drag Velocity, Default 100, Bigger "?" -- Design
 
-Status: **approved by the user** (2026-11-03, during the batch test of `loop/batch-2026-11-02b`).
+Status: **built** (2026-11-03, plan `docs/plans/2026-11-03-batch-feedback-plan.md`). Was: approved by the user (2026-11-03, during the batch test of `loop/batch-2026-11-02b`).
 
 ## Why
 

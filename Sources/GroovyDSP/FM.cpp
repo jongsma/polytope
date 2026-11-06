@@ -14,7 +14,7 @@ void FM2Voice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
     attack = AttackRamp{};
     env1.trigger(in.cont[F2_OP1_DECAY], sr);
     env2.trigger(in.cont[F2_OP2_DECAY], sr);
-    hp.reset(); lastHp = -1;
+    outStage.reset();
 }
 
 float FM2Voice::render(const float *live, float *out, int frames, bool preSat) GDSP_NONBLOCKING {
@@ -29,7 +29,7 @@ float FM2Voice::render(const float *live, float *out, int frames, bool preSat) G
         if ((f & 15) == 0) {
             env1.set(i, c[F2_OP1_DECAY], sr);
             env2.set(i, c[F2_OP2_DECAY], sr);
-            if (c[F2_HP] != lastHp) { hp.set(c[F2_HP], sr); lastHp = c[F2_HP]; }
+            outStage.setHp(c[F2_HP], sr);
         }
         float att = attack.next(c[F2_ATTACK], sr);
         float e1 = att * env1.next(i);
@@ -51,10 +51,7 @@ float FM2Voice::render(const float *live, float *out, int frames, bool preSat) G
         phase1 += (twoPi * (pitch * c[F2_OP1_FREQ])) / sr;
         phase2 += (twoPi * (pitch * c[F2_OP2_FREQ])) / sr;
 
-        sig = hp.process(sig);
-        float y = preSat ? sig : saturate(sig * gain, c[F2_DRIVE]) * 0.45f;
-        out[f] = y;
-        peak = std::fmax(peak, std::fabs(y));
+        out[f] = outStage.process(sig, gain, c[F2_DRIVE], 0.45f, preSat, peak);
     }
     sm.end(live);
     return peak;
@@ -94,7 +91,7 @@ void FM4Voice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
     }
     carrierCount = kCarrierCount[a];
     for (int k = 0; k < carrierCount; ++k) { carriers[k] = kCarriers[a][k] - 1; }
-    hp.reset(); lastHp = -1;
+    outStage.reset();
 }
 
 float FM4Voice::render(const float *live, float *out, int frames, bool preSat) GDSP_NONBLOCKING {
@@ -107,7 +104,7 @@ float FM4Voice::render(const float *live, float *out, int frames, bool preSat) G
         if (i >= hitLength) { out[f] = 0; continue; }
         if ((f & 15) == 0) {
             for (int op = 0; op < 4; ++op) { env[op].set(i, c[f4Slot(op, F4_DECAY)], sr); }
-            if (c[F4_HP] != lastHp) { hp.set(c[F4_HP], sr); lastHp = c[F4_HP]; }
+            outStage.setHp(c[F4_HP], sr);
         }
         // Ops in topological order 4 -> 1 (every edge has src > tgt).
         for (int op = 3; op >= 0; --op) {
@@ -137,10 +134,7 @@ float FM4Voice::render(const float *live, float *out, int frames, bool preSat) G
             phase[op] += inc[op];
         }
 
-        sig = hp.process(sig);
-        float y = preSat ? sig : saturate(sig * gain, c[F4_DRIVE]) * 0.45f;
-        out[f] = y;
-        peak = std::fmax(peak, std::fabs(y));
+        out[f] = outStage.process(sig, gain, c[F4_DRIVE], 0.45f, preSat, peak);
     }
     sm.end(live);
     return peak;

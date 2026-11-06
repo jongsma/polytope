@@ -76,3 +76,29 @@ struct SequencerEngineFXApplyTests {
         }
     }
 }
+
+/// A failed audio start must not leave its source node attached, or the
+/// next start renders through two nodes.
+@Suite("Audio output")
+struct AudioOutputTests {
+    struct StartFailed: Error {}
+
+    @Test("a failed start leaves no source node behind")
+    func failedStartDetachesNode() {
+        var fail = true
+        let out = AVAudioEngineOutput(startEngine: { _ in if fail { throw StartFailed() } })
+        _ = out.volume   // creates the main mixer and output nodes
+        let base = out.attachedNodeCount
+        for _ in 0..<2 {
+            #expect(throws: StartFailed.self) { try out.start { _, _ in } }
+            #expect(out.attachedNodeCount == base)
+        }
+        fail = false
+        try? out.start { _, _ in }
+        #expect(out.attachedNodeCount == base + 1)
+        try? out.start { _, _ in }
+        #expect(out.attachedNodeCount == base + 1, "a second start replaces the node")
+        out.stop()
+        #expect(out.attachedNodeCount == base)
+    }
+}

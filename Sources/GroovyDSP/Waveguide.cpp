@@ -3,11 +3,18 @@
 
 namespace gdsp {
 
-float WaveguideVoice::targetLength(float sr, float pitch, float detune, bool integer) GDSP_NONBLOCKING {
+float WaveguideVoice::targetLength(float sr, float pitch, float detune, bool integer, int cap) GDSP_NONBLOCKING {
     float base = sr / std::fmax(pitch, 20.0f);
     float len = base * (1.0f + detune / 2.0f);
     if (integer) { len = float(int(len)); }
-    return std::fmax(2.0f, std::fmin(len, float(kLineCap - 4)));
+    return std::fmax(2.0f, std::fmin(len, float(cap - 4)));
+}
+
+int WaveguideVoice::lineCapFor(float sr) GDSP_NONBLOCKING {
+    int need = int(std::ceil(sr / 20.0f * 1.05f)) + 4;
+    int cap = 16;
+    while (cap < need && cap < kLineCap) { cap <<= 1; }
+    return cap;
 }
 
 void WaveguideVoice::updateFilters(float pitch, float hpHz) GDSP_NONBLOCKING {
@@ -20,14 +27,15 @@ void WaveguideVoice::trigger(const float *cont, int excite, float pitch, float g
     sr = sampleRate;
     gain = gainIn;
     basePitch = pitch;
-    std::memset(line, 0, sizeof(line));
+    lineCap = lineCapFor(sr);
+    std::memset(line, 0, sizeof(float) * size_t(lineCap));
     time = 0; lp = 0; tape = 0; prevReflected = 0;
     body.reset(); hp.reset();
     updateFilters(pitch, cont[WG_HP]);
     hasPrev = false;
 
     float detune = cont[WG_DETUNE];
-    length = targetLength(sr, pitch, detune, true);
+    length = targetLength(sr, pitch, detune, true, lineCap);
     int L = int(length);
 
     // Exciter (port of generateExciter). Type clamped to 0...3 like Swift.
@@ -78,7 +86,7 @@ void WaveguideVoice::trigger(const float *cont, int excite, float pitch, float g
     int inject = int(float(L) * cont[WG_POSITION]);
     inject = inject < 0 ? 0 : (inject > L - 1 ? L - 1 : inject);
     for (int i = 0; i < exciterN; ++i) {
-        line[((inject + i) % L - L) & (kLineCap - 1)] += exciter[i];
+        line[((inject + i) % L - L) & (lineCap - 1)] += exciter[i];
     }
 }
 
@@ -88,8 +96,9 @@ float WaveguideVoice::processSample(float b, float damping, float scatter, float
     float t = float(time) - length;
     int i0 = int(std::floor(t));
     float frac = t - float(i0);
-    float s0 = line[i0 & (kLineCap - 1)];
-    float s1 = line[(i0 + 1) & (kLineCap - 1)];
+    const int mask = lineCap - 1;
+    float s0 = line[i0 & mask];
+    float s1 = line[(i0 + 1) & mask];
     float fwdOut = s0 + (s1 - s0) * frac;
 
     lp = b * fwdOut + (1.0f - b) * lp;
@@ -108,7 +117,7 @@ float WaveguideVoice::processSample(float b, float damping, float scatter, float
         fb = tape;
     }
     fb = std::fmax(-0.95f, std::fmin(0.95f, fb));
-    line[time & (kLineCap - 1)] = fb;
+    line[time & mask] = fb;
 
     float sig = fwdOut;
     float bp = body.process(sig);
@@ -124,7 +133,7 @@ float WaveguideVoice::renderBlock(const float *live, bool pitchModulated, bool d
                                   float *out, int frames) GDSP_NONBLOCKING {
     if (!hasPrev || !smooth) { for (int s = 0; s < WG_SLOT_COUNT; ++s) prev[s] = live[s]; hasPrev = true; }
     const bool fractional = pitchModulated || detuneModulated;
-    float target = targetLength(sr, live[WG_TUNE], live[WG_DETUNE], !fractional);
+    float target = targetLength(sr, live[WG_TUNE], live[WG_DETUNE], !fractional, lineCap);
     // Once modulated, the length target follows the per-sample ramp of the
     // smoothed pitch and detune, so the read speed glides instead of
     // stepping once per block. Unmodulated, prev == live and the integer
@@ -139,7 +148,7 @@ float WaveguideVoice::renderBlock(const float *live, bool pitchModulated, bool d
             float pitchNow = prev[WG_TUNE] + (live[WG_TUNE] - prev[WG_TUNE]) * x;
             updateFilters(pitchNow, ramp(WG_HP));
         }
-        if (rampTarget) { target = targetLength(sr, ramp(WG_TUNE), ramp(WG_DETUNE), false); }
+        if (rampTarget) { target = targetLength(sr, ramp(WG_TUNE), ramp(WG_DETUNE), false, lineCap); }
         float d = target - length;
         length += d > 0.5f ? 0.5f : (d < -0.5f ? -0.5f : d);
         float pre = 0;

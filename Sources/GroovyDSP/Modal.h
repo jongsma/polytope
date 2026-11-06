@@ -37,6 +37,9 @@ struct ModalVoice {
     /// Inputs of the last 16-sample coefficient update (cleared at trigger).
     bool coefValid = false;
     float lastFreq = 0, lastSpread = 0, lastInharm = 0, lastDecay = 0, lastStrikeFreq = 0, lastHp = 0;
+    /// The strike decay strikeEnv was last set from (A3: set only while the
+    /// strike runs and the value changed; DecayEnv::set is pure).
+    float lastStrikeDecay = 0;
     Smoother sm;
 
     void trigger(const VoiceInit &in) GDSP_NONBLOCKING;

@@ -126,6 +126,18 @@ final class ModOffsetTable: @unchecked Sendable {
         UnsafePointer(storage + ModTarget.count)
     }
 
+    /// Add every trigger envelope's block-rate FX route (crush, stutter,
+    /// delay, reverb, LEVEL, PAN, PAN SPREAD; not the four filter targets,
+    /// which C++ follows per sub-block, nor synth slots) as `amount x block
+    /// peak` into the FX region (plan ruling 11). Call after
+    /// `StreamingVoices.prepareBlock` and before `computeMixRamps`.
+    /// Audio-thread safe: one C call, no allocation.
+    @inline(__always)
+    func addEnvelopeFX(from streaming: StreamingVoices) {
+        streaming.addEnvelopeOffsets(into: storage, stride: stride, synthBase: ModTarget.count,
+                                     trackCount: trackCount, mask: Int32(GDSP_ENV_ADD_FX))
+    }
+
     /// Read-only view of one track's FX row; `.zero` for an invalid track.
     @inline(__always)
     func modulation(track: Int) -> FXModulation {

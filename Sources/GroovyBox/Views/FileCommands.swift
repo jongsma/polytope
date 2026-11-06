@@ -2,13 +2,16 @@ import AppKit
 import SwiftUI
 
 /// File menu: New Pattern (Cmd+N), which resets the session to a blank
-/// launch after a confirmation. Replaces SwiftUI's "New Window": the app
+/// launch after a confirmation, Save as Preset (Option-Cmd-S), and
+/// Record / Stop Recording (Cmd+R). Replaces SwiftUI's "New Window": the app
 /// has one engine, so a second main window would only mirror the first.
 /// (The LFO window reopens a closed main window with
 /// `openWindow(id: "main")`, not through this menu.)
 struct FileCommands: Commands {
     let engine: SequencerEngine
+    let recorder: LiveRecorder
     private let watch = ForwardingWatch.shared
+    @Environment(\.openWindow) private var openWindow
 
     /// New Pattern is enabled once the engine is ready and while no modal
     /// session runs and no sheet is open (`newPatternBlocks`). A text field
@@ -51,29 +54,71 @@ struct FileCommands: Commands {
         engine.isReady && !Self.newPatternBlocks()
     }
 
+    /// Record (Cmd+R) is enabled once the engine is ready and while no
+    /// text field is edited and no sheet, modal or panel is key
+    /// (`isForwarding`), so Cmd+R never fires from a field.
+    static func recordEnabled(isReady: Bool, isForwarding: Bool) -> Bool {
+        isReady && !isForwarding
+    }
+
+    static func recordTitle(isRecording: Bool) -> String {
+        isRecording ? "Stop Recording" : "Record"
+    }
+
     var body: some Commands {
         let enabled = engine.isReady && !watch.newPatternBlocked
+        // Save as Preset also waits while a text field is edited or a
+        // panel is key (`isForwarding`): it opens a sheet with its own field.
+        let saveAsEnabled = enabled && !watch.isForwarding
 
         CommandGroup(replacing: .newItem) {
             Button("New Pattern") { confirmAndRun() }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(!enabled)
+            Button("Save as Preset...") { requestSaveAsPreset() }
+                .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(!saveAsEnabled)
+            Divider()
+            Button(Self.recordTitle(isRecording: recorder.isRecording)) { recorder.toggleRecord() }
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(!Self.recordEnabled(isReady: engine.isReady, isForwarding: watch.isForwarding))
         }
     }
 
     /// Ask, then reset. The enabled check repeats at click time, so it holds
-    /// even if the menu state lags. The alert is a sheet on the main window
-    /// when it is on screen, else app-modal.
+    /// even if the menu state lags.
     @MainActor
     private func confirmAndRun() {
         guard newPatternEnabled() else { return }
         let alert = NewPatternAlert.make(presetName: engine.patternView.presetName)
         let engine = engine
-        let run: @MainActor (NSApplication.ModalResponse) -> Void = { response in
-            if response == .alertSecondButtonReturn {
-                engine.newPattern(preferences: .shared)
-            }
+        DiscardConfirmation.present(alert) {
+            engine.newPattern(preferences: .shared)
         }
+    }
+
+    /// Open the Save as Preset sheet on the main window, reopening it when
+    /// the user closed it (its new ContentView takes the pending request).
+    /// The enabled check repeats at click time.
+    @MainActor
+    private func requestSaveAsPreset() {
+        guard newPatternEnabled(), !PatternCommands.forwardsToResponderChain() else { return }
+        if let window = WeakWindowRef.main.window, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+        } else if !WeakWindowRef.main.isOpen {
+            openWindow(id: "main")
+        }
+        PresetBrowser.shared.requestSave()
+    }
+}
+
+/// A destructive confirmation (New Pattern, loading a preset over changes,
+/// deleting a preset): a sheet on the main window when it is on screen,
+/// brought to the front so the sheet takes the keys, else app-modal.
+/// The second button confirms; Escape cancels.
+enum DiscardConfirmation {
+    @MainActor
+    static func present(_ alert: NSAlert, onConfirm: @escaping @MainActor () -> Void) {
         // Cancel takes Return, which drops NSAlert's Escape on "Cancel";
         // this monitor, scoped to the alert window, restores it.
         let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -83,7 +128,7 @@ struct FileCommands: Commands {
         }
         let finish: @MainActor (NSApplication.ModalResponse) -> Void = { response in
             if let escape { NSEvent.removeMonitor(escape) }
-            run(response)
+            if response == .alertSecondButtonReturn { onConfirm() }
         }
         if let window = WeakWindowRef.main.window, window.isVisible {
             // Belt and braces: newPatternBlocks already covers this.
@@ -106,7 +151,7 @@ enum NewPatternAlert {
     static let title = "Start a new pattern?"
 
     static func message(presetName: String?) -> String {
-        let lead = "This clears the steps, sounds, FX, LFOs, mixer and master bus. "
+        let lead = "This clears the steps, sounds, FX, LFOs, envelopes, mixer and master bus. "
         let name = presetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return name.isEmpty
             ? lead + "Save first to keep this pattern."
@@ -122,11 +167,39 @@ enum NewPatternAlert {
         // NSAlert gives a button titled "Cancel" the Escape key equivalent,
         // even as the first button, so Cancel takes Return explicitly (a
         // reflexive Return keeps the work). That drops Escape; the keyDown
-        // monitor in `FileCommands.confirmAndRun` restores it.
+        // monitor in `DiscardConfirmation.present` restores it.
         let cancel = alert.addButton(withTitle: "Cancel")
         cancel.keyEquivalent = "\r"
         let newPattern = alert.addButton(withTitle: "New Pattern")
         newPattern.hasDestructiveAction = true
+        return alert
+    }
+
+    /// Title of the load confirmation for `title` (a preset or file name).
+    static func loadTitle(_ title: String) -> String {
+        "Load \"\(title)\"?"
+    }
+
+    static func loadMessage(presetName: String?) -> String {
+        let lead = "This replaces the steps, sounds, FX, LFOs, envelopes, mixer and master bus. "
+        let name = presetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty
+            ? lead + "Save first to keep this pattern."
+            : lead + "Save first to keep \"\(name)\"."
+    }
+
+    /// The confirmation before a preset or an opened file replaces a
+    /// changed pattern: Cancel (the default, Return) and Load (destructive).
+    @MainActor
+    static func makeLoad(presetName: String?, loading title: String) -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = loadTitle(title)
+        alert.informativeText = loadMessage(presetName: presetName)
+        let cancel = alert.addButton(withTitle: "Cancel")
+        cancel.keyEquivalent = "\r"
+        let load = alert.addButton(withTitle: "Load")
+        load.hasDestructiveAction = true
         return alert
     }
 }

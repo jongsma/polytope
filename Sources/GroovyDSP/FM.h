@@ -69,8 +69,7 @@ struct FM2Voice {
     float phase1 = 0, phase2 = 0, op2Prev = 0;
     AttackRamp attack;
     ExactDecay env1, env2;
-    HighpassD hp;
-    float lastHp = -1;
+    OutputStage outStage;
     Smoother sm;
 
     void trigger(const VoiceInit &in) GDSP_NONBLOCKING;
@@ -116,8 +115,7 @@ struct FM4Voice {
     bool incValid[4] = {};
     AttackRamp attack[4];
     ExactDecay env[4];
-    HighpassD hp;
-    float lastHp = -1;
+    OutputStage outStage;
     Smoother sm;
 
     void trigger(const VoiceInit &in) GDSP_NONBLOCKING;

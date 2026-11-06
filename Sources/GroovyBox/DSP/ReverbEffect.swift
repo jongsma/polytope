@@ -3,6 +3,11 @@ import Foundation
 protocol ReverbEffect: AnyObject {
     var name: String { get }
 
+    /// Apply `params`. On the live path this runs on the audio thread, at
+    /// adoption (`ReverbProcessor.applyModulation`): no allocation, free or
+    /// lock, and no reference to `params` or its keys may be stored (read
+    /// them into typed fields). Tests and tools may call it directly, off
+    /// the audio thread.
     func updateParams(_ params: [String: Double])
 
     func process(left: inout [Float], right: inout [Float],
@@ -27,12 +32,25 @@ extension ReverbEffect {
     var predelaySamples: Int { 0 }
 }
 
+/// A reverb lane's full state as the UI publishes it (see `DelayConfig`).
+struct ReverbConfig {
+    var type: Int = 0
+    var effect: (any ReverbEffect)?
+    /// nil: nothing to apply (a new effect from `updateType`, at its
+    /// defaults); any other value, empty included, is applied at adoption.
+    var params: [String: Double]?
+}
+
+/// One track's reverb, handed to the audio thread like `DelayProcessor`
+/// (no reverb allocates in `updateParams`, so there is no `prepare`).
 class ReverbProcessor {
-    private(set) var type: Int = 0
-    private var effect: ReverbEffect?
+    private let config = TripleBuffer(ReverbConfig())
     /// The ramped input send (track FX bypass). It belongs to the processor,
-    /// not the effect, so `updateType` keeps it. See `FXSendGate`.
+    /// not the effect, so a type change keeps it. See `FXSendGate`.
     let sendGate = FXSendGate()
+
+    /// The published type (UI thread).
+    var type: Int { config.latest.type }
 
     /// UI thread: open or close the input send. A closed send lets the
     /// reverb tail ring out while the dry signal passes at unity.
@@ -43,55 +61,98 @@ class ReverbProcessor {
     var sendTarget: Float { sendGate.target }
     var sendGain: Float { sendGate.current }
 
-    /// The active effect's pre-delay in samples; 0 with no type or a
-    /// closed send. UI thread (export).
+    /// The adopted effect's pre-delay in samples; 0 with no type or a
+    /// closed send. Read after `adoptPending()`, with no render running
+    /// (export).
     var predelaySamples: Int {
-        guard type > 0, sendTarget > 0, let effect else { return 0 }
+        let c = config.current
+        guard c.pointee.type > 0, sendTarget > 0, let effect = c.pointee.effect else { return 0 }
         return effect.predelaySamples
     }
 
-    func updateType(_ newType: Int, sampleRate: Int) {
-        guard newType != type else { return }
-        type = newType
-        // Thread-safety posture (accepted codebase pattern): this method runs on the
-        // UI thread; process() runs on the audio thread.  See DelayProcessor.updateType
-        // for the full rationale and the accepted trade-off (single assignment after
-        // full construction; NaN flush guards recover a corrupted boundary block).
-        //
-        // Build + configure the new instance fully BEFORE the single reference
-        // assignment so the audio thread never sees a partially-initialised engine.
-        let newEffect: (any ReverbEffect)?
-        switch newType {
-        case 1: newEffect = FDNReverb(sampleRate: sampleRate)
-        case 2: newEffect = SpringReverb(sampleRate: sampleRate)
-        case 3: newEffect = DiffusionReverb(sampleRate: sampleRate)
-        case 4: newEffect = GranularReverb(sampleRate: sampleRate)
-        case 5: newEffect = PlateReverb(sampleRate: sampleRate)
-        case 6: newEffect = ModalReverb(sampleRate: sampleRate)
-        default: newEffect = nil
+    static func makeEffect(type: Int, sampleRate: Int) -> (any ReverbEffect)? {
+        switch type {
+        case 1: return FDNReverb(sampleRate: sampleRate)
+        case 2: return SpringReverb(sampleRate: sampleRate)
+        case 3: return DiffusionReverb(sampleRate: sampleRate)
+        case 4: return GranularReverb(sampleRate: sampleRate)
+        case 5: return PlateReverb(sampleRate: sampleRate)
+        case 6: return ModalReverb(sampleRate: sampleRate)
+        default: return nil
         }
-        // Single assignment after full construction.
-        effect = newEffect
+    }
+
+    /// UI thread: switch to a new effect of `newType` at its default
+    /// params. Publishes; nothing changes for the same type.
+    func updateType(_ newType: Int, sampleRate: Int) {
+        guard newType != config.latest.type else { return }
+        config.publish(ReverbConfig(type: newType,
+                                    effect: Self.makeEffect(type: newType, sampleRate: sampleRate)))
     }
 
     /// UI thread: set the type and params, and open or close the send
-    /// (closed for a bypassed lane). The engine's setter and the export
-    /// snapshot both configure a reverb through this.
-    func configure(type: Int, params: [String: Double], sendOpen: Bool) {
-        updateType(type, sampleRate: Const.sampleRate)
-        updateParams(params)
+    /// (closed for a bypassed lane), as one publish. The engine's setter
+    /// and the export snapshot both configure a reverb through this.
+    func configure(type newType: Int, params: [String: Double], sendOpen: Bool) {
+        let latest = config.latest
+        if newType != latest.type {
+            config.publish(ReverbConfig(
+                type: newType,
+                effect: Self.makeEffect(type: newType, sampleRate: Const.sampleRate),
+                params: params))
+        } else if params != latest.params {
+            var c = latest
+            c.params = params
+            config.publish(c)
+        }
         setSendOpen(sendOpen)
     }
 
-    /// UI thread: push a params dict into the active effect.
+    /// UI thread: publish new params for the current effect.
     func updateParams(_ params: [String: Double]) {
-        effect?.updateParams(params)
+        var c = config.latest
+        guard c.effect != nil, params != c.params else { return }
+        c.params = params
+        config.publish(c)
     }
 
-    /// Audio thread.
+    /// Reader side: apply the adopted config's params. Audio thread (from
+    /// `applyModulation`), or quiescent (`adoptPending`).
+    private func applyAdopted() {
+        let c = config.current
+        guard let params = c.pointee.params, let effect = c.pointee.effect else { return }
+        effect.updateParams(params)
+    }
+
+    /// Quiescent adoption: only while no thread renders this processor.
+    func adoptPending() {
+        if config.adoptPending() { applyAdopted() }
+    }
+
+    /// The effect the audio side renders (tests).
+    var adoptedEffectForTesting: AnyObject? { config.current.pointee.effect }
+
+    /// The type the audio side renders (tests; no render running).
+    var adoptedTypeForTesting: Int { config.current.pointee.type }
+
+    /// The effect of the last publish (tests, UI thread).
+    var latestEffectForTesting: AnyObject? { config.latest.effect }
+
+    /// The params of the last publish and of the adopted config (tests;
+    /// the adopted one only while no render runs).
+    var latestParamsForTesting: [String: Double] { config.latest.params ?? [:] }
+    var adoptedParamsForTesting: [String: Double] { config.current.pointee.params ?? [:] }
+
+    #if DEBUG
+    /// Publishes so far (tests).
+    var publishCountForTesting: Int { config.publishCountForTesting }
+    #endif
+
+    /// Audio thread. Renders the adopted config; never adopts.
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        guard type > 0, let effect else {
+        let c = config.current
+        guard c.pointee.type > 0, let effect = c.pointee.effect else {
             sendGate.settle()
             return
         }
@@ -111,17 +172,21 @@ class ReverbProcessor {
         }
     }
 
-    /// Audio thread, before `process`.
+    /// Audio thread, once per block before `process`: adopts the newest
+    /// config (plan review 7), then hands the LFO offsets to the effect.
     func applyModulation(_ mod: FXModulation) {
-        guard type > 0, let effect else { return }
+        if config.acquire() { applyAdopted() }
+        let c = config.current
+        guard c.pointee.type > 0, let effect = c.pointee.effect else { return }
         effect.applyModulation(mod)
     }
 
     /// Clear all internal DSP state on the inner effect (delay lines,
-    /// reverb feedback buffers, envelope followers). Used before/after
-    /// offline export.
+    /// reverb feedback buffers, envelope followers), after adopting any
+    /// pending config. Only while no thread renders this processor.
     func reset() {
-        effect?.reset()
+        adoptPending()
+        config.current.pointee.effect?.reset()
         sendGate.settle()
     }
 }

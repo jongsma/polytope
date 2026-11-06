@@ -29,6 +29,34 @@ final class FilterBank: @unchecked Sendable {
         }
     }
 
+    /// `process` with trigger envelopes on the track's filter targets
+    /// (`gdsp_filter_process_env`): sub-blocks of at most 32 samples while
+    /// an envelope routed to `track`'s filter is non-zero this block, else
+    /// exactly `process`. `norm` is FREQ, RES, DRIVE, BASS as knob
+    /// positions with the LFO offsets (`FXProcessor.filterNorms`).
+    /// Audio thread, after `streaming.prepareBlock`.
+    func processEnv(channel: Int, left: inout [Float], right: inout [Float], count: Int,
+                    params: GDSPFilterParams, norm: (Float, Float, Float, Float),
+                    streaming: StreamingVoices, track: Int) {
+        var p = params
+        var n = norm
+        withUnsafePointer(to: &n) { np in
+            np.withMemoryRebound(to: Float.self, capacity: 4) { norms in
+                left.withUnsafeMutableBufferPointer { l in
+                    right.withUnsafeMutableBufferPointer { r in
+                        gdsp_filter_process_env(handle, Int32(channel), l.baseAddress, r.baseAddress,
+                                                Int32(min(count, l.count, r.count)), &p, norms,
+                                                streaming.handle, Int32(clamping: track))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Setup only: `channel` primes itself, with no ramp, to the targets of
+    /// the first call it processes (envelopes included; RING OUT).
+    func armPrime(channel: Int) { gdsp_filter_arm_prime(handle, Int32(channel)) }
+
     /// Starts `channel` already at `params`, with no fade-in (export).
     func prime(channel: Int, params: GDSPFilterParams) {
         var p = params

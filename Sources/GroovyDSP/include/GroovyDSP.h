@@ -13,6 +13,11 @@ extern "C" {
 /// Bumped when the C API changes shape.
 int32_t gdsp_abi_version(void);
 
+/// The per-hit velocity gain the pool applies (gdsp::velocityGain): 1.0
+/// at full velocity, -12 dB at 64/127, -24 dB at 1/127, 0 at or below 0.
+/// Tests only.
+float gdsp_velocity_gain(float velocity);
+
 /// Debug-only allocation counter (operator new on the calling thread
 /// between begin and end). Compiled in only with GDSP_ALLOC_COUNTER (debug
 /// builds); otherwise both exist, count nothing, and end returns 0.
@@ -39,6 +44,9 @@ typedef struct { int32_t v; } GDSPAtomic;
 int32_t gdsp_atomic_load(const GDSPAtomic *a) GDSP_NONBLOCKING;
 /// Release store: publishes every write made before it.
 void gdsp_atomic_store(GDSPAtomic *a, int32_t value) GDSP_NONBLOCKING;
+/// Acquire-release exchange: stores `value` and returns the previous value
+/// (the swap at the heart of `TripleBuffer`).
+int32_t gdsp_atomic_exchange(GDSPAtomic *a, int32_t value) GDSP_NONBLOCKING;
 
 enum { GDSP_SYNTH_SLOTS = 32, GDSP_AUX_SLOTS = 16, GDSP_DISC_SLOTS = 8 };
 enum { GDSP_ENGINE_NONE = 0, GDSP_ENGINE_WAVEGUIDE = 1, GDSP_ENGINE_PITCHSWEEP = 2,
@@ -82,6 +90,21 @@ float gdsp_calibrate(int32_t engine, const GDSPParams *params, float noteHz, int
 float gdsp_calibrate_seeded(int32_t engine, const GDSPParams *params, float noteHz, int32_t sampleRate,
                             uint32_t seed);
 
+/* ---- Per-hit noise seeds (ABI 12, A8) ----
+   Every streamed trigger takes seed k of its track's bank, k = the track's
+   hit counter mod GDSP_SEED_BANK (the counter is reset by gdsp_reset), so
+   successive hits and same-step stems A / B get different noise. Seed 0 of
+   track 0 is 0x5EED. */
+enum { GDSP_SEED_BANK = 4 };
+/* 0x5EED + GDSP_SEED_BANK * track + k. */
+uint32_t gdsp_bank_seed(int32_t track, int32_t k);
+
+/* Off the audio thread. Renders one whole unity-gain pre-saturation hit
+   (as gdsp_calibrate_seeded) and writes its peak and RMS. Returns 1, or 0
+   for an unknown engine (peak and rms untouched). */
+int32_t gdsp_calibrate_stats(int32_t engine, const GDSPParams *params, float noteHz, int32_t sampleRate,
+                             uint32_t seed, float *peak, float *rms);
+
 /* Off the audio thread. Renders one whole hit into out[frames] with a
    given gain and seed. Returns 1 on success, 0 for an unknown engine.
    noteHz <= 0 (or NaN) uses the fallback note C2 (65.41 Hz) on tonal
@@ -103,16 +126,25 @@ typedef struct {
     float noteHz[21];
     float gain[21];                 /* calibration per note; percussion: all equal */
     float gainDrifted[21];
-    float aux[16];                  /* gdsp_prepare(base) */
-    float auxDrifted[16];           /* gdsp_prepare(drifted) */
+    float aux[16];                  /* gdsp_prepare(base), bank seed 0 */
+    float auxDrifted[16];           /* gdsp_prepare(drifted), bank seed 0 */
+    /* ABI 12 (A8): aux of bank seeds 1...3, and each seed's level scale
+       (RMS of seed 0 / RMS of seed k at the reference note; seed 0: 1),
+       applied on top of gain / gainDrifted. A non-finite or <= 0 scale
+       counts as an unprepared seed: scale 1 and the seed-0 aux. */
+    float auxSeeds[3][16];
+    float auxSeedsDrifted[3][16];
+    float seedScale[4];
+    float seedScaleDrifted[4];
 } GDSPTrackSetup;
 
 typedef struct {
-    int32_t type;      /* TRIGGER / CHOKE */
+    int32_t type;      /* TRIGGER / CHOKE / ENV (GDSP_EVENT_ENV, envelopes only) */
     int32_t track;
     int32_t offset;    /* sample offset in this block (TRIGGER: the voice
                           starts here; CHOKE: the fade starts here) */
-    int32_t noteIndex; /* 0..20, or -1 for no note (tonal engines play C2) */
+    int32_t noteIndex; /* 0..20, or -1 for no note (tonal engines play C2);
+                          ENV: the track's step (0...63) */
     float velocity;
     float gain;        /* track gain at trigger */
     float pan;         /* voice pan (stems: -+panSpread) */
@@ -133,7 +165,8 @@ GDSPHandle *gdsp_create(int32_t sampleRate);
 void gdsp_destroy(GDSPHandle *h);
 /* Main thread. Seqlock publish: the audio thread picks it up next block. */
 void gdsp_publish_track(GDSPHandle *h, int32_t track, const GDSPTrackSetup *setup);
-/* Stop every voice (export / tests). Not on the audio thread. */
+/* Stop every voice (export / tests). Not on the audio thread. Also
+   restarts every track's hit counter (seed bank index, A8). */
 void gdsp_reset(GDSPHandle *h);
 
 /* Audio thread. synthOffsets: per-track rows of GDSP_SYNTH_SLOTS doubles,
@@ -161,9 +194,26 @@ int32_t gdsp_debug_voice_track(const GDSPHandle *h, int32_t voiceSlot);
    GDSP_LIVE_VOICES); gdsp_active_voices also counts fading ones. */
 int32_t gdsp_debug_live_voices(const GDSPHandle *h);
 
+/* Test-only (debug builds; release: no-ops, 0 and NaN). Trace one synth
+   slot of every voice (-1: off): each voiceRender call of a voice's last
+   render records (start in the block, the slot's live knob value before
+   any Tune -> Hz conversion). gdsp_debug_voice_trace returns the count n
+   and writes the end of the rendered span to starts[n] when n < max.
+   gdsp_debug_voice_trigger_value: the voice's trigger-time value of
+   `slot` (after trigger-time modulation). */
+void gdsp_debug_trace_slot(GDSPHandle *h, int32_t slot);
+int32_t gdsp_debug_voice_trace(const GDSPHandle *h, int32_t voiceSlot, int32_t *starts, float *values,
+                               int32_t max);
+float gdsp_debug_voice_trigger_value(const GDSPHandle *h, int32_t voiceSlot, int32_t slot);
+
 /* Test-only. 0 turns off the per-sample param ramp of voices triggered
    afterwards (the click-test mutant); 1 restores it. Per handle. */
 void gdsp_debug_set_smoothing(GDSPHandle *h, int32_t on);
+/* Test-only (debug builds; release: a no-op). k >= 0 makes every later
+   trigger play bank seed k (its aux and scale) instead of the hit
+   counter's (the click sweeps measure smoothing on one sound, A8); -1
+   restores the counter. Per handle. */
+void gdsp_debug_pin_seed(GDSPHandle *h, int32_t k);
 /* Test-only. `count` bipolar draws of noise stream `stream` of `seed`. */
 void gdsp_debug_rng(uint32_t seed, int32_t stream, int32_t count, float *out);
 /* Test-only. `count` Rng::unit() draws of stream `stream` of `seed`. */
@@ -175,6 +225,83 @@ void gdsp_debug_rng_unit(uint32_t seed, int32_t stream, int32_t count, float *ou
 int64_t gdsp_debug_fm_half_cycle_mismatches(int32_t stride, int32_t part, int32_t parts);
 /* Test-only. The normalise divisor of `count` pink samples of a stream. */
 float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count);
+
+/* ---- Trigger envelopes (Envelope.cpp) ----
+   Four envelopes (ENV 1-4) live in the voice pool's handle. Each is
+   started by GDSP_EVENT_ENV events of its trigger track (or of a step its
+   step mask selects), queued with the
+   voice events (so a grooved hit deferred to a later block fires on its
+   exact sample). gdsp_env_process runs once per block, before the mix
+   ramps and gdsp_render, on the same event list, and fills one per-sample
+   level buffer (0...1, velocity-scaled) per envelope. Voices and the track
+   filter read the buffers in sub-blocks of at most GDSP_ENV_SUBBLOCK
+   samples, cut at the block's envelope trigger offsets. */
+enum { GDSP_ENVELOPES = 4, GDSP_ENV_ROUTES = 4, GDSP_ENV_SUBBLOCK = 32 };
+/* ENV event: track = the hit's track; noteIndex = the track's step
+   (0...63); offset; velocity 0...1; gain = the step length in samples at
+   the hit (GATE is gateSteps x it). */
+enum { GDSP_EVENT_ENV = 2 };
+/* PASS event (A8): a master-pattern pass starts (master step 0). Queued
+   before that step's triggers; gdsp_render restarts every track's hit
+   counter when it reaches it in the event list, so the step's triggers,
+   and none before them, take the new pass's seeds. Every pass then plays
+   the bank seeds in the same order (live and LOOP export alike). Track,
+   offset and the other fields are ignored. */
+enum { GDSP_EVENT_PASS = 3 };
+enum { GDSP_ENV_DEST_SYNTH = 0, GDSP_ENV_DEST_FX = 1 };
+/* The four filter targets' ModTarget indices (pinned by a Swift test). An
+   FX route on one of them is a per-sample filter route; every other FX
+   route is applied once per block by Swift. */
+enum { GDSP_MODTARGET_FILTER_FREQ = 0, GDSP_MODTARGET_FILTER_RES = 1,
+       GDSP_MODTARGET_FILTER_DRIVE = 47, GDSP_MODTARGET_FILTER_BASS = 48 };
+/* gdsp_env_add_offsets route selection. HELD reads the held peak (halo)
+   instead of the block peak. */
+enum { GDSP_ENV_ADD_SYNTH = 1, GDSP_ENV_ADD_FILTER = 2, GDSP_ENV_ADD_FX = 4, GDSP_ENV_ADD_HELD = 8 };
+
+/* One binding: SYNTH (slot = engine slot, engine = the GDSP_ENGINE_* it
+   was resolved for) or FX (slot = ModTarget index, engine unused).
+   amount: signed reach in normalised knob space. */
+typedef struct { int32_t dest, track, slot, engine; float amount; } GDSPEnvRoute;
+/* trigger: track index, -1 = None (no new triggers; a running envelope
+   finishes). Times in ms; sustain 0...1; curve -1 (slow) ... 1 (fast).
+   stepMask (ABI 13, selected hits): bit s of stepMask[t] fires the
+   envelope on an ENV event of track t at step s (noteIndex), whatever
+   `trigger` is; Swift sends masks only with trigger -1. */
+typedef struct {
+    int32_t trigger;
+    float attackMs, decayMs, sustain, releaseMs;
+    int32_t gateSteps;
+    float curve;
+    int32_t routeCount;
+    GDSPEnvRoute routes[GDSP_ENV_ROUTES];
+    uint64_t stepMask[GDSP_MAX_TRACKS];
+} GDSPEnvConfig;
+
+/* Main thread. Seqlock publish of GDSP_ENVELOPES configs; adopted at the
+   top of the next gdsp_env_process. A running envelope keeps the values
+   latched at its trigger; new values apply from its next trigger. */
+void gdsp_publish_envelopes(GDSPHandle *h, const GDSPEnvConfig *configs);
+/* Audio thread, once per block before gdsp_render, on the same events. */
+void gdsp_env_process(GDSPHandle *h, const GDSPEvent *events, int32_t eventCount,
+                      int32_t frames) GDSP_NONBLOCKING;
+/* Envelope `env`'s levels of the last gdsp_env_process (GDSP_MAX_FRAMES
+   floats; NULL for a bad index). */
+const float *gdsp_env_levels(const GDSPHandle *h, int32_t env) GDSP_NONBLOCKING;
+/* The largest level of the last block (0 for a bad index). */
+float gdsp_env_block_peak(const GDSPHandle *h, int32_t env) GDSP_NONBLOCKING;
+/* Adds amount x block peak (held peak with GDSP_ENV_ADD_HELD) of each
+   selected route into rows[track * stride + slot] (FX routes) or
+   rows[track * stride + synthBase + slot] (SYNTH routes, only when the
+   route's engine is the track's current setup engine). */
+void gdsp_env_add_offsets(const GDSPHandle *h, double *rows, int32_t stride, int32_t synthBase,
+                          int32_t trackCount, int32_t mask) GDSP_NONBLOCKING;
+/* 1 when an envelope that is non-zero in the last block routes to one of
+   the track's filter targets (the filter then runs in sub-blocks). */
+int32_t gdsp_env_routes_filter(const GDSPHandle *h, int32_t track) GDSP_NONBLOCKING;
+/* Setup only (UI drawing): `frames` levels of one trigger at sample 0,
+   velocity 1, at this step length and sample rate. 1 on success. */
+int32_t gdsp_env_render_shape(const GDSPEnvConfig *config, int32_t stepSamples, int32_t sampleRate,
+                              float *out, int32_t frames);
 
 /* ---- Track / master filter bank (stage 1: SVF; stage 2: ladder; stage 3: scream) ----
    One bank holds GDSP_FILTER_CHANNELS stereo channels: the tracks, then
@@ -225,7 +352,37 @@ void gdsp_filter_prime(GDSPFilterBank *b, int32_t channel, const GDSPFilterParam
 void gdsp_filter_process(GDSPFilterBank *b, int32_t channel, float *left, float *right,
                          int32_t frames, const GDSPFilterParams *params) GDSP_NONBLOCKING;
 
+/* Audio thread. gdsp_filter_process with trigger envelopes on the track's
+   filter targets: while an envelope routed to them is non-zero this block
+   (gdsp_env_routes_filter), the block runs in sub-blocks of at most
+   GDSP_ENV_SUBBLOCK samples cut at envelope triggers; each routed target
+   is the knob position norm[t] (FREQ, RES, DRIVE, BASS: the normalised
+   base knob plus its LFO offset, unclamped) plus the envelope offset at
+   the sub-block's last sample, through the target's knob law. A target
+   with no envelope offset keeps `params`. Otherwise one call, exactly
+   gdsp_filter_process; so too when `frames` exceeds the frames the last
+   gdsp_env_process ran (the envelope levels end there). `h` (the voice
+   pool) may be NULL. */
+void gdsp_filter_process_env(GDSPFilterBank *b, int32_t channel, float *left, float *right, int32_t frames,
+                             const GDSPFilterParams *params, const float *norm,
+                             const GDSPHandle *h, int32_t track) GDSP_NONBLOCKING;
+/* Setup only: the channel primes itself (as gdsp_filter_prime, no ramp)
+   to the targets of the first call it processes, then disarms. */
+void gdsp_filter_arm_prime(GDSPFilterBank *b, int32_t channel);
+
 /* Test-only probes. */
+/* The knob law of envelope filter target 0...3 (FREQ RES DRIVE BASS):
+   range and ParamCurve curve (0 = exponential); NaN for a bad target. */
+void gdsp_debug_env_filter_knob(int32_t target, float *lo, float *hi, float *curve);
+/* Debug builds: the (start, cutoffHz target) of each filter call of the
+   channel's last process call; returns the count n, and writes the end of
+   the processed span to starts[n] when n < max. 0 in release builds. */
+int32_t gdsp_debug_filter_trace(const GDSPFilterBank *b, int32_t channel, int32_t *starts, float *cutoffHz,
+                                int32_t max);
+/* Debug builds: how many filter calls on `channel` took the steady path
+   (no ramps, no fades, fully on) since the bank was created. 0 in release
+   builds. */
+int32_t gdsp_debug_filter_steady_blocks(const GDSPFilterBank *b, int32_t channel);
 void gdsp_debug_filter_disable_ramps(GDSPFilterBank *b, int32_t disable);
 void gdsp_debug_halfband_up(const float *in, float *out2x, int32_t frames);
 void gdsp_debug_halfband_down(const float *in2x, float *out, int32_t frames);
@@ -245,6 +402,15 @@ float gdsp_debug_scream_feedback(int32_t voice, float res, int32_t type, int32_t
    units, DIODE in y4 state units, 0 at and below RES 16.5. The handover
    seed into CLIP or DIODE is capped at it. */
 float gdsp_debug_scream_free_ring(int32_t voice, float res);
+/* The channel's current cutoff in Hz, exp of its ramped log cutoff (after
+   a prime: the primed target); 0 for a bad channel. Setup-only. */
+float gdsp_debug_filter_cutoff_hz(const GDSPFilterBank *b, int32_t channel);
+/* Ladder drift: a switch that runs every channel's ladder on the nominal
+   circuit (all multipliers 1, the pre-drift ladder bit for bit), and one
+   multiplier of the channel's drift table (side 0 / 1, stage 0...3; 1 for
+   a bad index). Setup-only. */
+void gdsp_debug_filter_bypass_drift(GDSPFilterBank *b, int32_t bypass);
+double gdsp_debug_filter_drift(const GDSPFilterBank *b, int32_t channel, int32_t side, int32_t stage);
 /* The DIODE top-of-RES stage (SCREAM DIODE, RES 17...20): the gain change
    (dB, positive = reduction, the compressor's only, scaled by the stage's
    blend) it applied on the channel's last frame, side 0; and a switch that
@@ -261,6 +427,84 @@ void gdsp_debug_filter_bypass_ladder_breath(GDSPFilterBank *b, int32_t bypass);
    GDSP_FILTER_SLOPE_*, type GDSP_FILTER_*). CLIP's HP reads k = the CLIP
    feedback at `res`. */
 float gdsp_debug_filter_tap_phase(int32_t model, int32_t voice, int32_t slope, int32_t type, float res);
+
+/* ---- PITCH delay (delay type 4) ----
+   A pitch-shifting feedback delay: two read heads drift at the exact
+   ratio 2^(SHIFT / 12), crossfaded by one shared equal-sum clock; each new
+   grain is placed by a short cross-correlation search around its nominal
+   start. FILTER (one-pole low-pass) sits on the feedback path only. L and R
+   have their own buffers, heads, search and filter. */
+typedef struct {
+    float delaySamples;  /* TIME incl. sync and LFO; clamped to [2, max] */
+    int32_t modulated;   /* 1: TIME / DIV LFO active, glide; 0: snap once settled */
+    float shiftSemis;    /* effective SHIFT, -24...24 */
+    float grainSamples;  /* effective GRAIN; clamped to [64, 0.5 sr] */
+    float feedback;      /* clamped to [0, 1.2]; above 1 runaway (makeup gain,
+                            bounded by a knee saturator, ~20 Hz high-pass) */
+    float filterHz;      /* feedback low-pass; clamped to [20, 0.49 sr] */
+    float mixStart;      /* mix before the block's first frame */
+    float mixEnd;        /* mix at the last frame; == mixStart: constant */
+} GDSPPitchShiftParams;
+typedef struct { int64_t splices, searches, clamps; double maxAbsOffset; } GDSPPitchShiftStats;
+typedef struct GDSPPitchShift GDSPPitchShift;
+GDSPPitchShift *gdsp_pitchshift_create(int32_t sampleRate);
+void gdsp_pitchshift_destroy(GDSPPitchShift *p);
+/* Setup only: clear buffers and filter, heads and centre at delaySamples, fresh. */
+void gdsp_pitchshift_reset(GDSPPitchShift *p, float delaySamples);
+/* Audio thread. In place, any frame count; left and right must not alias. */
+void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *right, int32_t frames,
+                             const GDSPPitchShiftParams *params) GDSP_NONBLOCKING;
+/* Test-only: splice, search and head-clamp counts, and the largest
+   |placed head - nominal start| over searched splices. */
+void gdsp_debug_pitchshift_stats(const GDSPPitchShift *p, GDSPPitchShiftStats *out);
+/* Test-only: the grain length and longest read delay (samples) the unit
+   uses for these values (its short-TIME rule). */
+void gdsp_debug_pitchshift_geometry(const GDSPPitchShift *p, float delaySamples, float shiftSemis,
+                                    float grainSamples, double *grainOut, double *readOut);
+/* Test-only: report the largest |slid - direct| coarse candidate energy
+   and the smallest slid energy since the previous call (0 and +inf when
+   none), then reset both and switch the check on (1) or off (0). */
+void gdsp_debug_pitchshift_energy_check(GDSPPitchShift *p, int32_t enable, double *maxError,
+                                        double *minEnergy);
+/* Test-only: zero the counters above. */
+void gdsp_debug_pitchshift_clear_stats(GDSPPitchShift *p);
+/* Test-only: 1 places every grain at its nominal start (no search). */
+void gdsp_debug_pitchshift_disable_search(GDSPPitchShift *p, int32_t disable);
+/* Test mutant: the high-pass and saturator blends switch in one sample and
+   the loop gain steps per block (no ramp). Setup thread only. */
+void gdsp_debug_pitchshift_hard_blends(GDSPPitchShift *p, int32_t hard);
+
+/* Live recording (ABI 11). A lock-free single-producer / single-consumer
+   planar stereo ring. The producer is the audio thread (`capture`, after
+   the master chain); the consumer is the writer queue, which also makes
+   every control call. `capture` copies a whole block times the gain, or
+   nothing: it records only while requested, and a block that does not fit
+   sets `overflowed`, stops capturing and bumps `stop_acks`, as does the
+   first block after `request(0)`. It never writes its input. */
+typedef struct GDSPRecorder GDSPRecorder;
+/* Setup: storage for `capacityFrames` (rounded up to a power of two). */
+GDSPRecorder *gdsp_rec_create(int32_t capacityFrames);
+void gdsp_rec_destroy(GDSPRecorder *r);
+/* Producer (audio thread). */
+void gdsp_rec_capture(GDSPRecorder *r, const float *left, const float *right, int32_t frames) GDSP_NONBLOCKING;
+/* Control (consumer thread). */
+void gdsp_rec_set_gain(GDSPRecorder *r, float gain) GDSP_NONBLOCKING;
+void gdsp_rec_request(GDSPRecorder *r, int32_t on) GDSP_NONBLOCKING;
+int32_t gdsp_rec_requested(const GDSPRecorder *r) GDSP_NONBLOCKING;
+int32_t gdsp_rec_stop_acks(const GDSPRecorder *r) GDSP_NONBLOCKING;
+int32_t gdsp_rec_overflowed(const GDSPRecorder *r) GDSP_NONBLOCKING;
+void gdsp_rec_clear_overflow(GDSPRecorder *r) GDSP_NONBLOCKING;
+/* Consumer. */
+int32_t gdsp_rec_capacity(const GDSPRecorder *r) GDSP_NONBLOCKING;
+int32_t gdsp_rec_available(const GDSPRecorder *r) GDSP_NONBLOCKING;
+uint32_t gdsp_rec_write_counter(const GDSPRecorder *r) GDSP_NONBLOCKING;
+uint32_t gdsp_rec_read_counter(const GDSPRecorder *r) GDSP_NONBLOCKING;
+/* Copies up to `maxFrames` frames out; returns the count. */
+int32_t gdsp_rec_read(GDSPRecorder *r, float *left, float *right, int32_t maxFrames) GDSP_NONBLOCKING;
+/* Drops everything unread (read counter := write counter). */
+void gdsp_rec_discard(GDSPRecorder *r) GDSP_NONBLOCKING;
+/* Frames accepted into the ring since create. Tests. */
+int64_t gdsp_rec_captured_frames(const GDSPRecorder *r) GDSP_NONBLOCKING;
 
 #if defined(__cplusplus)
 }

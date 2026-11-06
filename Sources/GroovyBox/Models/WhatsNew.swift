@@ -23,10 +23,11 @@ struct WhatsNewSelection: Equatable, Sendable {
 
     var headline: String {
         guard let first = entries.first else { return "No release notes in this build." }
+        let label = "\(first.build.isBeta ? "Beta" : "Version") \(first.build.versionString) (build \(first.build.build))"
         if entries.count > 1, let since {
-            return "Since build \(since) \u{2013} \(entries.count) builds"
+            return "\(label) \u{2013} \(entries.count) builds since \(since)"
         }
-        return "Build \(first.build) \u{2013} \(first.date)"
+        return "\(label) \u{2013} \(first.date)"
     }
 
     var groups: [WhatsNewGroup] {
@@ -44,6 +45,12 @@ struct WhatsNewSelection: Equatable, Sendable {
     var knownIssues: WhatsNewSection? {
         guard let first = entries.first, !first.knownIssues.isEmpty else { return nil }
         return WhatsNewSection(heading: "Known issues", items: first.knownIssues)
+    }
+
+    /// Planned work of the newest entry only.
+    var comingNext: WhatsNewSection? {
+        guard let first = entries.first, !first.comingNext.isEmpty else { return nil }
+        return WhatsNewSection(heading: "Coming next", items: first.comingNext)
     }
 }
 

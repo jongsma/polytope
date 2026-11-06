@@ -21,8 +21,8 @@ protocol MasterBusEffect {
 }
 ```
 
-Input is a mono `[Float]` signal array (normalised to [-1, 1]). Output is the
-processed signal at the same length.
+Input is stereo (`left` / `right` inout buffers, normalised to [-1, 1]). Output is
+written in place at the same length.
 
 Existing DSP primitives (real Swift names from `DSP/`):
 - `BiquadFilter.lowpass/highpass/bandpass(cutoff:sampleRate:q:)` — struct, `processSample(_:)`
@@ -207,39 +207,38 @@ which makes the noise floor unit-testable (`tapeNoiseIsDeterministic`). On un-by
 from a known state rather than wherever it was when bypassed.
 
 **Signal chain:**
-1. Input highpass at `hp_freq` Hz (tape machines have no DC or subsonic response)
+1. Input highpass at a fixed 20 Hz (tape machines have no DC or subsonic response)
 2. Hysteresis saturation (Jiles-Atherton model)
 3. Head bump peaking EQ
 4. Wow + flutter time modulation
 5. Pink noise injection at `noise_floor` level
-6. Output highpass (remove DC introduced by asymmetric saturation)
-7. No clip stage in the tape itself; the master's final soft clip (`vvtanhf` at `Const.softClipCeiling`, `SequencerCallback.swift`) is the ceiling guard
-8. Dry/wet mix
+6. Output highpass at a fixed 30 Hz (remove DC introduced by asymmetric saturation)
+7. Fixed makeup x1.70, then a linear safety clamp at +-0.98
+8. Dry/wet mix. The dry is delayed to line up with the wet (`dryLineL/R`, a 260-sample `CircularBuffer` read at offset 256, the same 255-sample convention as the wet read), so MIX below 1 blends without a comb. The input envelope still uses the undelayed dry. The aligned dry is 255 samples (5.8 ms) later than before; bypass stays an undelayed pass-through.
 
 **Speed presets:**
-| Preset | Speed | Head bump | Wow range | Flutter range | HF rolloff |
-|--------|-------|-----------|-----------|---------------|------------|
-| 0 | 7.5 ips | ~60 Hz | 0.5–2 Hz | 8–12 Hz | ~12 kHz |
-| 1 | 15 ips | ~120 Hz | 0.3–1 Hz | 10–15 Hz | ~16 kHz |
-| 2 | 30 ips | ~240 Hz | 0.2–0.5 Hz | 12–18 Hz | ~22 kHz |
+| Preset | Speed | Head bump | Wow rate | Flutter rate | Stability scale |
+|--------|-------|-----------|----------|--------------|-----------------|
+| 0 | 7.5 ips | 60 Hz | 1.0 Hz | 10 Hz | 1.0 |
+| 1 | 15 ips | 120 Hz | 0.6 Hz | 12 Hz | 0.7 |
+| 2 | 30 ips | 240 Hz | 0.4 Hz | 15 Hz | 0.5 |
 
-**Parameters (14):**
-| Parameter     | Range     | Default | Description                                        |
-|---------------|-----------|---------|----------------------------------------------------|
-| speed_preset  | 0–2       | 1       | Tape speed (0=7.5, 1=15, 2=30 ips; integer)        |
-| drive         | 0.5–4.0   | 1.5     | Input level into hysteresis model                  |
-| saturation_a  | 0.1–2.0   | 0.5     | JA thermal shape (wide = soft, narrow = hard)      |
-| saturation_k  | 0.1–5.0   | 1.2     | JA coercivity (hysteresis width)                   |
-| head_bump_gain| 0–8       | 3.0     | Head bump peak gain (dB)                           |
-| head_bump_q   | 0.5–2.0   | 1.0     | Head bump filter Q                                 |
-| wow_depth     | 0–0.02    | 0.003   | Wow modulation depth (fraction of sample period)   |
-| flutter_depth | 0–0.01    | 0.001   | Flutter modulation depth                           |
-| flutter_transient | 0–1   | 0.4     | Transient-coupled flutter enhancement              |
-| noise_floor   | 0–0.05    | 0.004   | Pink noise floor level                             |
-| hp_freq       | 10–120    | 30.0    | Input/output highpass frequency (Hz)               |
-| hf_rolloff    | 0–1       | 0.5     | High-frequency rolloff (0=open, 1=full preset roll)|
-| mix           | 0–1       | 0.85    | Dry/wet mix (tape usually run at near-full wet)    |
-| bypass_wow    | 0–1       | 0       | Debug: bypass wow/flutter (integer bool)           |
+Wow and flutter depth are multiplied by the stability scale (faster tape runs steadier). There is no speed-dependent HF rolloff.
+
+**Parameters (9, `TapeMachine.defaultParams`; ranges are the `updateParams` clamps and the `TapeSection` knob ranges):**
+| Parameter       | Range     | Default | Description                                        |
+|-----------------|-----------|---------|----------------------------------------------------|
+| tape_speed      | 0-2       | 1       | Tape speed (0=7.5, 1=15, 2=30 ips; integer)        |
+| tape_drive      | 0.5-4.0   | 1.5     | Input level into hysteresis model                  |
+| tape_sat_a      | 0.1-2.0   | 0.5     | JA thermal shape (wide = soft, narrow = hard)      |
+| tape_sat_k      | 0.1-5.0   | 1.2     | JA coercivity (hysteresis width)                   |
+| tape_head_bump  | 0-8       | 3.0     | Head bump peak gain (dB)                           |
+| tape_wow        | 0-0.02    | 0.003   | Wow modulation depth (fraction of sample period)   |
+| tape_flutter    | 0-0.01    | 0.001   | Flutter modulation depth                           |
+| tape_noise      | 0-0.05    | 0.004   | Pink noise floor level                             |
+| tape_mix        | 0-1       | 0.85    | Dry/wet mix (tape usually run at near-full wet)    |
+
+The input and output highpass are fixed (20 Hz and 30 Hz); there is no head-bump Q, flutter-transient, HF-rolloff or wow-bypass parameter.
 
 **Swift notes:**
 - The Jiles-Atherton state (`M`, `H_prev`) must persist between `process()` calls —
@@ -253,20 +252,17 @@ from a known state rather than wherever it was when bypassed.
 - Circular buffer for wow/flutter: allocate `Int(sampleRate * 0.5)` samples at init.
   `nominalDelay` = 256 samples (enough headroom for the modulation range). Linear
   interpolation for fractional read position — same as `_interp_linear` in Scanned engine.
-- `hf_rolloff`: interpolate the cutoff of a one-pole output lowpass between the
-  preset's physical rolloff frequency and 22050 Hz. This lets you dial between
-  physically accurate (dark at 7.5 ips) and artificially open for modern-feeling tape.
-- `flutter_transient`: run a fast-attack (0.5 ms), slow-release (50 ms) envelope
-  follower on the input. Multiply `flutter_depth` by `1.0 + flutter_transient * env`.
-  At `flutter_transient = 0` flutter is uniform; at 1.0 transients get extra wobble.
+
 - Do not use `normalize()` inside this effect — it must preserve the gain structure.
   The master's final soft clip (`vvtanhf` at `Const.softClipCeiling`, `SequencerCallback.swift`) is the ceiling guard, not a level correction.
-- **Makeup gain (as built: 1.85):** Tape is a LEVEL-DEPENDENT saturator. The
+- **Makeup gain (as built: 1.70):** Tape is a LEVEL-DEPENDENT saturator. The
   Jiles-Atherton hysteresis loss scales with signal amplitude AND spectrum, so a
   single scalar makeup cannot be neutral at all levels. The makeup is calibrated for
   typical drum-program level rather than the quiet/linear region (1.735 was
-  linear-region-neutral; 1.85 is program-leaning). Quiet sine signals read ~+0.56 dB
-  hot at 1.85; a solo low-frequency kick can still be -5.8 dB because full compensation
+  linear-region-neutral). With the dry path aligned (the dry and wet now add in phase
+  instead of combing, which raised the blend by about 1.2 dB) the makeup fell from 1.85
+  to 1.70. Quiet sine signals read ~+1.06 dB hot at 1.70; a solo low-frequency kick
+  can still be -4.3 to -4.8 dB because full compensation
   would require a makeup of ~3.6 (which clips the safety ceiling on dense program).
   This is correct and documented, not a regression. The `tapeLevelNeutralProgram` test
   pins the measured bands.
@@ -500,7 +496,7 @@ standing DC).
 **Parameters (9):**
 | Parameter        | Range     | Default | Description                                      |
 |------------------|-----------|---------|--------------------------------------------------|
-| valve_tube       | 0--4       | 0       | Tube preset (0=12AX7, 1=12AU7, 2=EF86, 3=6SL7, 4=Custom) |
+| valve_tube       | 0--4       | 0       | Tube preset (0=12AX7, 1=12AU7, 2=EF86, 3=6SL7, 4=Custom); the TUBE menu after DRIVE in the VALVE section, saved with the preset |
 | valve_drive      | 0.5--6.0   | 2.0     | Input drive level                                |
 | valve_bias       | 0.3--0.8   | 0.5     | Operating point (0.5 = class A; lower = more sat) |
 | valve_sag_amt    | 0--1       | 0.3     | Plate sag depth (quadratic taper: depth = 3*amt^2) |
@@ -756,8 +752,8 @@ from a previous loud passage bleeds through when an effect is switched back on.
   instances (each has its own FIR delay lines), sag envelope and sag state per channel,
   dry-delay ring buffers + position counter.
 - **ConsoleBusAccumulation:** slew state, density LP state, DC blocker state per channel.
-- **BusCompressor:** envelope followers (fast + slow), gain reduction state, dry scratch
-  buffers zeroed.
+- **BusCompressor:** envelope followers (fast + slow), gain reduction state (the dry
+  scratch buffers are overwritten before use, not cleared).
 - **BusLimiter:** envelope follower, `currentCeilingDb` snapped to `targetCeilingDb`
   (avoids a 5 ms ramp from a stale ceiling value on re-enable).
 

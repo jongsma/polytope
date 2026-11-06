@@ -3,6 +3,11 @@ import Foundation
 protocol DelayEffect: AnyObject {
     var name: String { get }
 
+    /// Apply `params`. On the live path this runs on the audio thread, at
+    /// adoption (`DelayProcessor.applyModulation`): no allocation, free or
+    /// lock, and no reference to `params` or its keys may be stored (read
+    /// them into typed fields). Anything that must allocate goes into
+    /// `prepare`. Tests and tools may call it directly, off the audio thread.
     func updateParams(_ params: [String: Double])
 
     func process(left: inout [Float], right: inout [Float],
@@ -22,19 +27,60 @@ protocol DelayEffect: AnyObject {
     /// time arrives as `dl_time`; LFO offsets not). RING OUT holds at
     /// least this long so it does not end between echoes. UI thread.
     var longestDelaySamples: Int { get }
+
+    /// UI thread: build whatever `updateParams(_:prepared:)` would have to
+    /// allocate for `params` (`previous` is the last published params of
+    /// this effect instance, nil for a new one). Static, so it reads no
+    /// audio-owned state (plan review 5). nil: nothing to prepare (the
+    /// processor then carries the previous result forward).
+    static func prepare(_ params: [String: Double], previous: [String: Double]?,
+                        sampleRate: Int) -> AnyObject?
+
+    /// Audio thread, at adoption: apply `params` using `prepared` (from
+    /// `prepare`, or carried forward). No allocation or free, and no
+    /// reference to `params` or its keys is kept.
+    func updateParams(_ params: [String: Double], prepared: AnyObject?)
 }
 
 extension DelayEffect {
     func applyModulation(_ mod: FXModulation) {}
     var longestDelaySamples: Int { 0 }
+    static func prepare(_ params: [String: Double], previous: [String: Double]?,
+                        sampleRate: Int) -> AnyObject? { nil }
+    func updateParams(_ params: [String: Double], prepared: AnyObject?) {
+        updateParams(params)
+    }
 }
 
+/// A delay lane's full state as the UI publishes it: the type, the effect
+/// instance (built on the UI thread), its params and what `prepare` built
+/// for them. The hand-off's slots are the only owners of the effect, so it
+/// is freed only on the UI thread, when the writer overwrites a slot.
+struct DelayConfig {
+    var type: Int = 0
+    var effect: (any DelayEffect)?
+    /// nil: nothing to apply (a new effect from `updateType`, at its
+    /// defaults). Any other value, empty included, is applied at adoption
+    /// together with `prepared`, so the effect always borrows what the
+    /// adopted slot holds.
+    var params: [String: Double]?
+    var prepared: AnyObject?
+}
+
+/// One track's delay: the UI configures it through a `TripleBuffer` of
+/// `DelayConfig`, the audio thread adopts the newest config once per block
+/// in `applyModulation` (applying its params there) and renders it in
+/// `process`, read in place (no copy of the config, its effect or its
+/// params outlives the next adoption). `adoptPending()` adopts while no
+/// thread renders (export snapshot, `reset`, standalone tests).
 class DelayProcessor {
-    private(set) var type: Int = 0
-    private var effect: DelayEffect?
+    private let config = TripleBuffer(DelayConfig())
     /// The ramped input send (track FX bypass). It belongs to the processor,
-    /// not the effect, so `updateType` keeps it. See `FXSendGate`.
+    /// not the effect, so a type change keeps it. See `FXSendGate`.
     let sendGate = FXSendGate()
+
+    /// The published type (UI thread).
+    var type: Int { config.latest.type }
 
     /// UI thread: open or close the input send. A closed send lets the
     /// delay tail ring out while the dry signal passes at unity.
@@ -45,66 +91,113 @@ class DelayProcessor {
     var sendTarget: Float { sendGate.target }
     var sendGain: Float { sendGate.current }
 
-    /// The active effect's longest delay in samples; 0 with no type or a
-    /// closed send. UI thread (export).
+    /// The adopted effect's longest delay in samples; 0 with no type or a
+    /// closed send. Read after `adoptPending()`, with no render running
+    /// (export).
     var longestDelaySamples: Int {
-        guard type > 0, sendTarget > 0, let effect else { return 0 }
+        let c = config.current
+        guard c.pointee.type > 0, sendTarget > 0, let effect = c.pointee.effect else { return 0 }
         return effect.longestDelaySamples
     }
 
-    func updateType(_ newType: Int, sampleRate: Int) {
-        guard newType != type else { return }
-        type = newType
-        // Thread-safety posture (accepted codebase pattern): this method runs on the
-        // UI thread; process() runs on the audio thread.  Swift classes do not
-        // guarantee atomic reference writes, so there is a narrow window between the
-        // reference assignment and the audio thread's next process() call where the
-        // old engine could be mid-render or the new reference could be partially
-        // visible.
-        //
-        // Mitigation (no tail handoff required per the plan):
-        //   - Build and fully configure the new instance BEFORE the single assignment.
-        //   - A single Swift reference assignment is one store instruction on arm64/x86
-        //     and is as close to atomic as we can cheaply get without OSAllocatedUnfairLock.
-        //   - The worst case is one corrupted block at the switch boundary; the NaN
-        //     flush guards in each engine's process() recover within a block.
-        //
-        // If a stronger guarantee is ever needed, wrap `effect` in
-        // OSAllocatedUnfairLock<(any DelayEffect)?> and lock in both updateType and
-        // process.  That adds ~6 ns/call overhead -- acceptable but not worth it until
-        // audible glitches are measured.
-        let newEffect: (any DelayEffect)?
-        switch newType {
-        case 1: newEffect = EuclideanDelay(sampleRate: sampleRate)
-        case 2: newEffect = BBDDelay(sampleRate: sampleRate)
-        case 3: newEffect = PerBandDelay(sampleRate: sampleRate)
-        case 4: newEffect = PitchShiftDelay(sampleRate: sampleRate)
-        case 5: newEffect = WaveguideDelay(sampleRate: sampleRate)
-        default: newEffect = nil
+    static func makeEffect(type: Int, sampleRate: Int) -> (any DelayEffect)? {
+        switch type {
+        case 1: return EuclideanDelay(sampleRate: sampleRate)
+        case 2: return BBDDelay(sampleRate: sampleRate)
+        case 3: return PerBandDelay(sampleRate: sampleRate)
+        case 4: return PitchShiftDelay(sampleRate: sampleRate)
+        case 5: return WaveguideDelay(sampleRate: sampleRate)
+        default: return nil
         }
-        // Single assignment after full construction. Audio thread reads `effect`
-        // next block; new instance is completely initialised at this point.
-        effect = newEffect
+    }
+
+    /// UI thread: switch to a new effect of `newType` at its default
+    /// params. Publishes; nothing changes for the same type.
+    func updateType(_ newType: Int, sampleRate: Int) {
+        guard newType != config.latest.type else { return }
+        config.publish(DelayConfig(type: newType,
+                                   effect: Self.makeEffect(type: newType, sampleRate: sampleRate)))
     }
 
     /// UI thread: set the type and params, and open or close the send
-    /// (closed for a bypassed lane). The engine's setter and the export
-    /// snapshot both configure a delay through this.
-    func configure(type: Int, params: [String: Double], sendOpen: Bool) {
-        updateType(type, sampleRate: Const.sampleRate)
-        updateParams(params)
+    /// (closed for a bypassed lane), as one publish. The engine's setter
+    /// and the export snapshot both configure a delay through this.
+    func configure(type newType: Int, params: [String: Double], sendOpen: Bool) {
+        let latest = config.latest
+        if newType != latest.type {
+            let effect = Self.makeEffect(type: newType, sampleRate: Const.sampleRate)
+            let prepared = effect.flatMap {
+                Swift.type(of: $0).prepare(params, previous: nil, sampleRate: Const.sampleRate)
+            }
+            config.publish(DelayConfig(type: newType, effect: effect, params: params,
+                                       prepared: prepared))
+        } else if params != latest.params {
+            config.publish(next(latest, params: params))
+        }
         setSendOpen(sendOpen)
     }
 
-    /// UI thread: push a params dict into the active effect.
+    /// UI thread: publish new params for the current effect.
     func updateParams(_ params: [String: Double]) {
-        effect?.updateParams(params)
+        let latest = config.latest
+        guard latest.effect != nil, params != latest.params else { return }
+        config.publish(next(latest, params: params))
     }
 
-    /// Audio thread.
+    /// `latest` with `params`, `prepare`d against the previous params; the
+    /// previous prepared object is carried forward when nothing new was
+    /// built, so a slot always holds what the effect borrows.
+    private func next(_ latest: DelayConfig, params: [String: Double]) -> DelayConfig {
+        var c = latest
+        c.params = params
+        if let effect = latest.effect,
+           let fresh = Swift.type(of: effect).prepare(params, previous: latest.params,
+                                                      sampleRate: Const.sampleRate) {
+            c.prepared = fresh
+        }
+        return c
+    }
+
+    /// Reader side: adopt the newest config and apply its params. Audio
+    /// thread (from `applyModulation`), or quiescent (`adoptPending`).
+    private func applyAdopted() {
+        let c = config.current
+        guard let params = c.pointee.params, let effect = c.pointee.effect else { return }
+        effect.updateParams(params, prepared: c.pointee.prepared)
+    }
+
+    /// Quiescent adoption: only while no thread renders this processor.
+    func adoptPending() {
+        if config.adoptPending() { applyAdopted() }
+    }
+
+    /// The effect the audio side renders (tests).
+    var adoptedEffectForTesting: AnyObject? { config.current.pointee.effect }
+
+    /// The type the audio side renders (tests; no render running).
+    var adoptedTypeForTesting: Int { config.current.pointee.type }
+
+    /// The effect of the last publish (tests, UI thread).
+    var latestEffectForTesting: AnyObject? { config.latest.effect }
+
+    /// The params of the last publish and of the adopted config (tests;
+    /// the adopted one only while no render runs).
+    var latestParamsForTesting: [String: Double] { config.latest.params ?? [:] }
+    var adoptedParamsForTesting: [String: Double] { config.current.pointee.params ?? [:] }
+
+    /// The prepared payload of the adopted config (tests; no render running).
+    var adoptedPreparedForTesting: AnyObject? { config.current.pointee.prepared }
+
+    #if DEBUG
+    /// Publishes so far (tests).
+    var publishCountForTesting: Int { config.publishCountForTesting }
+    #endif
+
+    /// Audio thread. Renders the adopted config; never adopts.
     func process(left: inout [Float], right: inout [Float],
                  frameCount: Int, sampleRate: Int) {
-        guard type > 0, let effect else {
+        let c = config.current
+        guard c.pointee.type > 0, let effect = c.pointee.effect else {
             sendGate.settle()
             return
         }
@@ -124,16 +217,21 @@ class DelayProcessor {
         }
     }
 
-    /// Audio thread, before `process`.
+    /// Audio thread, once per block before `process`: adopts the newest
+    /// config (plan review 7), then hands the LFO offsets to the effect.
     func applyModulation(_ mod: FXModulation) {
-        guard type > 0, let effect else { return }
+        if config.acquire() { applyAdopted() }
+        let c = config.current
+        guard c.pointee.type > 0, let effect = c.pointee.effect else { return }
         effect.applyModulation(mod)
     }
 
     /// Clear all internal DSP state on the inner effect (delay lines,
-    /// filter memory, LFO phase). Used before/after offline export.
+    /// filter memory, LFO phase), after adopting any pending config. Only
+    /// while no thread renders this processor (stopped, export).
     func reset() {
-        effect?.reset()
+        adoptPending()
+        config.current.pointee.effect?.reset()
         sendGate.settle()
     }
 }

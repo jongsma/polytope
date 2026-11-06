@@ -53,7 +53,7 @@ enum MIDIExporter {
             guard stepIdx >= 0, stepIdx < track.steps.count, track.steps[stepIdx] else { continue }
 
             let tick = e * ticksPerStep
-            let velocity = UInt8(max(1, min(127, Int(track.velocities[stepIdx] * 127))))
+            let velocity = UInt8(Velocity.units(track.velocities[stepIdx]))
 
             // Determine MIDI note
             let noteHz: Double?

@@ -19,15 +19,15 @@ struct VosimEngine: SynthEngine {
         "vo_tune": "Tune in semitones around the step's note",
         "vo_formant1": "First formant frequency (Hz)",
         "vo_formant2": "Second formant frequency (Hz)",
-        "vo_f2_level": "Second formant mix (0-1)",
-        "vo_pulses": "Pulses per burst (1-16)",
-        "vo_pulse_decay": "Amplitude decay across pulses (0.1-1)",
-        "vo_brightness": "Pulse shaping power (0-1)",
-        "vo_body_decay": "Overall amplitude decay (s)",
-        "vo_noise": "Breathy noise level (0-0.5)",
+        "vo_f2_level": "Second formant mix",
+        "vo_pulses": "Pulses per burst",
+        "vo_pulse_decay": "Amplitude decay across pulses",
+        "vo_brightness": "Pulse shaping power",
+        "vo_body_decay": "Overall amplitude decay",
+        "vo_noise": "Breathy noise level",
         "vo_drive": "Output saturation drive",
         "vo_hp": "Highpass filter cutoff (Hz)",
-        "vo_density": "Burst/silence ratio (0-1)"
+        "vo_density": "Burst/silence ratio"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -35,6 +35,13 @@ struct VosimEngine: SynthEngine {
         "vo_f2_level": 0...1, "vo_pulses": 1...16, "vo_pulse_decay": 0.1...1,
         "vo_brightness": 0...1, "vo_body_decay": 0.05...1, "vo_noise": 0...0.5,
         "vo_drive": 0.5...11, "vo_hp": 20...400, "vo_density": 0...1
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "vo_tune": .tune, "vo_formant1": .hz, "vo_formant2": .hz, "vo_f2_level": .percent,
+        "vo_pulses": .count, "vo_pulse_decay": .percent, "vo_brightness": .percent,
+        "vo_body_decay": .seconds, "vo_noise": .percent, "vo_drive": .multiplier, "vo_hp": .hz,
+        "vo_density": .percent
     ]
 
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {

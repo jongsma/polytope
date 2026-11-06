@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import GroovyDSP
 @testable import GroovyBox
 
 /// `OfflineRender` (export matches playback, Task 3): an export renders
@@ -48,6 +49,32 @@ struct OfflineRenderTests {
         engine.filterBank.prime(channel: FilterBank.masterChannel,
                                 params: FXProcessor.filterParams(state: engine.testMasterFXState,
                                                                  modulation: nil))
+    }
+
+    /// As RING OUT primes its track filters (filter follow-ups C1): block
+    /// 0's LFO offsets, from copies of the live LFOs, on every track channel
+    /// of the live bank; a channel an envelope moves is armed to prime on
+    /// its first sub-block instead (ruling 18). Play itself keeps the
+    /// unmodulated prime.
+    static func primeLiveFiltersForRingOut(_ engine: SequencerEngine) {
+        let armed = OfflineRender.envelopeFilterTracks(engine.streaming.lastEnvelopes)
+        var position = SequencerPosition()
+        let bpm = engine.patternView.pending.bpm
+        position.reset(bpm: bpm)
+        position.armForStart()
+        let table = OfflineRender.blockZeroModulation(
+            lfos: engine.lfos, bpm: bpm, gridSteps: position.gridSteps(afterFrames: OfflineRender.blockSize),
+            frames: OfflineRender.blockSize)
+        let fx = engine.testTrackFXStates
+        for i in fx.indices {
+            if armed.contains(i) {
+                engine.filterBank.armPrime(channel: i)
+                continue
+            }
+            let row = table.modulation(track: i)
+            engine.filterBank.prime(channel: i, params: FXProcessor.filterParams(
+                state: fx[i], modulation: row.hasAnyOffset ? row : nil))
+        }
     }
 
     static func editFX(_ engine: SequencerEngine, _ track: String,
@@ -119,6 +146,9 @@ struct OfflineRenderTests {
             Self.bind(e.lfos[0], track: Self.kick, .filterFreq, amount: 0.5, sync: .bars1)
             Self.bind(e.lfos[1], track: Self.kick, .pan, amount: 0.5, sync: .half)
         }
+        // RING OUT starts its filters on block 0's modulated cutoff (C1);
+        // Play does not, so the live reference is primed the same way.
+        Self.primeLiveFiltersForRingOut(rig.engine)
         let S = Self.stepSamples(rig)
         let N = 16 * S
         let file = Self.export(rig, tail: .ringOut)[0]
@@ -374,11 +404,12 @@ struct OfflineRenderTests {
     @Test("RING OUT stops 30 s past the pattern when the tail never dies")
     func ringOutCapped() {
         let rig = Self.makeRig(hits: [Self.kick: [0]]) { e in
-            // A BBD delay at its top feedback (0.9) keeps repeating above
-            // -60 dBFS for longer than 30 s. (A held stutter does not: it
-            // recaptures the silence after one loop.)
+            // A BBD delay at its top feedback (0.9) and longest time (1365 ms):
+            // the repeats die away (loop gain is FDBK), but 0.9 per repeat
+            // takes about 80 s to fall below -60 dBFS, well past the 30 s cap.
+            // (A held stutter does not: it recaptures the silence after one loop.)
             Self.editFX(e, Self.kick) {
-                $0.delayType = 2; $0.dlFeedback = 0.9; $0.dlMix = 1; $0.dlTime = 100
+                $0.delayType = 2; $0.dlFeedback = 0.9; $0.dlMix = 1; $0.dlTime = 1365
             }
         }
         let N = 16 * Self.stepSamples(rig)
@@ -479,5 +510,110 @@ struct OfflineRenderTests {
         #expect(Self.peak(file.left[0..<S]) > 0.01)
         #expect(Self.peak(file.left[(16 * S)..<(17 * S)]) > 0.01)
         #expect(Self.peak(file.left[(20 * S)..<(22 * S)]) < 1e-4)
+    }
+
+    // MARK: - RING OUT priming (filter follow-ups C1)
+
+    /// A sine LFO on the kick's FREQ, amount 0.2: synced (quarter, phase
+    /// offset 0.25) or free (2 Hz, phase 0.3). (At amount 0.5 the synced
+    /// one's block 0 reaches 20 kHz, past the filter's 0.45 sr clamp.)
+    static func kickFreqLFO(synced: Bool) -> LFO {
+        let lfo = LFO(enabled: true, rateHz: 2, shape: .sine)
+        if synced {
+            lfo.rateMode = .sync
+            lfo.division = .quarter
+            lfo.phaseOffset = 0.25
+        } else {
+            lfo.phase = 0.3
+        }
+        lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: index(kick), kind: .filterFreq), amount: 0.2)]
+        return lfo
+    }
+
+    /// The guard pattern's snapshot, kick on LADDER 24 LP 800 RES 12
+    /// (`CleanupRenderIdentityTests.filtered`), with `lfos`.
+    static func primingSnapshot(lfos: [LFO], configure: (SequencerEngine) -> Void = { _ in }) -> ExportSnapshot {
+        ExportTestSupport.snapshot(pattern: CleanupRenderIdentityTests.guardPattern(), lfos: lfos, dry: false) {
+            CleanupRenderIdentityTests.filtered($0)
+            configure($0)
+        }
+    }
+
+    /// Block 0's kick cutoff target for `snap`, from `blockZeroModulation`
+    /// on copies of its LFOs.
+    static func blockZeroKickCutoff(_ snap: ExportSnapshot) -> (m0: Float, table: ModOffsetTable) {
+        var position = SequencerPosition()
+        position.reset(bpm: snap.pattern.bpm)
+        position.armForStart()
+        let table = OfflineRender.blockZeroModulation(
+            lfos: snap.lfos, bpm: snap.pattern.bpm,
+            gridSteps: position.gridSteps(afterFrames: OfflineRender.blockSize), frames: OfflineRender.blockSize)
+        let k = index(kick)
+        let row = table.modulation(track: k)
+        let m0 = FXProcessor.filterParams(state: snap.trackFX[k], modulation: row.hasAnyOffset ? row : nil).cutoffHz
+        return (m0, table)
+    }
+
+    /// RING OUT with `lfo` primes the kick to block 0's cutoff, and its
+    /// first block equals a static RING OUT at that cutoff (no ramp in
+    /// either run).
+    static func checkRingOutPrime(_ lfo: LFO) {
+        let k = index(kick)
+        let probe = primingSnapshot(lfos: [lfo])
+        let (m0, table) = blockZeroKickCutoff(probe)
+        #expect(abs(m0 - 800) / 800 > 0.01, "block 0 is modulated: m0 \(m0)")
+        OfflineRender.primeTrackFilters(probe, modulation: table)
+        let primed = gdsp_debug_filter_cutoff_hz(probe.filterBank.handle, Int32(k))
+        #expect(abs(primed - m0) / m0 < 1e-4, "primed \(primed) against m0 \(m0)")
+
+        let modulated = primingSnapshot(lfos: [lfo])
+        let still = primingSnapshot(lfos: []) { engine in
+            Self.editFX(engine, kick) { $0.filterFreq = Double(m0) }
+        }
+        let stillParams = FXProcessor.filterParams(state: still.trackFX[k], modulation: nil)
+        #expect(stillParams.cutoffHz.bitPattern == m0.bitPattern, "static FREQ is m0")
+        // Plan review 8: both runs prime the same Float. The probe reads
+        // exp(logHz), which is not bit-exact against m0 itself, so the static
+        // run's target is pinned to m0 and its primed cutoff to the LFO run's.
+        let stillPrimed = gdsp_debug_filter_cutoff_hz(still.filterBank.handle, Int32(k))
+        #expect(stillPrimed.bitPattern == primed.bitPattern,
+                "static primed cutoff \(stillPrimed) bit-equals the block-0 prime \(primed)")
+        let a = OfflineRender.render(modulated, trackIndices: [k], steps: 16, repetitions: 1, tail: .ringOut,
+                                     output: .stems)[0]
+        let b = OfflineRender.render(still, trackIndices: [k], steps: 16, repetitions: 1, tail: .ringOut,
+                                     output: .stems)[0]
+        let n = OfflineRender.blockSize
+        #expect(peak(a.left[0..<n]) > 1e-3, "the first block is audible")
+        #expect(Array(a.left[0..<n]) == Array(b.left[0..<n]), "first block, left")
+        #expect(Array(a.right[0..<n]) == Array(b.right[0..<n]), "first block, right")
+    }
+
+    @Test func ringOutPrimesBlockZeroModulation() {
+        let k = Self.index(Self.kick)
+        let snap = Self.primingSnapshot(lfos: [Self.kickFreqLFO(synced: true)])
+        let (m0, table) = Self.blockZeroKickCutoff(snap)
+        #expect(abs(m0 - 800) / 800 > 0.01, "block 0 is modulated: m0 \(m0)")
+        OfflineRender.primeTrackFilters(snap, modulation: table)
+        let primed = gdsp_debug_filter_cutoff_hz(snap.filterBank.handle, Int32(k))
+        #expect(abs(primed - m0) / m0 < 1e-4, "primed \(primed) against m0 \(m0)")
+    }
+
+    @Test func ringOutFirstBlockMatchesStaticAtBlockZeroCutoff() {
+        Self.checkRingOutPrime(Self.kickFreqLFO(synced: true))
+    }
+
+    @Test func ringOutPrimesFreeLFO() {
+        Self.checkRingOutPrime(Self.kickFreqLFO(synced: false))
+    }
+
+    /// LOOP keeps its prime: recorded on the code before C1; re-recorded for
+    /// the ladder drift (C5: kick on LADDER).
+    /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
+    @Test func loopPrimeUnchanged() {
+        let snap = Self.primingSnapshot(lfos: [Self.kickFreqLFO(synced: true)])
+        let b = OfflineRender.render(snap, trackIndices: Self.all, steps: 16, repetitions: 1, tail: .loop,
+                                     output: .mix)
+        CleanupRenderIdentityTests.expectAudible("loop prime", b)
+        CleanupRenderIdentityTests.check("loop prime", b, 0xa4c7_24c8_1dcf_c9d0)
     }
 }

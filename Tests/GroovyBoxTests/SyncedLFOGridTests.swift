@@ -69,7 +69,7 @@ struct SyncedLFOGridTests {
             // Same as SequencerEngine.start().
             position.reset(bpm: bpm)
             for lfo in lfos where lfo.rateMode == .sync { lfo.phase = 0 }
-            pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
+            pattern.preparePublished(stepSamples: position.stepSamples)
             position.armForStart()
         }
 
@@ -86,7 +86,7 @@ struct SyncedLFOGridTests {
                 trackFX: &trackFX,
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+                trackDelays: trackDelays, trackReverbs: trackReverbs,
                 masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
@@ -264,7 +264,7 @@ struct SyncedLFOGridTests {
     static func exportLFO(_ lfo: LFO, bars: Int) -> LFO {
         let engine = SequencerEngine()
         engine.patternView.bpm = exportBPM
-        engine.lfos[0] = lfo
+        engine.lfos[0].copyState(from: lfo)
         let snap = engine.makeExportSnapshot(dry: true)
         _ = OfflineRender.render(snap, trackIndices: [0], steps: 16, repetitions: bars,
                                  tail: .loop, output: .mix)

@@ -70,6 +70,14 @@ struct DynamicsUIState: Equatable {
 }
 
 struct DynamicsPanel: View {
+    /// Which halves of the panel are shown. DYNAMICS bypasses the
+    /// compressor only, so the limiter is always on screen.
+    enum DynamicsSection: Hashable { case compressor, limiter }
+
+    static func sections(bypassed: Bool) -> [DynamicsSection] {
+        bypassed ? [.limiter] : [.compressor, .limiter]
+    }
+
     @State var threshold: Double = -12
     @State var ratio: Double = 4
     @State var attack: Double = 3
@@ -122,55 +130,18 @@ struct DynamicsPanel: View {
                         bypassed ? theme.crust : theme.accent))
             }
             .buttonStyle(.plain)
-            .tooltip(bypassed ? "Enable dynamics" : "Bypass dynamics")
+            .tooltip(bypassed ? "Enable the compressor (the limiter is always on)"
+                      : "Bypass the compressor (the limiter stays on)")
 
-            if !bypassed {
-                HStack(alignment: .top, spacing: 12) {
-                    Text("COMP")
-                        .font(.mono(.caption, weight: .semibold))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                        .rotationEffect(.degrees(-90))
-                        .fixedSize()
-                        .frame(width: 14)
-
-                    KnobView(label: "THRESH", value: $threshold,
-                             range: -40...0, color: theme.accent, unit: "dB",
-                             help: "Compressor threshold (dB)")
-                    KnobView(label: "RATIO", value: $ratio,
-                             range: 1...20, color: theme.accent, unit: ":1",
-                             help: "Compressor ratio (1:N)")
-                    KnobView(label: "ATTACK", value: $attack,
-                             range: 0.1...30, color: theme.accent, unit: "ms",
-                             help: "Compressor attack (ms)")
-                    KnobView(label: "RELEASE", value: $release,
-                             range: 0...1200, color: theme.accent, unit: "ms",
-                             help: "Compressor release (ms; 0 = program-dependent auto)")
-                    KnobView(label: "MAKEUP", value: $makeup,
-                             range: 0...20, color: theme.accent, unit: "dB",
-                             help: "Compressor makeup gain (dB)")
-                    KnobView(label: "MIX", value: $mix,
-                             range: 0...1, color: theme.accent, unit: "%", valueScale: 100,
-                             help: "Compressor wet/dry mix (%)")
-
-                    grMeter(value: grDb, maxDb: maxGR)
-
-                    Divider()
-
-                    Text("LIM")
-                        .font(.mono(.caption, weight: .semibold))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                        .rotationEffect(.degrees(-90))
-                        .fixedSize()
-                        .frame(width: 14)
-
-                    KnobView(label: "DRIVE", value: $drive,
-                             range: 0...12, color: theme.accent, unit: "dB",
-                             help: "Limiter input drive (dB) -- push signal harder into the limiter")
-                    KnobView(label: "CEILING", value: $ceiling,
-                             range: -3...0, color: theme.accent, unit: "dB",
-                             help: "Limiter output ceiling (dB)")
-
-                    grMeter(value: limiterGrDb, maxDb: 12)
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(Self.sections(bypassed: bypassed), id: \.self) { section in
+                    switch section {
+                    case .compressor:
+                        compressorGroup
+                        Divider()
+                    case .limiter:
+                        limiterGroup
+                    }
                 }
             }
         }
@@ -192,6 +163,58 @@ struct DynamicsPanel: View {
         // this panel may be open: re-read it, or the next knob move would
         // push the previous pattern's values back.
         .onChange(of: engine.masterBusLoadGeneration) { hydrateFromEngine() }
+    }
+
+    private var compressorGroup: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("COMP")
+                .font(.mono(.caption, weight: .semibold))
+                .foregroundStyle(Color.secondary.opacity(0.6))
+                .rotationEffect(.degrees(-90))
+                .fixedSize()
+                .frame(width: 14)
+
+            KnobView(label: "THRESH", value: $threshold,
+                     range: -40...0, color: theme.accent, unit: "dB",
+                     help: "Compressor threshold (dB)")
+            KnobView(label: "RATIO", value: $ratio,
+                     range: 1...20, color: theme.accent, unit: ":1",
+                     help: "Compressor ratio (1:N)")
+            KnobView(label: "ATTACK", value: $attack,
+                     range: 0.1...30, color: theme.accent, unit: "ms",
+                     help: "Compressor attack (ms)")
+            KnobView(label: "RELEASE", value: $release,
+                     range: 0...1200, color: theme.accent, unit: "ms",
+                     help: "Compressor release (ms; 0 = program-dependent auto)")
+            KnobView(label: "MAKEUP", value: $makeup,
+                     range: 0...20, color: theme.accent, unit: "dB",
+                     help: "Compressor makeup gain (dB)")
+            KnobView(label: "MIX", value: $mix,
+                     range: 0...1, color: theme.accent, unit: "%", valueScale: 100,
+                     help: "Compressor wet/dry mix (%)")
+
+            grMeter(value: grDb, maxDb: maxGR)
+        }
+    }
+
+    private var limiterGroup: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("LIM")
+                .font(.mono(.caption, weight: .semibold))
+                .foregroundStyle(Color.secondary.opacity(0.6))
+                .rotationEffect(.degrees(-90))
+                .fixedSize()
+                .frame(width: 14)
+
+            KnobView(label: "DRIVE", value: $drive,
+                     range: 0...12, color: theme.accent, unit: "dB",
+                     help: "Limiter input drive (dB) -- push signal harder into the limiter")
+            KnobView(label: "CEILING", value: $ceiling,
+                     range: -3...0, color: theme.accent, unit: "dB",
+                     help: "Limiter output ceiling (dB)")
+
+            grMeter(value: limiterGrDb, maxDb: 12)
+        }
     }
 
     /// Seed the knobs from the engine's last-pushed dynamics params so a panel

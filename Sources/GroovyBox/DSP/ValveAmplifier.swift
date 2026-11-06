@@ -90,6 +90,10 @@ class ValveAmplifier: MasterBusEffect {
     //   3  6SL7   mu  70, asym 0.55  -- vintage, loosest matching, most 2nd
     //   4  Custom mu 100, asym 0.20  -- 12AX7 gain with tight matching
     private static let tubeMus: [Float] = [100, 20, 200, 70, 100]
+    /// Number of entries in the tube table (the TUBE menu mirrors it).
+    static var tubeCount: Int { tubeMus.count }
+    /// The tube currently selected (read by tests of what the chain plays).
+    var tubeIndex: Int { tubeIdx }
     private static let tubeAsyms: [Float] = [0.45, 0.30, 0.35, 0.55, 0.20]
 
     init(sampleRate: Int) {
@@ -98,6 +102,9 @@ class ValveAmplifier: MasterBusEffect {
         inHPR = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
         outHPL = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
         outHPR = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
+        // Initialise the lazy static tables here (UI thread), not in the
+        // first `process` on the audio thread.
+        _ = Self.tubeMus.count + Self.tubeAsyms.count + WaveshaperOversampler2x.taps.count
     }
 
     /// Clear all internal state so re-enabling the stage starts from silence

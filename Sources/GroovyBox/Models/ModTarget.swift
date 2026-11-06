@@ -240,7 +240,8 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
         case .dlFeedback:
             switch delayType {
             case 1, 2: return ModKnob(0...0.9)
-            case 3, 4: return ModKnob(0...0.85)
+            case 3: return ModKnob(0...0.85)
+            case 4: return ModKnob(0...PitchShiftDelay.maxFeedback)
             default: return nil
             }
         case .dlTime:

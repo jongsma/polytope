@@ -41,7 +41,9 @@ struct MasterBusPersistenceTests {
     }
 
     private func bypassed<T: MasterBusEffect>(_ engine: SequencerEngine, _ type: T.Type) -> Bool? {
-        engine.masterBusChain.effects.first { $0 is T }?.bypass
+        // The effects' fields follow the chain once it adopts (no render here).
+        engine.masterBusChain.adoptPending()
+        return engine.masterBusChain.effects.first { $0 is T }?.bypass
     }
 
     @Test("dynamics and analog stages survive session save and restore")
@@ -233,5 +235,93 @@ struct MasterBusPanelCeilingTests {
             let missing = Set(effect.defaultParams.keys).subtracting(ranged)
             #expect(missing.isEmpty, "\(effect.name) params without a load range: \(missing)")
         }
+    }
+
+    @Test("the TUBE menu covers the valve's tube table")
+    func tubeMenuCoversTubeTable() {
+        #expect(ValveSection.tubeOptions.map(\.tag) == (0..<ValveAmplifier.tubeCount).map(Double.init))
+    }
+
+    @Test("a chosen tube is saved with the preset and plays after load")
+    func tubeChoiceIsSaved() throws {
+        let source = SequencerEngine()
+        var a = MasterAnalogUIState()
+        a.valveBypass = false; a.valveTube = 3
+        source.setAnalogParams(a.toParams())
+        let data = try GroovyPreset.from(patternView: source.patternView, engine: source).encode()
+        let target = SequencerEngine()
+        SessionPersistence.applyLoaded(try GroovyPreset.decode(from: data), to: target, limiterCeiling: nil)
+        #expect(target.analogParamsCache["valve_tube"] == 3)
+        #expect(MasterAnalogUIState(fromParams: target.analogParamsCache).valveTube == 3)
+        target.prepareTransport(limiterCeiling: -0.3)
+        target.masterBusChain.adoptPending()
+        let valve = target.masterBusChain.effects.first { $0 is ValveAmplifier } as? ValveAmplifier
+        #expect(valve?.tubeIndex == 3)
+    }
+
+    @Test("bypassing DYNAMICS hides only the compressor half")
+    func limiterStaysVisibleWhenBypassed() {
+        #expect(DynamicsPanel.sections(bypassed: true) == [.limiter])
+        #expect(DynamicsPanel.sections(bypassed: false) == [.compressor, .limiter])
+    }
+}
+
+@Suite("Preset file IO")
+@MainActor
+struct PresetFileIOTests {
+    private func tempDir() -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("groovybox-test-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @Test("a failed save reports the file and keeps the title")
+    func saveFailureKeepsTitle() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = SequencerEngine()
+        engine.patternView.presetName = "Before"
+        let failure = PresetFileIO.save(engine: engine, to: dir.appendingPathComponent("missing-folder/x.groovy"))
+        #expect(failure?.fileName == "x.groovy")
+        #expect(failure?.reason.isEmpty == false)
+        #expect(engine.patternView.presetName == "Before")
+    }
+
+    @Test("a successful save writes the file and renames the pattern")
+    func saveSuccessRenames() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = SequencerEngine()
+        let url = dir.appendingPathComponent("Groove.groovy")
+        #expect(PresetFileIO.save(engine: engine, to: url) == nil)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(engine.patternView.presetName == "Groove")
+        #expect(try GroovyPreset.decode(from: Data(contentsOf: url)).name == "Groove")
+    }
+
+    @Test("opening a corrupt file fails and leaves the session alone")
+    func openCorruptFileLeavesSession() throws {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("bad.groovy")
+        try Data("not json".utf8).write(to: url)
+        let engine = SequencerEngine()
+        engine.patternView.presetName = "Keep"
+        engine.patternView.setStep(track: "kick", step: 3, active: true)
+        let failure = PresetFileIO.open(url: url, into: engine, limiterCeiling: nil)
+        #expect(failure?.fileName == "bad.groovy")
+        #expect(failure?.reason.isEmpty == false)
+        #expect(engine.patternView.presetName == "Keep")
+        #expect(engine.patternView.isStepActive(track: "kick", step: 3))
+    }
+
+    @Test("opening a missing file fails with a reason")
+    func openMissingFileFails() {
+        let dir = tempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let failure = PresetFileIO.open(url: dir.appendingPathComponent("nope.groovy"),
+                                        into: SequencerEngine(), limiterCeiling: nil)
+        #expect(failure?.reason.isEmpty == false)
     }
 }

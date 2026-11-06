@@ -220,7 +220,7 @@ struct StreamingVoicePoolTests {
         let ref = a.render([Self.trigger()]).l
         let panned = b.render([hard])
         #expect(panned.l.allSatisfy { $0 == 0 })
-        for i in 0..<512 { #expect(abs(panned.r[i] - ref[i] * 0.4) < 1e-6) }
+        for i in 0..<512 { #expect(abs(panned.r[i] - ref[i] * 0.5 * gdsp_velocity_gain(0.8)) < 1e-6) }
         // Ramp: gain 0 -> 1 and pan 0 -> -1 across the block (single role).
         var ramps = [GDSPMixRamp](repeating: GDSPMixRamp(), count: 6)
         ramps[0] = GDSPMixRamp(active: 1, gain0: 0, gain1: 1, pan0: 0, pan1: -1, spread0: 0, spread1: 0)
@@ -230,7 +230,7 @@ struct StreamingVoicePoolTests {
         let r = UnsafeBufferPointer(start: gdsp_track_output(b.h, 0, 1), count: 512)
         for f in 0..<512 {
             let x = Float(f) / 512
-            let g = 0.8 * x
+            let g = gdsp_velocity_gain(0.8) * x
             let p = max(-1, min(1, 1 + (-1) * x))
             #expect(abs(l[f] - refNext[f] * g * min(1, 1 - p)) < 1e-6)
             #expect(abs(r[f] - refNext[f] * g * min(1, 1 + p)) < 1e-6)

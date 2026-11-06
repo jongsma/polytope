@@ -2,56 +2,91 @@ import Foundation
 
 /// Transient main-thread state tracking the assign-mode lifecycle.
 /// Slice D introduces "click target to bind": user clicks "+ Add
-/// binding" on an LFO (sets `assigningLFO`); the FX panel knobs render
-/// a green ring; the user clicks a knob (calls `commit`); a binding is
-/// appended to the LFO's `bindings` array, the target's filter / crush /
-/// stutter section is switched on if it was bypassed, and `assigningLFO` clears.
+/// binding" on an LFO or an envelope (sets `assigning`); the FX panel
+/// knobs render a green ring; the user clicks a knob (calls `commit`); a
+/// binding is appended to that source's `bindings` array, the target's
+/// filter / crush / stutter section is switched on if it was bypassed,
+/// and `assigning` clears.
+///
+/// Also holds the routing window's selected source (`selected`), so the
+/// trigger tag on a row header can open the window on an envelope.
 ///
 /// Audio thread doesn't read this -- pure UI state. The audio thread
-/// sees the new binding on its next block via slice-B's array-CoW
-/// invariant.
-/// Only read/write `assigningLFO` from the main thread; the class is
+/// sees the new binding on its next block via the source's publish.
+/// Only read/write from the main thread; the class is
 /// `@unchecked Sendable` to allow storage in `SequencerEngine`.
 @Observable
 final class ModulationAssignState: @unchecked Sendable {
-    /// nil when not in assign-mode. Set to the LFO index (0..3) when
-    /// the user clicks "+ Add binding" on that LFO. Cleared on commit
-    /// or cancel. Always read/written on the main thread.
-    var assigningLFO: Int?
+    /// nil when not in assign-mode. Set to the source (LFO 1-4 or ENV 1-4)
+    /// when the user clicks "+ Add binding" on it. Cleared on commit or
+    /// cancel. Always read/written on the main thread.
+    var assigning: ModSource?
 
-    /// True while any LFO is in assign-mode.
-    var isAssigning: Bool { assigningLFO != nil }
+    /// The source the routing window shows.
+    var selected: ModSource = .lfo(0)
 
-    @MainActor func begin(forLFOIndex i: Int) {
-        assigningLFO = i
+    /// True while any source is in assign-mode.
+    var isAssigning: Bool { assigning != nil }
+
+    /// The envelope (0-based) whose trigger hits the grid overlay is
+    /// picking, nil when not picking (ruling 14). Picking and assign mode
+    /// exclude each other.
+    var pickingHits: Int?
+
+    /// True while the hit-picking overlay is up.
+    var isPickingHits: Bool { pickingHits != nil }
+
+    /// Open the hit-picking overlay for envelope `env`; cancels assign mode.
+    func beginHitPicking(_ env: Int) {
+        assigning = nil
+        pickingHits = env
+    }
+
+    /// Close the hit-picking overlay (Done, Escape, New Pattern, a load, or
+    /// the envelope leaving `.selectedHits`). No-op when not picking.
+    func endHitPicking() {
+        if pickingHits != nil { pickingHits = nil }
+    }
+
+    @MainActor func begin(_ source: ModSource) {
+        endHitPicking()
+        assigning = source
     }
 
     @MainActor func cancel() {
-        assigningLFO = nil
+        assigning = nil
     }
 
-    /// True when assign-mode is active and the assigning LFO already has
-    /// a binding to `target`. Drives the "LFO n" tag on that knob.
+    /// The editor closed (A15): its knobs are the assign targets, so an
+    /// open assign mode ends, or the grid would stay disabled. No-op when
+    /// not assigning.
+    @MainActor func editorClosed() {
+        guard isAssigning else { return }
+        cancel()
+    }
+
+    /// True when assign-mode is active and the assigning source already
+    /// has a binding to `target`. Drives the "LFO n" / "ENV n" tag on that knob.
     @MainActor func isBoundToAssigning(_ target: LFOTarget, on engine: SequencerEngine) -> Bool {
-        guard let i = assigningLFO, i < engine.lfos.count else { return false }
-        return engine.lfos[i].bindings.contains { $0.target == target }
+        guard let source = assigning else { return false }
+        return engine.bindings(of: source).contains { $0.target == target }
     }
 
-    /// Append a new binding to the assigning LFO with default amount
+    /// Append a new binding to the assigning source with default amount
     /// 0.15 and exit assign-mode. Binds nothing when not in assign-mode,
     /// when the target is already bound, or at the 4-binding cap.
     @MainActor func commit(target: LFOTarget, on engine: SequencerEngine) {
-        guard assigningLFO != nil else { return }
-        // `bind` refuses a knob this LFO already drives (it carries the
-        // "LFO n" tag), so a click never stacks a second binding.
+        guard assigning != nil else { return }
+        // `bind` refuses a knob this source already drives (it carries the
+        // source's tag), so a click never stacks a second binding.
         _ = bind(target, amount: LFOBinding.defaultAmount, on: engine)
-        assigningLFO = nil
+        assigning = nil
     }
 
-    /// The assigning LFO's amount on `target`, or nil when unbound.
+    /// The assigning source's amount on `target`, or nil when unbound.
     @MainActor func amount(for target: LFOTarget, on engine: SequencerEngine) -> Double? {
-        guard let i = assigningLFO, i < engine.lfos.count else { return nil }
-        return engine.lfos[i].bindings.first { $0.target == target }?.amount
+        guard let source = assigning else { return nil }
+        return engine.bindings(of: source).first { $0.target == target }?.amount
     }
 
     /// Drag in assign mode: binds `target` on first use (if under the
@@ -59,14 +94,14 @@ final class ModulationAssignState: @unchecked Sendable {
     /// Stays in assign mode until `finishDrag()`. Returns false when
     /// nothing could be bound.
     @MainActor func setAmount(_ amount: Double, target: LFOTarget, on engine: SequencerEngine) -> Bool {
-        guard let i = assigningLFO, i < engine.lfos.count else { return false }
-        if let j = engine.lfos[i].bindings.firstIndex(where: { $0.target == target }) {
+        guard let source = assigning, engine.hasSource(source) else { return false }
+        var bindings = engine.bindings(of: source)
+        if let j = bindings.firstIndex(where: { $0.target == target }) {
             // A drag on a muted binding switches it back on, so the
-            // drag is audible. One array write: one CoW swap.
-            var b = engine.lfos[i].bindings[j]
-            b.amount = amount
-            b.enabled = true
-            engine.lfos[i].bindings[j] = b
+            // drag is audible. One array write: one publish.
+            bindings[j].amount = amount
+            bindings[j].enabled = true
+            engine.setBindings(bindings, of: source)
             return true
         }
         guard bind(target, amount: amount, on: engine) else { return false }
@@ -74,18 +109,23 @@ final class ModulationAssignState: @unchecked Sendable {
     }
 
     /// End of an assign-mode drag: leaves assign mode, like a click.
-    @MainActor func finishDrag() { assigningLFO = nil }
+    @MainActor func finishDrag() { assigning = nil }
 
     /// Append a new binding of `target` with `amount` to the assigning
-    /// LFO, resolve synth slots and switch the target's section on.
+    /// source, resolve synth slots and switch the target's section on.
     /// Returns false when not assigning, already bound, or at the
-    /// binding cap (`LFO.maxBindings`). Does not change `assigningLFO`.
+    /// binding cap (4, `LFO.maxBindings` / `TriggerEnvelope.maxBindings`).
+    /// Does not change `assigning`.
     @MainActor private func bind(_ target: LFOTarget, amount: Double, on engine: SequencerEngine) -> Bool {
-        guard let i = assigningLFO, i < engine.lfos.count,
-              !engine.lfos[i].bindings.contains(where: { $0.target == target }),
-              engine.lfos[i].bindings.count < LFO.maxBindings else { return false }
-        engine.lfos[i].bindings.append(LFOBinding(target: target, amount: amount))
-        engine.resolveSynthSlots()
+        guard let source = assigning, engine.hasSource(source) else { return false }
+        let bindings = engine.bindings(of: source)
+        guard !bindings.contains(where: { $0.target == target }),
+              bindings.count < engine.maxBindings(of: source) else { return false }
+        // One publish per source: the new binding arrives with its slot resolved.
+        engine.modBatch {
+            engine.setBindings(bindings + [LFOBinding(target: target, amount: amount)], of: source)
+            engine.resolveSynthSlots()
+        }
         enableTargetSection(target, on: engine)
         return true
     }

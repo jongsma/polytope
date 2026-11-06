@@ -5,6 +5,10 @@ protocol SynthEngine: Sendable {
     var subtitle: String { get }
     var defaultParams: [String: Double] { get }
     var paramRanges: [String: ClosedRange<Double>] { get }
+    /// Readout unit per param key, shown under the knob (`paramReadout`).
+    /// No default: every engine declares a unit for every `paramRanges`
+    /// key (`ParamUnitTests.everyParamHasAUnit`).
+    var paramUnits: [String: ParamUnit] { get }
     /// Params with discrete labeled choices, rendered as menus instead of knobs.
     /// Key = param name, Value = ordered labels (index 0 = first value in range).
     var discreteParams: [String: [String]] { get }

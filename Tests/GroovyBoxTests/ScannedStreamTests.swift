@@ -126,6 +126,10 @@ struct ScannedStreamTests {
     /// m 78.109); sc_nonlin was 1.20 and sc_drive 1.00. Lowering
     /// sc_brightness to 0.1 or 0.3 with Sine left only sc_drive provable
     /// (plus sc_brightness at 0.3).
+    ///
+    /// sc_stiffness (0.88) and sc_sim_speed (0.69) have m / s < 1 on the
+    /// Sine base: the unsmoothed mutant reads lower than the shipped
+    /// render, so their floor is the scan, not the smoothing.
     static let sweepCases: [String: (cut: Int, k: Float, provable: Bool)] = [
         "sc_tune": (cut: 2048, k: 96.47, provable: false),
         "sc_stiffness": (cut: 2048, k: 70.08, provable: false),

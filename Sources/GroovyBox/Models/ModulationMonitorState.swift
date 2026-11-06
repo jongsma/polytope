@@ -1,4 +1,5 @@
 import Foundation
+import GroovyDSP
 
 /// What `KnobView` needs to render the modulation halo. Returned by
 /// the per-knob `modulationLookup` closure on each frame.
@@ -7,9 +8,9 @@ struct ModulationLookup {
     /// enabled-LFO contributions for the (track, kind) target.
     let offset: Double
 
-    /// True if any LFO binding currently targets this (track, kind),
-    /// regardless of LFO enabled state, binding on/off or binding
-    /// amount. Drives the "bound but inactive" static affordance.
+    /// True if any LFO or envelope binding currently targets this (track,
+    /// kind), regardless of LFO enabled state, envelope trigger, binding
+    /// on/off or binding amount. Drives the "bound but inactive" static affordance.
     let bound: Bool
 
     /// How far the enabled bound LFOs can move the knob below and above
@@ -22,7 +23,23 @@ struct ModulationLookup {
     /// LFOs. `bound` is true for any match, enabled or not.
     static func reach(lfos: [LFO], matching: (LFOBinding) -> Bool)
         -> (down: Double, up: Double, bound: Bool) {
+        reach(lfos: lfos, envelopes: [], matching: matching)
+    }
+
+    /// As `reach(lfos:matching:)`, plus the trigger envelopes: an envelope
+    /// is unipolar (0...1), so a switched-on binding's amount >= 0 adds to
+    /// `up` and a negative one adds `-amount` to `down`; it counts only
+    /// while the envelope is active (a TRIGGER track, or selected hits). `bound` is true for any match.
+    static func reach(lfos: [LFO], envelopes: [TriggerEnvelope], matching: (LFOBinding) -> Bool)
+        -> (down: Double, up: Double, bound: Bool) {
         var down = 0.0, up = 0.0, bound = false
+        for env in envelopes {
+            for b in env.bindings where matching(b) {
+                bound = true
+                guard env.isActive, b.enabled else { continue }
+                if b.amount >= 0 { up += b.amount } else { down -= b.amount }
+            }
+        }
         for lfo in lfos {
             for b in lfo.bindings where matching(b) {
                 bound = true
@@ -87,6 +104,18 @@ final class ModulationMonitorState: @unchecked Sendable {
                 storage[row + ModTarget.count + s] = table.synthOffset(track: t, slot: s)
             }
         }
+    }
+
+    /// Audio-thread: add every trigger envelope route's `amount x held
+    /// peak` (synth, filter and FX routes; plan ruling 12) on top of the
+    /// LFO-only table `publish(from:)` copied, so the 30 Hz halo poll never
+    /// misses a short hit. A synth route counts only while its track still
+    /// plays the engine it was resolved for (plan review 6). Call right
+    /// after `publish(from:)`, before the FX offsets join the table.
+    func addEnvelopes(from streaming: StreamingVoices) {
+        let mask = Int32(GDSP_ENV_ADD_SYNTH | GDSP_ENV_ADD_FILTER | GDSP_ENV_ADD_FX | GDSP_ENV_ADD_HELD)
+        streaming.addEnvelopeOffsets(into: storage, stride: Self.rowLength, synthBase: ModTarget.count,
+                                     trackCount: Self.trackCount, mask: mask)
     }
 
     /// UI-thread read. May briefly see a stale value; fine for a halo.

@@ -75,21 +75,26 @@ struct SoundEditor: View {
         return StreamedEngines.slotKeys(for: e) != nil
     }
 
-    /// The track's engine in the pending pattern (nil when the sequencer
-    /// engine is absent or the track unknown).
-    private var pendingEngine: (any SynthEngine)? {
-        guard engine != nil,
-              let i = patternView.pending.trackIndex(for: track) else { return nil }
+    /// The track's engine in the pending pattern, with or without a
+    /// sequencer engine (the knob readouts need it in every context).
+    private var trackEngine: (any SynthEngine)? {
+        guard let i = patternView.pending.trackIndex(for: track) else { return nil }
         return patternView.pending.tracks[i].engine
+    }
+
+    /// The track's engine when a sequencer engine is present (LFO targets
+    /// need one), nil otherwise.
+    private var pendingEngine: (any SynthEngine)? {
+        engine == nil ? nil : trackEngine
     }
 
     @ViewBuilder
     private func soundKnob(key: String) -> some View {
         let target = pendingEngine.map { StreamedEngines.isTarget(key, engine: $0) } ?? false
-        let isTune = TuneFormat.isTuneKey(key)
+        let currentValue = patternView.params[track]?[key] ?? 0
         let knob = KnobView(
             label: StreamedEngines.displayTitle(for: key),
-            displayLabel: isTune ? TuneFormat.label(patternView.params[track]?[key] ?? 0) : nil,
+            displayLabel: trackEngine?.paramReadout(key, value: currentValue),
             value: Binding(
                 get: { patternView.params[track]?[key] ?? 0 },
                 set: { newValue in
@@ -104,7 +109,7 @@ struct SoundEditor: View {
             curve: curveForParam(key),
             help: patternView.engineParamHelp(track: track, key: key),
             modulationLookup: target ? engine?.modulationLookup(trackIndex: trackIndex, synthParam: key) : nil,
-            accessibilityUsesDisplayLabel: isTune
+            accessibilityUsesDisplayLabel: true
         )
         if target, let engine {
             knob.assignableTarget(LFOTarget(trackIndex: trackIndex, kind: .synth, param: key), engine: engine)

@@ -80,8 +80,8 @@ struct PipelineTests {
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: ModulationMonitorState(),
-                trackDelays: &trackDelays,
-                trackReverbs: &trackReverbs,
+                trackDelays: trackDelays,
+                trackReverbs: trackReverbs,
                 masterFX: &masterFX, filterBank: filterBank, masterBusChain: MasterBusChain(),
                 trackBufL: &trackBufL,
                 trackBufR: &trackBufR,
@@ -95,16 +95,21 @@ struct PipelineTests {
         }
     }
 
-    /// One calibrated streamed hit of a track setup's base (or drifted)
-    /// params, as the voice renders it: seed 0x5EED, no note, velocity 1.
-    private static func streamedHit(_ setup: GDSPTrackSetup, drifted: Bool, frames: Int) -> [Float] {
+    /// One calibrated streamed hit of a track-0 setup's base (or drifted)
+    /// params, as the voice renders it for the track's hit `k` (bank seed
+    /// k and its level scale, A8): no note, velocity 1.
+    private static func streamedHit(_ setup: GDSPTrackSetup, drifted: Bool, k: Int, frames: Int) -> [Float] {
         var p = drifted ? setup.drifted : setup.base
         let gain = drifted
             ? withUnsafeBytes(of: setup.gainDrifted) { $0.bindMemory(to: Float.self)[0] }
             : withUnsafeBytes(of: setup.gain) { $0.bindMemory(to: Float.self)[0] }
+        let scale = drifted
+            ? withUnsafeBytes(of: setup.seedScaleDrifted) { $0.bindMemory(to: Float.self)[k] }
+            : withUnsafeBytes(of: setup.seedScale) { $0.bindMemory(to: Float.self)[k] }
         var out = [Float](repeating: 0, count: frames)
         out.withUnsafeMutableBufferPointer { b in
-            _ = gdsp_render_hit(setup.engine, &p, 0, gain, StreamedEngines.calibrationSeed,
+            _ = gdsp_render_hit(setup.engine, &p, 0, k == 0 ? gain : gain * scale,
+                                StreamedEngines.bankSeed(track: 0, k: k),
                                 Int32(Const.sampleRate), b.baseAddress!, Int32(frames))
         }
         return out
@@ -117,14 +122,18 @@ struct PipelineTests {
         pattern.tracks[0].timbreDrift = 0.8
         pattern.tracks[0].panSpread = 0.6
         pattern.tracks[0].steps[0] = true
+        // The expected hits below are at full velocity.
+        pattern.tracks[0].velocities[0] = 1.0
         pattern.tracks[0].stemA = [true] + [Bool](repeating: false, count: 15)
         pattern.tracks[0].stemB = [true] + [Bool](repeating: false, count: 15)
 
         let (_, streaming) = Self.kickStream(pattern)
         let setup = streaming.lastSetups[0]
-        let plain = Self.streamedHit(setup, drifted: false, frames: 1024)
-        let drifted = Self.streamedHit(setup, drifted: true, frames: 1024)
-        #expect(zip(plain, drifted).map { abs($0 - $1) }.max()! > 1e-3,
+        // Stem A is the track's hit 0 (bank seed 0), stem B its hit 1 (A8).
+        let plain = Self.streamedHit(setup, drifted: false, k: 0, frames: 1024)
+        let drifted = Self.streamedHit(setup, drifted: true, k: 1, frames: 1024)
+        let plainB = Self.streamedHit(setup, drifted: false, k: 1, frames: 1024)
+        #expect(zip(plainB, drifted).map { abs($0 - $1) }.max()! > 1e-3,
                 "the drifted hit differs from the plain one")
 
         // Pan law per voice: stem A at -spread, stem B at +spread. The left
@@ -137,7 +146,7 @@ struct PipelineTests {
         for i in 0..<1024 {
             let expected = tanh(plain[i] * min(1, 1 + spread) + drifted[i] * min(1, 1 - spread))
                 * Const.softClipCeiling
-            let ifBPlain = tanh(plain[i] * (min(1, 1 + spread) + min(1, 1 - spread)))
+            let ifBPlain = tanh(plain[i] * min(1, 1 + spread) + plainB[i] * min(1, 1 - spread))
                 * Const.softClipCeiling
             worst = max(worst, abs(out[i] - expected))
             worstIfBPlain = max(worstIfBPlain, abs(out[i] - ifBPlain))
@@ -195,8 +204,8 @@ struct PipelineTests {
                         modTable: modTable,
                         mixRamps: &mixRamps,
                         modMonitor: modMonitor,
-                        trackDelays: &trackDelays,
-                        trackReverbs: &trackReverbs,
+                        trackDelays: trackDelays,
+                        trackReverbs: trackReverbs,
                         masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
                         trackBufL: &trackBufL,
                         trackBufR: &trackBufR,
@@ -211,7 +220,9 @@ struct PipelineTests {
 
         let bypassedChain = MasterBusChain()
         bypassedChain.effects = [BusCompressor(), BusLimiter()]
-        for effect in bypassedChain.effects { effect.bypass = true }
+        bypassedChain.edit { c in
+            for i in c.bypass.indices { c.setBypass(true, at: i, resetOnEnable: false) }
+        }
 
         let activeChain = MasterBusChain()
         activeChain.effects = [BusCompressor(), BusLimiter()]
@@ -318,8 +329,8 @@ struct PipelineTests {
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
-                    trackDelays: &trackDelays,
-                    trackReverbs: &trackReverbs,
+                    trackDelays: trackDelays,
+                    trackReverbs: trackReverbs,
                     masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
                     trackBufL: &trackBufL,
                     trackBufR: &trackBufR,
@@ -428,7 +439,7 @@ struct PipelineTests {
         position.reset(bpm: bpm)
         position.armForStart()
         // As SequencerEngine.start(): bake the groove into sample offsets.
-        pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
+        pattern.preparePublished(stepSamples: position.stepSamples)
         var needsSwap = false
         var trackFX = (0..<tc).map { _ in FXState() }
         var masterFX = FXState()
@@ -458,8 +469,8 @@ struct PipelineTests {
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
-                    trackDelays: &trackDelays,
-                    trackReverbs: &trackReverbs,
+                    trackDelays: trackDelays,
+                    trackReverbs: trackReverbs,
                     masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
                     trackBufL: &trackBufL,
                     trackBufR: &trackBufR,

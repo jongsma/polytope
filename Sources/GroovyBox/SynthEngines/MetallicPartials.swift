@@ -12,18 +12,23 @@ struct MetallicPartials: SynthEngine {
     ]
 
     let paramHelp: [String: String] = [
-        "decay": "Amplitude envelope decay (s)",
+        "decay": "Amplitude envelope decay",
         "base_freq": "Fundamental partial frequency (Hz)",
-        "tone_partials": "Number of inharmonic partials (3-10)",
-        "inharmonicity": "Partial spacing randomness (0-0.8)",
-        "plate_shimmer": "Plate resonance amount (0-1)",
-        "noise_color": "Pink noise brightness (0-1)",
-        "drive": "Saturation drive (0.5-4)"
+        "tone_partials": "Number of inharmonic partials",
+        "inharmonicity": "Partial spacing randomness",
+        "plate_shimmer": "Plate resonance amount",
+        "noise_color": "Pink noise brightness",
+        "drive": "Saturation drive"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
         "decay": 0.008...1.2, "base_freq": 1500...8000, "tone_partials": 3...10,
         "inharmonicity": 0...0.8, "plate_shimmer": 0...1, "noise_color": 0...1, "drive": 0.5...4
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "decay": .seconds, "base_freq": .hz, "tone_partials": .choice, "inharmonicity": .percent,
+        "plate_shimmer": .percent, "noise_color": .percent, "drive": .multiplier
     ]
 
     let discreteParams: [String: [String]] = [

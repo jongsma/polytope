@@ -32,6 +32,7 @@ void KarplusVoice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
     bodyEnv = DecayEnv{}; harmEnv = DecayEnv{}; subEnv = DecayEnv{};
     loopLp.reset(); lp.reset(); hp.reset(); hp.set(22.0f, sr);
     lastBright = -1; lastLp = -1;
+    lastLd = NAN; tanhBias = 0; lastBend = NAN; bendSemis = 0;
     ksPrev = 0; tailStart = 0;
     std::memset(line, 0, sizeof(line));
     subOctave = clampDisc(in.disc[0], 0, 1);
@@ -79,8 +80,19 @@ float KarplusVoice::render(const float *live, bool /*fractional*/, float *out, i
         // p(t) from the live (smoothed) note, bend and bend time.
         float note = std::fmax(c[KS_TUNE], 20.0f);
         float t = float(time) * step;
-        float p = bentPitch(note, c[KS_BEND], c[KS_BEND_TIME], t);
+        // bentPitch, with bend / 12 cached; at bend 0 the factor is
+        // pow(2, 0) == 1 exactly, so exp / pow are skipped (A3).
+        float p;
+        const float bend = c[KS_BEND];
+        if (bend == 0) {
+            p = std::fmin(std::fmax(note, 20.0f), 4000.0f);
+        } else {
+            if (!(bend == lastBend)) { bendSemis = bend / 12.0f; lastBend = bend; }
+            p = note * std::pow(2.0f, bendSemis * std::exp(-t / std::fmax(c[KS_BEND_TIME], 0.0001f)));
+            p = std::fmin(std::fmax(p, 20.0f), 4000.0f);
+        }
         float ld = c[KS_LOOP_DRIVE];
+        if (ld > 0 && !(ld == lastLd)) { tanhBias = std::tanh(0.25f * ld); lastLd = ld; }
 
         float ks;
         if (additive) {
@@ -95,7 +107,7 @@ float KarplusVoice::render(const float *live, bool /*fractional*/, float *out, i
             }
             if (ld > 0) {
                 float bias = 0.25f * ld;
-                x = std::tanh((x + bias) * (1 + 4 * ld)) - std::tanh(bias);
+                x = std::tanh((x + bias) * (1 + 4 * ld)) - tanhBias;
             }
             addPhase += 2.0 * double(kSwiftPi) * double(p) / double(sr);
             ks = x + (pink.next(rng.bipolar()) / pinkPeakV) * 0.04f;
@@ -123,7 +135,7 @@ float KarplusVoice::render(const float *live, bool /*fractional*/, float *out, i
                 // tanh(bias) had slope ~gd and self-sustained the string.
                 float gd = 1 + 4 * ld;
                 float bias = 0.25f * ld;
-                fed = (std::tanh(fed * gd + bias) - std::tanh(bias)) / gd;
+                fed = (std::tanh(fed * gd + bias) - tanhBias) / gd;
             }
             line[time & kMask] = fed;
             ks = current;

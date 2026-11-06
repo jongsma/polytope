@@ -28,13 +28,28 @@ struct GroovyDSPFoundationTests {
         #expect(r[0] == 0 && r[66] == Float(66) * step && r[999] == 1)
     }
 
-    @Test("ABI is 5 and the setup carries aux arrays")
+    @Test("the C++ filter target indices match ModTarget")
+    func filterTargetIndicesMatchModTarget() {
+        #expect(Int(GDSP_MODTARGET_FILTER_FREQ) == ModTarget.filterFreq.index)
+        #expect(Int(GDSP_MODTARGET_FILTER_RES) == ModTarget.filterRes.index)
+        #expect(Int(GDSP_MODTARGET_FILTER_DRIVE) == ModTarget.filterDrive.index)
+        #expect(Int(GDSP_MODTARGET_FILTER_BASS) == ModTarget.filterBass.index)
+    }
+
+    @Test("ABI is 12 and the setup carries aux arrays and the seed bank")
     func abi() {
-        #expect(gdsp_abi_version() == 7)
+        #expect(gdsp_abi_version() == 13)
         #expect(Int(GDSP_AUX_SLOTS) == 16)
+        #expect(Int(GDSP_SEED_BANK) == 4)
         var s = GDSPTrackSetup()
         #expect(MemoryLayout.size(ofValue: s.aux) == 16 * MemoryLayout<Float>.size)
         #expect(MemoryLayout.size(ofValue: s.auxDrifted) == 16 * MemoryLayout<Float>.size)
+        #expect(MemoryLayout.size(ofValue: s.auxSeeds) == 3 * 16 * MemoryLayout<Float>.size)
+        #expect(MemoryLayout.size(ofValue: s.auxSeedsDrifted) == 3 * 16 * MemoryLayout<Float>.size)
+        #expect(MemoryLayout.size(ofValue: s.seedScale) == 4 * MemoryLayout<Float>.size)
+        #expect(MemoryLayout.size(ofValue: s.seedScaleDrifted) == 4 * MemoryLayout<Float>.size)
+        #expect(gdsp_bank_seed(0, 0) == StreamedEngines.calibrationSeed)
+        #expect(gdsp_bank_seed(2, 3) == 0x5EED + 4 * 2 + 3)
         s.engine = 0
     }
 

@@ -1,6 +1,6 @@
 # v0.9 Clean-ups: Streamed-Engine Follow-ups and Crash Reporting -- Design
 
-Status: **approved by the user** (2026-11-04).
+Status: **built** (2026-11-05; approved by the user 2026-11-04).
 
 ## Why
 

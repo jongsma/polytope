@@ -7,11 +7,17 @@ import GroovyDSP
 /// the audio thread (setup building calibrates whole hits).
 enum StreamedEngines {
 
-    /// Seed of every streamed trigger and every calibration / prepare.
-    /// Equal to the C++ `kTriggerSeed` (VoicePool.cpp) and the default
-    /// `VoiceInit.seed` (DSPCore.h); the seeded Swift renders the fidelity
-    /// tests compare against use the same value.
+    /// Seed 0 of track 0's noise bank (`bankSeed(track: 0, k: 0)`), the
+    /// default `VoiceInit.seed` (DSPCore.h): the first hit on track 0 plays
+    /// it, and the seeded Swift renders the fidelity tests compare against
+    /// use it.
     static let calibrationSeed: UInt32 = 0x5EED
+
+    /// Seed `k` (0..<GDSP_SEED_BANK) of `track`'s per-hit noise bank (A8):
+    /// the pool plays it for the track's hits whose counter is k mod 4.
+    static func bankSeed(track: Int, k: Int) -> UInt32 {
+        gdsp_bank_seed(Int32(clamping: track), Int32(clamping: k))
+    }
 
     /// Note name -> index into `GDSPTrackSetup.noteHz` / `gain`
     /// (`Const.bassNoteNames` order). Read by the render callback for
@@ -40,6 +46,13 @@ enum StreamedEngines {
     /// the engine is not streamed.
     static func slotKeys(for engine: any SynthEngine) -> [String]? {
         let kind = engine.streamKind
+        if let table = slotTables[kind] { return table.keys }
+        return tableKeys(kind)
+    }
+
+    /// Slot keys of `kind` read from the C++ table; nil for NONE or an
+    /// engine without slots.
+    private static func tableKeys(_ kind: Int32) -> [String]? {
         guard kind != Int32(GDSP_ENGINE_NONE) else { return nil }
         let count = gdsp_slot_count(kind)
         guard count > 0 else { return nil }
@@ -47,6 +60,27 @@ enum StreamedEngines {
             gdsp_slot_key(kind, slot).map { String(cString: $0) }
         }
     }
+
+    /// One engine's slot keys and LFO-target keys, built once.
+    private struct SlotTable: Sendable {
+        let keys: [String]
+        let targets: [String]
+        let targetSet: Set<String>
+    }
+
+    /// Slot and target keys per registry engine id (A6), so knob views and
+    /// menus do not rebuild them per call. Main / publisher threads only;
+    /// never read on the audio thread.
+    private static let slotTables: [Int32: SlotTable] = {
+        var out: [Int32: SlotTable] = [:]
+        for e in registry {
+            guard let keys = tableKeys(e.kind) else { continue }
+            let targets = keys.enumerated().filter { gdsp_slot_is_target(e.kind, Int32($0.offset)) != 0 }
+                .map(\.element)
+            out[e.kind] = SlotTable(keys: keys, targets: targets, targetSet: Set(targets))
+        }
+        return out
+    }()
 
     /// The synth slot a `.synth` LFO target resolves to in `pattern`: the
     /// index of its `param` in the bound track's engine slot order, or -1
@@ -130,13 +164,15 @@ enum StreamedEngines {
 
     /// Slot keys that may take an LFO: `slotKeys` minus structural slots.
     static func targetKeys(for engine: any SynthEngine) -> [String]? {
-        guard let keys = slotKeys(for: engine) else { return nil }
         let kind = engine.streamKind
+        if let table = slotTables[kind] { return table.targets }
+        guard let keys = tableKeys(kind) else { return nil }
         return keys.enumerated().filter { gdsp_slot_is_target(kind, Int32($0.offset)) != 0 }.map(\.element)
     }
 
     static func isTarget(_ key: String, engine: any SynthEngine) -> Bool {
-        targetKeys(for: engine)?.contains(key) ?? false
+        if let table = slotTables[engine.streamKind] { return table.targetSet.contains(key) }
+        return targetKeys(for: engine)?.contains(key) ?? false
     }
 
     /// Discrete params in `GDSPParams.disc` order.
@@ -156,14 +192,34 @@ enum StreamedEngines {
         return v
     }
 
+    /// Structural slots the C++ reads with `int(...)` at trigger, by engine
+    /// name (A5). Their Double -> Float conversion must not round up to
+    /// the next integer, so the voice counts what Swift's `Int(...)` does.
+    static let truncatedSlotKeys: [String: Set<String>] = [
+        "LayeredTransient": ["body_layers"],
+        "Modal": ["body_modes"],
+        "Scanned": ["sc_masses"],
+    ]
+
+    /// `Float(v)`, stepped one ulp toward zero when the conversion rounded
+    /// up to an integer further from zero than `v` (3.9999999999 -> just
+    /// below 4), so `int(f) == Int(v)`.
+    static func truncatingFloat(_ v: Double) -> Float {
+        let f = Float(v)
+        guard f.isFinite, f == f.rounded(.towardZero), abs(Double(f)) > abs(v) else { return f }
+        return f > 0 ? f.nextDown : f.nextUp
+    }
+
     /// Pack a param dict into a `GDSPParams` for the engine's slots.
     static func gdspParams(engine: any SynthEngine, params: [String: Double]) -> GDSPParams {
         var out = GDSPParams()
         let keys = slotKeys(for: engine) ?? []
+        let truncated = truncatedSlotKeys[engine.name] ?? []
         withUnsafeMutableBytes(of: &out.cont) { raw in
             let cont = raw.bindMemory(to: Float.self)
             for (slot, key) in keys.enumerated() where slot < cont.count {
-                cont[slot] = Float(value(key, engine: engine, params: params))
+                let v = value(key, engine: engine, params: params)
+                cont[slot] = truncated.contains(key) ? truncatingFloat(v) : Float(v)
             }
         }
         let disc = discreteKeys(for: engine.streamKind)
@@ -176,66 +232,310 @@ enum StreamedEngines {
         return out
     }
 
+
+    /// Per-seed level scales of a setup (A8): `seedScale` and
+    /// `seedScaleDrifted`, each `GDSP_SEED_BANK` long, seed 0 is 1.
+    struct SeedScales: Equatable, Sendable {
+        var base: [Float]
+        var drifted: [Float]
+    }
+
+    /// Scanned's Noise exciter (`sc_shape`), the one shape that draws from
+    /// the seed (`ScannedVoice::initShape`).
+    static let scannedNoiseShape = 2
+
+    /// Whether the publisher's phase 1 reuses the seed scales of the
+    /// track's last fresh-scale setup (v0.9 known issues): Scanned only,
+    /// the one engine whose phase 1 missed the 50 ms bar, and only with an
+    /// exciter that does not draw from the seed. There every seed renders
+    /// the same hit, so every scale is exactly 1 whatever the continuous
+    /// knobs, and reuse is exact. The Noise exciter's scales move with the
+    /// knobs by far more than the 0.5 dB bar (measured: sc_brightness up
+    /// to 2.9 dB, sc_nonlin 21.6 dB across their ranges), so it always
+    /// recalibrates. `CalibrationPriorityTests.staleScalesBounded` sweeps
+    /// every shape this allows.
+    static func reusesSeedScales(_ engine: any SynthEngine, params: [String: Double]) -> Bool {
+        guard engine.streamKind == Int32(GDSP_ENGINE_SCANNED) else { return false }
+        return Int(value("sc_shape", engine: engine, params: params).rounded(.down)) != scannedNoiseShape
+    }
+
+    /// The seed scales a setup carries.
+    static func seedScales(of setup: GDSPTrackSetup) -> SeedScales {
+        SeedScales(base: Array(floats(setup.seedScale)), drifted: Array(floats(setup.seedScaleDrifted)))
+    }
+
+    private static func floats<T>(_ tuple: T) -> [Float] {
+        var t = tuple
+        return withUnsafeBytes(of: &t) { Array($0.bindMemory(to: Float.self)) }
+    }
+
+    /// The seed scales `setup` would compute for these inputs, without the
+    /// per-note gains and aux: only the reference-note stats render and the
+    /// scale step. Equal to `seedScales(of: setup(...))`.
+    static func seedScales(engine: any SynthEngine, params: [String: Double], drift: Float,
+                           trackName: String) -> SeedScales {
+        let kind = engine.streamKind
+        guard kind != Int32(GDSP_ENGINE_NONE) else { return seedScales(of: GDSPTrackSetup()) }
+        let (base, drifted) = paramPair(engine: engine, params: params, drift: drift, trackName: trackName)
+        let c = Calibration(kind: kind, trackName: trackName)
+        func one(_ p: GDSPParams) -> [Float] {
+            let r = c.refStats(p)
+            return c.scales(p, gain: r.gain, rms0: r.rms0, stale: { false }) ?? []
+        }
+        let sc = one(base)
+        let scd = drift > 0 ? one(drifted) : sc
+        // Through a setup's tuples, so the lengths match `seedScales(of:)`.
+        var s = GDSPTrackSetup()
+        fill(&s.seedScale, sc)
+        fill(&s.seedScaleDrifted, scd)
+        return seedScales(of: s)
+    }
+
+    /// Base and (when `drift` > 0) timbre-drifted params of a track setup;
+    /// the drifted copy equals the base at drift 0.
+    private static func paramPair(engine: any SynthEngine, params: [String: Double], drift: Float,
+                                  trackName: String) -> (base: GDSPParams, drifted: GDSPParams) {
+        let base = gdspParams(engine: engine, params: params)
+        guard drift > 0 else { return (base, base) }
+        let drifted = TimbreDrift.driftedParams(
+            params, ranges: engine.paramRanges,
+            discrete: Set(engine.discreteParams.keys),
+            drift: drift, seed: TimbreDrift.seed(for: trackName))
+        return (base, gdspParams(engine: engine, params: drifted))
+    }
+
+    private static func fill<T>(_ tuple: inout T, _ values: [Float]) {
+        withUnsafeMutableBytes(of: &tuple) { raw in
+            let f = raw.bindMemory(to: Float.self)
+            for i in 0..<min(f.count, values.count) { f[i] = values[i] }
+        }
+    }
+
+    /// The constants and the calibration renders `setup` and
+    /// `seedScales(engine:...)` share (off the audio thread).
+    private struct Calibration {
+        let kind: Int32
+        let tonal: Bool
+        let sr: Int32
+        let bank: Int
+        let seeds: [UInt32]
+        /// The 21 note frequencies.
+        let hz: [Float]
+        let refIndex: Int
+        /// Reference-note pitch: C2 on tonal engines, 0 on percussion.
+        let ref: Float
+        let hitFrames: Int
+
+        init(kind: Int32, trackName: String) {
+            self.kind = kind
+            tonal = gdsp_engine_is_tonal(kind) != 0
+            sr = Int32(Const.sampleRate)
+            let track = Const.tracks.firstIndex(of: trackName) ?? 0
+            bank = Int(GDSP_SEED_BANK)
+            seeds = (0..<bank).map { StreamedEngines.bankSeed(track: track, k: $0) }
+            var hz = [Float](repeating: 0, count: Int(GDSP_NOTE_COUNT))
+            for (i, name) in Const.bassNoteNames.enumerated() where i < hz.count {
+                hz[i] = Float(Const.bassNotes[name] ?? 65.41)
+            }
+            self.hz = hz
+            refIndex = StreamedEngines.fallbackNoteIndex
+            ref = tonal ? hz[refIndex] : 0
+            hitFrames = tonal ? Const.sampleRate : Const.sampleRate / 2
+        }
+
+        /// Seed 0's reference-note calibration: the gain (1 / peak, as
+        /// gdsp_calibrate_seeded) and the pre-saturation RMS.
+        func refStats(_ p: GDSPParams) -> (gain: Float, rms0: Float) {
+            var q = p
+            var peak: Float = 0, rms0: Float = 0
+            _ = gdsp_calibrate_stats(kind, &q, ref, sr, seeds[0], &peak, &rms0)
+            return (peak > 0.0001 ? 1 / peak : 1, rms0)
+        }
+
+        /// RMS of the whole hit as the pool plays it (after saturation) at
+        /// the reference note with `gain`.
+        func outputRMS(_ p: GDSPParams, gain: Float, seed: UInt32) -> Double {
+            var q = p
+            var buf = [Float](repeating: 0, count: hitFrames)
+            _ = gdsp_render_hit(kind, &q, ref, gain, seed, sr, &buf, Int32(hitFrames))
+            var sum = 0.0
+            for x in buf { sum += Double(x) * Double(x) }
+            return (sum / Double(hitFrames)).squareRoot()
+        }
+
+        /// Seed k's level scale (A8): the factor on the calibrated gain that
+        /// gives seed k the output RMS of seed 0 at the reference note
+        /// (C2 on tonal engines). The first guess is the pre-saturation
+        /// RMS ratio (`gdsp_calibrate_stats`); the saturation moves the
+        /// output a little off it (up to 0.55 dB on Waveguide), so one
+        /// multiplicative step and a secant step in log space refine it
+        /// when the guess misses by more than 0.05 dB. 1 for seed 0, for a
+        /// seed with the same pre-saturation RMS (an engine without noise)
+        /// and whenever a level is not positive. Asks `stale` before every
+        /// seed k >= 1 in both passes (the stats and the refinement) and
+        /// returns nil as soon as it fires.
+        func scales(_ p: GDSPParams, gain g0: Float, rms0: Float, stale: () -> Bool) -> [Float]? {
+            var q = p
+            var pre: [Float] = [rms0]
+            for k in 1..<bank {
+                if stale() { return nil }
+                var peak: Float = 0, r: Float = 0
+                _ = gdsp_calibrate_stats(kind, &q, ref, sr, seeds[k], &peak, &r)
+                pre.append(r)
+            }
+            guard pre[0] > 0, pre[0].isFinite, g0 > 0, g0.isFinite else { return [Float](repeating: 1, count: bank) }
+            var target: Double?
+            var out: [Float] = [1]
+            for k in 1..<bank {
+                if stale() { return nil }
+                out.append(refined(k, p, g0: g0, pre: pre, target: &target))
+            }
+            return out
+        }
+
+        /// One seed's scale of `scales`' refinement pass.
+        private func refined(_ k: Int, _ p: GDSPParams, g0: Float, pre: [Float], target: inout Double?) -> Float {
+            guard pre[k] > 0, pre[k].isFinite, pre[k] != pre[0] else { return 1 }
+            let sa = pre[0] / pre[k]
+            if target == nil { target = outputRMS(p, gain: g0, seed: seeds[0]) }
+            guard let t = target, t > 0 else { return sa }
+            let oa = outputRMS(p, gain: g0 * sa, seed: seeds[k])
+            guard oa > 0, abs(20 * log10(oa / t)) > 0.05 else { return sa }
+            let sb = sa * Float(t / oa)
+            let ob = outputRMS(p, gain: g0 * sb, seed: seeds[k])
+            guard ob > 0, sb.isFinite, sb > 0 else { return sa }
+            let la = log(Double(sa)), lb = log(Double(sb))
+            let ya = log(oa / t), yb = log(ob / t)
+            guard abs(yb - ya) > 1e-12 else { return sb }
+            let sc = Float(exp(lb - yb * (lb - la) / (yb - ya)))
+            return sc.isFinite && sc > 0 ? sc : sb
+        }
+    }
+
     /// Build a calibrated track setup: base params, per-note frequencies
     /// and calibration gains for all 21 notes, plus the timbre-drifted
     /// stem-B params and gains when `drift` > 0 (else copies of the base).
-    /// Off the audio thread only: each calibration renders a whole hit.
+    /// Per-hit noise (A8): the gains are calibrated with seed 0 of the
+    /// track's bank (track = `trackName`'s index in `Const.tracks`, else
+    /// 0); each bank seed gets its own aux and a level scale, the RMS of
+    /// seed 0 over the RMS of seed k of the unity-gain pre-saturation hit
+    /// at the reference note (C2 on tonal engines). Off the audio thread
+    /// only: each calibration renders a whole hit.
+    ///
+    /// `notes` (A9, tonal engines only): calibrate just these note indices
+    /// (plus the reference note, which the seed scales need); every other
+    /// note copies the gain of the nearest calibrated note, the lower one
+    /// on a tie. nil calibrates all 21. The publisher's phase 1 uses it so
+    /// the playing notes sound the new knob value before the full pass.
     static func setup(engine: any SynthEngine, params: [String: Double],
-                      drift: Float, trackName: String) -> GDSPTrackSetup {
+                      drift: Float, trackName: String, notes: Set<Int>? = nil) -> GDSPTrackSetup {
+        setup(engine: engine, params: params, drift: drift, trackName: trackName,
+              notes: notes, isStale: nil) ?? GDSPTrackSetup()
+    }
+
+    /// `setup`, abandoned (nil) as soon as `isStale` returns true; it is
+    /// asked before each calibration render group and before every seed of
+    /// the seed-scale step, so a superseded knob value stops within a few
+    /// hit renders. Never nil when `isStale` is nil.
+    ///
+    /// `reuseScales` (v0.9 known issues, phase 1 only): with `notes`
+    /// non-nil, skip the seed-scale step and carry these scales (the
+    /// track's last fresh-scale setup's, from the publisher's cache), so
+    /// phase 1 renders only the reference note and the playing notes. With
+    /// `notes == nil` (`publishAll`, phase 2) it is ignored: the final
+    /// setup always has fresh scales. Ignored too when an array is not
+    /// `GDSP_SEED_BANK` long.
+    static func setup(engine: any SynthEngine, params: [String: Double],
+                      drift: Float, trackName: String, notes: Set<Int>?,
+                      isStale: (() -> Bool)?, reuseScales: SeedScales? = nil) -> GDSPTrackSetup? {
+        func stale() -> Bool { isStale?() ?? false }
         var s = GDSPTrackSetup()
         let kind = engine.streamKind
         s.engine = kind
         guard kind != Int32(GDSP_ENGINE_NONE) else { return s }
 
-        s.base = gdspParams(engine: engine, params: params)
-        if drift > 0 {
-            let drifted = TimbreDrift.driftedParams(
-                params, ranges: engine.paramRanges,
-                discrete: Set(engine.discreteParams.keys),
-                drift: drift, seed: TimbreDrift.seed(for: trackName))
-            s.drifted = gdspParams(engine: engine, params: drifted)
-        } else {
-            s.drifted = s.base
-        }
-
-        var hz = [Float](repeating: 0, count: Int(GDSP_NOTE_COUNT))
-        for (i, name) in Const.bassNoteNames.enumerated() where i < hz.count {
-            hz[i] = Float(Const.bassNotes[name] ?? 65.41)
-        }
+        (s.base, s.drifted) = paramPair(engine: engine, params: params, drift: drift, trackName: trackName)
+        let c = Calibration(kind: kind, trackName: trackName)
+        let hz = c.hz, bank = c.bank, seeds = c.seeds, refIndex = c.refIndex, tonal = c.tonal, sr = c.sr
         withUnsafeMutableBytes(of: &s.noteHz) { raw in
             let f = raw.bindMemory(to: Float.self)
             for i in 0..<min(f.count, hz.count) { f[i] = hz[i] }
         }
-
-        let tonal = gdsp_engine_is_tonal(kind) != 0
-        let sr = Int32(Const.sampleRate)
-        /// Tonal: one calibration per note. Percussion: one calibration
-        /// for every note slot (spec "Calibration by kind").
-        func gains(_ p: GDSPParams) -> [Float] {
-            var q = p
-            if tonal { return hz.map { gdsp_calibrate(kind, &q, $0, sr) } }
-            return [Float](repeating: gdsp_calibrate(kind, &q, 0, sr), count: hz.count)
+        let reuse = notes == nil ? nil : reuseScales.flatMap {
+            $0.base.count == bank && $0.drifted.count == bank ? $0 : nil
         }
-        func aux(_ p: GDSPParams) -> [Float] {
+
+        /// Tonal: one calibration per note. Percussion: one calibration
+        /// for every note slot (spec "Calibration by kind"). The reference
+        /// note's calibration (C2; percussion: the only one) also yields
+        /// seed 0's pre-saturation RMS for the seed scales, so that hit is
+        /// rendered once: the gain is gdsp_calibrate_seeded's 1 / peak.
+        /// nil when `isStale` fired between note calibrations.
+        func gains(_ p: GDSPParams) -> (gains: [Float], rms0: Float)? {
+            var q = p
+            let (refGain, rms0) = c.refStats(p)
+            if !tonal { return ([Float](repeating: refGain, count: hz.count), rms0) }
+            var g = [Float](repeating: 0, count: hz.count)
+            var done = [Bool](repeating: false, count: hz.count)
+            g[refIndex] = refGain
+            done[refIndex] = true
+            for i in hz.indices where i != refIndex && (notes?.contains(i) ?? true) {
+                if stale() { return nil }
+                g[i] = gdsp_calibrate_seeded(kind, &q, hz[i], sr, seeds[0])
+                done[i] = true
+            }
+            // Phase 1 (A9): an uncalibrated note takes the nearest
+            // calibrated note's gain, the lower one on a tie.
+            if notes != nil {
+                let calibrated = hz.indices.filter { done[$0] }
+                for i in hz.indices where !done[i] {
+                    var best = calibrated[0]
+                    for c in calibrated where abs(c - i) < abs(best - i) { best = c }
+                    g[i] = g[best]
+                }
+            }
+            return (g, rms0)
+        }
+        func aux(_ p: GDSPParams, _ seed: UInt32) -> [Float] {
             var q = p
             var a = [Float](repeating: 1, count: Int(GDSP_AUX_SLOTS))
-            _ = gdsp_prepare(kind, &q, calibrationSeed, sr, &a)
+            _ = gdsp_prepare(kind, &q, seed, sr, &a)
             return a
         }
-        let g = gains(s.base)
-        let a = aux(s.base)
-        let gd = drift > 0 ? gains(s.drifted) : g
-        let ad = drift > 0 ? aux(s.drifted) : a
-        func fill<T>(_ tuple: inout T, _ values: [Float]) {
-            withUnsafeMutableBytes(of: &tuple) { raw in
-                let f = raw.bindMemory(to: Float.self)
-                for i in 0..<min(f.count, values.count) { f[i] = values[i] }
+        guard !stale(), let base = gains(s.base) else { return nil }
+        let g = base.gains
+        let a = (0..<bank).map { aux(s.base, seeds[$0]) }
+        guard !stale() else { return nil }
+        let sc: [Float]
+        if let reuse { sc = reuse.base } else {
+            guard let fresh = c.scales(s.base, gain: g[refIndex], rms0: base.rms0, stale: stale) else { return nil }
+            sc = fresh
+        }
+        guard !stale() else { return nil }
+        var driftedGains = base
+        if drift > 0 {
+            guard let d = gains(s.drifted) else { return nil }
+            driftedGains = d
+        }
+        let gd = driftedGains.gains
+        let ad = drift > 0 ? (0..<bank).map { aux(s.drifted, seeds[$0]) } : a
+        guard !stale() else { return nil }
+        var scd = sc
+        if drift > 0 {
+            if let reuse { scd = reuse.drifted } else {
+                guard let fresh = c.scales(s.drifted, gain: gd[refIndex], rms0: driftedGains.rms0,
+                                           stale: stale) else { return nil }
+                scd = fresh
             }
         }
         fill(&s.gain, g)
         fill(&s.gainDrifted, gd)
-        fill(&s.aux, a)
-        fill(&s.auxDrifted, ad)
+        fill(&s.aux, a[0])
+        fill(&s.auxDrifted, ad[0])
+        fill(&s.auxSeeds, a[1...].flatMap { $0 })
+        fill(&s.auxSeedsDrifted, ad[1...].flatMap { $0 })
+        fill(&s.seedScale, sc)
+        fill(&s.seedScaleDrifted, scd)
         return s
     }
 }

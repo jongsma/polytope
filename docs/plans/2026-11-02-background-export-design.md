@@ -1,6 +1,6 @@
 # Background Export with Progress -- Design
 
-Status: **approved by the user** (2026-11-02; builder check done, its questions settled as Claude's calls).
+Status: **built** (2026-11-02, loop batch `loop/batch-2026-11-02b`; plan `docs/plans/2026-11-02-background-export-plan.md`). Was: approved by the user (2026-11-02; builder check done, its questions settled as Claude's calls).
 
 ## Why
 

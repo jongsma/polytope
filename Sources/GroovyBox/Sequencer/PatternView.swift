@@ -3,116 +3,71 @@ import SwiftUI
 import GroovyDSP
 
 /// Lock-free hand-off of the edited pattern from the UI thread to the
-/// render callback: a double buffer of two `SequencerPattern` slots in
-/// stable storage plus two sequence numbers in C atomics.
+/// render callback: a `TripleBuffer<SequencerPattern>` (three slots in
+/// stable storage, one C atomic word).
 ///
-/// - `published` (UI stores, release; audio loads, acquire): the newest
-///   publish. Publish `n` lives in slot `n & 1`.
-/// - `acknowledged` (audio stores, release, at the end of the callback
-///   that adopted it; UI loads, acquire): the publish the callback plays.
+/// The UI publishes every edit at once: the writer never waits for the
+/// callback and there is nothing to flush later. The callback adopts the
+/// newest publish (`takeNewest`) only at a step boundary, so two publishes
+/// within one step play the newest from the next boundary and none is
+/// lost. It renders its slot in place through `current` and never writes
+/// it, so a slot's old arrays are only ever released on the UI thread,
+/// when the writer next overwrites that slot. Each published pattern
+/// carries its groove samples for its own tempo, computed here at publish,
+/// so the callback does not compute them.
 ///
-/// The UI writes a slot only when `acknowledged == published`: the
-/// callback then plays slot `published & 1` and never reads the other one
-/// until the next publish, so the UI owns it. A publish made before that
-/// marks the pattern `dirty`; `PatternView.flushPublish` (the 30 Hz meter
-/// poll) publishes it once the callback has caught up, so the last edit
-/// always arrives. The callback adopts `published` at a step boundary and
-/// renders that slot in place; it never writes a slot, so a slot's old
-/// arrays are only ever released here, on the UI thread, when the slot is
-/// overwritten. Each slot carries its groove samples for its tempo, so the
-/// callback does not compute them.
+/// Protection window: no copy of `current.pointee`, nor of any array or
+/// class reference taken from it, may live across the callback's next
+/// `takeNewest()`.
 final class PatternHandoff: @unchecked Sendable {
-    /// Two slots, allocated once; never moved or freed while in use.
-    private let slots: UnsafeMutablePointer<SequencerPattern>
-    /// [0] published, [1] acknowledged. Heap-allocated, so the C atomics
-    /// always see the same address.
-    private let atoms: UnsafeMutablePointer<GDSPAtomic>
-    /// The newest publish (UI thread only).
-    private var uiSeq: Int32 = 0
-    /// True when an edit is waiting for the callback to catch up (UI
-    /// thread only).
-    private(set) var dirty = false
-
-#if DEBUG
-    /// Calls to `publish` (published or left dirty). Tests only.
-    private(set) var publishCountForTesting = 0
-#endif
+    private let buffer: TripleBuffer<SequencerPattern>
 
     init(_ pattern: SequencerPattern) {
-        slots = .allocate(capacity: 2)
-        let ready = Self.withGroove(pattern)
-        slots.initialize(to: ready)
-        (slots + 1).initialize(to: ready)
-        atoms = .allocate(capacity: 2)
-        atoms.initialize(repeating: GDSPAtomic(v: 0), count: 2)
-    }
-
-    deinit {
-        slots.deinitialize(count: 2)
-        slots.deallocate()
-        atoms.deallocate()
+        buffer = TripleBuffer(Self.withGroove(pattern))
     }
 
     /// `pattern` with its groove samples computed for its own tempo, as
     /// the callback's step length will be after the swap.
     private static func withGroove(_ pattern: SequencerPattern) -> SequencerPattern {
         var p = pattern
-        p.recomputeGrooveSamples(stepSamples: SequencerPosition.stepSamples(bpm: p.bpm))
+        p.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: p.bpm))
         return p
     }
 
     // MARK: UI thread
 
-    /// Hand `pattern` to the callback if it has acknowledged the previous
-    /// publish, else mark it dirty. Returns true when published.
-    @discardableResult
-    func publish(_ pattern: SequencerPattern) -> Bool {
-#if DEBUG
-        publishCountForTesting += 1
-#endif
-        guard gdsp_atomic_load(atoms + 1) == uiSeq else {
-            dirty = true
-            return false
-        }
-        let next = uiSeq &+ 1
-        // Replaces (and releases) the slot's old contents here.
-        slots[Self.slotIndex(next)] = Self.withGroove(pattern)
-        gdsp_atomic_store(atoms, next)
-        uiSeq = next
-        dirty = false
-        return true
+    /// Hand `pattern` to the callback; it plays from the next step
+    /// boundary. Always publishes; a slot's old contents are released here.
+    func publish(_ pattern: SequencerPattern) {
+        buffer.publish(Self.withGroove(pattern))
     }
 
-    /// Make `pattern` the one the next callback plays, from slot 0. Only
-    /// while the callback is not running (transport start); a paused
-    /// callback (export) keeps its state and needs no reset.
+    /// The newest publish (with its groove samples). UI thread only.
+    var latestPublished: SequencerPattern { buffer.latest }
+
+    /// Make `pattern` the one the next callback plays. Only while the
+    /// callback is not running (transport start); a paused callback
+    /// (export) keeps its state and needs no reset.
     func reset(_ pattern: SequencerPattern) {
-        slots[0] = Self.withGroove(pattern)
-        uiSeq = 0
-        dirty = false
-        gdsp_atomic_store(atoms, 0)
-        gdsp_atomic_store(atoms + 1, 0)
+        buffer.reset(Self.withGroove(pattern))
     }
+
+#if DEBUG
+    /// Publishes so far, counting `publish` and `reset` (each is one
+    /// publish of the triple buffer). Tests only.
+    var publishCountForTesting: Int { buffer.publishCountForTesting }
+#endif
 
     // MARK: Render thread
 
-    /// The newest publish (acquire: its slot contents are visible).
-    var published: Int32 { gdsp_atomic_load(atoms) }
+    /// The slot the callback plays, read in place.
+    var current: UnsafeMutablePointer<SequencerPattern> { buffer.current }
 
-    /// The publish the callback plays.
-    var acknowledged: Int32 { gdsp_atomic_load(atoms + 1) }
-
-    /// Release the slots other than `seq`'s to the UI (end of a callback).
-    func acknowledge(_ seq: Int32) {
-        gdsp_atomic_store(atoms + 1, seq)
+    /// Adopt the newest publish if there is one not yet adopted: its slot,
+    /// or nil. No allocation, lock or free. Render thread only.
+    func takeNewest() -> UnsafeMutablePointer<SequencerPattern>? {
+        buffer.acquire() ? buffer.current : nil
     }
-
-    /// The slot holding publish `seq`.
-    func slot(_ seq: Int32) -> UnsafeMutablePointer<SequencerPattern> {
-        slots + Self.slotIndex(seq)
-    }
-
-    private static func slotIndex(_ seq: Int32) -> Int { Int(seq & 1) }
 }
 
 /// One FX lane that can be bypassed: the master's filter / crush / stutter,
@@ -136,6 +91,10 @@ final class PatternView: @unchecked Sendable {
     /// window title. `nil` for an unsaved pattern. Restored with the last
     /// session; sound presets and randomise leave it alone.
     var presetName: String?
+
+    /// Artist of the loaded or last-saved pattern preset; nil when none.
+    /// Saved with the pattern; not shown in the window title.
+    var presetArtist: String?
 
     /// Main-window title: the preset name, or the app name when unnamed.
     var windowTitle: String {
@@ -230,13 +189,11 @@ final class PatternView: @unchecked Sendable {
     }
 
     /// Hand `pending` to the render callback; it plays it from the next
-    /// step boundary. Every pattern mutation ends with this. If the
-    /// callback has not yet taken the previous publish, the edit waits
-    /// as dirty until `flushPublish`. Inside an `edit` or `batch` it only
-    /// marks the publish as due: a compound edit publishes once, at its
-    /// outermost exit, so the callback never plays an intermediate state
-    /// (the hand-off has two slots, so a second publish in a row would
-    /// wait as dirty while the first one played). UI thread only.
+    /// step boundary. Every pattern mutation ends with this. Inside an
+    /// `edit` or `batch` it only marks the publish as due: a compound edit
+    /// publishes once, at its outermost exit, so the callback never plays
+    /// an intermediate state (it adopts whatever is newest at a step
+    /// boundary, which could otherwise be half an edit). UI thread only.
     func publish() {
         if batchDepth > 0 {
             publishDeferred = true
@@ -256,12 +213,6 @@ final class PatternView: @unchecked Sendable {
             publishDeferred = false
             handoff.publish(pending)
         }
-    }
-
-    /// Publish a dirty edit once the callback has caught up. Run by the
-    /// 30 Hz meter poll (`SequencerEngine.pollAudioThread`). UI thread only.
-    func flushPublish() {
-        if handoff.dirty { handoff.publish(pending) }
     }
 
     /// Make `pending` the pattern the first step plays. Transport start
@@ -378,13 +329,119 @@ final class PatternView: @unchecked Sendable {
     /// Run a pattern edit: tell `onWillEdit` first, apply `body`, then
     /// tell `onDidEdit` (both for the outermost call only). The body is a
     /// `batch`: its publishes become one, at the outermost exit.
+    /// The outermost edit clears `heldSteps` when it changed the held
+    /// track's row (steps, length or offset); other edits keep it.
     func edit(_ e: PatternEdit, _ body: () -> Void) {
         let outermost = editDepth == 0
+        let heldRow = outermost ? heldRowState() : nil
         if outermost { onWillEdit?(e) }
         editDepth += 1
         batch(body)
         editDepth -= 1
-        if outermost { onDidEdit?() }
+        if outermost {
+            clearHeldIfRowChanged(from: heldRow)
+            onDidEdit?()
+        }
+    }
+
+    // MARK: - Held steps (VELOCITY knob)
+
+    /// Steps held for the VELOCITY knob. UI state; the render callback
+    /// never reads it. Cleared when the held track's steps, length or
+    /// offset change, and on `loadPreset`.
+    var heldSteps: HeldSteps?
+
+    /// The held track's row as the held-set rule compares it.
+    private struct HeldRowState: Equatable {
+        var steps: [Bool]
+        var length: Int
+        var offset: Int
+    }
+
+    private func heldRowState() -> HeldRowState? {
+        guard let held = heldSteps, let idx = pending.trackIndex(for: held.track) else { return nil }
+        let t = pending.tracks[idx]
+        return HeldRowState(steps: t.steps, length: t.length, offset: t.patternOffset)
+    }
+
+    private func clearHeldIfRowChanged(from before: HeldRowState?) {
+        guard let before, heldRowState() != before else { return }
+        heldSteps = nil
+    }
+
+    /// Add `step` to the held set, or take it out. Only steps that play a
+    /// hit (on, within the length) can be held; holding a step on another
+    /// track starts a new set there; taking out the last step clears it.
+    /// True when `step` is held afterwards (the caller opens the editor).
+    @discardableResult
+    func toggleHeld(track: String, step: Int) -> Bool {
+        guard let idx = pending.trackIndex(for: track),
+              isPlayedStep(trackIndex: idx, step: step),
+              pending.tracks[idx].steps[step] else { return false }
+        guard var held = heldSteps, held.track == track else {
+            heldSteps = HeldSteps(track: track, steps: [step])
+            return true
+        }
+        let added: Bool
+        if let i = held.steps.firstIndex(of: step) {
+            held.steps.remove(at: i)
+            added = false
+        } else {
+            held.steps.append(step)
+            held.steps.sort()
+            added = true
+        }
+        heldSteps = held.steps.isEmpty ? nil : held
+        return added
+    }
+
+    func clearHeldSteps() {
+        if heldSteps != nil { heldSteps = nil }
+    }
+
+    /// Units of the first held step (step order) that is still on and
+    /// played; nil when there is none.
+    func heldVelocityUnits() -> Int? {
+        guard let held = heldSteps, let idx = pending.trackIndex(for: held.track) else { return nil }
+        for step in held.steps
+        where isPlayedStep(trackIndex: idx, step: step) && pending.tracks[idx].steps[step] {
+            return Velocity.units(pending.tracks[idx].velocities[step])
+        }
+        return nil
+    }
+
+    /// Units of each held step that plays a hit (on, within the length),
+    /// keyed by step; empty when nothing is held. The Shift-drag snapshot.
+    func heldUnits() -> [Int: Int] {
+        guard let held = heldSteps, let idx = pending.trackIndex(for: held.track) else { return [:] }
+        var units: [Int: Int] = [:]
+        for step in held.steps
+        where isPlayedStep(trackIndex: idx, step: step) && pending.tracks[idx].steps[step] {
+            units[step] = Velocity.units(pending.tracks[idx].velocities[step])
+        }
+        return units
+    }
+
+    /// Set each step in `start` that still plays a hit to its snapshot
+    /// units plus `delta`, clamped to 1...127 per step, as one undo step per
+    /// `gestureKey` (nil falls back to the time window per track). A step is
+    /// written when its new value differs from its current stored value, so
+    /// a drag back to delta 0 restores the snapshot. No edit when nothing
+    /// changes. Never toggles a step, converts a row or touches `heldSteps`.
+    func offsetVelocity(track: String, from start: [Int: Int], by delta: Int, gestureKey: String?) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        var targets: [(step: Int, value: Float)] = []
+        for (step, units) in start.sorted(by: { $0.key < $1.key })
+        where isPlayedStep(trackIndex: idx, step: step) && pending.tracks[idx].steps[step] {
+            let v = Velocity.stored(units: min(Velocity.maxUnits, max(1, units + delta)))
+            if pending.tracks[idx].velocities[step] != v { targets.append((step, v)) }
+        }
+        guard !targets.isEmpty else { return }
+        edit(PatternEdit(name: "Edit Velocity", tracks: [track],
+                         coalesceKey: gestureKey ?? "velocity-\(track)", includesSound: false)) {
+            for t in targets { pending.tracks[idx].velocities[t.step] = t.value }
+            publish()
+        }
     }
 
     private var allTrackNames: [String] { pending.tracks.map(\.name) }
@@ -405,6 +462,8 @@ final class PatternView: @unchecked Sendable {
     /// `Const.maxSteps`. Does not record; undo applies through this.
     func applyTrackPattern(_ track: String, _ state: TrackPatternState) {
         guard let idx = pending.trackIndex(for: track) else { return }
+        let heldRow = heldSteps?.track == track ? heldRowState() : nil
+        defer { clearHeldIfRowChanged(from: heldRow) }
         let wasMultiStem = isMultiStem(trackIndex: idx)
         let n = min(max(state.length, 1), Const.maxSteps)
         let m = Const.maxSteps
@@ -428,7 +487,7 @@ final class PatternView: @unchecked Sendable {
         if isMultiStem(trackIndex: idx) != wasMultiStem { onDriftInputsChanged?(track) }
     }
 
-    /// Empty `track`'s pattern: Manual mode, no steps, full velocities,
+    /// Empty `track`'s pattern: Manual mode, no steps, velocity 100,
     /// C2 notes, no offset, the default length and keep running (R19).
     /// Engine, params and choke group stay.
     func clearPattern(_ track: String) {
@@ -452,7 +511,7 @@ final class PatternView: @unchecked Sendable {
         pending.tracks[idx].resetAtMaster = false
         pending.tracks[idx].steps = Array(repeating: false, count: n)
         pending.tracks[idx].manualSteps = Array(repeating: false, count: n)
-        pending.tracks[idx].velocities = Array(repeating: 1.0, count: n)
+        pending.tracks[idx].velocities = Array(repeating: Velocity.defaultStored, count: n)
         pending.tracks[idx].notes = Array(repeating: "C2", count: n)
         pending.tracks[idx].stemA = nil
         pending.tracks[idx].stemB = nil
@@ -513,6 +572,8 @@ final class PatternView: @unchecked Sendable {
         edit(PatternEdit(name: "Edit Step", tracks: [track],
                          coalesceKey: "step-\(track)", includesSound: false)) {
             pending.tracks[idx].steps[step] = active
+            // A newly switched-on step starts at velocity 100.
+            if active { pending.tracks[idx].velocities[step] = Velocity.defaultStored }
             publish()
         }
     }
@@ -528,6 +589,19 @@ final class PatternView: @unchecked Sendable {
         }
         guard step < pending.tracks[idx].steps.count else { return false }
         return pending.tracks[idx].steps[step]
+    }
+
+    /// What the grid's press gesture and the brush cursor know of a step:
+    /// nil past the track's end, else its brush state, whether it plays a
+    /// hit, its velocity units and whether it is held.
+    func stepCellInfo(track: String, step: Int) -> StepCellInfo? {
+        guard step < length(for: track) else { return nil }
+        let held = heldSteps
+        return StepCellInfo(
+            brushOn: brushState(track: track, step: step),
+            playsHit: isStepActive(track: track, step: step),
+            units: Velocity.units(Float(velocity(track: track, step: step))),
+            held: held?.track == track && held?.steps.contains(step) == true)
     }
 
     /// Set one cell to `active` the way the brush does. No-op when the
@@ -547,6 +621,8 @@ final class PatternView: @unchecked Sendable {
             if case .phase(var gen) = pending.tracks[idx].rhythmMode {
                 gen.source[step] = active
                 pending.tracks[idx].rhythmMode = .phase(gen)
+                // The brush writes the source step; it starts at velocity 100.
+                if active { pending.tracks[idx].velocities[step] = Velocity.defaultStored }
                 regenerateSteps(trackIndex: idx)
                 return
             }
@@ -557,6 +633,7 @@ final class PatternView: @unchecked Sendable {
             // writes the row, so they go (plan review 1).
             let hadStems = dropKeptStems(trackIndex: idx)
             pending.tracks[idx].steps[step] = active
+            if active { pending.tracks[idx].velocities[step] = Velocity.defaultStored }
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
             publish()
             if hadStems { onDriftInputsChanged?(track) }
@@ -612,8 +689,9 @@ final class PatternView: @unchecked Sendable {
     /// Apply a pattern snapshot to `track`: generator modes regenerate
     /// their steps; Manual writes the snapshot's row directly. Writes the
     /// fields itself because `setRhythmMode(.manual)` on a Manual track
-    /// would overwrite `manualSteps` with the current row. Velocities and
-    /// notes are left alone.
+    /// would overwrite `manualSteps` with the current row. Velocities
+    /// rotate by the offset change (so they stay on their hits); notes are
+    /// left alone.
     ///
     /// `exactSteps` (Back): after regenerating a single-stem generator
     /// mode, overwrite the row with the snapshot's, since unseeded
@@ -630,6 +708,8 @@ final class PatternView: @unchecked Sendable {
     private func applySnapshot(track: String, _ snapshot: PatternSnapshot, exactSteps: Bool) {
         guard let idx = pending.trackIndex(for: track) else { return }
         let wasMultiStem = isMultiStem(trackIndex: idx)
+        let oldOffset = pending.tracks[idx].patternOffset
+        let oldLength = pending.tracks[idx].length
         // A generator with its own step count sets the length (R8), so
         // Back after a length change restores both.
         if let own = snapshot.mode.ownLength {
@@ -639,7 +719,14 @@ final class PatternView: @unchecked Sendable {
         let m = Const.maxSteps
         pending.tracks[idx].manualSteps = pending.resized(snapshot.manualSteps, to: m, default: false)
         pending.tracks[idx].rhythmMode = snapshot.mode
-        pending.tracks[idx].patternOffset = max(0, min(n - 1, snapshot.offset))
+        let newOffset = max(0, min(n - 1, snapshot.offset))
+        // Velocities follow every offset change (plan review 6), so an
+        // edited velocity stays on its hit through Randomise and Back.
+        // Within the shorter of the two lengths: the forward change rotated
+        // within the shorter one (the offset was clamped to it), and the
+        // steps past it never moved.
+        rotateVelocities(trackIndex: idx, by: newOffset - oldOffset, length: min(oldLength, n))
+        pending.tracks[idx].patternOffset = newOffset
         if case .manual = snapshot.mode {
             pending.tracks[idx].steps = pending.resized(snapshot.steps, to: m, default: false)
             pending.tracks[idx].stemA = nil
@@ -658,8 +745,8 @@ final class PatternView: @unchecked Sendable {
     }
 
     /// Replace the row's on/off steps with `fill` over the track's length;
-    /// steps past it stay as they are. Velocities and notes stay where
-    /// they are.
+    /// steps past it stay as they are. Newly switched-on steps start at
+    /// velocity 100; other velocities and notes stay where they are.
     func applyFill(track: String, _ fill: StepFill) {
         guard let idx = pending.trackIndex(for: track) else { return }
         edit(PatternEdit(name: "Fill", tracks: [track], coalesceKey: nil, includesSound: false)) {
@@ -668,7 +755,7 @@ final class PatternView: @unchecked Sendable {
             let n = pending.tracks[idx].length
             var row = pending.resized(pending.tracks[idx].steps, to: Const.maxSteps, default: false)
             row.replaceSubrange(0..<n, with: fill.pattern(count: n).prefix(n))
-            pending.tracks[idx].steps = row
+            writeRow(row, trackIndex: idx)
             pending.tracks[idx].manualSteps = pending.tracks[idx].steps
             publish()
             if hadStems { onDriftInputsChanged?(track) }
@@ -693,6 +780,79 @@ final class PatternView: @unchecked Sendable {
         }
     }
 
+    /// Flip every on/off step in the row's first `length` steps; steps past
+    /// it stay as they are. Newly switched-on steps start at velocity
+    /// 100; other velocities and notes stay where they are.
+    func invertManual(track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        edit(PatternEdit(name: "Invert", tracks: [track], coalesceKey: nil, includesSound: false)) {
+            if !isManual(trackIndex: idx) { convertToManual(track: track) }
+            let hadStems = dropKeptStems(trackIndex: idx)
+            let n = pending.tracks[idx].length
+            var row = pending.resized(pending.tracks[idx].steps, to: Const.maxSteps, default: false)
+            for i in 0..<min(n, row.count) { row[i].toggle() }
+            writeRow(row, trackIndex: idx)
+            pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+            publish()
+            if hadStems { onDriftInputsChanged?(track) }
+        }
+    }
+
+    /// Play the row's first `length` steps backwards; steps past it stay
+    /// put. Velocities and notes move with their hits.
+    func reverseManual(track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        edit(PatternEdit(name: "Reverse", tracks: [track], coalesceKey: nil, includesSound: false)) {
+            if !isManual(trackIndex: idx) { convertToManual(track: track) }
+            let hadStems = dropKeptStems(trackIndex: idx)
+            let n = pending.tracks[idx].length
+            pending.tracks[idx].steps = reversedWithin(pending.tracks[idx].steps, length: n)
+            pending.tracks[idx].velocities = reversedWithin(pending.tracks[idx].velocities, length: n)
+            pending.tracks[idx].notes = reversedWithin(pending.tracks[idx].notes, length: n)
+            pending.tracks[idx].manualSteps = pending.tracks[idx].steps
+            publish()
+            if hadStems { onDriftInputsChanged?(track) }
+        }
+    }
+
+    /// Write the inverse of `track`'s row onto `target`, which becomes a
+    /// Manual row and keeps its own length: step `i` of the target is
+    /// the opposite of step `i % sourceLength` of the source. The source
+    /// is not touched; the target's notes and steps past its length stay
+    /// as they are, and its newly switched-on steps start at velocity 100.
+    func invertManual(track: String, onto target: String) {
+        guard track != target,
+              let src = pending.trackIndex(for: track),
+              let tIdx = pending.trackIndex(for: target) else { return }
+        let sourceLength = pending.tracks[src].length
+        guard sourceLength >= 1 else { return }
+        let source = pending.resized(pending.tracks[src].steps, to: Const.maxSteps, default: false)
+        edit(PatternEdit(name: "Invert to \(displayName(for: target))", tracks: [target],
+                         coalesceKey: nil, includesSound: false)) {
+            if !isManual(trackIndex: tIdx) { convertToManual(track: target) }
+            let hadStems = dropKeptStems(trackIndex: tIdx)
+            let n = pending.tracks[tIdx].length
+            var row = pending.resized(pending.tracks[tIdx].steps, to: Const.maxSteps, default: false)
+            for i in 0..<min(n, row.count) { row[i] = !source[i % sourceLength] }
+            writeRow(row, trackIndex: tIdx)
+            pending.tracks[tIdx].manualSteps = pending.tracks[tIdx].steps
+            publish()
+            if hadStems { onDriftInputsChanged?(target) }
+        }
+    }
+
+    /// Write a whole row (`Const.maxSteps` long) to `steps`; a step that
+    /// goes from off to on starts at velocity 100, every other step keeps
+    /// its velocity. Callers set `manualSteps` after.
+    private func writeRow(_ row: [Bool], trackIndex idx: Int) {
+        let old = pending.tracks[idx].steps
+        for i in 0..<min(row.count, old.count, pending.tracks[idx].velocities.count)
+        where row[i] && !old[i] {
+            pending.tracks[idx].velocities[i] = Velocity.defaultStored
+        }
+        pending.tracks[idx].steps = row
+    }
+
     private func isManual(trackIndex idx: Int) -> Bool {
         if case .manual = pending.tracks[idx].rhythmMode { return true }
         return false
@@ -705,6 +865,27 @@ final class PatternView: @unchecked Sendable {
         edit(PatternEdit(name: "Edit Velocity", tracks: [track],
                          coalesceKey: "velocity-\(track)", includesSound: false)) {
             pending.tracks[idx].velocities[step] = velocity
+            publish()
+        }
+    }
+
+    /// Set every listed step that plays a hit (on, within the length) to
+    /// `units` (1...127), as one undo step per `gestureKey` (a
+    /// `stroke-velocity-<UUID>` key folds a whole drag; nil falls back to
+    /// the time window per track). No edit when nothing changes. Never
+    /// toggles a step, converts a row or touches `heldSteps`.
+    func setVelocity(track: String, steps: [Int], units: Int, gestureKey: String?) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        let v = Velocity.stored(units: units)
+        let targets = steps.filter {
+            isPlayedStep(trackIndex: idx, step: $0)
+                && pending.tracks[idx].steps[$0]
+                && pending.tracks[idx].velocities[$0] != v
+        }
+        guard !targets.isEmpty else { return }
+        edit(PatternEdit(name: "Edit Velocity", tracks: [track],
+                         coalesceKey: gestureKey ?? "velocity-\(track)", includesSound: false)) {
+            for step in targets { pending.tracks[idx].velocities[step] = v }
             publish()
         }
     }
@@ -754,13 +935,17 @@ final class PatternView: @unchecked Sendable {
         publish()
     }
 
-    /// Turn every step of `track` off (all 64); length, mode and the rest
-    /// stay (R19). Drops stems a Manual row kept from a migrated file.
+    /// Test hook: no UI calls it (the Clear button is `clearPattern`).
+    /// Turn every step of `track` off (all 64) and reset every velocity to
+    /// 100; length, mode and the rest stay (R19). Drops stems a Manual row
+    /// kept from a migrated file.
     func clearTrack(_ track: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
         edit(PatternEdit(name: "Clear", tracks: [track], coalesceKey: nil, includesSound: false)) {
             let hadStems = dropKeptStems(trackIndex: idx)
             pending.tracks[idx].steps = [Bool](repeating: false, count: Const.maxSteps)
+            pending.tracks[idx].velocities = [Float](repeating: Velocity.defaultStored,
+                                                     count: Const.maxSteps)
             publish()
             if hadStems { onDriftInputsChanged?(track) }
         }
@@ -817,6 +1002,9 @@ final class PatternView: @unchecked Sendable {
         // Restore manual steps when switching to manual
         if case .manual = mode {
             let wasMultiStem = isMultiStem(trackIndex: idx)
+            // Manual plays the unrotated row: velocities rotate back with
+            // their hits (plan review 6).
+            rotateVelocities(trackIndex: idx, by: -pending.tracks[idx].patternOffset)
             pending.tracks[idx].steps = pending.tracks[idx].manualSteps
             pending.tracks[idx].patternOffset = 0
             pending.tracks[idx].stemA = nil
@@ -844,7 +1032,10 @@ final class PatternView: @unchecked Sendable {
         let len = pending.tracks[idx].length
         let mode = pending.tracks[idx].rhythmMode.fitted(to: len)
         pending.tracks[idx].rhythmMode = mode
-        let offset = max(0, min(len - 1, pending.tracks[idx].patternOffset))
+        let oldOffset = pending.tracks[idx].patternOffset
+        let offset = max(0, min(len - 1, oldOffset))
+        // A clamped offset moves the hits; velocities follow (plan review 6).
+        rotateVelocities(trackIndex: idx, by: offset - oldOffset)
         pending.tracks[idx].patternOffset = offset
 
         if let multiResult = mode.multiStemResult() {
@@ -939,6 +1130,14 @@ final class PatternView: @unchecked Sendable {
         return rotated(Array(arr.prefix(n)), by: amount) + arr.dropFirst(n)
     }
 
+    /// `arr` with its first `length` entries reversed; entries past
+    /// `length` are left as they are.
+    func reversedWithin<T>(_ arr: [T], length: Int) -> [T] {
+        let n = min(max(length, 0), arr.count)
+        guard n > 1 else { return arr }
+        return Array(arr.prefix(n).reversed()) + arr.dropFirst(n)
+    }
+
     /// A generated row (or stem) for a track of `length`: the generator's
     /// result cut or padded to `length`, rotated by `offset` within it,
     /// then padded to `Const.maxSteps` with `false` (R1, R4).
@@ -951,9 +1150,25 @@ final class PatternView: @unchecked Sendable {
         if case .manual = pending.tracks[idx].rhythmMode { return }
         edit(PatternEdit(name: "Rotate", tracks: [track],
                          coalesceKey: "generator-\(track)", includesSound: false)) {
-            pending.tracks[idx].patternOffset = max(0, min(pending.tracks[idx].length - 1, offset))
+            let old = pending.tracks[idx].patternOffset
+            let new = max(0, min(pending.tracks[idx].length - 1, offset))
+            // Velocities move with their hits under Rotate.
+            rotateVelocities(trackIndex: idx, by: new - old)
+            pending.tracks[idx].patternOffset = new
             regenerateSteps(trackIndex: idx)
         }
+    }
+
+    /// Rotate `velocities` within the track's length by `amount`, so an
+    /// edited velocity follows its hit when the offset changes.
+    private func rotateVelocities(trackIndex idx: Int, by amount: Int) {
+        rotateVelocities(trackIndex: idx, by: amount, length: pending.tracks[idx].length)
+    }
+
+    private func rotateVelocities(trackIndex idx: Int, by amount: Int, length: Int) {
+        guard amount != 0 else { return }
+        pending.tracks[idx].velocities = rotatedWithin(
+            pending.tracks[idx].velocities, length: length, by: amount)
     }
 
     func patternOffset(for track: String) -> Int {
@@ -967,7 +1182,9 @@ final class PatternView: @unchecked Sendable {
     /// follow up with engine.setBPM(patternView.bpm) and engine.applyAllTrackFX() to
     /// resync BPM-locked delays and push the restored FX to the audio engine.
     func loadPreset(_ preset: GroovyPreset) {
+        heldSteps = nil
         presetName = preset.name
+        presetArtist = preset.artist
         // Same range as the transport BPM control; non-finite -> default.
         pending.bpm = preset.bpm.isFinite
             ? min(max(preset.bpm, 40), 300) : 120

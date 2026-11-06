@@ -56,7 +56,7 @@ struct ChokeGroupModelTests {
         #expect(pv.pending.tracks[idx].chokeGroup == 2)
         #expect(pv.handoff.publishCountForTesting == before + 1)
         // The published slot carries the group.
-        #expect(pv.handoff.slot(pv.handoff.published).pointee.tracks[idx].chokeGroup == 2)
+        #expect(pv.handoff.latestPublished.tracks[idx].chokeGroup == 2)
     }
 
     @Test("setChokeGroup clamps to 0...3")

@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 /// conventions (System Settings, Mac App Store, Numbers, etc.).
 struct PreferencesView: View {
     @Bindable var preferences: Preferences
+    /// The loaded preset's name, for the Recording tab's name preview.
+    var presetName: String? = nil
 
     var body: some View {
         TabView {
@@ -30,9 +32,17 @@ struct PreferencesView: View {
                 .tabItem { Label("Export", systemImage: "square.and.arrow.up") }
                 .tag(4)
 
+            RecordingPreferences(preferences: preferences, presetName: presetName)
+                .tabItem { Label("Recording", systemImage: "record.circle") }
+                .tag(5)
+
             AccessibilityPreferences(preferences: preferences)
                 .tabItem { Label("Accessibility", systemImage: "accessibility") }
-                .tag(5)
+                .tag(6)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            ManualHelpButton(anchor: .preferences)
+                .padding(12)
         }
         .frame(width: 560, height: 420)
     }
@@ -97,7 +107,7 @@ private struct GeneralPreferences: View {
     }
 
     private var themeBlurb: String {
-        "System follows the OS appearance. Catppuccin variants override accent colour and per-track lane colours; chrome (window backgrounds, materials) stays semantic."
+        "System follows the OS appearance. Catppuccin variants override the accent colour and the track colours; chrome (window backgrounds, materials) stays semantic."
     }
 
     private var defaultPresetLabel: String {
@@ -347,7 +357,7 @@ private struct TracksPreferences: View {
     }
 
     private var stepLaneBlurb: String {
-        "Hides the editor's mini step lane for Manual mode (where the main grid above is already the editing surface). Phase and Polyrhythm always show the lane regardless -- their source / shifted / result rows have no other home in the UI."
+        "Hides the editor's mini step lane for Manual mode (where the main grid above is already the editing surface). Phase and Polyrhythm always show the mini step lane regardless -- their source / shifted / result rows have no other home in the UI."
     }
 
     private func engineBinding(for track: String) -> Binding<String?> {
@@ -518,6 +528,105 @@ private struct ExportPreferences: View {
             preferences.defaultExportFolderBookmark = bookmark
         } catch {
             Self.log.error("Failed to create bookmark for export folder: \(String(describing: error), privacy: .public)")
+        }
+    }
+}
+
+/// Live recording: where takes go, how they are named, their format.
+private struct RecordingPreferences: View {
+    @Bindable var preferences: Preferences
+    let presetName: String?
+    /// Resolved when the bookmark changes (`recordingFolderLabel`), not in
+    /// body: resolving creates folders and opens security scopes.
+    @State private var folderLabel = ""
+
+    private static let log = Logger(
+        subsystem: "com.tonefreak.groovybox", category: "PreferencesView")
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    Text(folderLabel)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .tooltip(folderLabel)
+                    Spacer()
+                    Button("Choose...") { pickFolder() }
+                        .tooltip("Choose the folder takes are saved in")
+                    Button("Reset to Default") { preferences.recordingFolderBookmark = nil }
+                        .disabled(preferences.recordingFolderBookmark == nil)
+                        .tooltip("Save takes in ~/Music/Polytope/Recordings again")
+                }
+            } header: {
+                Text("Folder")
+            } footer: {
+                Text("Takes are saved here automatically. If the folder is missing, they go to ~/Music/Polytope/Recordings.")
+            }
+
+            Section {
+                TextField("Prefix", text: $preferences.recordingNamePrefix)
+                    .tooltip("The first part of every take's name; leave empty for none")
+                Picker("Date format", selection: $preferences.recordingDateFormat) {
+                    ForEach(RecordingDateFormat.allCases, id: \.self) { format in
+                        Text(format.string(from: Date())).tag(format)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tooltip("How the take's start time is written in its name")
+                Toggle("Include the preset name", isOn: $preferences.recordingIncludesPresetName)
+                    .tooltip("Put the loaded preset's name in the take's name")
+                LabeledContent("Next take") {
+                    Text(preview)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .tooltip("The name the next take will get (a number is added if it exists)")
+            } header: {
+                Text("Name")
+            }
+
+            Section {
+                Picker("Format", selection: $preferences.recordingFormat) {
+                    ForEach(RecordingFileFormat.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .tooltip("The file type of new takes")
+            } header: {
+                Text("Format")
+            } footer: {
+                Text("24-bit, 44.1 kHz stereo.")
+            }
+        }
+        .formStyle(.grouped)
+        .task(id: preferences.recordingFolderBookmark) {
+            folderLabel = preferences.recordingFolderLabel(defaultFolder: RecordingFolder.defaultFolder())
+        }
+    }
+
+    private var preview: String {
+        TakeNaming.baseName(prefix: preferences.recordingNamePrefix, presetName: presetName,
+                            includePreset: preferences.recordingIncludesPresetName, date: Date(),
+                            format: preferences.recordingDateFormat)
+            + "." + preferences.recordingFormat.fileExtension
+    }
+
+    private func pickFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.title = "Choose Recordings Folder"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            preferences.recordingFolderBookmark = try RecordingFolder.makeBookmark(for: url)
+        } catch {
+            Self.log.error("Failed to create bookmark for recordings folder: \(String(describing: error), privacy: .public)")
         }
     }
 }

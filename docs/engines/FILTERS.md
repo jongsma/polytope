@@ -33,7 +33,7 @@ stutter run on the summed bus before the master chain.
 Export runs its own fresh bank block by block through the live pipeline
 (`OfflineRender`, with the bank built by `makeExportSnapshot`).
 `FilterBank.prime` / `gdsp_filter_prime` (setup only) snaps a channel's state
-to the params without processing audio, so exports start fully filtered. Enabling a filter during playback fades in over 192 samples. MODEL, SLOPE and TYPE changes crossfade too (see Switching).
+to the params without processing audio, so exports start fully filtered. RING OUT re-primes the track filters with block 0's LFO offsets (computed on copies of the export LFOs), so a FREQ LFO starts on its block-0 cutoff with no ramp; LOOP keeps the unmodulated prime (its warm-up makes block 0 moot) and Play is unchanged. Enabling a filter during playback fades in over 192 samples. MODEL, SLOPE and TYPE changes crossfade too (see Switching).
 
 ## SVF model
 
@@ -504,6 +504,58 @@ it 0, so a seeded ring starts up to about 3.7 cents sharp and sags, like a fresh
   0.1 cents of in tune from RES 17 to 20 at every DRIVE and FREQ. What stays audible is the
   dynamic part: a ring blooming after a quench starts sharp and sags over about a second, and
   a loud hit resets it.
+
+### Drift (filter follow-ups C5)
+
+Every ladder runs a small, fixed component mismatch, always on:
+
+- **Law.** Per channel, side s and stage i, the stage's integrator gain is
+  multiplied by `m[s][i] = (1 + d_i)(1 + e_s)` inside `LadderState::tickPre`
+  (its `d_i` and `a_i`). `d_i` is uniform in +-1 % (`kDriftStage`), drawn per
+  side and stage. Its mean over the four stages is removed, and if a term then
+  exceeds 1 %, all four are scaled back to 1 %. So there is stage spread
+  without a per-track pitch offset. `e_left = +e`, `e_right = -e`, with e
+  uniform in +-0.25 % (`kDriftSide`): an L / R mismatch of up to 0.5 %, mono
+  pitch centred. Every multiplier is within 1 +- 0.0126.
+- **Seeds.** `Rng(0xD21F7000 + channel)`, drawn once in `gdsp_filter_create`
+  and stored in `GDSPFilterBank::drift`. Each track and the master
+  (channel `GDSP_MAX_TRACKS`) has its own table. `gdsp_filter_reset`,
+  `prime` and a fresh export bank keep the same table, so export matches
+  playback. There is no walk over time.
+- **Test hooks.** `gdsp_debug_filter_bypass_drift` runs the nominal circuit
+  (all multipliers 1.0, the pre-drift ladder bit for bit:
+  `driftBypassReproducesNominal`). `gdsp_debug_filter_drift` reads one
+  multiplier. Characterisation tests that measure the nominal law on one channel use
+  `FilterTest.nominalBank()`.
+- **Measured.** On LADDER 24 LP, FREQ 1000, RES 12 with seeded noise,
+  rms(L - R) / rms(L) per channel ranges from 1.9e-3 (track 0, -54 dB) to
+  2.4e-2 (track 1, -32 dB), against 1.9e-6 with drift bypassed (dither only);
+  `driftLeftRightDiffer` asserts the minimum over all channels. The RES 20 ring
+  of every TYPE and SLOPE stays within 1 dB of the nominal bank on each
+  channel, except NOTCH (1.0-1.9 dB): its output there is the ring's residual
+  at the notch zero, and the per-stage mismatch leaves more of it.
+- **NOTCH is shallower.** The ladder NOTCH is a pole mix whose zero at FREQ
+  relies on four matched stages, so the per-stage mismatch (not a cutoff
+  shift) leaves a residual. Over all 7 channels and both sides the null at
+  FREQ reads -28.1...-35.8 / -26.2...-34.4 dB at RES 10 (12 / 24 dB) against
+  -58 nominal, and -39.5...-64.9 / -38.8...-55.7 dB at RES 0.707 against -80.
+  `ladderNotchDepthDrift` bars every channel and side at -25 dB; the nominal
+  law keeps its -30 dB bar on the nominal bank. Part of the hand check.
+- **Seeded handover overshoot.** A screaming CLIP into LADDER NOTCH at 110 Hz
+  overshoots the +1 dB handover bar with drift on: the seed cap is fitted to
+  the nominal free ring. Worst over all 7 channels and both sides: CLIP 12 at
+  RES 17.6 +2.11 dB (track 0 right; nominal +0.49), CLIP 24 at RES 18.5 +1.48
+  dB (track 3 left; +1.10...+1.48 on four channels; nominal +0.00).
+  `ladderNotchSeedCapDrift` checks every channel and side against bars of
+  +2.4 / +1.75 dB, accepted by ruling (final review), and fails if the worst
+  falls back under +1, so the overshoot neither grows nor passes silently.
+- **Audible side effect.** A self-oscillating ladder heard in mono beats at
+  the L / R pitch difference: up to about 2.2 Hz at 440 Hz (22 Hz at 4.4 kHz) at the full 0.5 %; the tracks as seeded beat at 0.14 Hz (kick), 1.60 (snare), 1.11 (hihat), 1.56 (openhat), 1.63 (clap), 0.54 (bass) and 0.25 Hz (master) at 440 Hz. This is part of the hand check.
+- **CPU.** Four multiplies per ladder tick. Release bench, thread-CPU means over three runs, before
+  C2 / after C2 / after C5: "all ladders" 15.61 / 15.66 / 15.53 %, "all ladders steady" 15.18 /
+  14.48 / 14.60 %, "ladders switching" 13.52 / 13.64 / 13.50 %, "all ladders top" 16.84 / 16.70 /
+  16.83 %. Direct `gdsp_filter_process` LADDER 24 steady: 181.5 µs per block after C2 and 182.3 µs
+  after C5.
 
 ### BASS: low shelf with a floor
 
@@ -1230,6 +1282,60 @@ of `docs/plans/2026-10-19-filter-character-design.md`.
   metric's windowed median; RES 6 reads 4.04x, a hard switch reads 2487x, and the
   pre-character code read up to 4.00x at neighbouring points (it passed by phase luck).
 
+### Steady blocks (filter follow-ups C2)
+
+- **What is skipped.** A block is steady when no control ramps (FREQ, RES, the
+  SVF / ladder / scream feedback, BASS, every drive constant, the ladder headroom),
+  no fade runs after `startFade`, and the filter is on at full on-gain. A steady
+  block computes the per-frame controls (`g`, damping, BP gains, `ladderStep`,
+  CLIP / DIODE steps, shelf gains, the top-stage blend, the on-gain mix) on frame 0
+  only and reuses them. The drive's zero steps are added on frame 0 only whenever
+  the drive does not ramp. Every other block runs the old code unchanged. The
+  per-frame breathing, the DIODE top detector and its gain computer still run every
+  frame.
+- **Scream k.** `sanitize` computes `screamFeedback` only for the target's scream
+  voicing, and for both while a fade runs or starts. A voicing that is not
+  computed is held unramped and flagged stale (`kClipStale` / `kDiodeStale`).
+  Before anything reads it again, it is rebuilt as `screamFeedback(voice, res)`,
+  the value the old ramp landed on (`screamFeedback` clamps RES itself). The flag
+  is cleared only where k was written from a computed value. `gdsp_filter_prime`
+  computes both.
+- **Bit-identical.** `FilterSteadyIdentityTests` (six steady engines, a switching
+  schedule over every control including the unprimed SVF -> SCREAM paths, and
+  chunk invariance) was pinned on the code before C2. Those pins and every
+  existing filter and export pin are unchanged.
+- **CPU.** Release bench, thread-CPU means over three runs before / after C2:
+  "all filters steady" 9.14 / 8.81 %, "all ladders steady" 15.18 / 14.48 %, "all
+  screams steady" 14.02 / 13.04 %, "all filters" (FREQ LFOs) 9.57 / 9.52 %. No
+  case is slower by more than 0.13 points. Direct `gdsp_filter_process` timing
+  (one channel, 512-frame blocks, DRIVE 0.5), steady µs per block before / after:
+  SVF 12 90.4 / 83.5, LADDER 24 190.9 / 181.5, DIODE 24 169.6 / 153.2. With FREQ
+  ramping every block the time is within 1.5 percent (97.2 / 97.1, 200.9 / 203.0,
+  181.0 / 183.6). Against the plan's gain bar (max of the after runs below the min
+  of the before runs and at least 5 percent lower), only "all screams steady"
+  (-7.0 %) is a gain; "all ladders steady" (-4.6 %) and "all filters steady"
+  (-3.6 %) separate cleanly but stay under 5 %. Every set of three runs, before
+  and after, had one or two single-callback max spikes over the 25 % gate in
+  varying cases (up to 32.6 %) with mean and p99 unchanged, as recorded under
+  Scream CPU.
+- **Bench record (filter follow-ups).** Thread-CPU means over three release runs
+  each: before (after C4's corrected cases), after C2, after C5 (ladder drift):
+
+| Case | before (C4) | after C2 | after C5 |
+|---|---|---|---|
+| Waveguide all filters | 9.57 | 9.52 | 9.35 |
+| Waveguide all ladders | 15.61 | 15.66 | 15.53 |
+| Waveguide ladders switching | 13.52 | 13.64 | 13.50 |
+| Waveguide all screams | 14.53 | 14.32 | 14.27 |
+| Waveguide screams switching | 14.59 | 14.51 | 14.51 |
+| Waveguide all screams top | 16.23 | 15.92 | 15.89 |
+| Waveguide screams switching top | 16.22 | 16.03 | 16.08 |
+| Waveguide all ladders top | 16.84 | 16.70 | 16.83 |
+| Waveguide ladders switching top | 14.42 | 14.34 | 14.41 |
+| Waveguide all filters steady | 9.14 | 8.81 | 8.83 |
+| Waveguide all ladders steady | 15.18 | 14.48 | 14.60 |
+| Waveguide all screams steady | 14.02 | 13.04 | 13.13 |
+
 ## Ladder tests
 
 `LadderFilterTests` (see `docs/testing.md`). Bars and measured values after the
@@ -1369,6 +1475,15 @@ switching MODEL at RES 20, which menus do not do, and the remaining cost is the 
 asymmetric pivots and thermal sag on the loop-carried chain, which no bit-identical change
 shortens. **Watch on device:** glitches when every track switches MODEL at RES 20, and older
 iPads have less headroom than this machine. Full tables: the design doc's Results.
+
+## Envelope modulation
+
+Trigger envelopes (modulation slice G, `docs/plans/2026-11-04-trigger-envelopes-design.md`) move the four filter targets (FREQ, RES, DRIVE, BASS) per sub-block, in C++:
+
+- **Entry point.** Track channels always call `gdsp_filter_process_env` (`FilterBank.processEnv`) with the block's params (LFO applied), the four knob positions `norm[4]` (`ParamCurve.normalise(base) + LFO offset`, unclamped; `FXProcessor.filterNorms`) and the voice pool's handle. While no envelope routed to the track's filter is non-zero this block (`gdsp_env_routes_filter`), it runs the single-call body, exactly as `gdsp_filter_process`; the master channel calls `gdsp_filter_process`.
+- **Sub-blocks.** Otherwise the block runs in sub-blocks `[a, b)` of at most 32 samples (`GDSP_ENV_SUBBLOCK`), also cut at every envelope trigger offset of the block. Each routed target is set to `knobValue(clamp(norm + envOffset(b - 1)), law)` in double and cast once; a target whose envelope offset is exactly 0 keeps its param bit for bit. The filter's own per-call ramp then glides between sub-block targets, so a knob lags the envelope by at most 32 samples and never steps. The block's own change (LFO, knob drag) is interpolated across the sub-blocks from the previous block's values (FREQ in log Hz, the others linearly; routed targets in knob space), so an LFO still ramps over the whole block.
+- **Knob laws.** C++ constants pinned to `ModTarget.knob` by `EnvelopeModulationTests.filterKnobLawsMatchModTarget` (`gdsp_debug_env_filter_knob`): FREQ 20...20000 exponential, RES 0.5...20 linear, DRIVE 0...1, BASS 0...1.
+- **RING OUT prime.** RING OUT primes every track filter to block 0's LFO targets (C1), except a channel an envelope with a TRIGGER moves (`OfflineRender.envelopeFilterTracks`): that channel is armed (`gdsp_filter_arm_prime`) and primes itself, with no ramp, to the targets of the first sub-block it processes, envelope included. LOOP keeps the snapshot's prime. Pinned by `EnvelopeExportTests.ringOutPrimeIncludesEnvelope` and `ringOutEqualsPlayback`.
 
 ## Parameters
 

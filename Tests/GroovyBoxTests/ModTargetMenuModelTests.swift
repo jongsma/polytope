@@ -63,6 +63,16 @@ struct ModTargetMenuModelTests {
         #expect(!sections.isEmpty, "the other groups are still offered")
     }
 
+    @Test("Mix hides the pan control the track's stems leave silent (A12)")
+    func mixHidesSilentPan() {
+        func mix(_ multiStem: Bool) -> [ModTarget]? {
+            ModTargetMenuModel.sections(for: TrackFXUIState(), multiStem: multiStem)
+                .first { $0.title == "Mix" }?.entries.map(\.target)
+        }
+        #expect(mix(true) == [.gain, .panSpread])
+        #expect(mix(false) == [.gain, .pan])
+    }
+
     @Test("fullTitle keeps the whole key")
     func fullTitleExamples() {
         #expect(StreamedEngines.fullTitle(for: "smack_level") == "SMACK LEVEL")

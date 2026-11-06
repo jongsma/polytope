@@ -1,10 +1,13 @@
 # Delay Effects -- As-Built Reference
 
-> **As-built sync: 2026-06-13.** This document was rewritten to match the
-> audited and fixed implementations in `Sources/GroovyBox/DSP/`. Prior to this
-> date the file described the original proposals, not the shipped code. All
-> engine sections below reflect the current source; unimplemented spec features
-> are noted as proposals.
+> **As-built sync: 2026-06-13; PitchShift 2026-11-04 (runaway 2026-11-05).** This document was
+> rewritten to match the audited and fixed implementations. Euclidean, BBD,
+> Per-Band and Waveguide live in `Sources/GroovyBox/DSP/`; the PitchShift
+> delay's per-sample work is in C++ (`Sources/GroovyDSP/PitchShift.cpp`)
+> behind a Swift adapter in `Sources/GroovyBox/DSP/PitchShiftDelay.swift`.
+> Prior to 2026-06-13 the file described the original proposals, not the
+> shipped code. All engine sections below reflect the current source;
+> unimplemented spec features are noted as proposals.
 
 All delay effects implement the `DelayEffect` protocol:
 
@@ -58,7 +61,7 @@ maximally even but never isochronous unless taps divide steps exactly.
       loop gain to < 1 regardless of tap count (at max knobs, tapGainSum ~14
       without the fix would give loop gain ~14 * 0.99 ~ 13.9 -> Inf).
    b. Sum taps: `wetL += bufferL.read(offset: tapOffsets[ti]) * tapGains[ti]`.
-   c. One-pole lowpass on wet sum.
+   c. One-pole lowpass on the wet sum, feeding the feedback path only (the output uses the unfiltered sum).
    d. DC-blocking highpass on the feedback path (pole at 0.9995, ~3.5 Hz, to
       remove steady DC offset from asymmetric inputs).
    e. Write `dryL + dcOut * fbEff` into buffer.
@@ -82,9 +85,9 @@ wrapping taps. The relative Euclidean pattern is preserved.
 | `dl_steps`    | 4--32    | 16      | Grid length (Euclidean n)                    |
 | `dl_taps`     | 1--16    | 5       | Active taps (Euclidean k)                    |
 | `dl_time`     | 10--250  | 60.0    | Duration of one grid step (ms)               |
-| `dl_feedback` | 0--0.9   | 0.4     | Global feedback coefficient                  |
+| `dl_feedback` | 0--0.9   | 0.4     | Global feedback coefficient (adapter clamps at 0.9: `dl_feedback` is shared, and PITCH stores up to 1.2) |
 | `dl_decay`    | 0.3--1.0 | 0.75    | Per-tap amplitude rolloff (tapDecay ^ index) |
-| `dl_filter`   | 500--18000 | 6000  | One-pole lowpass on wet sum (Hz)             |
+| `dl_filter`   | 500--18000 | 6000  | One-pole lowpass on the feedback path (Hz)   |
 | `dl_mix`      | 0--1     | 0.5     | Dry/wet mix                                  |
 
 **Unimplemented spec proposals:** `rotation` (pattern rotation in steps),
@@ -110,6 +113,8 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Stepped | `dlDivEuclid` (synced TIME; the time change glides like `dlTime`) |
 
 Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated.
+
+A STEPS or TAPS change while TIME is modulated (or still gliding) crossfades the tap sets too (A11, v0.9 clean-ups): the glide path reads the old set at `prevTapSlots * spp` and the new set at `tapSlots * spp` with the same 512-sample linear ramp, both at the gliding step length. A second change during a crossfade starts a new one from the set that was playing. A TIME-only change under modulation is carried by the glide and needs no crossfade. When the TIME offset stops, the step length glides back to base and the glide ends (`euclidTimeReturnsToBase`).
 
 ---
 
@@ -137,9 +142,9 @@ delay time** -- this is correct per the labels.
 
 | Preset | Chip    | Stages | Max delay (approx)     | Character                     |
 |--------|---------|--------|------------------------|-------------------------------|
-| 0      | MN3005  | 4096   | ~93 s at min f_clock   | Long, warm; Memory Man        |
-| 1      | MN3205  | 2048   | half of MN3005         | Slightly brighter; Boss DM-3  |
-| 2      | SAD1024 | 1024   | quarter of MN3005      | Brighter, shorter delays      |
+| 0      | MN3005  | 4096   | ~93 s at min f_clock   | Brightest at a given TIME (fastest clock) |
+| 1      | MN3205  | 2048   | half of MN3005         | Darker than MN3005 at a given TIME |
+| 2      | SAD1024 | 1024   | quarter of MN3005      | Darkest at a given TIME (slowest clock) |
 | 3      | PT2399  | 1024   | same stages as SAD1024 | Hard clip, karaoke character  |
 
 Note: SAD1024 and PT2399 have identical stage counts; their sonic difference
@@ -181,12 +186,17 @@ as-built version.
    on all chips (the old single-advance code had a dead zone >= ~93 ms on
    MN3005 at low knob settings).
 3. Saturation inside the register-advance loop:
-   - **MN3005/MN3205/SAD1024 (chips 0-2):** `tanhApprox(x * drive) / denom`
-     where `denom = 0.5 * (drive + tanhApprox(drive))`. Arithmetic-mean
-     denominator keeps RMS within +-0.5 dB across the drive range (the
-     normalize-before-saturate invariant: drive shapes character, not volume).
-   - **PT2399 (chip 3):** hard clip `max(-1.2, min(1.0, x * drive)) / denom`.
-     Asymmetric rails model op-amp headroom; same denominator for level consistency.
+   - **MN3005/MN3205/SAD1024 (chips 0-2):** `tanhApprox(x * drive) / drive`.
+     The in-loop slope is 1 at every DRIVE, so the loop gain never exceeds
+     FDBK and the repeats always die away (a saturator inside a feedback loop
+     must have slope <= 1; the old `/ denom` form had gain up to 2 at DRIVE 3
+     and self-sustained at FDBK 0.9).
+   - **PT2399 (chip 3):** hard clip `max(-1.2, min(1.0, x * drive)) / drive`
+     (slope 1 inside the rails). Asymmetric rails model op-amp headroom.
+   - **Makeup outside the loop:** the wet output is multiplied once per block by
+     `D / (0.5 * (D + tanhApprox(D)))` (the old `denom` reciprocal), after the
+     chip-3 DC blocker. The first echo keeps the level it always had, DRIVE
+     still shapes character rather than volume, and the loop is untouched.
    - Both paths guard `x.isFinite` first and return 0 for non-finite input.
 4. Reconstruction 3-pole cascaded lowpass after the register (same cutoff as AA).
 5. **PT2399 5 Hz DC blocker:** the asymmetric clip rails inject a net-negative
@@ -205,9 +215,9 @@ as-built version.
 | Key            | Range     | Default | Description                                    |
 |----------------|-----------|---------|------------------------------------------------|
 | `dl_chip`      | 0--3      | 0       | Chip preset (integer: MN3005/MN3205/SAD1024/PT2399) |
-| `dl_time`      | 1--1365   | 200.0   | Target delay time (ms)                         |
-| `dl_feedback`  | 0--0.98   | 0.5     | Feedback coefficient                           |
-| `dl_drive`     | 0.1--3    | 1.0     | Saturation drive                               |
+| `dl_time`      | 10--1365  | 60.0    | Target delay time (ms); TIME shared across types |
+| `dl_feedback`  | 0--0.9    | 0.4     | Feedback coefficient (adapter clamps at 0.9, its knob maximum; was 0.98 before 2026-11-05) |
+| `dl_drive`     | 0.5--3    | 1.2     | Saturation drive                               |
 | `dl_tone`      | 0--1      | 0.5     | Bandwidth: 0 = clock-tracking (dark at long delays), 1 = bright |
 | `dl_lfo_rate`  | 0--10     | 0       | Clock modulation LFO rate (Hz; 0 = static)     |
 | `dl_lfo_depth` | 0--0.5    | 0       | LFO depth (0.1 = +-10% delay swing)            |
@@ -280,9 +290,9 @@ crossover filter states when non-finite.
 | `dl_bands`     | 2--4      | 3       | Number of frequency bands (integer)            |
 | `dl_base`      | 10--1000  | 80.0    | Shortest band delay time (ms)                  |
 | `dl_spread`    | 0--500    | 120.0   | Additional delay range spread across bands (ms)|
-| `dl_feedback`  | 0--0.85   | 0.4     | Base feedback coefficient                      |
+| `dl_feedback`  | 0--0.85   | 0.4     | Base feedback coefficient (adapter clamps at 0.85) |
 | `dl_tilt`      | 0.5--1.5  | 0.85    | Per-band feedback multiplier (pow(tilt, band)) |
-| `dl_filter`    | 500--18000 | 5000   | One-pole lowpass on per-band feedback (Hz)     |
+| `dl_filter`    | 500--18000 | 6000   | One-pole lowpass on per-band feedback (Hz)     |
 | `dl_mix`       | 0--1      | 0.5     | Dry/wet mix                                    |
 
 **Unimplemented spec proposals:** `delay_mode` (linear / inverse / random
@@ -311,57 +321,173 @@ Line-length targets glide tape-style: the read position moves at most 0.5 sample
 
 ---
 
-### 4. PitchShift Delay -- Interval-Stacking Granular Shimmer
+### 4. PitchShift Delay -- Interval-Stacking Pitch Echo
 
-> As-built sync: 2026-06-13 (Task 1 NaN recovery only; the pitch quantization
-> defect is deferred -- see note below).
+> As-built sync: 2026-11-04 (redesign in C++, introduced at GroovyDSP ABI 9, ABI 12 at
+> this sync; spec
+> `docs/plans/2026-11-04-pitchshift-delay-design.md`). The 2026-06 pitch
+> quantisation defect is fixed.
 
-**Technique:** Each feedback echo is pitch-shifted by `shift_semitones` via
-a two-head granular read scheme. At +7 semitones successive echoes stack perfect
-fifths; at +12 each echo is an octave higher (shimmer reverb); at 0 it
-degrades to a plain transparent delay.
+**Technique:** Each feedback echo is shifted by exactly SHIFT semitones, so
+echoes stack: +7 gives fifths, +12 octaves. SHIFT 0 is a plain feedback
+delay with the FILTER in the loop.
 
-**Algorithm (granular pitch shifter):**
-- Two read heads (A and B) stride through a circular delay buffer at `ratio =
-  2^(shift/12)` samples per output sample. They are 180 degrees out of phase
-  (heads start `delaySamples` and `delaySamples` apart, each half a grain
-  behind the other in grain-phase).
-- Crossfade: `output = sampleA * hann(grainPhaseA) + sampleB * hann(grainPhaseB)`
-  where `hann(p) = 0.5 * (1 - cos(2*pi*p))`.
-- When a head completes a grain (`phase >= 1`), it snaps back to `delaySamples`
-  behind the write cursor and starts a fresh grain.
-- Read-offset update: `offset += (1 - ratio)`. At ratio=1, offset is unchanged
-  (plain delay). At ratio>1, offset shrinks each sample (read head moves toward
-  present = pitch up). At ratio<1, offset grows (pitch down).
+**Files:** `Sources/GroovyDSP/PitchShift.h/.cpp` (the per-sample unit, C API
+`gdsp_pitchshift_*` in `GroovyDSP.h`) and `Sources/GroovyBox/DSP/PitchShiftDelay.swift`
+(the `DelayEffect` adapter: typed params, LFO offsets and the MIX
+`BlockRamp` per block, then one `gdsp_pitchshift_process` call; the unit is
+created in `init` and destroyed in `deinit`, both on the UI thread). The old
+Swift engine was deleted on 2026-11-05 (v0.9 clean-ups), after the user
+signed off the A/B renders; its measured numbers below are history.
 
-**KNOWN LIMITATION (deferred to redesign):** The single-anchor grain scheme
-quantizes the output pitch to a comb. The 2026-06-12 audit measured up to
-**~109 cents pitch error** and **~68% AM ripple** at default shift and grain
-settings. This is a fundamental limitation of single-anchor granular pitch
-shifting; a redesign using phase-aligned splicing or pitch-synchronous
-re-anchoring is needed. Only NaN recovery was added in this campaign.
-See `TODO.md` (v0.8 section) for the deferred redesign entry.
+**Algorithm (two-head splicing pitch shifter):**
+- Per channel, a mirrored ring buffer (a power of two of at least 2.5 s, plus
+  a guard copy of its first `L + 2S + 16` samples, so every correlation
+  window is contiguous) and two read heads held as `double` delays behind the
+  write count. Both heads move by `1 - r` per sample (`r = 2^(SHIFT/12)`), so
+  each reads at exactly `r` times the input speed, and nothing re-anchors
+  them to a fixed tap. The old engine's snap-back to TIME was the cause of
+  the comb-quantised pitch.
+- One shared clock crossfades the heads with complementary weights,
+  `wIn = 0.5 - 0.5 cos(pi phi)` and `wOut = 1 - wIn`. `phi` advances by
+  `2 / Ge` per sample, so each grain lives `Ge` samples: it fades in over
+  `Ge / 2` and fades out over the next `Ge / 2`. The weights sum to 1
+  whatever GRAIN does, so GRAIN modulation cannot break the sum.
+- When the fade completes, the faded-out head (weight 0, so silent) is placed
+  for the next grain near its nominal start `dNom = D - (1 - r) Ge / 2`
+  (pitch up starts behind the centre, pitch down ahead), so each echo's
+  average delay is TIME. The exact place comes from a cross-correlation
+  search against the head now playing:
+  - Window `L = 512`, radius `S = 10 ms`.
+  - A coarse pass scores every 4th candidate over the window's centre
+    quarter. A fine pass (+-3) scores over the full window.
+  - The score is the signed correlation over `sqrt(candidate energy)`.
+  - Coarse peaks are walked outward from the nominal start. Peaks at or
+    above 0.9 of the coarse best are refined, at most 4 of them; the first
+    refined candidate scoring at least 0.98 of the fine best that lies
+    nearer `dNom` than the best wins, so tones do not jitter by whole
+    periods.
+  - A parabola through the fine scores gives sub-sample placement.
+  - The window is centred on the outgoing head when there is room, else it
+    trails.
+  - A silent window, or no valid candidate, places at `dNom`.
+  - CPU: the dot products run on 4-wide vectors with four accumulators each,
+    and the coarse candidate energies slide by 4 samples (double), so the
+    search costs no more than the old engine (release bench below).
+- **Short TIME:** with `avail = D - 2` and `S_eff = min(S, avail / 4)`,
+  `Ge = min(max(GRAIN, 64), max(2 (avail - S_eff - 1) / |1 - r| - 4, 16))`.
+  The grain shortens so the heads stay inside `[2, 2 D - 2]` and the echo
+  stays on TIME. GRAIN is capped at 0.5 s in the unit.
+- **SHIFT 0** (`r == 1` exactly): no search. A new head starts on the
+  centre, so the effect is a plain delay, also once an LFO that crossed 0
+  stops there (within two grains).
+- **TIME:** one centre per unit. Under a TIME / DIV LFO it slews at most 0.5
+  samples per sample, and the running heads move with it (tape bend). An
+  unmodulated change snaps the centre once settled. The heads move only
+  before the first sample; otherwise the next grains land on the new time,
+  crossfaded.
+- **Loop gain:** linear interpolation, the crossfade and the one-pole
+  low-pass are each convex combinations of buffer samples. Up to FDBK 1 the
+  feedback path's peak gain is therefore at most FDBK at every SHIFT, GRAIN
+  and FILTER. A cubic interpolator could overshoot to 1.25.
+- **Runaway above FDBK 1 (2026-11-05, batch feedback 2):** FDBK is clamped
+  to 1.2 (C++ literal `1.2f`, Swift `PitchShiftDelay.maxFeedback`). The loop
+  gain is FDBK up to 1 and `1 + 4 (FDBK - 1)` above (1.8 at 1.2): makeup for
+  the splices, which lose about 4 dB per pass. Planning probe (FILTER 20
+  kHz, TIME 250 ms, a 250 ms noise burst at 0.25): a plain 1.2 decays at
+  SHIFT +7 (-52 dB at 5 s) and +12, while a loop gain of 1.6 to 2.0
+  sustained +7 and +12 within 1 dB from 5 s to 30 s at GRAIN 30 / 60 / 120
+  ms. As built (`PitchShiftRunawayTests`): at 1.2, SHIFT 0 holds -5.22 dB
+  from 5 s to 30 s and SHIFT +7 moves -12.67 to -13.22 dB; the wet peak at
+  every SHIFT / GRAIN / TIME corner is at most 0.84 (burst 0.25, MIX 1).
+  Wash RMS at 9-10 s: SHIFT 0 -13.9 / -6.7 / -5.2 dB at FDBK 1.02 / 1.1 /
+  1.2; at SHIFT +7 only 1.2 sustains (-13.4 dB; 1.1 still fades, -33.8 dB
+  at 9-10 s; 1.02 dies away).
+  The loop self-sustains on purpose (the CLAUDE.md "gain above 1 in a
+  feedback loop" gotcha is bent for PITCH only) and is bounded by:
+  - a **knee saturator** on the fed-back value only, never the dry input:
+    `|v| <= 0.5` passes unchanged, above it
+    `sign(v) (0.5 + 0.1 tanh((|v| - 0.5) / 0.1))`, so slope 1 at the knee
+    and a ceiling of 0.6. Above FDBK 1 it blends (with the high-pass blend, over 10
+    ms) into a soft law `0.6 tanh(v / 0.6)` with no linear region, so the
+    loop settles where the loop gain times `tanh(x / 0.6) / (x / 0.6)` is 1
+    and the wash level rises with FDBK instead of pinning at the knee
+    (`washLevelFollowsFeedback`; levels in the batch feedback 2 reports). It blends in over 10 ms (`satMix`) only while the
+    loop gain is above 0.95 (or the high-pass is still in), so a loud input
+    at a lower FDBK is never saturated: at loop gain <= 0.95 the path is
+    bit-exact with the plain `dry + FDBK * lp` loop at any level
+    (`PitchShiftLoudInputTests`, hashes from the pre-change engine);
+  - a **~20 Hz one-pole high-pass** (`y = x - x1 + R y1`, `R = exp(-2 pi 20 / sr)`)
+    on the low-passed feedback, blended in over 10 ms (`hpMix`) while
+    FDBK > 1, so the loop cannot latch at DC (the probe latched at +-0.597
+    without it). Its state runs in every block that is not plain (a plain
+    block: loop gain <= 0.95 and both blends 0, the `dry + FDBK * lp` loop,
+    which skips the high-pass for CPU); a block leaving the plain path
+    re-seeds it (x1 = lp, y1 = 0) while the blend is still 0;
+  - a **gain ramp:** a block-to-block loop-gain change with either side
+    above 1 ramps across the block, so FDBK crossing 1 does not step the
+    loop by the makeup (changes at or below 1 still step per block).
+  Order in the loop: `lp -> (high-pass blend) -> x gain -> saturator blend -> + dry -> write`.
+  Old LFO bindings on PITCH FDBK: the knob range grew from 0--0.85 to
+  0--1.2, so a binding's normalised amount now reaches 1.41x further in
+  FDBK and can push the loop into runaway.
+- **Stereo:** L and R have their own buffers, heads, search and filter, and
+  share the grain clock.
 
-**Signal chain:**
-1. Write `dry + feedback * lpState` into circular delay buffer.
-2. Read two grain heads at their respective offsets (linear interpolation).
-3. One-pole LP on wet sum (feedback filter); NaN guard on `lpState`.
-4. Advance grain phases and offsets; snap completed grains.
-5. Output: `dry * (1 - mix) + wetSample * mix`.
+**Signal chain (per sample):**
+1. The centre steps toward the target TIME (at most 0.5 samples).
+2. `wet = wIn * read(dIn) + wOut * read(dOut)`, by linear interpolation; a
+   non-finite value counts as 0.
+3. `lp += c (wet - lp)`, the one-pole FILTER on the feedback path only, so
+   the first echo is unfiltered. Denormals are flushed.
+4. Write `dry + v`, `v` the fed-back value of the runaway bullet above
+   (`FDBK * lp` at FDBK <= 0.95); a non-finite value is stored as 0.
+5. Output `dry * (1 - mix) + wet * mix`.
+6. Both heads move by `1 - r` plus the centre's step. At the fade's end the
+   next head is placed.
 
-**NaN recovery:** per-block check on `lpState` and buffer head; resets buffer
-and reanchor offsets when non-finite.
+**NaN recovery:** NaN never enters the buffer (steps 2 and 4). As a
+backstop, the old per-block check still clears a channel whose filter
+state, high-pass state or newest sample is non-finite.
 
-**Parameters (6, as exposed in `FXPanel`):**
+**Measured (contract grid: 220 / 440 / 880 Hz x SHIFT +7 / +12 / -12 x
+GRAIN 30 / 60 / 120 ms; first echo, FDBK 0, MIX 1; `PitchShiftContractTests`):**
 
-| Key            | Range      | Default | Description                                 |
-|----------------|------------|---------|---------------------------------------------|
-| `dl_time`      | 1--2000    | 200.0   | Base delay time (ms)                        |
-| `dl_shift`     | -24--24    | 0.0     | Pitch shift per feedback echo (semitones)   |
-| `dl_feedback`  | 0--0.95    | 0.5     | Feedback coefficient                        |
-| `dl_grain`     | 10--120    | 60.0    | Granular window size (ms)                   |
-| `dl_filter`    | 20--20000  | 12000   | One-pole lowpass on feedback path (Hz)      |
-| `dl_mix`       | 0--1       | 0.5     | Dry/wet mix                                 |
+| Engine | Worst pitch error | Worst ripple (per-cycle peaks) |
+|---|---|---|
+| Old Swift (pre-2026-11, deleted; measured 2026-11-04) | 412.69 cents | 13.19 dB |
+| C++ (2026-11-04) | 0.001 cents | 0.036 dB |
+
+At SHIFT +-24 the C++ engine is in tune within 0.001 cents with 0.020 dB
+ripple, the same at 48 kHz, and at TIME 10 ms, with no head clamping.
+Feedback 0.95 falls 60 dB within 135 x TIME + GRAIN at every SHIFT.
+
+**CPU (release bench, 2026-11-04; six stereo instances, thread CPU per
+512-frame block):** at GRAIN 60 the C++ unit takes 0.050 ms against 0.080
+ms for the old Swift engine (ratio 0.63); at GRAIN 20 (most splices) it
+takes 0.076 ms against 0.079 ms (0.96). Since the old engine's deletion the
+bench case `pitchShiftCpp` times the six C++ instances alone (mean / p99 /
+max, no pass bound; the gate compares the mean with its baseline). In the whole callback, "Waveguide
+PITCH sends" runs at a mean of 7.47 % of the budget, and "Waveguide sends"
+at 7.78 %.
+
+**Limits:**
+- At SHIFT -24, two heads read only half the input (each grain covers
+  `r Ge` of input, and grains start every `Ge / 2`), so a transient of a few
+  ms can be missed in an echo.
+- At TIME 1 ms and SHIFT -24 there is less room than one input period, so
+  splices cannot match phase. The output stays finite and bounded.
+
+**Parameters (as exposed in `FXPanel`; defaults from `TrackFXUIState`):**
+
+| Key            | Range       | Default | Description                                         |
+|----------------|-------------|---------|-----------------------------------------------------|
+| `dl_time`      | 10--2000    | 60.0    | Delay time (ms); or `dl_sync` + `dl_div` (division) |
+| `dl_shift`     | -24--24     | 7       | Pitch shift per echo (whole semitones, menu)        |
+| `dl_feedback`  | 0--1.2      | 0.4     | Feedback; above 1 a bounded runaway (clamp 1.2)     |
+| `dl_grain`     | 20--120     | 60.0    | Grain length (ms): longer smoother on held notes    |
+| `dl_filter`    | 1000--20000 | 6000    | One-pole low-pass on the feedback path (Hz)         |
+| `dl_mix`       | 0--1        | 0.5     | Dry/wet mix                                         |
 
 **Unimplemented spec proposals:** `shift2_semitones` / `shift2_level` (second
 pitch-shift layer), `stereo_spread` (ping-pong), `n_repeats` (explicit decay
@@ -373,11 +499,11 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 
 | Behaviour | Targets |
 |---|---|
-| Continuous | `dlMix`, `dlFeedback`, `dlFilter`, `dlGrain` (Hann-windowed grains are click-free) |
+| Continuous | `dlMix`, `dlFeedback`, `dlFilter`, `dlGrain` (the crossfade weights are complementary, so they always sum to 1 and a GRAIN change is click-free) |
 | Line length (glides) | `dlTime` |
 | Stepped | `dlDivPitch` (synced TIME; glides like `dlTime`), `dlShift` (a menu, so picker-only, no halo) |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated.
+Line-length targets glide tape-style: in C++ the unit's TIME centre slews at most 0.5 samples per sample while TIME or DIV is modulated (or still gliding), and both running heads move with it, so echoes bend instead of clicking; an unmodulated change snaps the centre once settled. Wet/dry MIX ramps per sample: the Swift adapter's `BlockRamp` hands the block's start and end mix to the C++ unit, which interpolates it per frame.
 
 ---
 
@@ -423,6 +549,25 @@ of phase delay; read offsets are shortened by `damperDelay = (1-hfCoeff)/hfCoeff
 so the total loop period hits `sr / (freq * ratio)` exactly. This fixed the
 audit's -53 cent detune on Fifth at 1.5 kHz and the Unison collapse >= 1 kHz.
 
+**Coupled-pair modes and the retune (2026-11-03):** a coupled pair does not ring
+at either line's own frequency. For lines A and B (self-coefficients `+c` and
+`-c`) the lossless pair's modes satisfy
+`Z * tan(pi f / fA) + tan(pi f / fB) = 0`, with `Z = impedance`. At `Z = 1` the
+lowest mode is `1 / (1/fA + 1/fB)`, which put the Fifth preset a fourth below
+FREQ. Each pair's line lengths are now scaled by `pairRoot` (a 50-step bisection
+for the lowest root) so its lowest mode lands on FREQ times the preset ratio of
+its first line: pair (0, 3) on FREQ, pair (1, 2) on FREQ x line 1's ratio. The
+scale is recomputed per block only when the preset or IMPED changes, off the
+per-sample path. Measured: the raw spectral peak is within 0.9 % of FREQ at
+FREQ 220 and 440 for Unison and Fifth at IMPED 1, 2 and 4.
+
+Two consequences. (1) An IMPED change now moves the line lengths, so it glides
+like FREQ (`SlewedLength.maxStepPerSample`), and snaps only when both the FREQ
+and IMPED LFO offsets are 0; a hand check covers an IMPED drag. (2) Unison at
+high IMPED rings an octave up as well: at IMPED 4 the 2 x FREQ mode of the
+line-0 pair is +5.5 dB above the FREQ peak. This is accepted; switching modes
+by IMPED would jump an octave.
+
 **Presets (ratio sets applied to `base_freq`):**
 - **0 Unison:** `[1.0, 1.003, 0.997, 1.006]` -- near-unison beating cluster
 - **1 Fifth+Oct:** `[1.0, 1.5, 2.0, 3.0]` -- harmonic series
@@ -463,11 +608,11 @@ tail is genuinely stereo.
 
 | Key             | Range       | Default | Description                                         |
 |-----------------|-------------|---------|-----------------------------------------------------|
-| `dl_freq`       | 20--sr/4    | 440.0   | Resonant base frequency (Hz)                        |
+| `dl_freq`       | 40--2000    | 440.0   | Resonant base frequency (Hz)                        |
 | `dl_preset`     | 0--3        | 1       | Line ratio preset (0=Unison, 1=Fifth+Oct, 2=Metal, 3=Custom) |
 | `dl_loss`       | 0.8--0.9999 | 0.93    | Maps to decay time in seconds (UI shows seconds)    |
-| `dl_impedance`  | 1--10       | 2.0     | Junction impedance ratio (coupling/tone control)    |
-| `dl_drive`      | 0.1--3      | 1.0     | Output saturation drive (normalized tanh)           |
+| `dl_impedance`  | 1--4        | 2.0     | Junction impedance ratio (coupling/tone control)    |
+| `dl_drive`      | 0.5--3      | 1.2     | Output saturation drive (normalized tanh)           |
 | `dl_mix`        | 0--1        | 0.5     | Dry/wet mix                                         |
 
 `dl_feedback` is parsed but unused (dead param, no audio wiring).
@@ -486,7 +631,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlFreq` |
 | Stepped | none |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. `dlFeedback` is not a Waveguide target (no FDBK knob).
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. `dlFeedback` is not a Waveguide target (no FDBK knob). While the reads glide, the per-line feedback gains (`lineGains`, `exp(-6.908 * tripTime / decaySeconds)`) follow each line's slewed length at block start (`slewN.current`), not its target, so the decay time stays true to the length actually read (A13); settled, current equals target, so unmodulated output is unchanged.
 
 ---
 

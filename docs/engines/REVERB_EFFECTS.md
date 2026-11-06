@@ -151,12 +151,12 @@ decorrelation buffer, and HP/LP states if non-finite.
 | Key            | Range      | Default | Description                                      |
 |----------------|------------|---------|--------------------------------------------------|
 | `rv_size`      | 0.2--2.0   | 1.0     | Scale all delay lengths                          |
-| `rv_decay`     | 0.3--8.0   | 1.5     | RT60 in seconds (honest: combGains from formula) |
-| `rv_diffusion` | 0--1       | 0.7     | Allpass coefficient (all stages)                 |
+| `rv_decay`     | 0.3--8.0   | 2.5     | RT60 in seconds (honest: combGains from formula) |
+| `rv_diffusion` | 0--1       | 0.65    | Allpass gain = value * 0.7 (both diffusion stages) |
 | `rv_damping`   | 0--1       | 0.4     | Loss-filter depth per comb pass                  |
 | `rv_mod`       | 0--1       | 0.2     | LFO depth for comb modulation (per-comb staggered phases) |
 | `rv_low_cut`   | 20--500    | 80.0    | Highpass on output (Hz)                          |
-| `rv_high_cut`  | 1000--20000 | 10000 | Lowpass on output (Hz)                           |
+| `rv_high_cut`  | 1000--20000 | 8000  | Lowpass on output (Hz)                           |
 | `rv_mix`       | 0--1       | 0.3     | Dry/wet mix                                      |
 
 **Per-comb modulation phases (shipped 2026-06-17):** each of the 4 parallel combs
@@ -249,11 +249,11 @@ wrap to a 7-sample tap (tail RMS halved). New capacity:
 | Key            | Range     | Default | Description                                      |
 |----------------|-----------|---------|--------------------------------------------------|
 | `rv_size`      | 0.3--2.0  | 1.0     | Physical plate scale (scales all delay lengths)  |
-| `rv_decay`     | 0.3--10.0 | 2.0     | RT60 (seconds); from true loop period            |
-| `rv_damping`   | 0--1      | 0.35    | HF damping: 0=bright, 1=dark (FIXED direction)  |
-| `rv_diffusion` | 0--1      | 0.75    | Input diffusion allpass coefficient              |
-| `rv_mod`       | 0--1      | 0.25    | Tank modulation depth (suppresses metallic res.) |
-| `rv_low_cut`   | 20--500   | 100.0   | Highpass on output (Hz)                          |
+| `rv_decay`     | 0.3--10.0 | 2.5     | RT60 (seconds); from true loop period            |
+| `rv_damping`   | 0--1      | 0.4     | HF damping: 0=bright, 1=dark (FIXED direction)  |
+| `rv_diffusion` | 0--1      | 0.65    | Allpass gain = value * 0.625 (input and tank)    |
+| `rv_mod`       | 0--1      | 0.2     | Tank modulation depth (suppresses metallic res.) |
+| `rv_low_cut`   | 20--500   | 80.0    | Highpass on output (Hz)                          |
 | `rv_mix`       | 0--1      | 0.3     | Dry/wet mix                                      |
 
 **Implementation notes:**
@@ -287,11 +287,19 @@ propagation curve (frequency-dependent group delay). TENS(ion) controls the
 allpass stage lengths.
 
 **Signal chain:**
-1. Soft saturation on input (character drive; no /drive post-divide per
-   d8615e5 invariant).
-2. One-pole input highpass (pole 0.98, blocks DC).
+1. Soft saturation on input, `tanh(monoIn * drive) * makeup(drive)` with
+   `makeup(d) = tanh(0.25 * 1.2) / tanh(0.25 * d)`. The makeup is
+   peak-normalised at a -12 dBFS input (0.25) and referenced to the default DRIVE
+   1.2 (`makeup(1.2)` is exactly 1, so default renders are bit-identical).
+   Measured on a 220 Hz sine at 0.25 amplitude, RMS across DRIVE 0.5 / 1 / 1.2 /
+   2 / 3: spread 0.34 dB (was 14.5 dB). Hotter inputs at low DRIVE come out up to
+   about 1 dB louder (the calibration point). Under DRIVE modulation the drive and
+   the makeup ramp together per sample (`driveRamp`, `makeupRamp`), so they never
+   disagree within a block. This overturns the earlier "no /drive post-divide" rule
+   (d8615e5): DRIVE now shapes character, not level.
+2. One-pole input highpass (pole 0.98, -3 dB near 145 Hz at 44.1 kHz: spring drivers carry little bass).
 3. Per spring: allpass ladder (4 stages, g = 0.7). Loop:
-   `sig_j+1 = delayed_j - sig_j * 0.7; write(sig_j + delayed_j * 0.7)`.
+   `sig_j+1 = delayed_j - sig_j * 0.7; write(sig_j + sig_j+1 * 0.7)`.
 4. Per-spring one-pole damping LP: `lpState += dampCoeff * (sig - lpState)`.
 5. Cross-feedback (BOUNCE energy-preserving rotation).
 6. TONE tilt on per-channel output.
@@ -340,12 +348,12 @@ and LP/HP/tone states if non-finite.
 | Key          | Range     | Default | Description                                         |
 |--------------|-----------|---------|-----------------------------------------------------|
 | `rv_tension` | 0--1      | 0.5     | TENS: allpass stage length scale (0=loose, 1=tight) |
-| `rv_decay`   | 0.5--8.0  | 2.0     | RT60 in seconds (calibrated via group-delay factor) |
+| `rv_decay`   | 0.5--8.0  | 2.5     | RT60 in seconds (calibrated via group-delay factor) |
 | `rv_bounce`  | 0--1      | 0.3     | Cross-spring coupling (Rodrigues rotation angle)    |
 | `rv_tone`    | 0--1      | 0.55    | Output tilt: 0=dark, 1=bright (now routed)          |
-| `rv_damping` | 0--1      | 0.3     | HF damping: 0=bright, 1=dark (FIXED direction)      |
+| `rv_damping` | 0--1      | 0.4     | HF damping: 0=bright, 1=dark (FIXED direction)      |
 | `rv_drive`   | 0.5--3    | 1.2     | Input saturation drive                              |
-| `rv_mix`     | 0--1      | 0.35    | Dry/wet mix                                         |
+| `rv_mix`     | 0--1      | 0.3     | Dry/wet mix                                         |
 
 **Implementation notes:**
 - 3 springs, each with 4 `CircularBuffer` allpass stages. Allpass lengths from
@@ -420,7 +428,7 @@ stochastic spread. The old "jitter" wording in the UI tooltip was misleading.
 label. Now:
 ```
 driveNorm = tanh(drive)
-wet = tanh(wet * drive) / driveNorm   -- output saturation, level-flat
+wet = tanh(wet * drive) / driveNorm   -- full scale stays full scale; small signals gain drive/tanh(drive)
 ```
 Confirmed by `driveIsCharacterNotVolume`.
 
@@ -459,12 +467,12 @@ active filter states if non-finite.
 
 | Key         | Range      | Default | Description                                         |
 |-------------|------------|---------|-----------------------------------------------------|
-| `rv_decay`  | 0.3--10.0  | 2.0     | RT60 in seconds (honest: ln(1000) divisor fixed)    |
-| `rv_damping`| 0--1       | 0.3     | Per-mode amplitude tilt (0=flat, 1=dark high-mode rolloff) |
-| `rv_tone`   | 20--4000   | 200.0   | Fundamental frequency Hz (= freq of mode 0)         |
+| `rv_decay`  | 0.3--10.0  | 2.5     | RT60 in seconds (honest: ln(1000) divisor fixed)    |
+| `rv_damping`| 0--1       | 0.4     | Per-mode amplitude tilt (0=flat, 1=dark high-mode rolloff) |
+| `rv_tone`   | 20--4000   | 200.0   | Fundamental Hz (ratio 1; Bar's lowest mode is tone/2) |
 | `rv_modes`  | 0--4       | 0       | Preset: Bell/Bar/Plate/Cymbal/Custom (integer)      |
 | `rv_inharm` | 0--1       | 0.3     | Inharmonicity: deterministic quadratic frequency stretch |
-| `rv_drive`  | 0.5--3     | 1.2     | Output saturation drive (normalized tanh at output) |
+| `rv_drive`  | 0.5--3     | 1.2     | Output tanh / tanh(drive): full scale kept, quiet rings lifted drive/tanh(drive) |
 | `rv_mix`    | 0--1       | 0.3     | Dry/wet mix                                         |
 
 **Unimplemented spec proposals:** `preset 0` Schroeder room-mode distribution,
@@ -571,13 +579,13 @@ deactivates all grains if non-finite.
 
 | Key          | Range      | Default | Description                                         |
 |--------------|------------|---------|-----------------------------------------------------|
-| `rv_size`    | 0.1--4.0   | 1.5     | Grain read window (seconds; `maxOffset` scale)      |
+| `rv_size`    | 0.1--4.0   | 1.0     | Grain read window (seconds; `maxOffset` scale)      |
 | `rv_density` | 0--1       | 0.6     | Grain density (0--1 maps to 1--8 concurrent grains) |
 | `rv_grain`   | 20--500    | 120.0   | Grain duration (ms)                                 |
-| `rv_decay`   | 0.5--10    | 3.0     | Feedback tail length (seconds; maps to fb gain < 0.85) |
+| `rv_decay`   | 0.5--10    | 2.5     | Feedback tail length (seconds; maps to fb gain < 0.85) |
 | `rv_pitch`   | -12--12    | 0       | Base pitch shift (semitones; 0=unison, FIXED)       |
 | `rv_spread`  | 0--1       | 0.7     | L/R stereo scatter (0=mono, 1=max scatter)          |
-| `rv_mix`     | 0--1       | 0.4     | Dry/wet mix                                         |
+| `rv_mix`     | 0--1       | 0.3     | Dry/wet mix                                         |
 
 **Implementation notes:**
 - 16-voice grain pool, preallocated in `init`. Grain struct: `active`, `readPosL`,
@@ -616,6 +624,14 @@ synchronization pass covering the full effect chain is noted in `TODO.md`.
 Each engine stores typed parameters as instance fields (updated in
 `updateParams`, which runs on the UI thread) and reads local copies at the top
 of `process`. This is the same accepted torn-read posture as all effects.
+
+**Sample-rate change (A14, v0.9 clean-ups).** A change of the `sampleRate`
+passed to `process` counts as a fresh start in FDN, Diffusion and Plate: the
+line-length slews and the gain ramps snap to their new targets instead of
+gliding from lengths computed for the old rate, and Plate recomputes its tank
+lengths (it did not before). Spring already snapped; Granular and Modal have no
+length slews. The app runs at a fixed 44.1 kHz today, so this guards hosts and
+future rates (`sampleRateChangeSnaps`).
 
 For dry/wet calibration, reverb engines are matched against FDN (the reference):
 wet-only RMS within +-3 dB of FDN/Plate on a broadband noise probe, verified

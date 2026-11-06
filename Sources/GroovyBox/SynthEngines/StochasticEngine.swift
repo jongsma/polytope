@@ -15,19 +15,19 @@ struct StochasticEngine: SynthEngine {
     ]
 
     let paramHelp: [String: String] = [
-        "st_density": "Control points per second (20-12000)",
+        "st_density": "Control points per second",
         "st_dist": "Probability distribution",
         "st_interp": "Interpolation mode",
-        "st_walk": "Random walk constraint (0-1)",
-        "st_step": "Maximum step size (0.1-2)",
-        "st_resonance": "Bandpass resonance amount (0-1)",
+        "st_walk": "Random walk constraint",
+        "st_step": "Maximum step size",
+        "st_resonance": "Bandpass resonance amount",
         "st_res_freq": "Resonance center frequency (Hz)",
-        "st_body_decay": "Amplitude envelope decay (s)",
-        "st_chaos": "Distribution mutation rate (0-1)",
-        "st_crush": "Bit reduction amount (0-1)",
+        "st_body_decay": "Amplitude envelope decay",
+        "st_chaos": "Distribution mutation rate",
+        "st_crush": "Bit reduction amount",
         "st_drive": "Output saturation drive",
         "st_hp": "Highpass filter cutoff (Hz)",
-        "st_fold": "Wave-folding amount (0-1)"
+        "st_fold": "Wave-folding amount"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -36,6 +36,13 @@ struct StochasticEngine: SynthEngine {
         "st_resonance": 0...1, "st_res_freq": 100...8000,
         "st_body_decay": 0.02...1, "st_chaos": 0...1,
         "st_crush": 0...1, "st_drive": 0.5...11, "st_hp": 20...800, "st_fold": 0...1
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "st_density": .hz, "st_dist": .choice, "st_interp": .choice, "st_walk": .percent,
+        "st_step": .multiplier, "st_resonance": .percent, "st_res_freq": .hz,
+        "st_body_decay": .seconds, "st_chaos": .percent, "st_crush": .percent,
+        "st_drive": .multiplier, "st_hp": .hz, "st_fold": .percent
     ]
 
     let discreteParams: [String: [String]] = [

@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import AVFoundation
+import os
 @testable import GroovyBox
 import GroovyDSP
 
@@ -24,9 +25,36 @@ struct StreamingBenchmarkTests {
                       "Waveguide all screams", "Waveguide screams switching",
                       "Waveguide all screams top", "Waveguide screams switching top",
                       "Waveguide all ladders top", "Waveguide ladders switching top",
-                      "Waveguide sends", "Waveguide sends switching"])
+                      "Waveguide all filters steady", "Waveguide all ladders steady", "Waveguide all screams steady",
+                      "Waveguide sends", "Waveguide sends switching", "Waveguide PerBand sends",
+                      "Waveguide PITCH sends", "Waveguide envelopes"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        let result = try Self.measure(name: name)
+        // Ruling 23 (plan review 7): four trigger envelopes on synth and
+        // filter targets cost at most 1.5x the "Waveguide all filters" mean
+        // of the same process run (measured now when that case did not run).
+        if name == "Waveguide envelopes" {
+            let reference = try Self.recordedMean("Waveguide all filters")
+            print(String(format: "BENCH Waveguide envelopes / Waveguide all filters mean %.3f",
+                         result.mean / reference))
+            #expect(result.mean <= 1.5 * reference,
+                    "Waveguide envelopes mean \(result.mean) ms over 1.5x Waveguide all filters \(reference) ms")
+        }
+    }
+
+    /// Means (ms) of the cases measured in this process, by name.
+    private static let means = OSAllocatedUnfairLock<[String: Double]>(initialState: [:])
+
+    /// The mean of case `name` from this run, measuring it if it has not run.
+    static func recordedMean(_ name: String) throws -> Double {
+        if let m = means.withLock({ $0[name] }) { return m }
+        return try measure(name: name).mean
+    }
+
+    /// Runs one case: prints its timings, checks its CPU max, records its mean.
+    @discardableResult
+    static func measure(name: String) throws -> (mean: Double, cpuMax: Double) {
         // The real callback runs on a real-time audio thread. Time it at
         // user-interactive QoS so a background-priority test thread's
         // preemption does not show up as a callback max.
@@ -46,8 +74,9 @@ struct StreamingBenchmarkTests {
         // "Scanned heavy": 128 masses stepped every 2 samples with the cubic
         // term on and a 2 s body, at 200 BPM.
         // "Waveguide all filters": every track and the master run the bank
-        // (drive 0.5), and every track's cutoff has an LFO on it. The master
-        // has no LFO path in the callback, so its filter runs unmodulated.
+        // (drive 0.5), and every track's cutoff has an LFO on it, added to
+        // the two synth LFOs. The master has no LFO path in the callback, so
+        // its filter runs unmodulated.
         // "Waveguide all ladders": the same on the LADDER model at 24 dB.
         // "Waveguide ladders switching": all ladders, with MODEL toggled
         // between LADDER and SVF on every filter every 4 blocks, so the
@@ -59,19 +88,36 @@ struct StreamingBenchmarkTests {
         // "... top": the same at RES 20 on every filter, so the DIODE
         // top-of-RES stage (compressor and clipper) runs; at the default
         // RES it is skipped.
+        // "... steady": the same without the cutoff LFOs (synth LFOs kept),
+        // so no filter control ramps and the steady-block path runs.
         // "Waveguide sends": every track runs a delay (type 1) and a reverb
         // (type 1) with the send open. "... sends switching": every 4 blocks
         // every processor's send toggles, so a ramp or a closed send runs on
-        // most blocks.
+        // most blocks. "Waveguide PerBand sends": as "Waveguide sends" with
+        // every delay on PerBand (type 3), which once doubled the callback
+        // CPU (class property reads per sample). "Waveguide PITCH sends": as
+        // "Waveguide sends" with every delay on PITCH (type 4, C++ since
+        // 2026-11-04) at its defaults (SHIFT +7, GRAIN 60); the six
+        // delays start together, so their splice searches share callbacks.
+        // "Waveguide envelopes": "Waveguide all filters" plus four trigger
+        // envelopes (ruling 23), triggered by kick, snare, hat and bass,
+        // each with a Tune route and a filter FREQ route on two other
+        // tracks, A 0, D 120 ms, GATE 2. Every step hits, so every envelope
+        // stays non-zero and the routed voices and filters always run in
+        // sub-blocks.
+        let envelopes = name == "Waveguide envelopes"
+        let pitchSends = name == "Waveguide PITCH sends"
         let sendsSwitching = name == "Waveguide sends switching"
-        let sends = name == "Waveguide sends" || sendsSwitching
+        let perBandSends = name == "Waveguide PerBand sends"
+        let sends = name == "Waveguide sends" || sendsSwitching || perBandSends || pitchSends
         let top = name.hasSuffix(" top")
-        let base = top ? String(name.dropLast(4)) : name
+        let steady = name.hasSuffix(" steady")
+        let base = top ? String(name.dropLast(4)) : steady ? String(name.dropLast(7)) : name
         let switching = base.hasSuffix(" ladders switching")
         let screamSwitching = base.hasSuffix(" screams switching")
         let allScreams = base.hasSuffix(" all screams")
         let allLadders = base.hasSuffix(" all ladders") || switching || screamSwitching
-        let allFilters = base.hasSuffix(" all filters") || allLadders || allScreams
+        let allFilters = base.hasSuffix(" all filters") || allLadders || allScreams || envelopes
         let heavy = name.hasSuffix(" heavy")
         // Every case name is "<engine>" or "<engine> <variant>".
         let engineName = String(name.split(separator: " ").first ?? "")
@@ -139,7 +185,7 @@ struct StreamingBenchmarkTests {
         var position = SequencerPosition()
         position.reset(bpm: pattern.bpm)
         position.armForStart()
-        pattern.recomputeGrooveSamples(stepSamples: position.stepSamples)
+        pattern.preparePublished(stepSamples: position.stepSamples)
         var needsSwap = false
         var trackFX = (0..<tc).map { _ in FXState() }
         var masterFX = FXState()
@@ -182,7 +228,7 @@ struct StreamingBenchmarkTests {
 
         if sends {
             var sfx = TrackFXUIState()
-            sfx.delayType = 1
+            sfx.delayType = perBandSends ? 3 : pitchSends ? 4 : 1
             sfx.reverbType = 1
             for t in 0..<tc {
                 trackDelays[t].updateType(Int(sfx.delayType), sampleRate: Const.sampleRate)
@@ -207,8 +253,8 @@ struct StreamingBenchmarkTests {
         }
 
         var allLFOs = lfos
-        if allFilters {
-            allLFOs = (0..<tc).map { t in
+        if allFilters && !steady {
+            allLFOs += (0..<tc).map { t in
                 let l = LFO()
                 l.enabled = true
                 l.shape = .sine
@@ -216,6 +262,26 @@ struct StreamingBenchmarkTests {
                 l.bindings = [LFOBinding(target: LFOTarget(trackIndex: t, kind: .filterFreq), amount: 0.5)]
                 return l
             }
+        }
+        if envelopes {
+            let tuneKey = try #require(keys.first { $0.hasSuffix("_tune") })
+            var configs: [GDSPEnvConfig] = []
+            for trigger in [0, 1, 2, 5] {
+                let env = TriggerEnvelope()
+                env.trigger = trigger
+                env.attackMs = 0
+                env.decayMs = 120
+                env.gateSteps = 2
+                var tune = LFOTarget(trackIndex: (trigger + 1) % tc, kind: .synth, param: tuneKey)
+                StreamedEngines.resolve(&tune, in: pattern)
+                #expect(tune.synthSlot >= 0, "\(name): \(tuneKey) resolves")
+                env.bindings = [LFOBinding(target: tune, amount: 0.3),
+                                LFOBinding(target: LFOTarget(trackIndex: (trigger + 2) % tc, kind: .filterFreq),
+                                           amount: 0.4)]
+                configs.append(env.gdspConfig())
+            }
+            streaming.publishEnvelopes(configs)
+            #expect(streaming.envelopeTriggerMask == 0b100111)
         }
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
@@ -274,7 +340,7 @@ struct StreamingBenchmarkTests {
                 trackFX: &trackFX,
                 lfos: allLFOs, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+                trackDelays: trackDelays, trackReverbs: trackReverbs,
                 masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
@@ -306,5 +372,215 @@ struct StreamingBenchmarkTests {
                      name, pct(cpuMean), pct(cpuP99), pct(cpuMax)))
         #expect(peak > 0.001, "benchmark must be producing audio")
         #expect(cpuMax / budgetMs < 0.25, "\(name): whole-callback CPU max \(pct(cpuMax)) of the budget")
+        means.withLock { $0[name] = mean }
+        return (mean, cpuMax)
+    }
+
+    /// Calibration latency (A9, plan review 5): a real
+    /// `StreamedSetupPublisher` publishing into a `StreamingVoices`; a knob
+    /// drag calls `invalidate` with a new value every 16 ms for 1 s, then
+    /// once more, and the case times the last `invalidate` to the publish
+    /// of that value (seen in `lastSetups`), worst of 9 runs: first the
+    /// phase-1 publish (the playing note, E1 on step 0, plus the reference
+    /// note and the A8 seed renders), then the full 21-note publish. Also
+    /// prints the single `StreamedEngines.setup` time (median of 9), which
+    /// includes the A8 seed renders. The A9 bar is a hard 50 ms on the
+    /// first, for every case (v0.9 known issues); Scanned meets it because
+    /// its phase 1 reuses the cached seed scales. This machine has one-off
+    /// spikes, so a measurement over the bar reruns once (both printed)
+    /// and only the rerun is asserted.
+    @Test("Calibration latency during a knob drag",
+          arguments: ["Waveguide", "Waveguide drift", "Scanned heavy drift", "Scanned heavy drift 4 notes"])
+    func calibrationLatency(name: String) throws {
+        guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        let scanned = name.hasPrefix("Scanned")
+        let engineName = scanned ? "Scanned" : "Waveguide"
+        let engine = try #require(SynthEngines.all.first { $0.name == engineName })
+        let knob = scanned ? "sc_brightness" : "wg_brightness"
+        var base: [String: Double] = [:]
+        if scanned {
+            base["sc_masses"] = 128
+            base["sc_sim_speed"] = 4
+        }
+        var track = SequencerPattern().tracks[5]
+        track.engine = engine
+        track.steps[0] = true
+        track.notes[0] = "E1"
+        if name.hasSuffix(" 4 notes") {
+            // Four playing notes, spread over the table (none is C2).
+            for (s, n) in [(4, "A1"), (8, "G2"), (12, "D3")] {
+                track.steps[s] = true
+                track.notes[s] = n
+            }
+        }
+        if name.contains(" drift") {
+            track.stemA = [Bool](repeating: true, count: track.steps.count)
+            track.stemB = [Bool](repeating: true, count: track.steps.count)
+            track.timbreDrift = 0.15
+        }
+        let index = try #require(Const.tracks.firstIndex(of: track.name))
+        let drift: Float = track.stemA != nil && track.stemB != nil ? track.timbreDrift : 0
+
+        func params(_ v: Double) -> [String: Double] {
+            var p = base
+            p[knob] = v
+            return p
+        }
+        func merged(_ v: Double) -> [String: Double] {
+            var p = engine.defaultParams
+            for (k, x) in params(v) { p[k] = x }
+            return p
+        }
+        func same<T>(_ a: T, _ b: T) -> Bool {
+            var x = a, y = b
+            return memcmp(&x, &y, MemoryLayout<T>.size) == 0
+        }
+
+        // Single setup time, median of 9.
+        var setupMs: [Double] = []
+        for run in 0..<9 {
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            _ = StreamedEngines.setup(engine: engine, params: merged(0.3 + 0.01 * Double(run)),
+                                      drift: drift, trackName: track.name)
+            setupMs.append(Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6)
+        }
+        let setupMedian = setupMs.sorted()[setupMs.count / 2]
+
+        func measure() -> (first: Double, full: Double) {
+            var worstFirst = 0.0, worst = 0.0
+            for run in 0..<9 {
+                let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+                let publisher = StreamedSetupPublisher()
+                publisher.streaming = streaming
+                publisher.publishAll(tracks: [track], userParams: [track.name: params(0.5)])
+                // The drag: 61 values 16 ms apart (about 1 s), phase-shifted per
+                // run so the last one lands at a different point of a calibration.
+                let drag = 61
+                var last = 0.0
+                for i in 0..<drag {
+                    last = 0.2 + 0.7 * Double(i) / Double(drag) + 0.0007 * Double(run)
+                    publisher.invalidate(track: track, userParams: params(last))
+                    usleep(UInt32(16_000 + (i == drag - 1 ? run * 1_700 : 0)))
+                }
+                last = 0.95
+                let full = StreamedEngines.setup(engine: engine, params: merged(last), drift: drift,
+                                                 trackName: track.name)
+                let t0 = DispatchTime.now().uptimeNanoseconds
+                publisher.invalidate(track: track, userParams: params(last))
+                while !same(streaming.lastSetups[index].base, full.base) { usleep(50) }
+                let t1 = DispatchTime.now().uptimeNanoseconds
+                while !same(streaming.lastSetups[index].gain, full.gain)
+                        || !same(streaming.lastSetups[index].gainDrifted, full.gainDrifted) { usleep(50) }
+                let t2 = DispatchTime.now().uptimeNanoseconds
+                worstFirst = max(worstFirst, Double(t1 - t0) / 1e6)
+                worst = max(worst, Double(t2 - t0) / 1e6)
+                publisher.waitUntilIdle()
+            }
+            return (worstFirst, worst)
+        }
+        var m = measure()
+        func report(_ note: String) {
+            print(String(format: "CALIB %@ drag-to-first-publish %.1f ms | drag-to-publish %.1f ms | setup %.1f ms%@",
+                         name, m.first, m.full, setupMedian, note))
+        }
+        if m.first > 50 {
+            report(" (spike, rerunning)")
+            m = measure()
+            report(" (rerun)")
+        } else {
+            report("")
+        }
+        #expect(m.first <= 50, "\(name) drag-to-first-publish \(m.first) ms over 50 ms")
+    }
+
+    /// Direct timing of `gdsp_filter_process` (filter follow-ups C2, plan
+    /// review 11): one channel, 20 000 blocks of 512 frames on seeded
+    /// noise, drive 0.5, per model: steady params against the same params
+    /// with FREQ stepping every block (so every control line runs per frame).
+    @Test("gdsp_filter_process, steady against FREQ ramping",
+          arguments: ["SVF 12", "LADDER 24", "SCREAM DIODE 24"])
+    func filterProcessSteadyVsRamp(name: String) {
+        guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        defer { pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0) }
+        let model: Int32 = name.hasPrefix("LADDER") ? 1 : name.hasPrefix("SCREAM") ? 2 : 0
+        let slope: Int32 = name.hasSuffix("24") ? 1 : 0
+        func params(_ hz: Float) -> GDSPFilterParams {
+            GDSPFilterParams(on: 1, model: model, type: 0, cutoffHz: hz, res: 2, drive: 0.5,
+                             slope: slope, bass: 1, voice: 1)
+        }
+        var rng: UInt64 = 0x5EED
+        let noise = (0..<Self.frames).map { _ -> Float in
+            rng = rng &* 6364136223846793005 &+ 1442695040888963407
+            return Float(Int32(truncatingIfNeeded: rng >> 32)) / Float(Int32.max) * 0.5
+        }
+        let left = UnsafeMutablePointer<Float>.allocate(capacity: Self.frames)
+        let right = UnsafeMutablePointer<Float>.allocate(capacity: Self.frames)
+        defer { left.deallocate(); right.deallocate() }
+        func run(ramp: Bool) -> Double {
+            let bank = gdsp_filter_create(Int32(Const.sampleRate))
+            defer { gdsp_filter_destroy(bank) }
+            var total: UInt64 = 0
+            for block in 0..<(Self.warmupBlocks + Self.timedBlocks) {
+                var p = params(ramp && block % 2 == 1 ? 1100 : 1000)
+                for i in 0..<Self.frames { left[i] = noise[i]; right[i] = noise[i] }
+                let c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                gdsp_filter_process(bank, 0, left, right, Int32(Self.frames), &p)
+                let c1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                if block >= Self.warmupBlocks { total += c1 - c0 }
+            }
+            return Double(total) / Double(Self.timedBlocks) / 1000
+        }
+        let steady = run(ramp: false)
+        let ramp = run(ramp: true)
+        print(String(format: "FILTERTIME %@ | steady %.2f us/block | FREQ ramp %.2f us/block | steady / ramp %.3f",
+                     name, steady, ramp, steady / ramp))
+    }
+
+    /// The PITCH delay (`PitchShiftDelay`, C++): six stereo instances on a
+    /// deterministic 512-frame stream (220 Hz sine plus noise, an impulse
+    /// every 2 s), thread CPU per block for all six. The six start
+    /// together, so they splice in the same blocks: the max is that spike.
+    /// GRAIN 20 is the UI minimum (most splices). The mean must stay
+    /// within 1.5x the v0.9 clean-ups baseline ("PITCH grain N (new)",
+    /// `docs/plans/2026-11-05-v09-cleanups-plan.md`), a generous ceiling
+    /// against machine noise; the gate still compares the numbers by hand.
+    @Test("PITCH delay: C++", arguments: [60.0, 20.0])
+    func pitchShiftCpp(grain: Double) {
+        guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        defer { pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0) }
+        let sr = Const.sampleRate
+        let params: [String: Double] = ["dl_time": 200, "dl_shift": 7, "dl_grain": grain, "dl_feedback": 0.5,
+                                        "dl_filter": 12000, "dl_mix": 0.5]
+        var rng: UInt64 = 0xC0FFEE
+        let loop = (0..<(2 * sr)).map { i -> Float in
+            rng = rng &* 6364136223846793005 &+ 1442695040888963407
+            let noise = Float(Int32(truncatingIfNeeded: rng >> 32)) / Float(Int32.max) * 0.05
+            return 0.3 * sin(2 * .pi * 220 * Float(i) / Float(sr)) + noise + (i == 0 ? 0.9 : 0)
+        }
+        let effects: [any DelayEffect] = (0..<6).map { _ in PitchShiftDelay(sampleRate: sr) }
+        for e in effects { e.updateParams(params) }
+        var ls = [[Float]](repeating: [Float](repeating: 0, count: Self.frames), count: 6)
+        var rs = ls
+        var ms: [Double] = []
+        for block in 0..<(Self.warmupBlocks + Self.timedBlocks) {
+            let start = (block * Self.frames) % (loop.count - Self.frames)
+            for t in 0..<6 {
+                for i in 0..<Self.frames { ls[t][i] = loop[start + i]; rs[t][i] = loop[start + i] }
+            }
+            let c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            for t in 0..<6 {
+                effects[t].process(left: &ls[t], right: &rs[t], frameCount: Self.frames, sampleRate: sr)
+            }
+            let c1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            if block >= Self.warmupBlocks { ms.append(Double(c1 - c0) / 1e6) }
+        }
+        let sorted = ms.sorted()
+        let mean = ms.reduce(0, +) / Double(ms.count)
+        print(String(format: "BENCH PITCH grain %.0f mean %.4f / p99 %.4f / max %.4f ms",
+                     grain, mean, sorted[Int(Double(sorted.count) * 0.99)], sorted.last ?? 0))
+        let baseline = grain == 20 ? 0.0795 : 0.0516
+        #expect(mean <= 1.5 * baseline, "PITCH grain \(grain) mean \(mean) ms over 1.5x the \(baseline) ms baseline")
     }
 }

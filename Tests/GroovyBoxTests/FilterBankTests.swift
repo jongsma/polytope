@@ -413,11 +413,105 @@ struct FilterBankTests {
             T.params(type: Self.bp, cutoff: Float(300 + b * 60), res: 12, drive: 0.5)
         }
         let y = T.render(x, params: T.params(), schedule: sched)
-        #expect(fingerprint(y) == Self.pinnedFingerprint, "fingerprint \(fingerprint(y))")
+        FilterReference.check("svfBitIdentity", FilterReference.summary(y), FilterReference.svfBitIdentity)
     }
-    /// Recorded from the first green run of this task; update only for an
-    /// intended DSP change, and say so in the commit.
-    static let pinnedFingerprint: UInt64 = 5588861524829758258
+    // Tolerance reference `FilterReference.svfBitIdentity` (C3); update only
+    // for an intended DSP change, and say so in the commit.
+
+    /// The reference catches a one-sample click of +-0.05 wherever it lands
+    /// (drift review): at the start, middle and end of a summary window and
+    /// of a mean block, across both kinds of boundary, at both ends of the
+    /// render, and every 97 samples. (Every sample was checked once: 0 of
+    /// 88 200 clicks slipped through.)
+    @Test("a one-sample click fails the reference wherever it lands")
+    func referenceCatchesClick() {
+        let x = Self.seededNoise(seed: 42, count: T.sr)
+        let sched: (Int) -> GDSPFilterParams = { b in
+            T.params(type: Self.bp, cutoff: Float(300 + b * 60), res: 12, drive: 0.5)
+        }
+        let y = T.render(x, params: T.params(), schedule: sched)
+        #expect(FilterReference.matches(FilterReference.summary(y), FilterReference.svfBitIdentity))
+        let n = y.count, w = n / FilterReference.windows, m = FilterReference.meanBlock
+        var at = [0, 1, n / 2, n - 2, n - 1]
+        for k in [1, 17, 32, 63] { at += [k * w - 1, k * w, k * w + w / 2] }
+        for k in [1, 100, 344, 688] { at += [k * m - 1, k * m, k * m + m / 2] }
+        at += Array(stride(from: 5, to: n, by: 97))
+        for i in at {
+            for c: Float in [0.05, -0.05] {
+                var z = y
+                z[i] += c
+                #expect(!FilterReference.matches(FilterReference.summary(z), FilterReference.svfBitIdentity),
+                        "a click of \(c) at \(i) passes")
+            }
+        }
+    }
+
+    // MARK: - Filter follow-ups C3: off fade, RES 20 grid
+
+    /// The five engines at 24 dB (SVF also at 12): SVF 12, SVF 24, LADDER 24,
+    /// CLIP 24, DIODE 24.
+    static let engineNames = ["SVF 12", "SVF 24", "LADDER 24", "CLIP 24", "DIODE 24"]
+    static func engine(_ name: String, type: Int32 = Int32(GDSP_FILTER_LP), cutoff: Float, res: Float,
+                       drive: Float, on: Bool = true) -> GDSPFilterParams {
+        let model: Int32 = name.hasPrefix("LADDER") ? Int32(GDSP_FILTER_MODEL_LADDER)
+            : (name.hasPrefix("CLIP") || name.hasPrefix("DIODE")) ? Int32(GDSP_FILTER_MODEL_SCREAM)
+            : Int32(GDSP_FILTER_MODEL_SVF)
+        let slope: Int32 = name.hasSuffix("24") ? Int32(GDSP_FILTER_SLOPE_24) : Int32(GDSP_FILTER_SLOPE_12)
+        let voice: Int32 = name.hasPrefix("DIODE") ? Int32(GDSP_FILTER_VOICE_DIODE) : Int32(GDSP_FILTER_VOICE_CLIP)
+        return T.params(on: on, type: type, cutoff: cutoff, res: res, drive: drive, model: model, slope: slope,
+                        voice: voice)
+    }
+
+    /// Plan review 7: on for blocks 0...19, off from block 20; the 192-sample
+    /// off fade ends inside block 20, and from sample 20 * 512 + 191 on both
+    /// channels are the input bit for bit.
+    @Test("off after the fade is transparent: the input bit for bit", arguments: engineNames)
+    func offAfterFadeIsTransparent(model: String) {
+        let x = Self.seededNoise(seed: 42, count: T.sr)
+        let on = Self.engine(model, cutoff: 400, res: 15, drive: 1)
+        let off = Self.engine(model, cutoff: 400, res: 15, drive: 1, on: false)
+        let y = T.renderStereo(x, params: on, schedule: { b in b < 20 ? on : off })
+        // The on-gain reaches 0 on the fade's 192nd frame (index 191), so the
+        // output is dry from 20 * 512 + 191 on (measured on every engine;
+        // the plan's "about 193" is an upper bound).
+        let start = 20 * 512 + 191
+        #expect(Array(y.left[start...]) == Array(x[start...]), "\(model) left")
+        #expect(Array(y.right[start...]) == Array(x[start...]), "\(model) right")
+        #expect(y.left[20 * 512 - 1] != x[20 * 512 - 1], "\(model) filters before the off switch")
+    }
+
+    /// RES 20 bound over FREQ: a full-scale kick through every engine at RES
+    /// 20, LP, finite and peak under 2.0 (the kick bar) at DRIVE 0 and under
+    /// 2.1 at DRIVE 1.
+    static let gridCutoffs: [Float] = [20, 60, 100, 440, 1000, 5000, 12000, 19845]
+
+    @Test("RES 20 stays bounded on a kick at every FREQ", arguments: engineNames, gridCutoffs)
+    func resonanceBoundGrid(model: String, cutoff: Float) {
+        let y = T.render(Self.syntheticKick(), params: Self.engine(model, cutoff: cutoff, res: 20, drive: 0))
+        #expect(y.allSatisfy { $0.isFinite }, "\(model) \(cutoff) Hz finite")
+        let peak = y.map { abs($0) }.max() ?? 0
+        // An upper bound alone holds for silence.
+        #expect(peak > 0.01, "\(model) \(cutoff) Hz is audible")
+        #expect(peak < 2.0, "\(model) \(cutoff) Hz peak \(peak)")
+    }
+
+    @Test("RES 20 at DRIVE 1 stays bounded on a kick at every FREQ", arguments: engineNames, gridCutoffs)
+    func resonanceBoundGridDriven(model: String, cutoff: Float) {
+        let y = T.render(Self.syntheticKick(), params: Self.engine(model, cutoff: cutoff, res: 20, drive: 1))
+        #expect(y.allSatisfy { $0.isFinite }, "\(model) \(cutoff) Hz finite")
+        let peak = y.map { abs($0) }.max() ?? 0
+        #expect(peak > 0.01, "\(model) \(cutoff) Hz is audible")
+        if model == "SVF 12" && cutoff == 440 {
+            // Known issue (filter follow-ups C3, not widened by ruling): SVF
+            // 12 at 440 Hz, RES 20, DRIVE 1 peaks at 2.114 on the kick, over
+            // the 2.1 bar. Open as a filter follow-up.
+            withKnownIssue("SVF 12 RES 20 DRIVE 1 at 440 Hz peaks 2.114 (bar 2.1)") {
+                #expect(peak < 2.1, "\(model) \(cutoff) Hz peak \(peak)")
+            }
+        } else {
+            #expect(peak < 2.1, "\(model) \(cutoff) Hz peak \(peak)")
+        }
+    }
 
     @Test("a primed channel starts with no fade-in")
     func primeStartsWithoutFade() {

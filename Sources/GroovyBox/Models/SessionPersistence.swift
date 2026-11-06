@@ -54,8 +54,11 @@ enum SessionPersistence {
         // Bypass is never saved: every pattern load starts with all lanes live.
         // Before the push below, which reads the flags.
         engine.clearAllFXBypass()
+        // Every load (Open, restore, preset, New Pattern) ends hit picking.
+        engine.modAssign.endHitPicking()
         engine.patternView.loadPreset(preset)
         applyLFOs(from: preset, to: engine)
+        applyEnvelopes(from: preset, to: engine)
         // Re-sync BPM-locked delays after preset load.  loadPreset writes
         // pending.bpm directly; calling setBPM propagates the new BPM to
         // resyncBPMLockedDelays so every track whose delay has a dlSync*
@@ -72,9 +75,37 @@ enum SessionPersistence {
     /// user-triggered "Open" flows).
     @MainActor
     static func applyLFOs(from preset: GroovyPreset, to engine: SequencerEngine) {
-        // The preset may have switched track engines even when it carries
-        // no LFO config, so synth slots are re-resolved on every path.
-        defer { engine.resolveSynthSlots() }
+        // One publish per LFO for the whole load, slot resolution included
+        // (plan review 8): the audio thread never plays half an LFO.
+        LFO.batch(engine.lfos) {
+            applyLFOFields(from: preset, to: engine)
+            // The preset may have switched track engines even when it
+            // carries no LFO config, so synth slots are re-resolved on
+            // every path.
+            engine.resolveSynthSlots()
+        }
+    }
+
+    /// Apply the preset's trigger envelopes; a file without them (written
+    /// before 2026-11-04) loads all four off (plan ruling 16). One publish
+    /// for the whole bank, slot resolution included.
+    @MainActor
+    static func applyEnvelopes(from preset: GroovyPreset, to engine: SequencerEngine) {
+        let configs = preset.envelopes ?? EnvelopePersistedConfig.defaults(count: engine.envelopes.count)
+        TriggerEnvelope.batch(engine.envelopes) {
+            for (i, env) in engine.envelopes.enumerated() {
+                var c = i < configs.count ? configs[i] : TriggerEnvelope().persisted
+                // Track engines are already restored: old pitch keys are
+                // renamed per engine here, before resolveSynthSlots.
+                c.bindings = ParamMigration.migrateBindings(c.bindings, in: engine.patternView.pending)
+                env.apply(c)
+            }
+            engine.resolveSynthSlots()
+        }
+    }
+
+    @MainActor
+    private static func applyLFOFields(from preset: GroovyPreset, to engine: SequencerEngine) {
         guard let configs = preset.lfos else { return }
         for (i, config) in configs.enumerated() where i < engine.lfos.count {
             engine.lfos[i].enabled = config.enabled
@@ -121,6 +152,8 @@ enum SessionPersistence {
                               preferences: Preferences) {
         switch preferences.startupMode {
         case .blankPattern:
+            // Seeded defaults are the baseline (plan review 5).
+            engine.markPresetBaseline()
             return
         case .lastPattern:
             do {
@@ -128,12 +161,16 @@ enum SessionPersistence {
                 let preset = try loadPreset(from: dir)
                 applyLoaded(preset, to: engine,
                             limiterCeiling: preferences.safetyClipCeiling)
+                // No baseline: the restored session may hold work that was
+                // never saved, so the first load asks.
             } catch {
                 log.info("No last-session file or load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
+                engine.markPresetBaseline()
             }
         case .defaultPreset:
             guard let bookmark = preferences.defaultPresetBookmark else {
                 log.info("Default-preset mode but no bookmark; using seeded defaults")
+                engine.markPresetBaseline()
                 return
             }
             do {
@@ -157,8 +194,10 @@ enum SessionPersistence {
                 if engine.patternView.presetName == nil {
                     engine.patternView.presetName = GroovyPreset.displayName(for: url)
                 }
+                engine.markPresetBaseline()
             } catch {
                 log.info("Default preset load failed; using seeded defaults: \(String(describing: error), privacy: .public)")
+                engine.markPresetBaseline()
             }
         }
     }

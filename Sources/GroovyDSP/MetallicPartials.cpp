@@ -35,6 +35,7 @@ void MetallicVoice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
         env[p] = DecayEnv{};
     }
     fmPhase = carrierPhase = 0;
+    phaseLag = 0;
     plateEnv = DecayEnv{}; tonalEnv = DecayEnv{}; noiseEnv = DecayEnv{};
     whiteRng = streamRng(in.seed, 0); pinkRng = streamRng(in.seed, 1); pink = Pink{};
     pinkPeakV = in.aux[0];
@@ -73,6 +74,7 @@ float MetallicVoice::render(const float *live, float *out, int frames, bool preS
                 noiseEnv.set(decay * 1.15f, sr);
             }
             if (!coefValid || baseFreq != lastBaseFreq) {
+                flushPhaseLag();
                 fmInc = 2 * kSwiftPi * (baseFreq * 3.7f) / sr;
                 carrierInc = 2 * kSwiftPi * baseFreq / sr;
                 hpNoise.setHighpass(baseFreq * 0.3f, sr);
@@ -94,12 +96,16 @@ float MetallicVoice::render(const float *live, float *out, int frames, bool preS
             }
             float pe = plateEnv.next();
             if (c[MP_PLATE] > 0.01f) {
+                flushPhaseLag();
                 float fm = std::sin(fmPhase) * (c[MP_PLATE] * 3.0f);
                 float sh = std::sin(carrierPhase + fm);
                 tonal = tonal + (sh * pe) * 0.85f;
+                fmPhase += fmInc;
+                carrierPhase += carrierInc;
+            } else {
+                // Plate off: skip the advance, replay it later (A3).
+                ++phaseLag;
             }
-            fmPhase += fmInc;
-            carrierPhase += carrierInc;
             tonal = tonal * tonalEnv.next();
 
             float w = whiteRng.bipolar();

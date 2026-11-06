@@ -4,6 +4,13 @@
 #include <cstdint>
 #include "GroovyDSP.h"
 
+// Debug-only probes (sub-block traces of the trigger envelopes): compiled
+// in only with GDSP_ALLOC_COUNTER, the debug-build define (NDEBUG is not a
+// reliable gate: Xcode's Release config does not define it).
+#if defined(GDSP_ALLOC_COUNTER)
+#define GDSP_DEBUG_PROBES 1
+#endif
+
 namespace gdsp {
 
 /// SplitMix64 generator. The seed is hashed first (see the constructor),
@@ -42,6 +49,11 @@ struct Rng {
 /// atTrigger = true is read only at trigger, so the voice takes it with the
 /// track's LFO offset applied at that moment: it modulates per hit, not
 /// within a hit (B2 ruling H; Waveguide wg_excite_time and wg_position).
+/// The highest sample rate voice storage is sized for (A2). Voices derive
+/// their line lengths and masks from the pool's own rate; above this rate
+/// lengths are clamped to the storage, never overrun.
+inline constexpr int kMaxSampleRate = 96000;
+
 struct SlotInfo {
     const char *key; float lo; float hi; float curve; bool target = true; bool atTrigger = false;
 };
@@ -93,6 +105,18 @@ struct DecayEnv {
     }
     float next() GDSP_NONBLOCKING { float v = float(value); value *= mul; return v; }
 };
+
+/// Velocity curve, applied once per hit: decibel-linear over 24 dB on the
+/// 1..127 scale. Full velocity (v >= 1) is exactly 1.0f, so full-velocity
+/// sessions render bit-identically; 64 is -12 dB, 1 is -24 dB, v <= 0 is
+/// silent. Float math; -ffp-contract=off keeps it unfused.
+inline float velocityGain(float v) GDSP_NONBLOCKING {
+    if (v >= 1.0f) { return 1.0f; }
+    if (!(v > 0.0f)) { return 0.0f; }
+    float n = std::fmax(v * 127.0f, 1.0f);
+    float db = -24.0f * (127.0f - n) / 126.0f;
+    return std::pow(10.0f, db / 20.0f);
+}
 
 /// Swift's expDecayEnvelope value at sample i, verbatim (constant decays).
 inline float expEnvAt(int i, float decay, float sr) GDSP_NONBLOCKING {
@@ -393,6 +417,27 @@ struct ExactDecay {
         if (latched) { env.set(decay, sr); }
     }
     float next(int i) GDSP_NONBLOCKING { return latched ? env.next() : std::exp(float(i) * rate0); }
+};
+
+/// The FM2Op / FM4Op / PhaseDist output stage (A4): the double-state
+/// high-pass with its last cutoff, then saturation with the voice's fixed
+/// calibration gain and output scale (or the pre-saturation signal for
+/// calibration), then the block peak. The same float ops in the same order
+/// as the voices had inline, so it is bit-identical.
+struct OutputStage {
+    HighpassD hp;
+    float lastHp = -1;
+    void reset() GDSP_NONBLOCKING { hp.reset(); lastHp = -1; }
+    /// Recomputes the high-pass only when the cutoff changed.
+    void setHp(float hz, float sr) GDSP_NONBLOCKING {
+        if (hz != lastHp) { hp.set(hz, sr); lastHp = hz; }
+    }
+    float process(float sig, float gain, float drive, float scale, bool preSat, float &peak) GDSP_NONBLOCKING {
+        sig = hp.process(sig);
+        float y = preSat ? sig : saturate(sig * gain, drive) * scale;
+        peak = std::fmax(peak, std::fabs(y));
+        return y;
+    }
 };
 
 /// Swift's scalar attack ramp min(max(Float(i) * step, 0), 1) with

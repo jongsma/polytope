@@ -23,4 +23,15 @@ struct LFOBindingRowTextTests {
         #expect(LFOBindingRowText.removeAccessibilityLabel == "Remove binding")
         #expect(LFOBindingRowText.switchAccessibilityLabel == "Binding on")
     }
+
+    @Test("a binding on a target the picker hides keeps its row text (A12)")
+    func hiddenTargetKeepsBindingRow() {
+        // Single-stem track: the picker no longer offers Pan spread, but an
+        // existing binding still names it (and keeps working if the track
+        // goes multi-stem again).
+        let single = ModTargetMenuModel.sections(for: TrackFXUIState(), multiStem: false)
+        #expect(!single.flatMap(\.entries).contains { $0.target == .panSpread })
+        let target = LFOTarget(trackIndex: 0, kind: .panSpread)
+        #expect(target.rowLabel(fx: TrackFXUIState(), paramTitle: nil) == "Pan spread")
+    }
 }

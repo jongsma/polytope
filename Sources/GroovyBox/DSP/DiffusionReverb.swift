@@ -6,11 +6,11 @@ class DiffusionReverb: ReverbEffect {
 
     // 4 parallel comb filters + 2 series allpass
     private var combs: [CircularBuffer]
-    private var combStates: [Float] = [0, 0, 0, 0]
+    private var combStates: [Float] = [Float](repeating: 0, count: 4)
     private var allpasses: [CircularBuffer]
     private var cachedSize: Double = -1
-    private var combLengths: [Int] = [0, 0, 0, 0]
-    private var allpassLengths: [Int] = [0, 0]
+    private var combLengths: [Int] = [Int](repeating: 0, count: 4)
+    private var allpassLengths: [Int] = [Int](repeating: 0, count: 2)
 
     // Stereo decorrelation allpass (mono-compatible side signal). The wet base
     // is mono; L = wet + d, R = wet - d where d is a decorrelated, allpass-
@@ -40,7 +40,7 @@ class DiffusionReverb: ReverbEffect {
     // Start offsets: [0, 0.25, 0.5, 0.75] (uniformly spaced quadrants).
     // These are incommensurate with each other mod 1, so no two combs re-align
     // within a full LFO period.
-    private var modPhases: [Float] = [0.0, 0.25, 0.5, 0.75]
+    private var modPhases: [Float] = (0..<4).map { Float($0) * 0.25 }
 
     private let maxCombLen: Int
     private let maxAllpassLen: Int
@@ -118,7 +118,9 @@ class DiffusionReverb: ReverbEffect {
         lpStateR = 0
         // Reset per-comb phases to their initial staggered offsets so the
         // decorrelation pattern restarts consistently after bypass/re-enable.
-        modPhases = [0.0, 0.25, 0.5, 0.75]
+        // In place: a literal would be static read-only storage, copied
+        // (allocated) by the next write on the audio thread.
+        for i in 0..<4 { modPhases[i] = Float(i) * 0.25 }
         cachedSize = -1
         cachedDecayS = -1
         cachedSampleRate = 0
@@ -173,10 +175,13 @@ class DiffusionReverb: ReverbEffect {
         //
         // SIZE modulation: `size` is the effective size, so the lengths are
         // the glide targets and the slews below chase them.
-        if size != cachedSize || decayS != cachedDecayS || sampleRate != cachedSampleRate {
+        // A sample-rate change counts as a fresh start (A14): every slew and
+        // gain ramp snaps to the new lengths.
+        let srChanged = sampleRate != cachedSampleRate
+        if size != cachedSize || decayS != cachedDecayS || srChanged {
             // Snap only for a fresh start (no history to glide through) or an
             // unmodulated knob turn (the reads jump exactly as before).
-            let fresh = cachedSize == -1
+            let fresh = cachedSize == -1 || srChanged
             let snap = fresh || (off.size == 0 && sizeSlewsSettled())
             cachedSize = size
             cachedDecayS = decayS

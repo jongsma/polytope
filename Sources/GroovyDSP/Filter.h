@@ -192,6 +192,11 @@ struct FilterChannel {
     float res = 0;                         // RES knob, ramped per sample (the DIODE top stage's blend)
     float k = 0, bass = 1;                 // ladder feedback and BASS, ramped per sample
     float kClip = 0, kDiode = 0;           // scream feedback per voicing, ramped per sample
+    // A voicing's k is stale after a block in which no tap or fade of its
+    // engine played: `gdsp_filter_process` then skips its `screamFeedback`
+    // and holds it unramped, and rebuilds it as screamFeedback(voice, res)
+    // (the target the old code landed on) before anything reads it.
+    bool kClipStale = true, kDiodeStale = true;
     double gLast = 0;                      // last sample's bilinear gain (CLIP's seed units, `clipOutAtt`)
     // Crossfades (MODEL, SLOPE and TYPE). Each change pushes a fade from
     // the mix playing so far to its tap; the mix playing so far keeps
@@ -613,5 +618,32 @@ struct GDSPFilterBank {
     bool rampsDisabled = false;
     bool topBypassed = false;  // test probe: DIODE top-of-RES stage off
     bool breathBypassed = false;  // test probe: LADDER breathing resonance off
+    // Ladder drift (filter follow-ups C5): per channel, side and stage, the
+    // multiplier on the stage's integrator gain, m = (1 + d_stage)(1 + e_side).
+    // Drawn once at create from the channel's seed; reset and prime keep it.
+    double drift[GDSP_FILTER_CHANNELS][2][4] = {};
+    bool driftBypassed = false;  // test probe: nominal ladder (all multipliers 1)
     gdsp::FilterChannel ch[GDSP_FILTER_CHANNELS];
+    // gdsp_filter_arm_prime: the channel primes itself to the first targets
+    // it processes (RING OUT with envelope routes, ruling 18).
+    bool armPrime[GDSP_FILTER_CHANNELS] = {};
+    // The last call's block targets (FREQ RES DRIVE BASS of `params`) and,
+    // from gdsp_filter_process_env, its knob positions: the envelope path
+    // interpolates the block's own change across its sub-blocks from them,
+    // so an LFO or knob change ramps over the whole block.
+    float prevBase[GDSP_FILTER_CHANNELS][4] = {};
+    float prevNorm[GDSP_FILTER_CHANNELS][4] = {};
+    bool hasPrevBase[GDSP_FILTER_CHANNELS] = {};
+    bool hasPrevNorm[GDSP_FILTER_CHANNELS] = {};
+#if defined(GDSP_DEBUG_PROBES)
+    // Per channel: the (start, cutoffHz target) of every filter call in the
+    // last process call (sub-blocks on the envelope path), and its end.
+    static constexpr int kTraceMax = 256;
+    int32_t traceStart[GDSP_FILTER_CHANNELS][kTraceMax] = {};
+    float traceHz[GDSP_FILTER_CHANNELS][kTraceMax] = {};
+    int32_t traceCount[GDSP_FILTER_CHANNELS] = {};
+    int32_t traceEnd[GDSP_FILTER_CHANNELS] = {};
+    // Per channel: filter calls that took the steady path, since create.
+    int32_t steadyBlocks[GDSP_FILTER_CHANNELS] = {};
+#endif
 };

@@ -50,9 +50,11 @@ func computeMixRamps(pattern: SequencerPattern, table: ModOffsetTable, ramps: in
 // MARK: - LFO pass
 
 /// Tick every LFO (phase advances even when disabled so toggling on
-/// doesn't snap) and accumulate each switched-on binding of each
-/// enabled LFO into `table`, which is zeroed first. Allocation-free: iterating the
-/// `bindings` array reads a CoW buffer the UI swaps atomically.
+/// doesn't snap) and accumulate each switched-on route of each enabled
+/// LFO into `table`, which is zeroed first. Reads only the config each
+/// `tick` adopted (`runtime.current`), in place: no observed `LFO` field,
+/// and no copy of the config or its routes array lives past this call
+/// (protection window). Allocation-free.
 /// `gridSteps` is the sequencer position at the block end in sixteenth
 /// steps (see `LFO.tick`); synced LFOs lock to it. `sampleRate` is the
 /// rate the block is rendered at (export may differ from the live rate);
@@ -64,24 +66,26 @@ func accumulateLFOs(lfos: [LFO], table: ModOffsetTable, frameCount: Int, bpm: Do
     for i in 0..<lfos.count {
         let output = Double(lfos[i].tick(frames: frameCount, sampleRate: sr, bpm: bpm,
                                          gridSteps: gridSteps))
-        let polarity = lfos[i].polarity
-        guard lfos[i].enabled else { continue }
-        for binding in lfos[i].bindings {
+        let config = lfos[i].runtime.current
+        guard config.pointee.enabled else { continue }
+        let polarity = config.pointee.polarity
+        for r in 0..<config.pointee.routes.count {
+            let route = config.pointee.routes[r]
             // A muted binding (switched off in the LFO window) adds nothing.
-            guard binding.enabled, binding.amount != 0 else { continue }
-            if binding.target.kind == .synth {
+            guard route.enabled, route.amount != 0 else { continue }
+            if route.kind == .synth {
                 // Slot resolved on the main thread; -1 = the track's engine
                 // lacks the key (or is not streamed): inactive, no effect.
                 // The row is tagged with the engine the slot indexes
                 // (ruling J); the voice pool applies it to that engine only.
-                if binding.target.synthSlot >= 0 {
-                    table.addSynth(polarity.contribution(output: output, amount: binding.amount), track: binding.target.trackIndex,
-                                   slot: binding.target.synthSlot,
-                                   engine: binding.target.synthEngine)
+                if route.synthSlot >= 0 {
+                    table.addSynth(polarity.contribution(output: output, amount: route.amount),
+                                   track: route.trackIndex, slot: route.synthSlot,
+                                   engine: route.synthEngine)
                 }
             } else {
-                table.add(polarity.contribution(output: output, amount: binding.amount), track: binding.target.trackIndex,
-                          target: binding.target.kind)
+                table.add(polarity.contribution(output: output, amount: route.amount),
+                          track: route.trackIndex, target: route.kind)
             }
         }
     }
@@ -110,24 +114,41 @@ private func chokeGroup(of trackIdx: Int, group: Int, offset: Int,
 
 /// Queue the step's trigger(s) for a streamed track: one per active stem
 /// on multi-stem tracks (stem B plays the drifted params), else one.
-private func triggerStreamed(track: TrackState, trackIdx: Int, step: Int, offset: Int,
-                             streaming: StreamingVoices) {
-    let noteIndex = track.engine.isTonal ? StreamedEngines.resolveNoteIndex(track.notes[step]) : -1
-    let velocity = track.velocities[step]
-    if let stemA = track.stemA, let stemB = track.stemB {
+/// Reads `pattern.pointee.tracks[trackIdx]` in place (no `TrackState`
+/// copy; protection window).
+private func triggerStreamed(pattern: UnsafeMutablePointer<SequencerPattern>, trackIdx: Int,
+                             step: Int, offset: Int, streaming: StreamingVoices) {
+    // Note indices are precomputed at publish (A7); a pattern that never
+    // went through publish (a by-value test path) resolves the name here.
+    var noteIndex = -1
+    if pattern.pointee.tracks[trackIdx].engine.isTonal {
+        if step < pattern.pointee.tracks[trackIdx].publishedNoteIndices.count {
+            noteIndex = pattern.pointee.tracks[trackIdx].publishedNoteIndices[step]
+        } else {
+            noteIndex = StreamedEngines.resolveNoteIndex(pattern.pointee.tracks[trackIdx].notes[step])
+        }
+    }
+    let velocity = pattern.pointee.tracks[trackIdx].velocities[step]
+    let gain = pattern.pointee.tracks[trackIdx].gain
+    // The stem bindings are array references that die with this call,
+    // before the next `takeNewest()` (protection window).
+    if let stemA = pattern.pointee.tracks[trackIdx].stemA,
+       let stemB = pattern.pointee.tracks[trackIdx].stemB {
+        let spread = pattern.pointee.tracks[trackIdx].panSpread
         if step < stemA.count && stemA[step] {
             streaming.addTrigger(track: trackIdx, offset: offset, noteIndex: noteIndex,
-                                 velocity: velocity, gain: track.gain, pan: -track.panSpread,
+                                 velocity: velocity, gain: gain, pan: -spread,
                                  panRole: -1, stemB: 0)
         }
         if step < stemB.count && stemB[step] {
             streaming.addTrigger(track: trackIdx, offset: offset, noteIndex: noteIndex,
-                                 velocity: velocity, gain: track.gain, pan: track.panSpread,
+                                 velocity: velocity, gain: gain, pan: spread,
                                  panRole: 1, stemB: 1)
         }
     } else {
         streaming.addTrigger(track: trackIdx, offset: offset, noteIndex: noteIndex,
-                             velocity: velocity, gain: track.gain, pan: track.pan,
+                             velocity: velocity, gain: gain,
+                             pan: pattern.pointee.tracks[trackIdx].pan,
                              panRole: 0, stemB: 0)
     }
 }
@@ -136,12 +157,11 @@ private func triggerStreamed(track: TrackState, trackIdx: Int, step: Int, offset
 
 /// The live render callback body (`SequencerEngine.renderBlock`).
 /// Renders `frameCount` frames into the stereo `buffer`, playing the
-/// pattern `patterns` hands over: the publish it last acknowledged, and
-/// the newest publish from the next step boundary on. The slot is
-/// rendered in place (never copied or written), and the adopted publish
-/// is acknowledged when the callback ends, so the UI may reuse the other
-/// slot only after this callback no longer reads it. No lock, allocation,
-/// free or dispatch.
+/// pattern `patterns` hands over: the slot it last adopted, and the
+/// newest publish from the next step boundary on (`takeNewest`). The slot
+/// is rendered in place (never copied or written); the UI releases old
+/// slot contents when it overwrites them. No lock, allocation, free or
+/// dispatch.
 func sequencerRender(
     buffer: UnsafeMutablePointer<AudioBufferList>,
     frameCount: Int,
@@ -153,8 +173,8 @@ func sequencerRender(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: inout [DelayProcessor],
-    trackReverbs: inout [ReverbProcessor],
+    trackDelays: [DelayProcessor],
+    trackReverbs: [ReverbProcessor],
     masterFX: inout FXState,
     filterBank: FilterBank,
     masterBusChain: MasterBusChain,
@@ -165,23 +185,16 @@ func sequencerRender(
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?
 ) {
-    var seq = patterns.acknowledged
-    var slot = patterns.slot(seq)
+    var slot = patterns.current
     sequencerRenderChunks(
         buffer: buffer, frameCount: frameCount, position: &position, slot: &slot,
-        swapAtBoundary: {
-            let newest = patterns.published
-            guard newest != seq else { return nil }
-            seq = newest
-            return patterns.slot(newest)
-        },
+        swapAtBoundary: { patterns.takeNewest() },
         streaming: streaming,
         trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-        modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+        modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
         masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
         trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
         meterState: meterState, lfoMonitor: lfoMonitor, sumMask: nil)
-    patterns.acknowledge(seq)
 }
 
 /// The render body with a by-value pending pattern and a swap flag, for
@@ -206,8 +219,8 @@ func sequencerRender(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: inout [DelayProcessor],
-    trackReverbs: inout [ReverbProcessor],
+    trackDelays: [DelayProcessor],
+    trackReverbs: [ReverbProcessor],
     masterFX: inout FXState,
     filterBank: FilterBank,
     masterBusChain: MasterBusChain,
@@ -227,13 +240,13 @@ func sequencerRender(
                 guard needsSwap else { return nil }
                 p.pointee = pendingPattern
                 needsSwap = false
-                p.pointee.recomputeGrooveSamples(
+                p.pointee.preparePublished(
                     stepSamples: SequencerPosition.stepSamples(bpm: p.pointee.bpm))
                 return p
             },
             streaming: streaming,
             trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-            modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+            modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
@@ -259,8 +272,8 @@ private func sequencerRenderChunks(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: inout [DelayProcessor],
-    trackReverbs: inout [ReverbProcessor],
+    trackDelays: [DelayProcessor],
+    trackReverbs: [ReverbProcessor],
     masterFX: inout FXState,
     filterBank: FilterBank,
     masterBusChain: MasterBusChain,
@@ -292,7 +305,7 @@ private func sequencerRenderChunks(
             position: &position, slot: &slot, swapAtBoundary: swapAtBoundary,
             streaming: streaming,
             trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-            modMonitor: modMonitor, trackDelays: &trackDelays, trackReverbs: &trackReverbs,
+            modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
             masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
@@ -314,8 +327,8 @@ private func sequencerRenderChunk(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: inout [DelayProcessor],
-    trackReverbs: inout [ReverbProcessor],
+    trackDelays: [DelayProcessor],
+    trackReverbs: [ReverbProcessor],
     masterFX: inout FXState,
     filterBank: FilterBank,
     masterBusChain: MasterBusChain,
@@ -331,10 +344,11 @@ private func sequencerRenderChunk(
     //    voice render, FX targets before pass 3) --
     accumulateLFOs(lfos: lfos, table: modTable, frameCount: frameCount, bpm: slot.pointee.bpm,
                    gridSteps: position.gridSteps(afterFrames: frameCount))
-    modMonitor.publish(from: modTable)
 
     // -- Pass 1: Step boundaries and voice triggering --
     streaming?.beginBlock()
+    // Tracks whose hits start an envelope (ruling 3); 0 queues no ENV event.
+    let envMask = streaming?.envelopeTriggerMask ?? 0
     var samplesProcessed = 0
     while samplesProcessed < frameCount {
         let samplesUntilBoundary = position.stepSamples - position.sampleInStep
@@ -365,29 +379,68 @@ private func sequencerRenderChunk(
             let offsetSamples = grooveIndex < slot.pointee.grooveOffsetSamples.count
                 ? slot.pointee.grooveOffsetSamples[grooveIndex] : 0
 
+            // A master pass starts (A8): the pool restarts its per-hit seed
+            // counters before this step's triggers, through the same
+            // queue, so the previous pass's last hits (even in this block)
+            // keep their seeds. Every pass plays the same noise.
+            if position.step == 0, let streaming {
+                streaming.addPassStart(offset: triggerFrame + offsetSamples)
+            }
+
+            // Track fields are read in place through the slot: no
+            // `TrackState` copy, so nothing taken from a slot outlives the
+            // next `takeNewest()` (protection window).
             for trackIdx in 0..<slot.pointee.tracks.count {
-                let track = slot.pointee.tracks[trackIdx]
-                if !slot.pointee.isAudible(track) { continue }
-                let s = SequencerPattern.trackStep(length: track.length,
-                                                   resetAtMaster: track.resetAtMaster,
+                let s = SequencerPattern.trackStep(length: slot.pointee.tracks[trackIdx].length,
+                                                   resetAtMaster: slot.pointee.tracks[trackIdx].resetAtMaster,
                                                    masterStep: position.step,
                                                    stepsElapsed: elapsed)
-                if s < 0 || s >= track.steps.count || !track.steps[s] { continue }
+                if s < 0 || s >= slot.pointee.tracks[trackIdx].steps.count
+                    || !slot.pointee.tracks[trackIdx].steps[s] { continue }
+                let offset = triggerFrame + offsetSamples
+
+                // Envelope trigger (ruling 4): before the audibility check,
+                // so a muted or solo-silenced track still fires its
+                // envelopes; once per hit step (steps[s] is the OR of both
+                // stems), whether or not the engine streams.
+                if envMask & (Int32(1) << Int32(trackIdx)) != 0, let streaming {
+                    streaming.addEnvTrigger(track: trackIdx, step: s, offset: offset,
+                                            velocity: slot.pointee.tracks[trackIdx].velocities[s],
+                                            stepSamples: position.stepSamples)
+                }
+
+                if !slot.pointee.isAudible(trackIndex: trackIdx) { continue }
 
                 // Every voice lives in the C++ pool. A track whose engine
                 // does not stream has no setup and plays nothing.
-                guard track.engine.streamKind != 0, let streaming else { continue }
-                let offset = triggerFrame + offsetSamples
+                guard slot.pointee.tracks[trackIdx].engine.streamKind != 0,
+                      let streaming else { continue }
                 // Per track: its chokes, then its trigger (queue order is
                 // what the same-step rule relies on).
-                if track.chokeGroup > 0 {
-                    chokeGroup(of: trackIdx, group: track.chokeGroup, offset: offset,
+                let group = slot.pointee.tracks[trackIdx].chokeGroup
+                if group > 0 {
+                    chokeGroup(of: trackIdx, group: group, offset: offset,
                                pattern: slot, streaming: streaming)
                 }
-                triggerStreamed(track: track, trackIdx: trackIdx, step: s,
+                triggerStreamed(pattern: slot, trackIdx: trackIdx, step: s,
                                 offset: offset, streaming: streaming)
             }
         }
+    }
+
+    // Envelopes (C++): merge the deferred events and fill this block's
+    // level buffers before the mix ramps and the voice render read them.
+    streaming?.prepareBlock(frames: frameCount)
+
+    // Halo snapshot: the LFO-only table, plus every envelope route's held
+    // peak (ruling 12); then the envelopes' block-rate FX routes join the
+    // table (ruling 11) before the mix ramps and pass 3 read it. The
+    // filter and synth routes stay out of the table: C++ follows them per
+    // sub-block.
+    modMonitor.publish(from: modTable)
+    if let streaming {
+        modMonitor.addEnvelopes(from: streaming)
+        modTable.addEnvelopeFX(from: streaming)
     }
 
     // Live LFO phases (end of block: `tick` advanced the whole block in
@@ -452,7 +505,8 @@ private func sequencerRenderChunk(
             count: frameCount, state: &trackFX[t],
             stepSamples: position.stepSamples,
             filter: filterBank, channel: t,
-            modulation: trackMod.hasAnyOffset ? trackMod : nil
+            modulation: trackMod.hasAnyOffset ? trackMod : nil,
+            envelopes: streaming, track: t
         )
 
         if t < trackDelays.count {

@@ -13,16 +13,20 @@ team and cannot be automated here.
 | Team ID | `AM3K2TRA8U` (Apple Developer Program, individual) |
 | App Store listing name | `Polytope: Drum Machine` ("GroovyBox" was taken) |
 | App display name | `Polytope` (`PRODUCT_NAME`); bundle on disk is `Polytope.app` |
-| Marketing version | `0.8.0` (`MARKETING_VERSION` in `project.yml`) |
-| Build number | `3` (`CURRENT_PROJECT_VERSION` in `project.yml`) -- next upload. Spent: 1 (2026-09-20), 2 (2026-09-28) |
+| Marketing version | `0.9.0` (`MARKETING_VERSION` in `project.yml`) |
+| Build number | `4` (`CURRENT_PROJECT_VERSION` in `project.yml`) -- next upload. Spent: 1 (2026-09-20), 2 (2026-09-28); 3 was never uploaded (its notes went into 0.9.0 (4)) |
 | App category | Music (`public.app-category.music`) |
 | Platform | macOS, deployment target 14.0 |
-| Entitlements | App Sandbox + user-selected file read-write (`GroovyBox.entitlements`) |
+| Entitlements | App Sandbox, user-selected file read-write, app-scoped bookmarks, Music folder read-write (`GroovyBox.entitlements`, written by xcodegen from `project.yml` `entitlements.properties`) |
 | Project | `GroovyBox.xcodeproj` (generated from `project.yml` via xcodegen) |
 
-The app is **output-only audio** (no microphone) and reads/writes files only
-through the user-driven save/open panels, so the sandbox needs nothing beyond
-those two entitlements. Do not add network/mic/JIT entitlements unless a future
+The app is **output-only audio** (no microphone). It reads and writes files
+through the user-driven save/open panels, keeps chosen folders (the default
+export folder, the Recordings folder) as app-scoped security bookmarks, and
+saves live recording takes to `~/Music/Polytope/Recordings` without a prompt
+(the Music-folder entitlement), so the sandbox needs nothing beyond those
+four entitlements. Edit them in `project.yml`, never in
+`GroovyBox.entitlements` directly (xcodegen rewrites it). Do not add network/mic/JIT entitlements unless a future
 feature actually requires them -- each one you add is one more thing the
 sandbox can deny at runtime for testers.
 
@@ -100,7 +104,7 @@ is the public App Store listing. **Internal TestFlight needs none of it.** Leave
 it blank and do not press **Add for Review** -- that submits for App Store
 review, which is not a beta.
 
-Leave the version record at **1.0** even though the build is `0.8.0`. TestFlight
+Leave the version record at **1.0** even though the build is `0.9.0`. TestFlight
 lists builds by their own version string, so the mismatch is harmless, and 1.0
 is the right placeholder anyway: TODO.md puts TestFlight at v0.9 and App Store
 distribution at v1.0.
@@ -110,7 +114,7 @@ submission (v1.0), not for internal testing.
 
 ## (c) Archive in Xcode
 
-0. **Release notes first.** Claude drafts the new build's `ReleaseNotes.all` entry (`Sources/GroovyBox/Models/ReleaseNotes.swift`) from the commits merged since the last upload and TODO.md, and the user edits it. Then bump `CURRENT_PROJECT_VERSION` in `project.yml`, `xcodegen generate`, `swift test` (`ReleaseNotesTests` fails if the entry or the regeneration is missing), and commit. For build 3 the entry already exists as a draft: the user edits it and removes the DRAFT comment before Archive; no bump is needed because 3 is unspent. The entry's text can be reused for the "What to Test" field.
+0. **Release notes first.** Claude drafts the new build's `ReleaseNotes.all` entry (`Sources/GroovyBox/Models/ReleaseNotes.swift`) from the commits merged since the last upload and TODO.md, and the user edits it. Then bump `CURRENT_PROJECT_VERSION` in `project.yml`, `xcodegen generate`, `swift test` (`ReleaseNotesTests` fails if the entry or the regeneration is missing), and commit. For 0.9.0 (4) the entry and the bump are done; the user approved the text on 2026-11-06. 0.9.0 is a new marketing version, so its first build goes through Beta App Review again (see "Review is per version"). The entry's text can be reused for the "What to Test" field.
 
 1. `open GroovyBox.xcodeproj` -- **not** `Package.swift`. See the trap below.
 2. Set the active scheme to **GroovyBox** and the run destination to
@@ -121,6 +125,11 @@ submission (v1.0), not for internal testing.
 4. **Check the archive's type in the Organizer before distributing.** It must say
    **macOS App Archive**. If it says **Generic Xcode Archive**, you archived the
    SwiftPM executable -- see below.
+5. **Sandbox smoke check on the archived build** (the unsandboxed `swift test`
+   cannot cover these): save a preset with PRESETS > Save as Preset, then
+   delete it from the PRESETS menu and check it lands in the Trash
+   (`PresetLibrary.delete` uses `FileManager.trashItem`; a failure shows
+   "Could not delete the preset" and keeps the file).
 
 ### Trap: two things in this repo are called "GroovyBox"
 
@@ -329,6 +338,48 @@ new version is reviewed again, at 2-7 days.
 `MARKETING_VERSION` alone.** 0.8.0 (2), 0.8.0 (3) and so on all reach testers
 fast. Move to 0.9.0 when there is a real reason to, not per upload, and expect
 to re-enter the review queue when you do.
+
+## Crash reports
+
+Polytope ships no third-party crash SDK: Apple's own reports are enough, as
+long as every archive keeps its symbols. `project.yml` sets
+`DEBUG_INFORMATION_FORMAT: dwarf-with-dsym` for Release, so each archive
+holds a dSYM.
+
+**Where crashes show up:**
+- **Xcode Organizer > Crashes** (TestFlight builds): pick the Polytope app,
+  then the build. Xcode downloads the reports App Store Connect collected
+  from testers' Macs and shows them symbolicated, grouped by crash point.
+- **App Store Connect > TestFlight > Crashes** (also listed under
+  TestFlight feedback): crashes a tester sent with feedback, with their
+  comment and the crash report to download.
+- **A crash on your own Mac** (or a report a tester sends you directly):
+  macOS writes it as an `.ips` file in `~/Library/Logs/DiagnosticReports`.
+  Open it in Console (Crash Reports) or double-click it to open it in
+  Xcode, which symbolicates it when the matching dSYM is on the Mac.
+
+**Check that a build's dSYM was uploaded:**
+- Organizer > Archives > the archive > right-click > Show in Finder >
+  right-click the `.xcarchive` > Show Package Contents: `dSYMs/Polytope.app.dSYM`
+  must exist.
+- In Distribute App, leave **"Upload your app's symbols to receive
+  symbolicated reports from Apple"** switched on.
+- The dSYM matches a crash when its UUID equals the UUID in the report's
+  Binary Images entry for Polytope:
+
+  ```bash
+  dwarfdump --uuid Polytope.app.dSYM
+  ```
+
+**Symbolicate by hand** (a report Xcode did not symbolicate): take the
+architecture from the report (its Code Type / `cpuType`: `ARM-64` is
+`arm64`, `X86-64` is `x86_64`, for an Intel Mac or Rosetta), Polytope's load
+address from its Binary Images entry and the addresses from the crashed
+thread's frames, then
+
+```bash
+atos -arch <arm64 or x86_64> -o Polytope.app.dSYM/Contents/Resources/DWARF/Polytope -l <load address> <addresses>
+```
 
 ## Each subsequent upload: bump the build number
 

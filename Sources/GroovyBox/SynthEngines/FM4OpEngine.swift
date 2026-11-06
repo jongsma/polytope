@@ -22,34 +22,34 @@ struct FM4OpEngine: SynthEngine {
     ]
 
     let paramHelp: [String: String] = [
-        "fm_algo": "Algorithm routing (1-8)",
+        "fm_algo": "Algorithm routing",
         "fm_tune": "Tune in semitones around the step's note",
         "fm_drive": "Output saturation drive",
         "fm_hp": "Highpass filter cutoff (Hz)",
-        "op1_freq": "Op1 frequency ratio (0.5-16)",
-        "op1_wave": "Op1 waveform (0-7)",
-        "op1_level": "Op1 output / carrier level (0-1)",
-        "op1_attack": "Op1 attack ramp (s)",
-        "op1_decay": "Op1 amplitude decay (s)",
-        "op1_feedback": "Op1 self-feedback (0-1)",
-        "op2_freq": "Op2 frequency ratio (0.5-16)",
-        "op2_wave": "Op2 waveform (0-7)",
-        "op2_level": "Op2 output / mod depth (0-1)",
-        "op2_attack": "Op2 attack ramp (s)",
-        "op2_decay": "Op2 amplitude decay (s)",
-        "op2_feedback": "Op2 self-feedback (0-1)",
-        "op3_freq": "Op3 frequency ratio (0.5-16)",
-        "op3_wave": "Op3 waveform (0-7)",
-        "op3_level": "Op3 output / mod depth (0-1)",
-        "op3_attack": "Op3 attack ramp (s)",
-        "op3_decay": "Op3 amplitude decay (s)",
-        "op3_feedback": "Op3 self-feedback (0-1)",
-        "op4_freq": "Op4 frequency ratio (0.5-16)",
-        "op4_wave": "Op4 waveform (0-7)",
-        "op4_level": "Op4 output / mod depth (0-1)",
-        "op4_attack": "Op4 attack ramp (s)",
-        "op4_decay": "Op4 amplitude decay (s)",
-        "op4_feedback": "Op4 self-feedback (0-1)"
+        "op1_freq": "Op1 frequency ratio",
+        "op1_wave": "Op1 waveform",
+        "op1_level": "Op1 output / carrier level",
+        "op1_attack": "Op1 attack ramp",
+        "op1_decay": "Op1 amplitude decay",
+        "op1_feedback": "Op1 self-feedback",
+        "op2_freq": "Op2 frequency ratio",
+        "op2_wave": "Op2 waveform",
+        "op2_level": "Op2 output / mod depth",
+        "op2_attack": "Op2 attack ramp",
+        "op2_decay": "Op2 amplitude decay",
+        "op2_feedback": "Op2 self-feedback",
+        "op3_freq": "Op3 frequency ratio",
+        "op3_wave": "Op3 waveform",
+        "op3_level": "Op3 output / mod depth",
+        "op3_attack": "Op3 attack ramp",
+        "op3_decay": "Op3 amplitude decay",
+        "op3_feedback": "Op3 self-feedback",
+        "op4_freq": "Op4 frequency ratio",
+        "op4_wave": "Op4 waveform",
+        "op4_level": "Op4 output / mod depth",
+        "op4_attack": "Op4 attack ramp",
+        "op4_decay": "Op4 amplitude decay",
+        "op4_feedback": "Op4 self-feedback"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -62,6 +62,18 @@ struct FM4OpEngine: SynthEngine {
         "op3_attack": 0.001...0.5, "op3_decay": 0.01...2, "op3_feedback": 0...1,
         "op4_freq": 0.5...16, "op4_wave": 0...7, "op4_level": 0...1,
         "op4_attack": 0.001...0.5, "op4_decay": 0.01...2, "op4_feedback": 0...1
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "fm_algo": .choice, "fm_tune": .tune, "fm_drive": .multiplier, "fm_hp": .hz,
+        "op1_freq": .multiplier, "op1_wave": .choice, "op1_level": .percent,
+        "op1_attack": .seconds, "op1_decay": .seconds, "op1_feedback": .percent,
+        "op2_freq": .multiplier, "op2_wave": .choice, "op2_level": .percent,
+        "op2_attack": .seconds, "op2_decay": .seconds, "op2_feedback": .percent,
+        "op3_freq": .multiplier, "op3_wave": .choice, "op3_level": .percent,
+        "op3_attack": .seconds, "op3_decay": .seconds, "op3_feedback": .percent,
+        "op4_freq": .multiplier, "op4_wave": .choice, "op4_level": .percent,
+        "op4_attack": .seconds, "op4_decay": .seconds, "op4_feedback": .percent
     ]
 
     let discreteParams: [String: [String]] = [

@@ -2,7 +2,8 @@ import Foundation
 @testable import GroovyBox
 import GroovyDSP
 
-/// Click harness (B1 method, plan ruling 6). One hit every 0.25 s, with a
+/// Click harness (B1 method, plan ruling 6). One hit every 0.25 s (all on
+/// bank seed 0, `gdsp_debug_pin_seed`), with a
 /// 4 Hz full-depth sine on one slot's offsets, for 3 s of 512-frame blocks.
 /// It returns the worst curvature-spike ratio after `cut` samples of each
 /// trigger, with smoothing on (shipped) and off (mutant).
@@ -12,6 +13,9 @@ enum StreamedSweep {
         let h = gdsp_create(44100)!
         defer { gdsp_destroy(h) }
         gdsp_debug_set_smoothing(h, smooth ? 1 : 0)
+        // Every hit plays bank seed 0: the sweep measures smoothing on one
+        // sound, not the per-hit noise (A8; the k values were set on it).
+        gdsp_debug_pin_seed(h, 0)
         var s = StreamedEngines.setup(engine: e, params: params ?? e.defaultParams,
                                       drift: 0, trackName: "kick")
         gdsp_publish_track(h, 0, &s)
@@ -92,6 +96,9 @@ enum StreamedSmoothing {
         let h = gdsp_create(44100)!
         defer { gdsp_destroy(h) }
         gdsp_debug_set_smoothing(h, smooth ? 1 : 0)
+        // Every hit plays bank seed 0: the sweep measures smoothing on one
+        // sound, not the per-hit noise (A8; the k values were set on it).
+        gdsp_debug_pin_seed(h, 0)
         var s = setup
         gdsp_publish_track(h, 0, &s)
         var offsets = [Double](repeating: 0, count: Int(GDSP_SYNTH_SLOTS) * 6)

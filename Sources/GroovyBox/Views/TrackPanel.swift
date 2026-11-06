@@ -28,7 +28,8 @@ enum TrackResetChoice: CaseIterable {
 }
 
 /// The TRACK editor tab: the selected track's own settings -- LENGTH,
-/// the reset choice and CHOKE -- in one section row (`UI_GUIDELINES.md`
+/// the reset choice, CHOKE and the VELOCITY of held steps -- in one
+/// section row (`UI_GUIDELINES.md`
 /// "Section row"). Nothing here is an LFO target, so the panel is
 /// `.notMappable()`.
 struct TrackPanel: View {
@@ -39,10 +40,29 @@ struct TrackPanel: View {
     @ScaledMetric private var pillHorizontalPadding: CGFloat = 12
     @ScaledMetric private var pulldownHorizontalPadding: CGFloat = 16
     @ScaledMetric private var pulldownVerticalPadding: CGFloat = 8
+    /// Undo key of the VELOCITY knob drag in progress: one drag is one
+    /// undo step. Cleared whenever the held steps change, so a drag that
+    /// was cancelled (no `onEnded`) cannot fold later edits into its step.
+    @State private var velocityKnobKey: String?
 
     init(patternView: PatternView, track: String) {
         self.patternView = patternView
         self.track = track
+    }
+
+    /// The VELOCITY knob's value readout: `--` with nothing held.
+    static func velocityDisplay(_ units: Int?) -> String {
+        units.map { "\($0)" } ?? "--"
+    }
+
+    /// What VoiceOver reads as the VELOCITY knob's value.
+    static func velocityAccessibilityValue(_ units: Int?) -> String {
+        units.map { "\($0)" } ?? "No steps held"
+    }
+
+    /// The whole velocity units (1...127) a VELOCITY knob position writes.
+    static func velocityUnits(_ knob: Double) -> Int {
+        min(max(Int(knob.rounded()), 1), Velocity.maxUnits)
     }
 
     /// The whole-number length a LENGTH knob position writes (R18).
@@ -61,12 +81,56 @@ struct TrackPanel: View {
             resetSection
             Divider()
             chokeMenu
+            Divider()
+            velocitySection
             Spacer(minLength: 0)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .notMappable()
+        .onChange(of: patternView.heldSteps) { _, _ in
+            velocityKnobKey = nil
+        }
+    }
+
+    // MARK: - VELOCITY
+
+    /// Units of the first held step on this track, nil when none is held.
+    private var heldUnits: Int? {
+        guard patternView.heldSteps?.track == track else { return nil }
+        return patternView.heldVelocityUnits()
+    }
+
+    /// Sets every held step (absolute, like an Elektron with several trigs
+    /// held); greyed out with nothing held.
+    private var velocitySection: some View {
+        let units = heldUnits
+        return KnobView(
+            label: "VELOCITY",
+            displayLabel: Self.velocityDisplay(units),
+            value: Binding(
+                get: { Double(heldUnits ?? Velocity.maxUnits) },
+                set: { knob in
+                    guard let held = patternView.heldSteps, held.track == track else { return }
+                    patternView.setVelocity(track: track, steps: held.steps,
+                                            units: Self.velocityUnits(knob),
+                                            gestureKey: velocityKnobKey)
+                }),
+            range: 1...Double(Velocity.maxUnits),
+            color: color,
+            detents: Velocity.maxUnits,
+            help: "Velocity of the held steps (1-127). Shift-click steps that are on to hold them",
+            accessibilityUsesDisplayLabel: true,
+            accessibilityLabelOverride: "Velocity of held steps",
+            accessibilityValueOverride: Self.velocityAccessibilityValue(units),
+            resetValue: Double(Velocity.defaultUnits),
+            onEditingChanged: { editing in
+                velocityKnobKey = editing ? "stroke-velocity-\(UUID())" : nil
+            })
+        .fixedSize()
+        .disabled(units == nil)
+        .opacity(units == nil ? 0.4 : 1)
     }
 
     // MARK: - LENGTH

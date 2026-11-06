@@ -110,6 +110,39 @@ struct ChokeOffsetTests {
         #expect(a2[(88 + Self.chokeFade)...].allSatisfy { $0 == 0 })
     }
 
+    @Test("a choke at a deferred trigger's offset cancels it (A10)")
+    func chokeCancelsDeferredTrigger() {
+        let control = Self.voices()
+        _ = Self.block(control) { Self.trigger($0, offset: 600) }
+        let c2 = Self.block(control)
+        #expect(c2.contains { $0 != 0 }, "the deferred trigger sounds without the choke")
+        let v = Self.voices()
+        let a1 = Self.block(v) {
+            Self.trigger($0, offset: 600)
+            $0.addChoke(track: 0, offset: 600, spareSameOffset: false)
+        }
+        let a2 = Self.block(v)
+        #expect(a1.allSatisfy { $0 == 0 })
+        #expect(a2.allSatisfy { $0 == 0 }, "the choke cancels the deferred hit")
+    }
+
+    @Test("a deferred trigger fades at a later deferred choke (A10)")
+    func deferredTriggerFadesAtLaterChoke() {
+        let control = Self.voices()
+        _ = Self.block(control) { Self.trigger($0, offset: 600) }
+        let c2 = Self.block(control)
+        let v = Self.voices()
+        _ = Self.block(v) {
+            Self.trigger($0, offset: 600)
+            $0.addChoke(track: 0, offset: 700, spareSameOffset: false)
+        }
+        let a2 = Self.block(v)
+        #expect(c2[88..<188].contains { $0 != 0 })
+        #expect(Array(a2[88..<188]) == Array(c2[88..<188]))
+        #expect(c2[(188 + Self.chokeFade)...].contains { $0 != 0 })
+        #expect(a2[(188 + Self.chokeFade)...].allSatisfy { $0 == 0 })
+    }
+
     @Test("a deferred trigger and choke keep their order")
     func deferredOrderKept() {
         let control = Self.voices()

@@ -18,7 +18,10 @@ inline constexpr SlotInfo kPitchSweepSlots[PS_SLOT_COUNT] = {
 
 /// Streamed port of PitchSweepDrum.render (Swift), per sample.
 struct PitchSweepVoice {
-    static constexpr int kKSCap = 600;   // >= 44100 / 80 + 1: KS mode needs freq >= 80
+    // KS mode needs freq >= 80, so a voice needs int(sr / 80) + 2 (A2):
+    // storage for kMaxSampleRate; each voice derives its own cap from its
+    // rate at trigger (553 at 44.1 kHz, which never binds there).
+    static constexpr int kKSCap = 1208;
     float line[kKSCap];
     int ksDelay = 2, ksRead = 0, ksMaxRender = 0;
     float ksPrev = 0;
@@ -45,5 +48,7 @@ struct PitchSweepVoice {
     /// and saturation (calibration). Returns the block peak.
     float render(const float *live, float *out, int frames, bool preSat) GDSP_NONBLOCKING;
 };
+
+static_assert(PitchSweepVoice::kKSCap >= kMaxSampleRate / 80 + 2, "KS line holds 80 Hz at kMaxSampleRate");
 
 } // namespace gdsp

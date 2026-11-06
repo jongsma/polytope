@@ -16,19 +16,19 @@ struct PhaseDistEngine: SynthEngine {
 
     let paramHelp: [String: String] = [
         "pd_tune": "Tune in semitones around the step's note",
-        "pd_wave1": "Line 1 distortion waveform (0-9)",
-        "pd_dist1": "Line 1 distortion amount (0-1)",
-        "pd_dist_decay": "Distortion envelope decay (s)",
-        "pd_wave2": "Line 2 distortion waveform (0-9)",
-        "pd_dist2": "Line 2 distortion amount (0-1)",
-        "pd_detune": "Line 2 detune (0-0.05)",
-        "pd_line2_level": "Line 2 mix level (0-1)",
-        "pd_ring": "Ring modulation amount (0-1)",
-        "pd_body_decay": "Amplitude decay (s)",
-        "pd_brightness": "Post lowpass brightness (0-1)",
+        "pd_wave1": "Line 1 distortion waveform",
+        "pd_dist1": "Line 1 distortion amount",
+        "pd_dist_decay": "Distortion envelope decay",
+        "pd_wave2": "Line 2 distortion waveform",
+        "pd_dist2": "Line 2 distortion amount",
+        "pd_detune": "Line 2 detune",
+        "pd_line2_level": "Line 2 mix level",
+        "pd_ring": "Ring modulation amount",
+        "pd_body_decay": "Amplitude decay",
+        "pd_brightness": "Post lowpass brightness",
         "pd_drive": "Output saturation drive",
         "pd_hp": "Highpass filter cutoff (Hz)",
-        "pd_res_freq": "Resonance multiplier for waveforms 5-7 (0.5-8)"
+        "pd_res_freq": "Resonance multiplier for waveforms 5-7"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -36,6 +36,14 @@ struct PhaseDistEngine: SynthEngine {
         "pd_wave2": 0...9, "pd_dist2": 0...1, "pd_detune": 0...0.05, "pd_line2_level": 0...1,
         "pd_ring": 0...1, "pd_body_decay": 0.05...2, "pd_brightness": 0...1,
         "pd_drive": 0.5...11, "pd_hp": 20...400, "pd_res_freq": 0.5...8
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "pd_tune": .tune, "pd_wave1": .choice, "pd_dist1": .percent, "pd_dist_decay": .seconds,
+        "pd_wave2": .choice, "pd_dist2": .percent, "pd_detune": .percent,
+        "pd_line2_level": .percent, "pd_ring": .percent, "pd_body_decay": .seconds,
+        "pd_brightness": .percent, "pd_drive": .multiplier, "pd_hp": .hz,
+        "pd_res_freq": .multiplier
     ]
 
     let discreteParams: [String: [String]] = [

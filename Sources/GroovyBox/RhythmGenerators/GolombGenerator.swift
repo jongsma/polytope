@@ -7,12 +7,12 @@ struct GolombGenerator: Equatable, RhythmGenerator {
     var name: String { "Golomb" }
     var stepCount: Int { totalSteps }
 
-    private static let rulers: [Int: [Int]] = [
+    static let rulers: [Int: [Int]] = [
         4: [0, 1, 3, 7],
         5: [0, 1, 3, 7, 12],
         6: [0, 1, 4, 10, 12, 17],
-        7: [0, 1, 2, 10, 16, 17, 21],
-        8: [0, 1, 3, 6, 10, 23, 26, 34],
+        7: [0, 1, 4, 10, 18, 23, 25],
+        8: [0, 1, 4, 9, 15, 22, 32, 34],
     ]
 
     func generate() -> [Bool] {

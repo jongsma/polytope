@@ -108,6 +108,7 @@ struct ValveSection: View {
                 HStack(spacing: 12) {
                     KnobView(label: "DRIVE", value: $analog.valveDrive, range: 0.5...6, color: theme.accent,
                              help: "Grid drive level -- input gain into triode curve (0.5–6)")
+                    tubeMenu
                     KnobView(label: "BIAS", value: $analog.valveBias, range: 0.3...0.8, color: theme.accent,
                              help: "Operating point (0.5 = class A, lower = more saturation)")
                     KnobView(label: "SAG", value: $analog.valveSagAmt, range: 0...1, color: theme.accent,
@@ -126,6 +127,16 @@ struct ValveSection: View {
             }
         }
         .fixedSize()
+    }
+
+    /// Tube types, in the order of `ValveAmplifier`'s table.
+    static let tubeOptions: [(name: String, tag: Double)] = [
+        ("12AX7", 0), ("12AU7", 1), ("EF86", 2), ("6SL7", 3), ("Custom", 4),
+    ]
+
+    private var tubeMenu: some View {
+        LabeledMenu(label: "TUBE", selection: $analog.valveTube, options: Self.tubeOptions)
+            .tooltip("Valve type -- gain and matching of the tube pair")
     }
 }
 

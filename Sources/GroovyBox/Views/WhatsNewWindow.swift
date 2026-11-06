@@ -40,6 +40,9 @@ struct WhatsNewWindow: View {
                     if let issues = selection.knownIssues {
                         sectionView(issues)
                     }
+                    if let next = selection.comingNext {
+                        sectionView(next)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)

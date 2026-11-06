@@ -29,6 +29,11 @@ struct MetallicVoice {
     float phase[kMaxPartials] = {}, phaseInc[kMaxPartials] = {}, amp[kMaxPartials] = {};
     DecayEnv env[kMaxPartials];
     float fmPhase = 0, carrierPhase = 0, fmInc = 0, carrierInc = 0;
+    /// Samples whose FM / carrier phase advance was skipped while the plate
+    /// was off (A3). Replayed with the same increments, in the same float
+    /// additions, before the phases are read or the increments change, so
+    /// the output stays bit-identical.
+    int32_t phaseLag = 0;
     DecayEnv plateEnv, tonalEnv, noiseEnv;
     Rng whiteRng, pinkRng;
     Pink pink;
@@ -42,6 +47,16 @@ struct MetallicVoice {
     /// Renders `frames` samples; preSat writes the signal before the gain
     /// and saturation (calibration). Returns the block peak.
     float render(const float *live, float *out, int frames, bool preSat) GDSP_NONBLOCKING;
+
+private:
+    /// Catches the plate phases up after PLATE was off. Bounded: the lag
+    /// grows one step per plate-off sample within one hit (sr / 2 for
+    /// percussion, so at most about 22 050 steps of two float adds, a few
+    /// tens of microseconds). Kept as one loop so the additions stay in
+    /// the order the identity guard pins.
+    void flushPhaseLag() GDSP_NONBLOCKING {
+        for (; phaseLag > 0; --phaseLag) { fmPhase += fmInc; carrierPhase += carrierInc; }
+    }
 };
 
 } // namespace gdsp

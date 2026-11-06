@@ -17,18 +17,18 @@ struct DualOscNoise: SynthEngine {
     let paramHelp: [String: String] = [
         "head_freq": "Top head frequency (Hz)",
         "head_freq2": "Bottom head frequency (Hz)",
-        "coupling": "Phase coupling between heads (0-0.8)",
-        "head_decay": "Head envelope decay (s)",
+        "coupling": "Phase coupling between heads",
+        "head_decay": "Head envelope decay",
         "head_ring": "Head tonal ring (0=tight, 1=full ring)",
-        "wire_decay": "Wire noise decay (s)",
-        "head_wire": "Wire level in mix (0.1-0.9)",
+        "wire_decay": "Wire noise decay",
+        "head_wire": "Wire level in mix",
         "wire_tone": "Wire bandpass center frequency (Hz)",
         "wire_ring": "Wire tonal ring (0=noise, 1=pitched)",
-        "body_level": "Shell body level (0-1)",
+        "body_level": "Shell body level",
         "body_freq": "Shell body resonance frequency (Hz)",
-        "body_decay": "Shell body envelope decay (s)",
-        "drive": "Saturation drive (0.5-5)",
-        "fold_amt": "Wave-folding amount (0-0.8)"
+        "body_decay": "Shell body envelope decay",
+        "drive": "Saturation drive",
+        "fold_amt": "Wave-folding amount"
     ]
 
     let paramRanges: [String: ClosedRange<Double>] = [
@@ -37,6 +37,13 @@ struct DualOscNoise: SynthEngine {
         "wire_tone": 2000...12000, "wire_ring": 0...1,
         "body_level": 0...1, "body_freq": 60...250, "body_decay": 0.01...0.12,
         "drive": 0.5...5, "fold_amt": 0...0.8
+    ]
+    /// Readout unit per param (`ParamUnit`); must cover every `paramRanges` key.
+    let paramUnits: [String: ParamUnit] = [
+        "head_freq": .hz, "head_freq2": .hz, "coupling": .percent, "head_decay": .seconds,
+        "head_ring": .percent, "wire_decay": .seconds, "head_wire": .percent, "wire_tone": .hz,
+        "wire_ring": .percent, "body_level": .percent, "body_freq": .hz, "body_decay": .seconds,
+        "drive": .multiplier, "fold_amt": .percent
     ]
 
     var streamKind: Int32 { Int32(GDSP_ENGINE_DUALOSC) }

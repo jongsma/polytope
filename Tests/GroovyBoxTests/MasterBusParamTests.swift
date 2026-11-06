@@ -313,6 +313,8 @@ struct MasterBusParamTests {
 
         // Simulate transport restart.
         engine.rebuildMasterChain()
+        // Quiescent adoption: the audio side's effects carry the bypass.
+        engine.masterBusChain.adoptPending()
 
         // Rebuild must have applied the cached tape_bypass=false flag.
         let tapeBypassedAfterRebuild = engine.masterBusChain.effects
@@ -331,16 +333,13 @@ struct MasterBusParamTests {
         // Bypass reference: temporarily force tape off to capture a dry pass.
         var bypassL = src
         var bypassR = src
-        for eff in engine.masterBusChain.effects where eff is TapeMachine {
-            eff.bypass = true
-        }
+        let tapeIndex = engine.masterBusChain.effects.firstIndex { $0 is TapeMachine }!
+        engine.masterBusChain.edit { $0.setBypass(true, at: tapeIndex, resetOnEnable: false) }
         engine.masterBusChain.process(left: &bypassL, right: &bypassR,
                                        frameCount: n, sampleRate: 44100)
 
         // Manually re-enable tape (mirroring the cached state) to get the wet pass.
-        for eff in engine.masterBusChain.effects where eff is TapeMachine {
-            eff.bypass = false
-        }
+        engine.masterBusChain.edit { $0.setBypass(false, at: tapeIndex, resetOnEnable: false) }
         var wetL = src
         var wetR = src
         engine.masterBusChain.process(left: &wetL, right: &wetR,

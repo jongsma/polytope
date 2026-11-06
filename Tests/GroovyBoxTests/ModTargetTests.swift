@@ -44,6 +44,7 @@ struct ModTargetTests {
         #expect(ModTarget.dlTime.knob(delayType: 4) == ModKnob(10...2000, curve: 2))
         #expect(ModTarget.dlTime.knob(delayType: 3) == nil)
         #expect(ModTarget.dlFeedback.knob(delayType: 3) == ModKnob(0...0.85))
+        #expect(ModTarget.dlFeedback.knob(delayType: 4) == ModKnob(0...1.2))
         #expect(ModTarget.dlFeedback.knob(delayType: 5) == nil)
         #expect(ModTarget.rvSize.knob(reverbType: 1) == ModKnob(0.1...3))
         #expect(ModTarget.rvSize.knob(reverbType: 6) == nil)
@@ -64,27 +65,61 @@ struct ModTargetTests {
             mined[keyPath: path] = -1e9
         }
         let hi = maxed.clampedToUIRanges(), lo = mined.clampedToUIRanges()
-        let fields: [(ModTarget, WritableKeyPath<TrackFXUIState, Double>)] = [
-            (.dlTime, \.dlTime), (.dlFeedback, \.dlFeedback), (.dlFilter, \.dlFilter),
-            (.rvSize, \.rvSize), (.rvDecay, \.rvDecay),
-        ]
-        for (t, path) in fields {
-            for d in 0...5 { if let k = t.knob(delayType: d) {
-                #expect(k.range.lowerBound >= lo[keyPath: path] && k.range.upperBound <= hi[keyPath: path], "\(t) type \(d)")
-            } }
-            for r in 0...6 { if let k = t.knob(reverbType: r) {
-                #expect(k.range.lowerBound >= lo[keyPath: path] && k.range.upperBound <= hi[keyPath: path], "\(t) rv \(r)")
-            } }
-        }
-        // rvTone reads a different field per type: Spring's 0...1 rvTone,
-        // Modal's Hz rvModalTone.
-        if let spring = ModTarget.rvTone.knob(reverbType: 2) {
-            #expect(spring.range.lowerBound >= lo.rvTone && spring.range.upperBound <= hi.rvTone)
-        }
-        if let modal = ModTarget.rvTone.knob(reverbType: 6) {
-            #expect(modal.range.lowerBound >= lo.rvModalTone && modal.range.upperBound <= hi.rvModalTone)
+        // Every target with an FX knob, for each type that has it, against
+        // the field its knob writes (A16). rvTone reads a different field
+        // per type: Spring's 0...1 rvTone, Modal's Hz rvModalTone.
+        for t in ModTarget.allCases where Self.fxGroups.contains(t.group) {
+            switch t.group {
+            case .delay:
+                for d in 0...5 { if let k = t.knob(delayType: d) {
+                    guard let path = Self.fxField[t]?(d) else {
+                        Issue.record("\(t) type \(d) has a knob but no field in fxField"); continue
+                    }
+                    #expect(k.range.lowerBound >= lo[keyPath: path] && k.range.upperBound <= hi[keyPath: path], "\(t) type \(d)")
+                } }
+            case .reverb:
+                for r in 0...6 { if let k = t.knob(reverbType: r) {
+                    guard let path = Self.fxField[t]?(r) else {
+                        Issue.record("\(t) rv \(r) has a knob but no field in fxField"); continue
+                    }
+                    #expect(k.range.lowerBound >= lo[keyPath: path] && k.range.upperBound <= hi[keyPath: path], "\(t) rv \(r)")
+                } }
+            default:
+                guard let k = t.knob() else { continue }
+                guard let path = Self.fxField[t]?(0) else {
+                    Issue.record("\(t) has a knob but no field in fxField"); continue
+                }
+                #expect(k.range.lowerBound >= lo[keyPath: path] && k.range.upperBound <= hi[keyPath: path], "\(t)")
+            }
         }
     }
+
+    static let fxGroups: Set<ModTarget.Group> = [.filter, .crush, .stutter, .delay, .reverb]
+
+    /// The `TrackFXUIState` field each FX target's knob writes, by delay or
+    /// reverb type (the argument; 0 for filter / crush / stutter).
+    nonisolated(unsafe) static let fxField: [ModTarget: (Int) -> WritableKeyPath<TrackFXUIState, Double>] = [
+        .filterFreq: { _ in \.filterFreq }, .filterRes: { _ in \.filterRes },
+        .filterDrive: { _ in \.filterDrive }, .filterBass: { _ in \.filterBass },
+        .crushRate: { _ in \.crushRate }, .crushBits: { _ in \.crushBits },
+        .stutterLen: { _ in \.stutterLen },
+        .dlMix: { _ in \.dlMix }, .dlFeedback: { _ in \.dlFeedback }, .dlTime: { _ in \.dlTime },
+        .dlDivEuclid: { _ in \.dlDivEuclid }, .dlDivBBD: { _ in \.dlDivBBD },
+        .dlDivPitch: { _ in \.dlDivPitch }, .dlDecay: { _ in \.dlDecay },
+        .dlFilter: { _ in \.dlFilter }, .dlDrive: { _ in \.dlDrive }, .dlTone: { _ in \.dlTone },
+        .dlLfoRate: { _ in \.dlLfoRate }, .dlLfoDepth: { _ in \.dlLfoDepth },
+        .dlBase: { _ in \.dlBase }, .dlSpread: { _ in \.dlSpread }, .dlTilt: { _ in \.dlTilt },
+        .dlShift: { _ in \.dlShift }, .dlGrain: { _ in \.dlGrain }, .dlFreq: { _ in \.dlFreq },
+        .dlLoss: { _ in \.dlLoss }, .dlImpedance: { _ in \.dlImpedance },
+        .rvMix: { _ in \.rvMix }, .rvDecay: { _ in \.rvDecay }, .rvSize: { _ in \.rvSize },
+        .rvPredelay: { _ in \.rvPredelay }, .rvDamping: { _ in \.rvDamping },
+        .rvDiffusion: { _ in \.rvDiffusion }, .rvLowCut: { _ in \.rvLowCut },
+        .rvHighCut: { _ in \.rvHighCut }, .rvMod: { _ in \.rvMod },
+        .rvDensity: { _ in \.rvDensity }, .rvGrain: { _ in \.rvGrain }, .rvPitch: { _ in \.rvPitch },
+        .rvSpread: { _ in \.rvSpread }, .rvDrive: { _ in \.rvDrive }, .rvInharm: { _ in \.rvInharm },
+        .rvTone: { $0 == 6 ? \.rvModalTone : \.rvTone },
+        .rvTension: { _ in \.rvTension }, .rvBounce: { _ in \.rvBounce },
+    ]
 
     @Test("modulated: zero offset returns base unchanged, bit for bit")
     func zeroOffsetIdentity() {

@@ -35,7 +35,9 @@ void PitchSweepVoice::trigger(const VoiceInit &in) GDSP_NONBLOCKING {
     additive = memFreq < 80;
     if (!additive) {
         ksDelay = int(sr / memFreq);
-        ksDelay = ksDelay < 2 ? 2 : (ksDelay > kKSCap ? kKSCap : ksDelay);
+        int cap = int(sr / 80) + 2;
+        cap = cap > kKSCap ? kKSCap : cap;
+        ksDelay = ksDelay < 2 ? 2 : (ksDelay > cap ? cap : ksDelay);
         int maxRender = int(sr * 0.80f);
         ksMaxRender = wgN < maxRender ? wgN : maxRender;
         for (int k = 0; k < ksDelay; ++k) { line[k] = 0; }

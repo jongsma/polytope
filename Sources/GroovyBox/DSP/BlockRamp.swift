@@ -19,7 +19,7 @@ import Foundation
 /// A fresh ramp (or one after `reset()`) is unprimed: its first block
 /// snaps to the target, since there is no earlier value to glide from.
 ///
-/// Value type, no storage beyond four scalars and two flags: safe to use
+/// Value type, no storage beyond four scalars and three flags: safe to use
 /// (and copy) on the audio thread.
 struct BlockRamp {
     /// The value in use. During a block it is the last value `next()`
@@ -29,6 +29,9 @@ struct BlockRamp {
     private var step: Float = 0
     private var primed: Bool
     private var rampedLast = false
+    /// What the last `beginBlock` returned (a test probe: the trailing
+    /// glide block must ramp although it is unmodulated).
+    private(set) var lastBlockRamped = false
 
     /// An unprimed ramp: the first `beginBlock` snaps to its target.
     init() {
@@ -91,6 +94,7 @@ struct BlockRamp {
     mutating func beginBlock(target: Float, modulated: Bool, frames: Int) -> Bool {
         let ramping = modulated || rampedLast
         rampedLast = modulated
+        lastBlockRamped = ramping
         if ramping && primed {
             begin(target: target, frames: frames)
         } else {

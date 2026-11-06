@@ -249,4 +249,72 @@ struct LayeredStreamTests {
         // And it still reaches the cut faded.
         #expect(Self.rms(mod[(f.n - 4)..<f.n]) < 0.25 * level)
     }
+
+    // MARK: - Body-layer fade (v0.9 known issues)
+
+    /// Smack, tone, air and fold off; layer 2 of 3 runs alone at its end.
+    static let lastLayerAlone: [String: Double] = [
+        "smack_level": 0, "tone_level": 0, "air_level": 0, "fold_amt": 0, "drive": 0.5,
+        "body_level": 1, "body_layers": 3, "body_spread": 80,
+    ]
+
+    /// Whole-hit RMS of StreamedFidelity.streamed before the fade (measured
+    /// on f26aba3, the parent of the fade).
+    static let levelBefore: [String: Float] = ["defaults": 0.129583329, "fold body": 0.269252717]
+
+    static func levelParams(_ name: String) -> [String: Double] {
+        name == "defaults" ? engine.defaultParams : engine.defaultParams.merging(foldBody) { $1 }
+    }
+
+    static func wholeRMS(_ name: String) -> Float {
+        let y = StreamedFidelity.streamed(engine, levelParams(name))
+        return rms(y[...])
+    }
+
+    /// Layer 2's span in the lastLayerAlone hit (Swift's formulas, sr
+    /// 44100, n 22050): start and end.
+    static func lastLayerSpan() -> (start: Int, end: Int) {
+        let sr: Float = 44100, n = 22050
+        let start = min(Int(sr * 0.004) + Int(sr * 80 * 2 / 2 / 1000), n)
+        let len = min(Int(sr * 0.05), n - start)
+        return (start, start + len)
+    }
+
+    /// The metric runs on the whole output, after the 120 Hz output
+    /// high-pass, whose ringing on the layer's low end sets the floor of
+    /// the last 1 ms. Measured (v0.9 known issues): the hard cut -18.70 dB
+    /// (streamed and reference, red run); a 5 ms fade -35.6 dB (fails: the
+    /// high-pass tail; without the high-pass it was -50.4 dB), 8 ms -41.3,
+    /// 10 ms -44.8 (streamed and reference, shipped), 15 ms -51.8.
+    @Test("an isolated body layer fades out below -40 dB in its last 1 ms")
+    func bodyLayerEndsQuiet() {
+        let (start, end) = Self.lastLayerSpan()
+        let p = Self.engine.defaultParams.merging(Self.lastLayerAlone) { $1 }
+        for (which, y) in [("streamed", StreamedFidelity.streamed(Self.engine, p)),
+                           ("reference", StreamedFidelity.reference(Self.engine, p))] {
+            let last = Self.rms(y[(end - 44)..<end])
+            var loud: Float = 0
+            var w = start
+            while w + 44 <= end {
+                loud = max(loud, Self.rms(y[w..<(w + 44)]))
+                w += 1
+            }
+            let db = 20 * log10(last / loud)
+            print("BODYFADE \(which) last 1 ms \(db) dB (last \(last), loud \(loud))")
+            #expect(loud > 1e-3, "the layer must sound")
+            #expect(db < -40, "\(which): last 1 ms \(db) dB")
+        }
+    }
+
+    /// Measured with the 10 ms fade: defaults -0.019 dB, fold body
+    /// +0.013 dB.
+    @Test("the body fade keeps the whole-hit level within 0.1 dB")
+    func bodyFadeKeepsLevel() {
+        for (name, rms0) in Self.levelBefore {
+            let r = Self.wholeRMS(name)
+            let db = 20 * log10(r / rms0)
+            print("BODYLEVEL \(name) \(r) vs \(rms0): \(db) dB")
+            #expect(abs(db) < 0.1, "\(name): \(db) dB")
+        }
+    }
 }

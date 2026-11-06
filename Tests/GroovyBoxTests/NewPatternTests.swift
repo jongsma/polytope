@@ -63,6 +63,29 @@ struct NewPatternTests {
         }
     }
 
+    @Test("blank carries four default (off) envelopes")
+    func blankCarriesFourDefaultEnvelopes() {
+        let p = GroovyPreset.blank(preferences: prefs("envelopes"))
+        #expect(p.envelopes == EnvelopePersistedConfig.defaults())
+        #expect(p.envelopes?.count == 4)
+        for e in p.envelopes ?? [] {
+            #expect(e.trigger == nil)
+            #expect(e.bindings.isEmpty)
+        }
+    }
+
+    @Test("New resets every envelope")
+    func newPatternResetsEnvelopes() {
+        let prefs = prefs("envReset")
+        let e = launched(prefs)
+        let bass = Const.tracks.firstIndex(of: "bass")!
+        e.envelopes[2].trigger = 0
+        e.envelopes[2].decayMs = 900
+        e.envelopes[2].bindings = [LFOBinding(target: LFOTarget(trackIndex: bass, kind: .filterFreq))]
+        e.newPattern(preferences: prefs)
+        #expect(e.persistedEnvelopeConfigs() == EnvelopePersistedConfig.defaults())
+    }
+
     @Test("blank has no name and no master bus, default master FX")
     func blankHasNoNameOrMasterBus() {
         let p = GroovyPreset.blank(preferences: prefs("name"))
@@ -82,6 +105,7 @@ struct NewPatternTests {
         let b = try GroovyPreset.from(
             patternView: engine.patternView,
             lfos: engine.persistedLFOConfigs(),
+            envelopes: engine.persistedEnvelopeConfigs(),
             masterBus: engine.persistedMasterBus()
         ).encode()
         #expect(a == b)
@@ -218,7 +242,7 @@ struct NewPatternTests {
         pv.presetName = "Dirty"
         engine.rollPattern(track: "kick", kind: .mutate)
         pv.toggleCell(track: "snare", step: 7)
-        engine.modAssign.begin(forLFOIndex: 1)
+        engine.modAssign.begin(.lfo(1))
     }
 
     /// A blank launch: what `GroovyBoxApp.init` does before `restoreOrSeed`
@@ -284,7 +308,8 @@ struct NewPatternTests {
         // The live limiter holds the preference ceiling (-1 dB), not the
         // dirty session's -2 dB nor the chain's -0.3 dB. The probe takes the
         // compressor out so only the limiter sets the peak.
-        e.masterBusChain.effects.first { $0 is BusCompressor }?.bypass = true
+        let compressorIndex = e.masterBusChain.effects.firstIndex { $0 is BusCompressor }!
+        e.masterBusChain.edit { $0.setBypass(true, at: compressorIndex, resetOnEnable: false) }
         var left = [Float](repeating: 4, count: 8192)
         var right = left
         e.masterBusChain.process(left: &left, right: &right, frameCount: 8192, sampleRate: 44100)
@@ -314,14 +339,14 @@ struct NewPatternTests {
         Self.dirty(e)
         #expect(e.patternView.masterFXBypassed)
         #expect(e.patternView.fxBypassedTracks.contains("kick"))
-        #expect(e.modAssign.assigningLFO == 1)
+        #expect(e.modAssign.assigning == .lfo(1))
         #expect(e.patternHistory.canUndo)
         #expect(e.rollHistory.canPopPattern(track: "kick"))
         let before = Const.tracks.map { e.rollHistory.patternRevision(track: $0) }
         e.newPattern(preferences: prefs)
         #expect(!e.patternView.masterFXBypassed)
         #expect(e.patternView.fxBypassedTracks.isEmpty)
-        #expect(e.modAssign.assigningLFO == nil)
+        #expect(e.modAssign.assigning == nil)
         #expect(!e.patternHistory.canUndo)
         #expect(!e.patternHistory.canRedo)
         for (i, t) in Const.tracks.enumerated() {
@@ -461,13 +486,13 @@ struct NewPatternTests {
 
     @Test("the New Pattern alert's copy and buttons")
     func newPatternAlertCopy() {
-        let generic = "This clears the steps, sounds, FX, LFOs, mixer and master bus. "
+        let generic = "This clears the steps, sounds, FX, LFOs, envelopes, mixer and master bus. "
             + "Save first to keep this pattern."
         #expect(NewPatternAlert.title == "Start a new pattern?")
         #expect(NewPatternAlert.message(presetName: nil) == generic)
         #expect(NewPatternAlert.message(presetName: "  ") == generic)
         #expect(NewPatternAlert.message(presetName: "Dub 1")
-                == "This clears the steps, sounds, FX, LFOs, mixer and master bus. "
+                == "This clears the steps, sounds, FX, LFOs, envelopes, mixer and master bus. "
                 + "Save first to keep \"Dub 1\".")
         for text in [NewPatternAlert.title, generic, NewPatternAlert.message(presetName: "Dub 1")] {
             #expect(!text.contains("!"))

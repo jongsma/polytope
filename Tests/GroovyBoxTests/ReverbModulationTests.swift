@@ -87,12 +87,16 @@ struct ReverbModulationTests {
     ///   Modal tone       19.9     31748   795
     ///   Modal damping    73.6      1122   287
     ///   Modal drive       4.2       265    33
+    ///   Spring drive      2.5      12.4   5.5  (A3: drive and its level
+    ///                                         makeup ramp together; the
+    ///                                         mutant steps both per block)
     /// Modal DECAY is not here: static decay 0.3 already reads 209 (the
     /// sweep reads 251 even with a per-sample rebuild). Mix ramps on every
     /// effect; see `mixSweepNoClicks`.
     @Test("ramped continuous sweeps have no clicks", arguments: [
         (2, ModTarget.rvTone, Float(100)), (4, .rvDensity, Float(64)), (4, .rvDecay, Float(20)),
         (6, .rvTone, Float(795)), (6, .rvDamping, Float(287)), (6, .rvDrive, Float(33)),
+        (2, .rvDrive, Float(5.5)),
     ])
     func rampedNoClicks(type: Int, target: ModTarget, k: Float) {
         let out = driveReverbModulated(Self.configured(type), signal: Self.sine,
@@ -126,6 +130,42 @@ struct ReverbModulationTests {
         #expect(jump < Self.clickThreshold, "type \(type): jump \(jump)")
     }
 
+    /// A16: the non-MIX `BlockRamp`s (each mapped to its target through
+    /// the effect's `applyModulation` and `beginBlock(modulated:)`):
+    /// Granular density norm (DENSITY) and feedback (DECAY), Modal drive,
+    /// Spring feedback (DECAY), tone and drive, Plate tank feedback
+    /// (DECAY). A held +0.5 offset that stops glides back over one block.
+    @Test("ramped targets return to base after modulation stops (no click)", arguments: [
+        (4, ModTarget.rvDensity), (4, .rvDecay), (6, .rvDrive),
+        (2, .rvDecay), (2, .rvTone), (2, .rvDrive), (5, .rvDecay),
+    ])
+    func rampReturnsToBase(type: Int, target: ModTarget) throws {
+        let e = Self.configured(type, mix: 0.5)
+        // The jump check alone is blind for most targets (a stepped return
+        // does not click on this input), so also check structurally that
+        // the first unmodulated block (86) ramps and the next does not.
+        var ramped: [Bool] = []
+        let out = driveReverbModulated(e, signal: Self.sine,
+                                       offsets: { b in b < 86 ? [(target, 0.5)] : [] },
+                                       afterBlock: { _ in ramped.append(Self.rampedTargets(e)) })
+        #expect(out.allSatisfy { $0.isFinite })
+        try #require(ramped.count > 87)
+        #expect(ramped[85], "\(target) on \(type): not ramping while modulated")
+        #expect(ramped[86], "\(target) on \(type): no trailing glide back to base")
+        #expect(!ramped[87], "\(target) on \(type): still ramping a block after the glide")
+        let jump = maxSampleJump(Array(out.dropFirst(22050)))
+        #expect(jump < Self.clickThreshold, "\(target) on \(type): jump \(jump)")
+    }
+
+    /// The effect's non-MIX ramps ramped last block (`debugRampedTargets`).
+    static func rampedTargets(_ e: ReverbEffect) -> Bool {
+        if let r = e as? GranularReverb { return r.debugRampedTargets }
+        if let r = e as? ModalReverb { return r.debugRampedTargets }
+        if let r = e as? SpringReverb { return r.debugRampedTargets }
+        if let r = e as? PlateReverb { return r.debugRampedTargets }
+        return false
+    }
+
     /// Test-only slew snapshot (current lengths, unmodulated integer
     /// targets) for the reverbs whose SIZE / PREDELAY glide.
     static func slewSnapshot(_ e: ReverbEffect) -> (currents: [Float], targets: [Float]) {
@@ -135,6 +175,29 @@ struct ReverbModulationTests {
         if let r = e as? PlateReverb { r.debugSlews(currents: &c, targets: &t) }
         if let r = e as? SpringReverb { r.debugSlews(currents: &c, targets: &t) }
         return (c, t)
+    }
+
+    /// A14: a sample-rate change is a fresh start: after one block at the
+    /// new rate every slew sits on its new target, also while modulated.
+    @Test("a sample-rate change snaps the slews", arguments: [1, 3, 5, 2])
+    func sampleRateChangeSnaps(type: Int) {
+        let e = Self.configured(type)
+        let target: ModTarget = type == 2 ? .rvTension : .rvSize
+        let table = ModOffsetTable(trackCount: 1)
+        func block(_ sr: Int, _ b: Int) {
+            table.zero()
+            table.set(0.3, track: 0, target: target)
+            e.applyModulation(table.modulation(track: 0))
+            var l = Array(Self.sine[(b * 512)..<((b + 1) * 512)]); var r = l
+            e.process(left: &l, right: &r, frameCount: 512, sampleRate: sr)
+        }
+        for b in 0..<20 { block(44100, b) }
+        let before = Self.slewSnapshot(e)
+        block(48000, 20)
+        let snap = Self.slewSnapshot(e)
+        #expect(!snap.currents.isEmpty)
+        #expect(snap.targets != before.targets, "type \(type): the targets moved with the rate")
+        #expect(snap.currents == snap.targets, "type \(type): \(snap.currents) vs \(snap.targets)")
     }
 
     /// Structural guard on the glide wiring: under a full-depth 4 Hz sweep,
@@ -208,7 +271,8 @@ struct ReverbModulationTests {
     func stress(type: Int) {
         let e = Self.configured(type, mix: 0.5)
         let targets = ModTarget.allCases.filter { $0.knob(reverbType: type) != nil }
-        let noise = (0..<(10 * 44100)).map { _ in Float.random(in: -0.8...0.8) }
+        var rng = SplitMix64(seed: 0x5EED &+ UInt64(type))  // seeded (A16)
+        let noise = (0..<(10 * 44100)).map { _ in Float.random(in: -0.8...0.8, using: &rng) }
         let out = driveReverbModulated(e, signal: noise, offsets: { b in
             let v: Double = (b / 11) % 2 == 0 ? 4 : -4
             return targets.map { ($0, v) }
@@ -217,15 +281,20 @@ struct ReverbModulationTests {
         #expect(out.map { abs($0) }.max()! < 4)
     }
 
-    @Test("every target changes the output", arguments: [
-        (1, ModTarget.rvMix), (1, .rvDecay), (1, .rvDamping), (1, .rvDiffusion),
-        (1, .rvLowCut), (1, .rvHighCut), (1, .rvSize), (1, .rvPredelay),
-        (3, .rvMod), (3, .rvSize), (3, .rvHighCut),
-        (5, .rvMod), (5, .rvSize), (5, .rvDecay), (5, .rvLowCut),
-        (2, .rvTension), (2, .rvBounce), (2, .rvTone), (2, .rvDrive), (2, .rvDecay),
-        (4, .rvSize), (4, .rvDensity), (4, .rvGrain), (4, .rvPitch), (4, .rvSpread),
-        (6, .rvTone), (6, .rvInharm), (6, .rvDrive), (6, .rvDamping),
-    ])
+    /// Every reverb target with a knob on the type, active at the probe
+    /// settings (the type's defaults, MIX 0.5) (A16): generated, not a
+    /// hand list.
+    static let audibleCases: [(Int, ModTarget)] = (1...6).flatMap { type in
+        ModTarget.allCases
+            .filter { t in
+                var p = TrackFXUIState()
+                p.reverbType = Double(type)
+                return t.group == .reverb && t.knob(reverbType: type) != nil && t.isActive(in: p)
+            }
+            .map { (type, $0) }
+    }
+
+    @Test("every reverb target changes the output", arguments: audibleCases)
     func targetIsAudible(type: Int, target: ModTarget) {
         func run(_ off: Double) -> [Float] {
             driveReverbModulated(Self.configured(type, mix: 0.5), signal: goldenProbeSignal(),

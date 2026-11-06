@@ -2,6 +2,7 @@
 #include <atomic>
 #include "GroovyDSP.h"
 #include "Voices.h"
+#include "Envelope.h"
 
 namespace gdsp {
 
@@ -33,6 +34,25 @@ struct VoiceSlot {
     /// held when the track switches engine, so the ringing voice finishes.
     float params[GDSP_SYNTH_SLOTS] = {};
     float notePitch = 0;           // the voice's untuned note pitch (Hz)
+    /// The live values passed at the end of the last render (what the
+    /// voice's Smoother ramps from), the row offsets of that block and its
+    /// Tune in semitones: the envelope path interpolates the block's own
+    /// change across its sub-blocks from these, so an LFO or knob change
+    /// still ramps over the whole block. hasPrev: false until the first
+    /// render after a trigger.
+    float prevLive[GDSP_SYNTH_SLOTS] = {};
+    double prevRow[GDSP_SYNTH_SLOTS] = {};
+    float prevTuneSemis = 0;
+    bool hasPrev = false;
+#if defined(GDSP_DEBUG_PROBES)
+    // gdsp_debug_trace_slot: (start, live value) of the traced slot per
+    // voiceRender call of the last render, and every trigger-time value.
+    static constexpr int kTraceMax = 256;
+    int32_t traceStart[kTraceMax] = {};
+    float traceValue[kTraceMax] = {};
+    int32_t traceCount = 0, traceEnd = 0;
+    float trigValue[GDSP_SYNTH_SLOTS] = {};
+#endif
 };
 
 /// Seqlock-published setup of one track. The main thread writes `pending`;
@@ -51,6 +71,10 @@ struct TrackSlot {
 struct GDSPHandle {
     float sampleRate = 44100;
     uint64_t ageCounter = 0;
+    /// Per-track trigger counter (A8): a trigger plays bank seed
+    /// counter % GDSP_SEED_BANK. Reset by gdsp_reset (transport start), so
+    /// an export and playback from Play take the same seeds.
+    uint32_t hitCounter[GDSP_MAX_TRACKS] = {};
     gdsp::VoiceSet voices[GDSP_VOICE_SLOTS];
     gdsp::VoiceSlot slots[GDSP_VOICE_SLOTS];
     gdsp::TrackSlot tracks[GDSP_MAX_TRACKS];
@@ -58,6 +82,11 @@ struct GDSPHandle {
     float out[GDSP_MAX_TRACKS][2][GDSP_MAX_FRAMES];
     float tmp[GDSP_MAX_FRAMES];
     bool smoothing = true;           // gdsp_debug_set_smoothing (click-test mutant)
+#if defined(GDSP_DEBUG_PROBES)
+    int32_t pinnedSeed = -1;         // gdsp_debug_pin_seed (tests): bank index, or -1
+#endif
+    gdsp::EnvBank env;               // trigger envelopes (Envelope.cpp)
+    int32_t traceSlot = -1;          // gdsp_debug_trace_slot (debug builds only)
 };
 
 static_assert(sizeof(GDSPHandle) < 4 * 1024 * 1024, "voice storage must stay under 4 MB (spec)");

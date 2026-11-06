@@ -15,6 +15,24 @@ struct TrackRow: View {
     let cursorStep: Int
     let cursorVisible: Bool
     let onCellClick: (Int) -> Void
+    /// The step being velocity-dragged on this row (absolute), nil otherwise.
+    let draggedStep: Int?
+    /// After the VoiceOver "Hold for velocity" action: select the track
+    /// and open the editor on the VELOCITY knob.
+    let onHoldSteps: () -> Void
+    /// The envelopes this track's hits trigger (nil: none), shown as a tag
+    /// on the name pill (ruling 19).
+    var envelopeTag: EnvelopeTriggerTag? = nil
+    /// Opens the routing window on envelope n (0-based).
+    var onOpenEnvelope: (Int) -> Void = { _ in }
+    /// Hit picking (ruling 15): the selected steps of this track for the
+    /// envelope being picked, nil when not picking. While set, the header
+    /// controls are disabled, non-hits dim and selected hits carry a ring.
+    var hitPicking: Set<Int>? = nil
+    /// The envelope being picked (0-based), for VoiceOver.
+    var pickingEnvelope: Int = 0
+    /// VoiceOver activate while picking: toggle the step's selection.
+    var onToggleHit: (Int) -> Void = { _ in }
 
     @Environment(\.theme) private var theme
     @State private var showIdentity = false
@@ -51,6 +69,7 @@ struct TrackRow: View {
         HStack(spacing: 8) {
             // Choke group chip (or an empty slot of the same width).
             ChokeChip(group: patternView.chokeGroup(for: track))
+                .disabled(hitPicking != nil)
 
             Button(action: onSelect) {
                 VStack(spacing: 2) {
@@ -91,6 +110,19 @@ struct TrackRow: View {
                     isPresented: $showIdentity
                 )
             }
+            // Trigger tag: on the pill's top-leading corner, mirroring the
+            // FX-bypass balloon (top-trailing). The name and the rhythm
+            // badge are centred, the badge below the name, so that corner is
+            // free on every row; no column is added. After the double-click,
+            // context menu and popover, so a click on the tag only opens
+            // the envelope.
+            .overlay(alignment: .topLeading) {
+                if let envelopeTag {
+                    EnvelopeTriggerTagView(tag: envelopeTag, color: trackColor, onOpen: onOpenEnvelope)
+                        .offset(x: -6, y: -6)
+                }
+            }
+            .disabled(hitPicking != nil)
 
             // Mute / Solo chips. Same recipe as the mixer's ChannelStrip,
             // so the M/S state is visible and toggleable from the grid
@@ -109,9 +141,12 @@ struct TrackRow: View {
                     patternView.toggleSoloed(track: track)
                 }
             }
+            .disabled(hitPicking != nil)
 
             HStack(spacing: 4) {
                 let length = patternView.length(for: track)
+                let held = patternView.heldSteps
+                let heldHere = held?.track == track ? held?.steps ?? [] : []
                 ForEach(0..<GridPaging.pageSize, id: \.self) { column in
                     let step = paging.absoluteStep(column: column)
                     if paging.isPastEnd(column: column, length: length) {
@@ -120,12 +155,21 @@ struct TrackRow: View {
                             showsCursor: isSelected && column == cursorStep && cursorVisible,
                             cursorColor: theme.accent,
                             accessibilityText: "\(label) step \(step + 1), past the end")
+                        .opacity(hitPicking != nil ? 0.25 : 1)
                     } else {
                         let isActive = patternView.isStepActive(track: track, step: step)
                         let velocity = patternView.velocity(track: track, step: step)
                         let stemAOn = stemASteps.map { step < $0.count && $0[step] } ?? false
                         let stemBOn = stemBSteps.map { step < $0.count && $0[step] } ?? false
                         let isMultiStem = stemASteps != nil
+                        let isHeld = heldHere.contains(step)
+                        // The value shows only while a step is held or dragged.
+                        let readout = isHeld || step == draggedStep
+                            ? Velocity.units(Float(velocity)) : nil
+                        let picked = hitPicking?.contains(step) ?? false
+                        let a11y = MultiStepCell.accessibilityText(
+                            label: label, step: step, isActive: isActive, isHeld: isHeld,
+                            readout: readout) + (picked ? ", triggers ENV \(pickingEnvelope + 1)" : "")
 
                         MultiStepCell(
                             isActive: isActive,
@@ -139,12 +183,42 @@ struct TrackRow: View {
                             isCursor: isSelected && column == cursorStep,
                             cursorVisible: cursorVisible,
                             cursorColor: theme.accent,
-                            accessibilityText: "\(label) step \(step + 1), \(isActive ? "on" : "off")",
+                            isHeld: isHeld,
+                            readout: readout,
+                            accessibilityText: a11y,
                             onActivate: {
-                                patternView.toggleCell(track: track, step: step)
-                                onCellClick(column)
-                            }
+                                if hitPicking != nil {
+                                    onToggleHit(step)
+                                } else {
+                                    patternView.toggleCell(track: track, step: step)
+                                    onCellClick(column)
+                                }
+                            },
+                            onHold: {
+                                // No velocity hold while picking hits.
+                                guard hitPicking == nil else { return }
+                                if patternView.toggleHeld(track: track, step: step) {
+                                    onHoldSteps()
+                                }
+                            },
+                            offersHold: hitPicking == nil
                         )
+                        // Hit picking: non-hits dim, selected hits ring in the
+                        // accent over a black outline, so the ring shows on a
+                        // cell of the same colour.
+                        .opacity(hitPicking != nil && !isActive ? 0.25 : 1)
+                        .overlay {
+                            if picked {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(Color.black, lineWidth: 3.5)
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .strokeBorder(theme.accent, lineWidth: 2)
+                                }
+                                .padding(-2)
+                                .allowsHitTesting(false)
+                            }
+                        }
                     }
                 }
             }
@@ -198,11 +272,37 @@ struct MultiStepCell: View {
     let isCursor: Bool
     let cursorVisible: Bool
     let cursorColor: Color
-    /// VoiceOver label, e.g. "KICK step 5, on".
+    /// Held for the VELOCITY knob: an outer ring in the track colour.
+    let isHeld: Bool
+    /// Velocity units (1...127) shown on the cell while it is held or
+    /// velocity-dragged; nil otherwise, so the grid stays uncluttered.
+    let readout: Int?
+    /// VoiceOver label, e.g. "KICK step 5, on" (`accessibilityText(...)`).
     let accessibilityText: String
     /// VoiceOver activate. Pointer input is handled by the grid's brush
     /// gesture (`SequencerGrid`), not by the cell.
     let onActivate: () -> Void
+    /// VoiceOver "Hold for velocity": toggle the step in the held set.
+    let onHold: () -> Void
+    /// False hides the Hold action (while picking envelope hits).
+    var offersHold: Bool = true
+
+    /// Name of the VoiceOver action that holds a step for the VELOCITY knob.
+    static let holdActionName = "Hold for velocity"
+
+    /// Only steps that are on (play a hit) can be held.
+    static func offersHoldAction(isActive: Bool) -> Bool { isActive }
+
+    /// "KICK step 5, on"; a held step adds "held", a held or dragged
+    /// step its velocity: "KICK step 5, on, held, velocity 96". `step` is
+    /// 0-based.
+    static func accessibilityText(label: String, step: Int, isActive: Bool,
+                                  isHeld: Bool, readout: Int?) -> String {
+        var text = "\(label) step \(step + 1), \(isActive ? "on" : "off")"
+        if isHeld { text += ", held" }
+        if let readout { text += ", velocity \(readout)" }
+        return text
+    }
 
     var body: some View {
         RoundedRectangle(cornerRadius: 8)
@@ -218,11 +318,38 @@ struct MultiStepCell: View {
                         lineWidth: 1.5
                     )
             )
+            // Held ring: 2 pt outside the cell, so it reads against a
+            // bright fill and the background, and rings on neighbouring
+            // cells (spacing 4) never touch.
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(isHeld ? color : Color.clear, lineWidth: 1.5)
+                    .padding(-2)
+            )
+            .overlay {
+                if let readout {
+                    Text("\(readout)")
+                        .font(.mono(.caption, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(.regularMaterial, in: Capsule())
+                        .allowsHitTesting(false)
+                }
+            }
             .contentShape(Rectangle())
             .accessibilityElement()
             .accessibilityLabel(accessibilityText)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { onActivate() }
+            .accessibilityActions {
+                if offersHold && Self.offersHoldAction(isActive: isActive) {
+                    Button(Self.holdActionName) { onHold() }
+                }
+            }
     }
 
     private var fillColor: Color {

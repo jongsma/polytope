@@ -4,9 +4,13 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Bindable var engine: SequencerEngine
+    let recorder: LiveRecorder
     @State private var selectedTrack = "kick"
     @State private var showEditor = false
     @State private var showExport = false
+    @State private var fileFailure: (title: String, failure: ExportFailure)?
+    /// The open Save as Preset / Rename sheet; its mode is fixed on open.
+    @State private var nameSheet: PresetNameSheet.Request?
     /// Keyboard cursor column (0...15) on the grid's visible page.
     @State private var cursorStep: Int = 0
     /// Hosting window, captured via `WindowAccessor` so LFO assign-mode
@@ -19,9 +23,21 @@ struct ContentView: View {
     @Environment(\.preferences) private var preferences
 
     /// The grid's keyboard shortcuts act only while no text field is being
-    /// edited (see `KeyboardNavigation.gridHandlesKeys`).
+    /// edited (see `KeyboardNavigation.gridHandlesKeys`) and not while the
+    /// hit-picking overlay is up (it edits no steps).
     private var gridOwnsKeys: Bool {
-        KeyboardNavigation.gridHandlesKeys(firstResponder: NSApp.keyWindow?.firstResponder)
+        !engine.modAssign.isPickingHits
+            && KeyboardNavigation.gridHandlesKeys(firstResponder: NSApp.keyWindow?.firstResponder)
+    }
+
+    /// Bring the main window in front (assign mode and hit picking start
+    /// from the routing window, but their targets live here).
+    private func bringMainWindowForward() {
+        NSApp.activate()
+        if let w = mainWindow.window {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+        }
     }
 
     var body: some View {
@@ -43,6 +59,12 @@ struct ContentView: View {
                         onCellClick: { track, step in
                             selectedTrack = track
                             cursorStep = step
+                        },
+                        // Shift-click (or VoiceOver "Hold for velocity")
+                        // opens the editor; EditorPanel turns to TRACK.
+                        onHoldSteps: { track in
+                            selectedTrack = track
+                            showEditor = true
                         }
                     )
                     .notMappable()
@@ -118,6 +140,10 @@ struct ContentView: View {
                             masterBusChain: engine.masterBusChain,
                             onClose: { showEditor = false }
                         )
+                        // Hit picking: the editor is off limits (the
+                        // `.notMappable()` look).
+                        .disabled(engine.modAssign.isPickingHits)
+                        .opacity(engine.modAssign.isPickingHits ? 0.35 : 1)
                         .transition(.move(edge: .bottom))
                     }
                 }
@@ -125,8 +151,10 @@ struct ContentView: View {
                     TransportToolbar(
                         patternView: engine.patternView,
                         engine: engine,
+                        recorder: recorder,
                         isPlaying: engine.isPlaying,
-                        onPlayToggle: { engine.togglePlayback() },
+                        // Stop also ends a take (plan ruling).
+                        onPlayToggle: { recorder.playToggle() },
                         masterVolume: Binding(
                             get: { engine.masterVolume },
                             set: { engine.masterVolume = $0 }
@@ -149,22 +177,52 @@ struct ContentView: View {
         .environment(\.assignFocus, engine.modAssign.isAssigning)
         // The Edit menu's track commands act on this track.
         .focusedSceneValue(\.selectedTrack, selectedTrack)
+        .alert(fileFailure?.title ?? "",
+               isPresented: Binding(get: { fileFailure != nil },
+                                    set: { if !$0 { fileFailure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(fileFailure.map { "\($0.failure.fileName): \($0.failure.reason)" } ?? "")
+        }
+        .alert(PresetBrowser.shared.failure?.title ?? "",
+               isPresented: Binding(get: { PresetBrowser.shared.failure != nil },
+                                    set: { if !$0 { PresetBrowser.shared.failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(PresetBrowser.shared.failure.map { "\($0.failure.fileName): \($0.failure.reason)" } ?? "")
+        }
+        // Save as Preset (pulldown, File menu) and Rename share one sheet.
+        // `initial: true`: a request made while this window was closed
+        // (the menu reopens it) opens the sheet on appear.
+        .onChange(of: PresetBrowser.shared.saveRequest, initial: true) {
+            if nameSheet == nil, PresetBrowser.shared.consumeSaveRequest() {
+                nameSheet = .init(mode: .save)
+            }
+        }
+        .onChange(of: PresetBrowser.shared.renaming, initial: true) { _, entry in
+            if let entry, nameSheet == nil { nameSheet = .init(mode: .rename(entry)) }
+        }
+        .sheet(item: $nameSheet, onDismiss: { Self.closeNameSheet() }) { request in
+            PresetNameSheet(mode: request.mode, engine: engine,
+                            onDone: { nameSheet = nil })
+        }
         .sheet(isPresented: $showExport) {
             ExportView(
                 patternView: engine.patternView,
-                setupPublisher: engine.setupPublisher,
                 engine: engine,
-                isPresented: $showExport,
-                defaultFormat: Preferences.shared.defaultExportFormat,
-                defaultMode: Preferences.shared.defaultExportMode,
-                defaultBypassFX: Preferences.shared.defaultBypassFX,
-                defaultTail: Preferences.shared.defaultExportTail
+                controller: ExportController.shared,
+                isPresented: $showExport
             )
         }
         .overlay(alignment: .top) {
-            AssignmentBanner(engine: engine)
-                .animation(reduceMotion ? .none : .easeOut(duration: 0.18),
-                           value: engine.modAssign.assigningLFO)
+            VStack(spacing: 0) {
+                AssignmentBanner(engine: engine)
+                    .animation(reduceMotion ? .none : .easeOut(duration: 0.18),
+                               value: engine.modAssign.assigning)
+                HitPickerBanner(engine: engine)
+                    .animation(reduceMotion ? .none : .easeOut(duration: 0.18),
+                               value: engine.modAssign.pickingHits)
+            }
         }
         .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
         .navigationTitle(engine.patternView.windowTitle)
@@ -179,14 +237,21 @@ struct ContentView: View {
         // front of the LFO window.
         // `initial: true` so a main window opened by "+ Add binding"
         // (after the user closed it) reacts to the already-set state.
-        .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in
+        .onChange(of: engine.modAssign.assigning, initial: true) { _, new in
             guard new != nil else { return }
             showEditor = true
-            NSApp.activate()
-            if let w = mainWindow.window {
-                if w.isMiniaturized { w.deminiaturize(nil) }
-                w.makeKeyAndOrderFront(nil)
-            }
+            bringMainWindowForward()
+        }
+        // "Selected hits..." in the TRIGGER menu: the overlay lives on this
+        // window's grid. `initial: true` for a window it opened.
+        .onChange(of: engine.modAssign.pickingHits, initial: true) { _, new in
+            guard new != nil else { return }
+            bringMainWindowForward()
+        }
+        // Every way the editor closes (X, Esc, menu) goes through
+        // `showEditor`; closing it ends assign mode (A15).
+        .onChange(of: showEditor) { _, open in
+            if !open { engine.modAssign.editorClosed() }
         }
         .onAppear {
             engine.initBridge()
@@ -206,9 +271,24 @@ struct ContentView: View {
             guard ready, WhatsNewPresenter.shared.launchCheck() else { return }
             openWindow(id: WhatsNewWindow.sceneID)
         }
+        // The held set belongs to the selected track: selecting another
+        // track lets it go.
+        .onChange(of: selectedTrack) { _, new in
+            if engine.patternView.heldSteps?.track != new {
+                engine.patternView.clearHeldSteps()
+            }
+        }
+        // Escape order: hit picking > assign mode (LFO or ENV) > held steps
+        // > Export sheet > Editor.
         .onKeyPress(.escape) {
-            if engine.modAssign.assigningLFO != nil {
+            if engine.modAssign.isPickingHits {
+                engine.modAssign.endHitPicking()
+                return .handled
+            } else if engine.modAssign.assigning != nil {
                 engine.modAssign.cancel()
+                return .handled
+            } else if engine.patternView.heldSteps != nil {
+                engine.patternView.clearHeldSteps()
                 return .handled
             } else if showExport {
                 showExport = false
@@ -231,14 +311,8 @@ struct ContentView: View {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        do {
-            // The saved file's name becomes the pattern name (window title).
-            engine.patternView.presetName = GroovyPreset.displayName(for: url)
-            let preset = GroovyPreset.from(patternView: engine.patternView, engine: engine)
-            let data = try preset.encode()
-            try data.write(to: url)
-        } catch {
-            print("Failed to save preset: \(error)")
+        if let failure = PresetFileIO.save(engine: engine, to: url) {
+            fileFailure = ("Could not save the pattern", failure)
         }
     }
 
@@ -249,15 +323,21 @@ struct ContentView: View {
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        do {
-            let data = try Data(contentsOf: url)
-            let preset = try GroovyPreset.decode(from: data)
-            engine.openLoaded(
-                preset,
-                fallbackName: GroovyPreset.displayName(for: url),
-                limiterCeiling: Preferences.shared.safetyClipCeiling)
-        } catch {
-            print("Failed to open preset: \(error)")
+        let open: @MainActor () -> Void = {
+            if let failure = PresetFileIO.open(url: url, into: engine,
+                                               limiterCeiling: Preferences.shared.safetyClipCeiling) {
+                fileFailure = ("Could not open the pattern", failure)
+            }
         }
+        // Same check as the PRESETS menu: ask only when the pattern changed
+        // since it was loaded or saved.
+        guard engine.hasUnsavedChanges else { open(); return }
+        let alert = NewPatternAlert.makeLoad(presetName: engine.patternView.presetName,
+                                             loading: GroovyPreset.displayName(for: url))
+        DiscardConfirmation.present(alert, onConfirm: open)
+    }
+
+    private static func closeNameSheet() {
+        PresetBrowser.shared.discardRequests()
     }
 }

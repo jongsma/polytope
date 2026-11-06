@@ -14,6 +14,8 @@ class BusCompressor: MasterBusEffect {
 
     // Typed params (atomic single-word stores on ARM64)
     private var threshold: Float = -12
+    /// The threshold in dB (tests).
+    var thresholdForTesting: Float { threshold }
     private var ratio: Float = 4
     private var attackMs: Float = 3
     private var releaseMs: Float = 0

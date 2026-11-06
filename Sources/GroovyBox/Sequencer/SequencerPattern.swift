@@ -40,6 +40,12 @@ struct TrackState {
     /// `masterStep % length`); false (keep running): it plays
     /// `stepsElapsed % length` (R2).
     var resetAtMaster: Bool
+    /// Note index per step (`StreamedEngines.resolveNoteIndex(notes[s])`),
+    /// filled for every track at publish (`SequencerPattern.preparePublished`,
+    /// A7) so the callback does no per-step string lookup. Empty on a
+    /// pattern that never went through publish; the callback then falls
+    /// back to resolving the note itself.
+    var publishedNoteIndices: [Int] = []
 
     var label: String {
         if let dn = displayName, !dn.isEmpty { return dn }
@@ -52,7 +58,7 @@ struct TrackState {
         let count = Const.maxSteps
         self.name = name
         self.steps = [Bool](repeating: false, count: count)
-        self.velocities = [Float](repeating: 1.0, count: count)
+        self.velocities = [Float](repeating: Velocity.defaultStored, count: count)
         self.gain = 1.0
         self.muted = false
         self.soloed = false
@@ -83,7 +89,7 @@ struct SequencerPattern {
     var grooveOffsets: [Double]
     /// Groove offsets in samples for this pattern's tempo. Valid only in a
     /// `PatternHandoff` slot, where it is computed at publish
-    /// (`recomputeGrooveSamples`); on `PatternView.pending` it is stale or
+    /// (`preparePublished`); on `PatternView.pending` it is stale or
     /// empty, so do not read it there.
     var grooveOffsetSamples: [Int] = []
     var groove: String
@@ -92,7 +98,7 @@ struct SequencerPattern {
     /// Mirrors the app-wide `Preferences.chokeSameStep`, pushed in by
     /// `PatternView.setChokeLowerWins`; not saved in presets.
     var chokeLowerWins: Bool = false
-    /// `max(1, masterLength)` as of the last `recomputeGrooveSamples`, i.e.
+    /// `max(1, masterLength)` as of the last `preparePublished`, i.e.
     /// at publish. The callback reads only this (plan review 6); on
     /// `PatternView.pending` it may be stale.
     var publishedMasterLength: Int = Const.steps
@@ -114,12 +120,20 @@ struct SequencerPattern {
         return m
     }
 
-    /// Recompute groove offset sample counts for the current BPM, and the
-    /// master length the callback reads. `PatternHandoff` (at publish) and
-    /// `OfflineRender` call it.
-    mutating func recomputeGrooveSamples(stepSamples: Int) {
+    /// Everything the callback reads that is computed at publish: groove
+    /// offset sample counts for the current BPM, the master length, and
+    /// every track's `publishedNoteIndices`. `PatternHandoff` (at publish),
+    /// `ExportSnapshot` and `OfflineRender` call it. Allocates; never on the
+    /// audio thread.
+    mutating func preparePublished(stepSamples: Int) {
         grooveOffsetSamples = grooveOffsets.map { Int($0 * Double(stepSamples)) }
         publishedMasterLength = max(1, masterLength)
+        for t in tracks.indices {
+            let notes = tracks[t].notes
+            tracks[t].publishedNoteIndices = (0..<Const.maxSteps).map { s in
+                s < notes.count ? StreamedEngines.resolveNoteIndex(notes[s]) : StreamedEngines.fallbackNoteIndex
+            }
+        }
     }
 
     /// Fill `grooveOffsets` from the style over `Const.maxSteps` entries.
@@ -174,8 +188,19 @@ struct SequencerPattern {
     /// Audibility check for the audio render thread. A track plays when
     /// it isn't muted and either no solo is active or it is itself soloed.
     func isAudible(_ track: TrackState) -> Bool {
-        guard !track.muted else { return false }
-        return !anyTrackSoloed || track.soloed
+        isAudible(muted: track.muted, soloed: track.soloed)
+    }
+
+    /// `isAudible` for `tracks[trackIndex]`, read in place (the render
+    /// callback's pass 1 copies no `TrackState`).
+    func isAudible(trackIndex: Int) -> Bool {
+        isAudible(muted: tracks[trackIndex].muted, soloed: tracks[trackIndex].soloed)
+    }
+
+    /// The one mute / solo rule both `isAudible` forms delegate to.
+    private func isAudible(muted: Bool, soloed: Bool) -> Bool {
+        guard !muted else { return false }
+        return !anyTrackSoloed || soloed
     }
 
     func resized<T>(_ array: [T], to count: Int, default value: T) -> [T] {

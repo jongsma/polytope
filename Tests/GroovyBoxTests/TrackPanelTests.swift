@@ -93,4 +93,64 @@ struct TrackPanelTests {
         view.setRhythmMode(track: "hihat", mode: .euclidean(EuclideanGenerator(k: 4, n: 16)))
         #expect(view.length(for: "hihat") == 16)
     }
+
+    // MARK: - VELOCITY knob
+
+    @Test("the VELOCITY knob reads -- with nothing held, else the units")
+    func velocityDisplay() {
+        #expect(TrackPanel.velocityDisplay(nil) == "--")
+        #expect(TrackPanel.velocityDisplay(96) == "96")
+    }
+
+    @Test("VoiceOver reads the VELOCITY knob's units, or No steps held")
+    func velocityAccessibilityValue() {
+        #expect(TrackPanel.velocityAccessibilityValue(nil) == "No steps held")
+        #expect(TrackPanel.velocityAccessibilityValue(96) == "96")
+        #expect(KnobView.accessibilityValueText(override: "No steps held", displayLabel: "--",
+                                                normalized: 1) == "No steps held")
+        #expect(KnobView.accessibilityValueText(override: nil, displayLabel: "64",
+                                                normalized: 0.5) == "64")
+        #expect(KnobView.accessibilityValueText(override: nil, displayLabel: nil,
+                                                normalized: 0.5) == "50%")
+    }
+
+    @Test("the VELOCITY knob writes whole units within 1...127")
+    func velocityKnobUnits() {
+        #expect(TrackPanel.velocityUnits(63.6) == 64)
+        #expect(TrackPanel.velocityUnits(0) == 1)
+        #expect(TrackPanel.velocityUnits(300) == 127)
+    }
+
+    @Test("one knob drag sets every held step and is one undo step")
+    func velocityKnobWritesAllHeld() {
+        let engine = SequencerEngine()
+        engine.patternView.loadDefaultsFromEngines()
+        let pv = engine.patternView
+        pv.setRhythmMode(track: "kick", mode: .manual)
+        pv.setLength(16, for: "kick")
+        for i in 0..<Const.maxSteps { pv.setStep(track: "kick", step: i, active: false) }
+        for i in [2, 5, 9] { pv.setStep(track: "kick", step: i, active: true) }
+        pv.setVelocity(track: "kick", steps: [2], units: 100, gestureKey: "stroke-velocity-a")
+        pv.setVelocity(track: "kick", steps: [5], units: 60, gestureKey: "stroke-velocity-b")
+        pv.toggleHeld(track: "kick", step: 2)
+        pv.toggleHeld(track: "kick", step: 5)
+        #expect(pv.heldSteps == HeldSteps(track: "kick", steps: [2, 5]))
+        #expect(pv.heldVelocityUnits() == 100)
+        engine.patternHistory.clear()
+        let before = pv.velocities(for: "kick")
+
+        for units in [40, 30] {
+            pv.setVelocity(track: "kick", steps: [2, 5], units: units,
+                           gestureKey: "stroke-velocity-K")
+        }
+        let kick = pv.pending.tracks[pv.pending.trackIndex(for: "kick")!]
+        #expect(kick.velocities[2] == Velocity.stored(units: 30))
+        #expect(kick.velocities[5] == Velocity.stored(units: 30))
+        #expect(kick.velocities[9] == Velocity.defaultStored)
+        #expect(pv.heldSteps == HeldSteps(track: "kick", steps: [2, 5]))
+
+        engine.undo()
+        #expect(pv.velocities(for: "kick") == before)
+        #expect(!engine.patternHistory.canUndo)
+    }
 }

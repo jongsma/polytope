@@ -190,6 +190,26 @@ struct ChokeGroupRenderTests {
         #expect(Self.energy(free[(hit + Self.chokeFade)...]) > 1e-6)
     }
 
+    @Test("Lower track wins with swing: a hit and choke deferred past a block end (A10)")
+    func swingDefersHitAndChoke() {
+        // Step 5 is an off-beat: Swing 65% delays it by 0.12 of a step,
+        // past the end of the 512-frame block in which step 5 begins, so
+        // the HIHAT trigger and OPEN's choke of it are both deferred.
+        let hits = [Self.hihat: [5], Self.openhat: [5]]
+        let rig = Self.makeRig(hits: hits, groove: "Swing 65%") { $0.setChokeLowerWins(true) }
+        let S = Self.stepSamples(rig)
+        let hit = 5 * S + Int(0.12 * Double(S))
+        #expect(hit / 512 != (5 * S) / 512, "the swung hit lands past the block end")
+        let a = Self.run(rig, samples: 8 * S)
+        let openSolo = Self.run(Self.makeRig(hits: [Self.openhat: [5]], groove: "Swing 65%"), samples: 8 * S)
+        let hatSolo = Self.run(Self.makeRig(hits: [Self.hihat: [5]], groove: "Swing 65%"), samples: 8 * S)
+        let open = a.tracks[Self.index(Self.openhat)]
+        #expect(open.firstIndex { $0 != 0 } == hit, "OPEN sounds at its swung sample")
+        #expect(open == openSolo.tracks[Self.index(Self.openhat)])
+        #expect(hatSolo.tracks[Self.index(Self.hihat)].firstIndex { $0 != 0 } == hit)
+        #expect(a.tracks[Self.index(Self.hihat)].allSatisfy { $0 == 0 }, "HIHAT silent from its trigger")
+    }
+
     // MARK: - Mute and solo
 
     @Test("a muted member is still cut; muted or solo-silenced hits do not choke")

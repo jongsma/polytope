@@ -49,6 +49,13 @@ final class Preferences {
     static let knobDragSensitivityKey = prefix + "knobDragSensitivity"
     static let doubleClickResetEnabledKey = prefix + "doubleClickResetEnabled"
     static let chokeSameStepKey = prefix + "chokeSameStep"
+    static let lastPresetArtistKey = prefix + "lastPresetArtist"
+
+    static let recordingFolderBookmarkKey = prefix + "recordingFolderBookmark"
+    static let recordingNamePrefixKey = prefix + "recordingNamePrefix"
+    static let recordingDateFormatKey = prefix + "recordingDateFormat"
+    static let recordingIncludesPresetNameKey = prefix + "recordingIncludesPresetName"
+    static let recordingFormatKey = prefix + "recordingFormat"
 
     private let defaults: UserDefaults
 
@@ -202,6 +209,38 @@ final class Preferences {
         didSet { defaults.set(chokeSameStep.rawValue, forKey: Self.chokeSameStepKey) }
     }
 
+    /// Artist last typed in the Save as Preset sheet, prefilled next time
+    /// when the open pattern has no artist. Empty when none.
+    var lastPresetArtist: String {
+        didSet { defaults.set(lastPresetArtist, forKey: Self.lastPresetArtistKey) }
+    }
+
+    // MARK: Recording (live takes)
+
+    /// Security-scoped bookmark of the chosen Recordings folder; nil means
+    /// the default `~/Music/Polytope/Recordings`.
+    var recordingFolderBookmark: Data? {
+        didSet { defaults.set(recordingFolderBookmark, forKey: Self.recordingFolderBookmarkKey) }
+    }
+
+    /// First part of a take's name. Default "Polytope"; may be empty.
+    var recordingNamePrefix: String {
+        didSet { defaults.set(recordingNamePrefix, forKey: Self.recordingNamePrefixKey) }
+    }
+
+    var recordingDateFormat: RecordingDateFormat {
+        didSet { defaults.set(recordingDateFormat.rawValue, forKey: Self.recordingDateFormatKey) }
+    }
+
+    /// Put the loaded preset's name in a take's name. Default on.
+    var recordingIncludesPresetName: Bool {
+        didSet { defaults.set(recordingIncludesPresetName, forKey: Self.recordingIncludesPresetNameKey) }
+    }
+
+    var recordingFormat: RecordingFileFormat {
+        didSet { defaults.set(recordingFormat.rawValue, forKey: Self.recordingFormatKey) }
+    }
+
     private init(defaults: UserDefaults) {
         self.defaults = defaults
         themeRawValue = defaults.string(forKey: Self.themeKey)
@@ -321,6 +360,23 @@ final class Preferences {
 
         chokeSameStep = defaults.string(forKey: Self.chokeSameStepKey)
             .flatMap(ChokeSameStep.init(rawValue:)) ?? .bothPlay
+
+        lastPresetArtist = defaults.string(forKey: Self.lastPresetArtistKey) ?? ""
+
+        recordingFolderBookmark = defaults.data(forKey: Self.recordingFolderBookmarkKey)
+        // A stored empty prefix stays empty.
+        recordingNamePrefix = defaults.string(forKey: Self.recordingNamePrefixKey) ?? "Polytope"
+        recordingDateFormat = defaults.string(forKey: Self.recordingDateFormatKey)
+            .flatMap(RecordingDateFormat.init(rawValue:)) ?? .dashed
+        // Bool defaults to false on first read; we want true.
+        if defaults.object(forKey: Self.recordingIncludesPresetNameKey) == nil {
+            recordingIncludesPresetName = true
+            defaults.set(true, forKey: Self.recordingIncludesPresetNameKey)
+        } else {
+            recordingIncludesPresetName = defaults.bool(forKey: Self.recordingIncludesPresetNameKey)
+        }
+        recordingFormat = defaults.string(forKey: Self.recordingFormatKey)
+            .flatMap(RecordingFileFormat.init(rawValue:)) ?? .wav
     }
 
     /// Resolved theme variant. Falls back to `.system` if the persisted

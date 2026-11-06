@@ -47,30 +47,95 @@ struct FXState {
     }
 
     /// Copy the UI-owned controls from `state`, leaving the audio-thread
-    /// state (crush hold, stutter buffers) alone. Resets stutter capture
-    /// when the length changes so the new division takes effect: clear the
-    /// capture count only; never reassign the buffer array from the UI
-    /// thread (that races with the audio callback).
+    /// state (crush hold, stutter buffers) alone. See `applyControls(_:)`.
     mutating func applyControls(from state: FXState) {
-        filterOn = state.filterOn
-        filterType = state.filterType
-        filterFreq = state.filterFreq
-        filterRes = state.filterRes
-        filterDrive = state.filterDrive
-        filterModel = state.filterModel
-        filterSlope = state.filterSlope
-        filterBass = state.filterBass
-        filterVoice = state.filterVoice
-        crushOn = state.crushOn
-        crushRate = state.crushRate
-        crushBits = state.crushBits
-        if state.stutterLen != stutterLen {
+        applyControls(state.controls)
+    }
+}
+
+/// The UI-owned filter / crush / stutter controls of an `FXState`: what
+/// the UI thread hands to the audio thread (`SequencerEngine`'s per-track
+/// and master `TripleBuffer<FXControls>`, adopted at the top of
+/// `renderBlock`). Plain values only (no arrays or classes), so a copy is
+/// free and holds nothing the writer could release.
+struct FXControls: Equatable, Sendable {
+    var filterOn: Bool
+    var filterType: Int
+    var filterFreq: Float
+    var filterRes: Float
+    var filterDrive: Float
+    var filterModel: Int
+    var filterSlope: Int
+    var filterBass: Float
+    var filterVoice: Int
+    var crushOn: Bool
+    var crushRate: Int
+    var crushBits: Int
+    var stutterOn: Bool
+    var stutterLen: Int
+}
+
+extension FXState {
+    /// The UI-owned controls of this state.
+    var controls: FXControls {
+        FXControls(
+            filterOn: filterOn, filterType: filterType, filterFreq: filterFreq,
+            filterRes: filterRes, filterDrive: filterDrive, filterModel: filterModel,
+            filterSlope: filterSlope, filterBass: filterBass, filterVoice: filterVoice,
+            crushOn: crushOn, crushRate: crushRate, crushBits: crushBits,
+            stutterOn: stutterOn, stutterLen: stutterLen)
+    }
+
+    /// Copy the controls `c`, leaving the audio-thread state (crush hold,
+    /// stutter buffers) alone. Resets the stutter capture when the length
+    /// changes so the new division takes effect: clear the capture count
+    /// only; never reassign the buffer arrays. On the live path this runs
+    /// on the audio thread (adoption in `SequencerEngine.renderBlock`): no
+    /// allocation.
+    mutating func applyControls(_ c: FXControls) {
+        filterOn = c.filterOn
+        filterType = c.filterType
+        filterFreq = c.filterFreq
+        filterRes = c.filterRes
+        filterDrive = c.filterDrive
+        filterModel = c.filterModel
+        filterSlope = c.filterSlope
+        filterBass = c.filterBass
+        filterVoice = c.filterVoice
+        crushOn = c.crushOn
+        crushRate = c.crushRate
+        crushBits = c.crushBits
+        if c.stutterLen != stutterLen {
             stutterCaptured = false
             stutterCaptureCount = 0
             stutterPos = 0
         }
-        stutterOn = state.stutterOn
-        stutterLen = state.stutterLen
+        stutterOn = c.stutterOn
+        stutterLen = c.stutterLen
+    }
+}
+
+/// Plain-value snapshot of an audio-owned `FXState` for tests: the
+/// adopted controls plus the stutter and crush positions, without the
+/// stutter buffers. Control fields read through (`snapshot.filterFreq`).
+@dynamicMemberLookup
+struct FXAudioSnapshot: Equatable, Sendable {
+    let controls: FXControls
+    let stutterCaptured: Bool
+    let stutterCaptureCount: Int
+    let stutterPos: Int
+    let crushCounter: Int
+
+    init(_ s: FXState) {
+        controls = s.controls
+        stutterCaptured = s.stutterCaptured
+        stutterCaptureCount = s.stutterCaptureCount
+        stutterPos = s.stutterPos
+        crushCounter = s.crushCounter
+    }
+
+    subscript<T>(dynamicMember keyPath: KeyPath<FXControls, T>) -> T {
+        controls[keyPath: keyPath]
     }
 }
 
@@ -195,17 +260,44 @@ enum FXProcessor {
             voice: Int32(state.filterVoice))
     }
 
+    /// The four filter knobs (FREQ, RES, DRIVE, BASS) as knob positions
+    /// plus their LFO offsets, unclamped: what the C++ envelope path moves
+    /// further (ruling 9). Allocation-free.
+    static func filterNorms(state: FXState, modulation: FXModulation?) -> (Float, Float, Float, Float) {
+        let m = modulation ?? .zero
+        func norm(_ target: ModTarget, _ base: Float) -> Float {
+            guard let k = target.knob() else { return 0 }
+            return Float(ParamCurve.normalise(Double(base), range: k.range, curve: k.curve) + m[target])
+        }
+        return (norm(.filterFreq, state.filterFreq), norm(.filterRes, state.filterRes),
+                norm(.filterDrive, state.filterDrive), norm(.filterBass, state.filterBass))
+    }
+
+    /// `envelopes` / `track`: the voice pool whose trigger envelopes may
+    /// move this track's filter (nil for the master); the filter then runs
+    /// in sub-blocks in blocks where one is non-zero, else exactly as
+    /// `filter.process`.
     static func process(
         left: inout [Float], right: inout [Float], count: Int,
         state: inout FXState, stepSamples: Int,
         filter: FilterBank, channel: Int,
-        modulation: FXModulation? = nil
+        modulation: FXModulation? = nil,
+        envelopes: StreamingVoices? = nil, track: Int = -1
     ) {
         // Filter: fresh targets every block (base + LFO offset in knob
         // space); the C++ bank ramps to them per sample, so a released
         // modulation can never leave the cutoff stuck.
         let params = filterParams(state: state, modulation: modulation)
-        filter.process(channel: channel, left: &left, right: &right, count: count, params: params)
+        // A track channel always takes the envelope entry point (it runs
+        // the single call itself while no envelope moves this filter), so
+        // the bank records each block's knob positions for the next.
+        if let envelopes, track >= 0 {
+            filter.processEnv(channel: channel, left: &left, right: &right, count: count, params: params,
+                              norm: filterNorms(state: state, modulation: modulation),
+                              streaming: envelopes, track: track)
+        } else {
+            filter.process(channel: channel, left: &left, right: &right, count: count, params: params)
+        }
 
         // Crusher modulation: integer params (stepped targets round).
         if let m = modulation, state.crushOn, (m[.crushRate] != 0 || m[.crushBits] != 0) {

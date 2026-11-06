@@ -41,9 +41,10 @@ void baseLive(const gdsp::EngineInfo &info, const float *cont, float noteHz, flo
     if (info.tuneSlot >= 0) { live[info.tuneSlot] = gdsp::tunedHz(noteHz, cont[info.tuneSlot]); }
 }
 
-/// Ruling R3: no note (<= 0 or NaN) on a tonal engine is the fallback C2.
+/// Ruling R3: no note (<= 0 or NaN) on a tonal engine is the fallback C2;
+/// any other tonal note is clamped to a playable range (A1).
 float noteOrFallback(const gdsp::EngineInfo &info, float noteHz) {
-    return info.tonal && !(noteHz > 0) ? gdsp::kFallbackNoteHz : noteHz;
+    return info.tonal ? gdsp::sanitizeNoteHz(noteHz) : noteHz;
 }
 
 /// The trigger pitch the voice sees: the note shifted by Tune.
@@ -52,10 +53,13 @@ float triggerHz(const gdsp::EngineInfo &info, const float *cont, float noteHz) {
 }
 }
 
-extern "C" float gdsp_calibrate_seeded(int32_t e, const GDSPParams *p, float noteHz, int32_t sr,
-                                       uint32_t seed) {
+namespace {
+/// Renders the unity-gain pre-saturation hit of gdsp_calibrate_seeded and
+/// returns its peak and RMS; false for an unknown engine.
+bool calibrationStats(int32_t e, const GDSPParams *p, float noteHz, int32_t sr, uint32_t seed,
+                      float &peakOut, float &rmsOut) {
     float cont[GDSP_SYNTH_SLOTS], aux[GDSP_AUX_SLOTS], live[GDSP_SYNTH_SLOTS];
-    if (!prepared(e, p, seed, float(sr), cont, aux)) { return 1; }
+    if (!prepared(e, p, seed, float(sr), cont, aux)) { return false; }
     auto info = gdsp::engineInfo(e);
     noteHz = noteOrFallback(*info, noteHz);
     auto v = std::make_unique<gdsp::VoiceSet>();
@@ -68,9 +72,34 @@ extern "C" float gdsp_calibrate_seeded(int32_t e, const GDSPParams *p, float not
     baseLive(*info, cont, noteHz, live);
     gdsp::voicePreSaturation(*v, e, live, buf.get(), frames);
     float peak = 0;
-    for (int i = 0; i < frames; ++i) { peak = std::fmax(peak, std::fabs(buf[i])); }
+    double sum = 0;
+    for (int i = 0; i < frames; ++i) {
+        peak = std::fmax(peak, std::fabs(buf[i]));
+        sum += double(buf[i]) * double(buf[i]);
+    }
+    peakOut = peak;
+    rmsOut = frames > 0 ? float(std::sqrt(sum / double(frames))) : 0.0f;
+    return true;
+}
+}
+
+extern "C" float gdsp_calibrate_seeded(int32_t e, const GDSPParams *p, float noteHz, int32_t sr,
+                                       uint32_t seed) {
+    float peak = 0, rms = 0;
+    if (!calibrationStats(e, p, noteHz, sr, seed, peak, rms)) { return 1; }
     return peak > 0.0001f ? 1.0f / peak : 1.0f;
 }
+
+extern "C" int32_t gdsp_calibrate_stats(int32_t e, const GDSPParams *p, float noteHz, int32_t sr, uint32_t seed,
+                                        float *peak, float *rms) {
+    float pk = 0, r = 0;
+    if (!calibrationStats(e, p, noteHz, sr, seed, pk, r)) { return 0; }
+    if (peak) { *peak = pk; }
+    if (rms) { *rms = r; }
+    return 1;
+}
+
+extern "C" uint32_t gdsp_bank_seed(int32_t track, int32_t k) { return gdsp::bankSeed(track, k); }
 
 extern "C" float gdsp_calibrate(int32_t e, const GDSPParams *p, float noteHz, int32_t sr) {
     return gdsp_calibrate_seeded(e, p, noteHz, sr, 0x5EED);

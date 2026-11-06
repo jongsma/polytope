@@ -153,19 +153,66 @@ struct PatternViewBrushTests {
         #expect(!pv.steps(for: "snare")[4])
     }
 
-    @Test("A fill replaces steps but keeps velocities and notes")
-    func fillKeepsVelocitiesAndNotes() {
+    @Test("A fill gives newly switched-on steps velocity 100; steps that stay on keep theirs")
+    func fillResetsNewStepsOnly() {
         let pv = PatternView()
         pv.applyBrush(track: "bass", step: 1, active: true)
+        pv.applyBrush(track: "bass", step: 4, active: true)
         pv.setVelocity(track: "bass", step: 0, velocity: 0.3)
+        pv.setVelocity(track: "bass", step: 4, velocity: 0.5)
         pv.setNote(track: "bass", step: 1, note: "E2")
+        #expect(!pv.steps(for: "bass")[0])
 
         pv.applyFill(track: "bass", .fourOnFloor)
 
         #expect(hits(pv.steps(for: "bass")) == [0, 4, 8, 12])
-        #expect(pv.velocity(track: "bass", step: 0) == Double(Float(0.3)))
+        #expect(pv.velocity(track: "bass", step: 0) == Double(Velocity.defaultStored))
+        #expect(pv.velocity(track: "bass", step: 4) == Double(Float(0.5)))
         #expect(pv.notes(for: "bass")[1] == "E2")
         #expect(pv.pending.tracks[idx(pv, "bass")].manualSteps == pv.steps(for: "bass"))
+    }
+
+    @Test("A step switched back on by brush, click or setStep starts at velocity 100")
+    func brushOnResetsVelocity() {
+        let pv = PatternView()
+        pv.applyBrush(track: "kick", step: 3, active: true)
+        pv.setVelocity(track: "kick", step: 3, velocity: 0.3)
+        pv.applyBrush(track: "kick", step: 3, active: false)
+        pv.applyBrush(track: "kick", step: 3, active: true)
+        #expect(pv.velocity(track: "kick", step: 3) == Double(Velocity.defaultStored))
+
+        pv.setVelocity(track: "kick", step: 3, velocity: 0.3)
+        pv.toggleCell(track: "kick", step: 3)
+        pv.toggleCell(track: "kick", step: 3)
+        #expect(pv.steps(for: "kick")[3])
+        #expect(pv.velocity(track: "kick", step: 3) == Double(Velocity.defaultStored))
+
+        pv.setVelocity(track: "kick", step: 3, velocity: 0.3)
+        pv.setStep(track: "kick", step: 3, active: false)
+        pv.setStep(track: "kick", step: 3, active: true)
+        #expect(pv.velocity(track: "kick", step: 3) == Double(Velocity.defaultStored))
+    }
+
+    @Test("Brushing a step off keeps its velocity")
+    func brushOffKeepsVelocity() {
+        let pv = PatternView()
+        pv.applyBrush(track: "kick", step: 3, active: true)
+        pv.setVelocity(track: "kick", step: 3, velocity: 0.3)
+        pv.applyBrush(track: "kick", step: 3, active: false)
+        #expect(!pv.steps(for: "kick")[3])
+        #expect(pv.velocity(track: "kick", step: 3) == Double(Float(0.3)))
+    }
+
+    @Test("Brushing a Phase source step on gives that step velocity 100")
+    func phaseBrushOnResetsVelocity() {
+        let pv = PatternView()
+        let source = [Bool](repeating: false, count: 16)
+        pv.setRhythmMode(track: "kick", mode: .phase(PhaseGenerator(source: source, offset: 2)))
+        pv.setVelocity(track: "kick", step: 2, velocity: 0.3)
+        #expect(pv.velocity(track: "kick", step: 2) == Double(Float(0.3)))
+        pv.applyBrush(track: "kick", step: 2, active: true)
+        #expect(pv.brushState(track: "kick", step: 2))
+        #expect(pv.velocity(track: "kick", step: 2) == Double(Velocity.defaultStored))
     }
 
     @Test("A fill covers the full pattern length, not just the visible 16")

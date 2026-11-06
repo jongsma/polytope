@@ -24,7 +24,10 @@ class PlateReverb: ReverbEffect {
     // Mod LFO
     private var modPhase: Float = 0
     private var cachedSize: Double = -1
-    private var scaledInputLengths: [Int] = [0, 0, 0, 0]
+    /// The rate the scaled lengths were computed at; a change recomputes
+    /// them and snaps every slew and the feedback ramp (A14).
+    private var cachedSampleRate: Int = 0
+    private var scaledInputLengths: [Int] = [Int](repeating: 0, count: 4)
     private var scaledTankLength: Int = 4000
     private var scaledTankApL: Int = 1800
     private var scaledTankApR: Int = 2656
@@ -68,6 +71,8 @@ class PlateReverb: ReverbEffect {
     // it ramps across the block instead (`BlockRamp`, which also ramps the
     // block after the offset returns to zero, the glide back to the base).
     private var tankFbRamp = BlockRamp()
+    /// Test probe: the non-MIX ramp (tank feedback) ramped last block.
+    var debugRampedTargets: Bool { tankFbRamp.lastBlockRamped }
 
     init(sampleRate: Int) {
         let sr = Float(sampleRate)
@@ -96,6 +101,7 @@ class PlateReverb: ReverbEffect {
         dampL = 0; dampR = 0
         modPhase = 0
         cachedSize = -1
+        cachedSampleRate = 0
         off = Offsets()
         mixRamp.reset()
         tankFbRamp.reset()
@@ -140,12 +146,13 @@ class PlateReverb: ReverbEffect {
 
         // SIZE modulation: `size` is the effective size, so the scaled
         // lengths are the glide targets and the slews below chase them.
-        let fresh = cachedSize == -1
-        if size != cachedSize {
+        let fresh = cachedSize == -1 || sampleRate != cachedSampleRate
+        if size != cachedSize || fresh {
             // Snap only for a fresh start (no history to glide through) or an
             // unmodulated knob turn (the reads jump exactly as before).
             let snap = fresh || (off.size == 0 && sizeSlewsSettled())
             cachedSize = size
+            cachedSampleRate = sampleRate
             for i in 0..<4 {
                 scaledInputLengths[i] = min(inputAllpass[i].capacity - 1,
                     Int(Float(ReverbPrimes.plateAllpassLengths[i]) * Float(size) * sr / 44100))

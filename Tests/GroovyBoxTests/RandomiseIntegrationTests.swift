@@ -157,4 +157,26 @@ struct RandomiseIntegrationTests {
         #expect(engine.patternView.params["snare"] == before)
         #expect(engine.rollHistory.canPopSound(track: "snare") == false)
     }
+
+    /// Forward, a shorter generator clamps the offset and rotates the
+    /// velocities within its own (shorter) length; Back must undo exactly
+    /// that, not rotate within the restored longer length.
+    @Test("Back after a shorter generator restores every velocity")
+    func backRestoresVelocitiesAcrossLengths() throws {
+        let engine = makeEngine()
+        let pv = engine.patternView
+        let idx = try #require(pv.pending.trackIndex(for: "kick"))
+        pv.setRhythmMode(track: "kick", mode: .euclidean(EuclideanGenerator(k: 5, n: 26)))
+        pv.setPatternOffset(track: "kick", offset: 20)
+        for (step, v) in [(0, 0.1), (11, 0.3), (12, 0.6), (25, 0.9)] as [(Int, Float)] {
+            pv.setVelocity(track: "kick", step: step, velocity: v)
+        }
+        let velocities = Array(pv.pending.tracks[idx].velocities.prefix(26))
+        let before = try #require(pv.patternSnapshot(track: "kick"))
+        pv.setRhythmMode(track: "kick", mode: .euclidean(EuclideanGenerator(k: 3, n: 12)))
+        #expect(pv.pending.tracks[idx].length == 12)
+        pv.restorePattern(track: "kick", before)
+        #expect(pv.pending.tracks[idx].length == 26)
+        #expect(Array(pv.pending.tracks[idx].velocities.prefix(26)) == velocities)
+    }
 }

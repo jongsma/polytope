@@ -390,7 +390,7 @@ struct ScreamFilterTests {
         // its H2 alone no longer separates the two. What still does is the
         // balance at the peak: CLIP's diode clipper is about as strong in
         // H2 as in H3, the ladder stays H3-led (`clipEvenOddGapPeakDb`).
-        // CLIP's render is pinned (`clipPin`), so the bars guard the ladder.
+        // CLIP's render is pinned (`FilterReference.screamClip`), so the bars guard the ladder.
         let lad = T.params(type: Self.lp, cutoff: 1000, res: 10, model: Self.ladder, slope: 0)
         let clip = Self.scr(Self.clip, slope: 0, res: 10)
         let pl = Self.peakHarmonics(lad), pc = Self.peakHarmonics(clip)
@@ -966,10 +966,16 @@ struct ScreamFilterTests {
         let n = 3 * T.sr
         let blocks = n / 512
         let silence = [Float](repeating: 0, count: 2 * n)
-        let steady = configs.map { T.render(silence, params: $0) }
+        // NOTCH cells on the nominal bank (filter follow-ups C5, drift
+        // review): with drift on, the ladder NOTCH's ring is the residual its
+        // per-stage mismatch leaves at the zero, and slope 12 NOTCH read over
+        // the +1 dB bar. Every other cell runs with drift on.
+        func bank() -> FilterBank { type == Self.notch ? T.nominalBank() : FilterBank(sampleRate: T.sr) }
+        let steady = configs.map { T.render(silence, params: $0, bank: bank()) }
         for a in configs.indices {
             for b in configs.indices where b != a {
-                let y = T.render(silence, params: configs[a], schedule: { k in k < blocks ? configs[a] : configs[b] })
+                let y = T.render(silence, params: configs[a], bank: bank(),
+                                 schedule: { k in k < blocks ? configs[a] : configs[b] })
                 #expect(y.allSatisfy { $0.isFinite })
                 let r = Self.handoverBars(y, a: steady[a], b: steady[b], at: blocks * 512, freq: 440, peakFloor: 0)
                 #expect(r.peakDb <= 1, "slope \(slope) type \(type) \(a) -> \(b): peak \(r.peakDb) dB")
@@ -1134,8 +1140,11 @@ struct ScreamFilterTests {
         #expect(fingerprint(hi) == Self.seedPathPinRes20, "RES 20 zero-angle fingerprint \(fingerprint(hi))")
         #expect(fingerprint(lo) == Self.seedPathPinLowRes, "RES 5 / 10 fingerprint \(fingerprint(lo))")
     }
-    static let seedPathPinRes20: UInt64 = 8_583_981_958_282_157_111
-    static let seedPathPinLowRes: UInt64 = 13_607_516_461_191_350_094
+    // Both re-recorded for the ladder drift (filter follow-ups C5): their
+    // pairs include LADDER (8_583_981_958_282_157_111 and
+    // 13_607_516_461_191_350_094 before, still read with drift bypassed).
+    static let seedPathPinRes20: UInt64 = 967_686_576_865_409_322
+    static let seedPathPinLowRes: UInt64 = 18_377_554_339_429_701_319
 
     @Test("a handover into or out of a screaming CLIP at FREQ 12 and 19 kHz neither spikes nor drops out",
           arguments: [Float(12000), Float(19000)])
@@ -1436,8 +1445,9 @@ struct ScreamFilterTests {
         }
     }
 
-    // Recorded on b091cf3's C++ (the branch before the FREQ-aware limit), before any change.
-    static let diodeLowFreqPin: UInt64 = 6695648522270278841
+    // Recorded on b091cf3's C++ (the branch before the FREQ-aware limit), before any change;
+    // re-recorded for the ladder drift (C5: one source is LADDER; 6695648522270278841 before).
+    static let diodeLowFreqPin: UInt64 = 7609554569353232710
 
     @Test("seeds into DIODE at 60 and 110 Hz are pinned (the FREQ-aware limit is the branch's at and below 150 Hz)")
     func diodeSeedLowFreqPin() {
@@ -1836,23 +1846,10 @@ struct ScreamFilterTests {
         }
         let y = T.render(x, params: Self.scr(voice), schedule: sched)
         #expect(y.allSatisfy { $0.isFinite })
-        let pin = voice == Self.clip ? Self.clipPin : Self.diodePin
-        #expect(fingerprint(y) == pin, "voice \(voice) fingerprint \(fingerprint(y))")
+        FilterReference.check(voice == Self.clip ? "screamClip" : "screamDiode", FilterReference.summary(y),
+                              voice == Self.clip ? FilterReference.screamClip : FilterReference.screamDiode)
     }
-    /// Recorded on the first green run (plan Task 1), re-recorded for the
-    /// TYPE and RES 12...20 schedule (fix round 1), and for the per-tap
-    /// BASS rescale in scream TYPE fades (Task 2 fix round 1), and for the
-    /// native RES laws with smootherstep BASS weights (filter character
-    /// Task 1), and DIODE for its BASS shelf and floor (filter character
-    /// Task 3; CLIP unchanged), and both for the rougher voicings
-    /// (filter character Task 4: CLIP's forward saturator, knees and knee
-    /// ramp; DIODE's input saturator, stage and loop headrooms, knee ramp
-    /// and trim), and CLIP for its FREQ attenuation above the oscillation
-    /// point (Task 4 fix round 1), and DIODE for its top-of-RES stage
-    /// (ladder fatness Task 2: the schedule steps RES past 17), and DIODE for
-    /// its libm-free loop pivot and stage gain math (Task 2 fix round 2);
-    /// update only
-    /// for an intended scream DSP change, and say so in the commit.
-    static let clipPin: UInt64 = 11840324233866048634
-    static let diodePin: UInt64 = 16189696343920220047
+    // Tolerance references `FilterReference.screamClip` / `.screamDiode`
+    // (C3; the FNV pins' history is in git); update only for an intended
+    // scream DSP change, and say so in the commit.
 }

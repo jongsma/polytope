@@ -52,15 +52,86 @@ extension LFOPersistedConfig {
     }
 
     private static let log = Logger(subsystem: "com.tonefreak.groovybox", category: "Presets")
+}
 
-    /// Decodes one array element, swallowing its error so the unkeyed
-    /// container still advances past a bad element.
-    private struct LossyBinding: Decodable {
-        let value: LFOBinding?
-        init(from decoder: Decoder) throws {
-            value = try? LFOBinding(from: decoder)
+/// Decodes one binding array element, swallowing its error so the unkeyed
+/// container still advances past a bad element (LFO and envelope bindings).
+fileprivate struct LossyBinding: Decodable {
+    let value: LFOBinding?
+    init(from decoder: Decoder) throws {
+        value = try? LFOBinding(from: decoder)
+    }
+}
+
+/// Decodes one selected-hit element, swallowing its error (as `LossyBinding`).
+fileprivate struct LossyHit: Decodable {
+    let value: EnvelopeHit?
+    init(from decoder: Decoder) throws {
+        value = try? EnvelopeHit(from: decoder)
+    }
+}
+
+/// Codable serialization of a `TriggerEnvelope`. Tolerant decode: a
+/// missing field takes the default of a new envelope, and a binding whose
+/// target this build does not know is dropped (as for LFOs).
+struct EnvelopePersistedConfig: Codable, Sendable, Equatable {
+    var trigger: Int?
+    var attackMs: Double
+    var decayMs: Double
+    var sustain: Double
+    var releaseMs: Double
+    var gateSteps: Int
+    var curve: Double
+    var bindings: [LFOBinding]
+    /// True when the envelope fires on its selected hits (batch feedback 2);
+    /// nil otherwise, so older files and envelopes without it encode as
+    /// before. An older build reads such an envelope as None.
+    var triggerHits: Bool?
+    /// The stored hit selection, sorted by track then step; nil when empty.
+    var hits: [EnvelopeHit]?
+
+    init(trigger: Int?, attackMs: Double, decayMs: Double, sustain: Double, releaseMs: Double,
+         gateSteps: Int, curve: Double, bindings: [LFOBinding],
+         triggerHits: Bool? = nil, hits: [EnvelopeHit]? = nil) {
+        self.trigger = trigger
+        self.attackMs = attackMs
+        self.decayMs = decayMs
+        self.sustain = sustain
+        self.releaseMs = releaseMs
+        self.gateSteps = gateSteps
+        self.curve = curve
+        self.bindings = bindings
+        self.triggerHits = triggerHits
+        self.hits = hits
+    }
+
+    /// Four envelopes as a new `TriggerEnvelope()` holds them (all off).
+    static func defaults(count: Int = 4) -> [EnvelopePersistedConfig] {
+        (0..<count).map { _ in TriggerEnvelope().persisted }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = TriggerEnvelope().persisted
+        trigger = try c.decodeIfPresent(Int.self, forKey: .trigger)
+        attackMs = try c.decodeIfPresent(Double.self, forKey: .attackMs) ?? d.attackMs
+        decayMs = try c.decodeIfPresent(Double.self, forKey: .decayMs) ?? d.decayMs
+        sustain = try c.decodeIfPresent(Double.self, forKey: .sustain) ?? d.sustain
+        releaseMs = try c.decodeIfPresent(Double.self, forKey: .releaseMs) ?? d.releaseMs
+        gateSteps = try c.decodeIfPresent(Int.self, forKey: .gateSteps) ?? d.gateSteps
+        curve = try c.decodeIfPresent(Double.self, forKey: .curve) ?? d.curve
+        let lossy = try c.decodeIfPresent([LossyBinding].self, forKey: .bindings) ?? []
+        bindings = lossy.compactMap(\.value)
+        triggerHits = try? c.decodeIfPresent(Bool.self, forKey: .triggerHits)
+        // Element by element: one bad entry drops only itself.
+        hits = (try? c.decodeIfPresent([LossyHit].self, forKey: .hits))?.compactMap(\.value)
+        let dropped = lossy.count - bindings.count
+        if dropped > 0 {
+            Self.log.notice("Dropped \(dropped) envelope binding(s) with unknown targets")
         }
     }
+
+    private static let log = Logger(subsystem: "com.tonefreak.groovybox", category: "Presets")
 }
 
 struct GroovyPreset: Codable {
@@ -76,9 +147,16 @@ struct GroovyPreset: Codable {
     /// Persisted modulation LFO state. `nil` for pre-slice-B presets;
     /// loading them leaves the engine's default empty LFO bank in place.
     var lfos: [LFOPersistedConfig]?
+    /// The four trigger envelopes. nil in files written before 2026-11-04;
+    /// such a file loads with every envelope off (unlike `lfos`, nil does
+    /// not keep the previous pattern's envelopes).
+    var envelopes: [EnvelopePersistedConfig]? = nil
     /// Pattern name shown in the window title. `nil` in files written
     /// before 2026-10-12 and for unsaved patterns.
     var name: String? = nil
+    /// Optional artist credit, kept when the file is shared. nil in files
+    /// written before 2026-11-04 and when no artist was given.
+    var artist: String? = nil
     /// FREQ knob law the file's LFO amounts were written for: nil = the
     /// old quadratic law (files before 2026-10-17), 2 = exponential. Old
     /// files' FREQ bindings are converted once on load (`applyLFOs`).
@@ -110,7 +188,7 @@ struct MasterBusPreset: Codable, Equatable {
     ]
 
     /// Control ranges of the analog sections (`AnalogSections.swift`);
-    /// `valve_tube` has no control yet and spans the engine's tube table.
+    /// `valve_tube` is the TUBE menu and spans the engine's tube table.
     static let analogRanges: [String: ClosedRange<Double>] = [
         "tape_drive": 0.5...4, "tape_sat_a": 0.1...2, "tape_sat_k": 0.1...5,
         "tape_head_bump": 0...8, "tape_wow": 0...0.02, "tape_flutter": 0...0.01,
@@ -333,24 +411,28 @@ extension GroovyPreset {
     static func from(patternView: PatternView, engine: SequencerEngine) -> GroovyPreset {
         from(patternView: patternView,
              lfos: engine.persistedLFOConfigs(),
+             envelopes: engine.persistedEnvelopeConfigs(),
              masterBus: engine.persistedMasterBus())
     }
 
     /// The blank pattern: what a fresh launch seeds from `preferences`
-    /// (via `PatternView.applyDefaults`), with four default LFOs and no
+    /// (via `PatternView.applyDefaults`), with four default LFOs, four
+    /// default (off) envelopes and no
     /// master bus (nil leaves the bus at its launch values), name or
     /// master FX state.
     @MainActor
     static func blank(preferences: Preferences) -> GroovyPreset {
         let pv = PatternView()
         pv.applyDefaults(preferences)
-        var preset = from(patternView: pv, lfos: LFOPersistedConfig.defaults(), masterBus: nil)
+        var preset = from(patternView: pv, lfos: LFOPersistedConfig.defaults(),
+                          envelopes: EnvelopePersistedConfig.defaults(), masterBus: nil)
         preset.name = nil
         return preset
     }
 
     /// Build a preset from a PatternView and explicit engine-side state.
     static func from(patternView: PatternView, lfos: [LFOPersistedConfig],
+                     envelopes: [EnvelopePersistedConfig]?,
                      masterBus: MasterBusPreset?) -> GroovyPreset {
         let pattern = patternView.pending
         return GroovyPreset(
@@ -385,7 +467,9 @@ extension GroovyPreset {
                 )
             },
             lfos: lfos,
+            envelopes: envelopes,
             name: patternView.presetName,
+            artist: patternView.presetArtist,
             filterCurve: 2,
             masterFX: patternView.trackFX(PatternView.masterFXKey),
             // Master volume is a monitor level seeded from Preferences, deliberately not saved.
@@ -409,5 +493,80 @@ extension GroovyPreset {
     /// Decode from JSON data.
     static func decode(from data: Data) throws -> GroovyPreset {
         try JSONDecoder().decode(GroovyPreset.self, from: data)
+    }
+}
+
+/// File > Save and File > Open as testable functions. A failure comes back
+/// as an `ExportFailure` (file name and reason, as the export alert shows).
+@MainActor
+enum PresetFileIO {
+    /// Encodes the session named after `url`, writes it, then sets the title. nil on success.
+    static func save(engine: SequencerEngine, to url: URL) -> ExportFailure? {
+        do {
+            // The saved file's name becomes the pattern name (window title),
+            // but only once the write has succeeded.
+            let name = GroovyPreset.displayName(for: url)
+            var preset = GroovyPreset.from(patternView: engine.patternView, engine: engine)
+            preset.name = name
+            try preset.encode().write(to: url, options: .atomic)
+            engine.patternView.presetName = name
+            engine.markPresetBaseline()
+            return nil
+        } catch {
+            return ExportFailure(fileName: url.lastPathComponent, reason: error.localizedDescription)
+        }
+    }
+
+    /// Save as Preset: store the session in the user Presets folder `dir`
+    /// under `name` (trimmed) with `artist` (trimmed, empty -> nil), then
+    /// make that the pattern's name, artist and baseline. nil on success; a
+    /// failure leaves the session untouched. Callers confirm a clash first.
+    static func saveAsPreset(engine: SequencerEngine, name: String, artist: String?,
+                             in dir: URL) -> ExportFailure? {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedArtist = artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fileName = PresetLibrary.fileName(for: trimmedName)
+        guard !trimmedName.isEmpty else {
+            return ExportFailure(fileName: fileName, reason: "The preset needs a name.")
+        }
+        var preset = GroovyPreset.from(patternView: engine.patternView, engine: engine)
+        preset.name = trimmedName
+        preset.artist = trimmedArtist.isEmpty ? nil : trimmedArtist
+        do {
+            try PresetLibrary.save(preset, in: dir)
+        } catch {
+            return ExportFailure(fileName: fileName, reason: error.localizedDescription)
+        }
+        engine.patternView.presetName = preset.name
+        engine.patternView.presetArtist = preset.artist
+        engine.markPresetBaseline()
+        return nil
+    }
+
+    /// Rename the user preset `entry` (`PresetLibrary.rename`). When the
+    /// loaded pattern carries that preset's name, it takes the new one, so
+    /// the PRESETS label and the next Save as Preset follow the rename.
+    /// The name is not part of the unsaved-changes baseline.
+    @MainActor
+    @discardableResult
+    static func renamePreset(_ entry: UserPreset, to newName: String, in dir: URL,
+                             engine: SequencerEngine) throws -> URL {
+        let url = try PresetLibrary.rename(entry, to: newName, in: dir)
+        if engine.patternView.presetName == entry.name {
+            engine.patternView.presetName = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return url
+    }
+
+    /// Reads and decodes `url`, then loads it. nil on success; a failure leaves the session untouched.
+    static func open(url: URL, into engine: SequencerEngine, limiterCeiling: Float?) -> ExportFailure? {
+        do {
+            let preset = try GroovyPreset.decode(from: try Data(contentsOf: url))
+            engine.openLoaded(preset, fallbackName: GroovyPreset.displayName(for: url),
+                              limiterCeiling: limiterCeiling)
+            return nil
+        } catch {
+            return ExportFailure(fileName: url.lastPathComponent, reason: error.localizedDescription)
+        }
     }
 }

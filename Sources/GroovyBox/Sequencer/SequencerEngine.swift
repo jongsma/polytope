@@ -4,8 +4,9 @@ import GroovyDSP
 
 @Observable
 final class SequencerEngine: @unchecked Sendable {
-    private let audioEngine = AVAudioEngine()
-    private var sourceNode: AVAudioSourceNode?
+    /// The audio device (`AVAudioEngineOutput`; tests swap in a
+    /// `NullAudioOutput` through `audioOutputForTesting`).
+    @ObservationIgnored private var audioOutput: AudioOutput = AVAudioEngineOutput()
 
     // State the render callback owns and mutates. `@ObservationIgnored`:
     // an observed property's `_modify` would run the observation registrar
@@ -18,13 +19,24 @@ final class SequencerEngine: @unchecked Sendable {
     private let modTable = ModOffsetTable(trackCount: Const.tracks.count)
     /// Per-track mix-modulation ramps, carried across blocks for continuity.
     @ObservationIgnored private var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
-    @ObservationIgnored private var trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
-    @ObservationIgnored private var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
+    // `let`, never reassigned: the render callback reads them by value; an
+    // `inout` pass raced the UI's reads under Thread Sanitizer.
+    @ObservationIgnored private let trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+    @ObservationIgnored private let trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
     @ObservationIgnored private var masterFX = FXState()
+    /// UI -> audio hand-off of each track's filter / crush / stutter
+    /// controls (one per `Const.tracks`), adopted into `trackFX` at the top
+    /// of `renderBlock`. Writer: `setTrackFX` (UI thread).
+    private let trackFXControls: [TripleBuffer<FXControls>] =
+        (0..<Const.tracks.count).map { _ in TripleBuffer(FXState().controls) }
+    /// The master's controls hand-off, adopted into `masterFX` like
+    /// `trackFXControls`. Writer: `setMasterFX`.
+    private let masterFXControls = TripleBuffer(FXState().controls)
     let filterBank = FilterBank(sampleRate: Const.sampleRate)
-    /// Never reassigned (`rebuildMasterChain` replaces its effects), so not
-    /// observed: the callback reads it without the registrar.
-    @ObservationIgnored var masterBusChain = MasterBusChain()
+    /// Never reassigned (`rebuildMasterChain` installs new effects through
+    /// its hand-off), so a `let`, not observed: the callback reads it
+    /// without the registrar.
+    @ObservationIgnored let masterBusChain = MasterBusChain()
     /// Global LFO bank for the modulation system. Four fixed instances;
     /// each carries a `bindings` array that maps it to per-track FX
     /// parameters with configurable depth.
@@ -32,10 +44,19 @@ final class SequencerEngine: @unchecked Sendable {
     /// Observation flows through the `LFO` class itself: user-facing
     /// fields are observed; `phase` / `sampleHoldValue` are
     /// `@ObservationIgnored` so the audio thread can mutate them
-    /// without triggering SwiftUI invalidation. The array itself is never
-    /// reassigned, so it is `@ObservationIgnored`: the render callback
-    /// reads it without the observation registrar or a key path.
-    @ObservationIgnored var lfos: [LFO] = (0..<4).map { _ in LFO() }
+    /// without triggering SwiftUI invalidation. The array is a `let`
+    /// (never reassigned) and `@ObservationIgnored`: the render callback
+    /// reads it without the observation registrar or a key path, and
+    /// reads each LFO's config only through its `runtime` hand-off.
+    @ObservationIgnored let lfos: [LFO] = (0..<4).map { _ in LFO() }
+    /// The four trigger envelopes (ENV 1-4). The callback never reads
+    /// them: each write publishes the bank to the C++ envelope bank
+    /// (`publishEnvelopes`). A `let`, never reassigned.
+    @ObservationIgnored let envelopes: [TriggerEnvelope] = (0..<4).map { _ in TriggerEnvelope() }
+
+    /// Encoded state at the last load or save (`presetComparisonData`),
+    /// the reference for `hasUnsavedChanges`. nil until the first mark.
+    @ObservationIgnored private(set) var presetBaseline: Data?
     // Scratch buffers for the block pipeline, GDSP_MAX_FRAMES long (what
     // the C++ voice pool renders per call). `sequencerRender` splits a
     // longer callback into chunks of this size.
@@ -122,6 +143,9 @@ final class SequencerEngine: @unchecked Sendable {
     /// publishes calibrated track setups into it; the render callback
     /// triggers and renders its voices.
     let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+    /// Live-recording tap on the final master output (`renderBlock`'s last
+    /// call). Lives as long as the engine, so a take outlives stop / start.
+    @ObservationIgnored let recordingTap = RecordingTap()
 
     // Public observable state
     let patternView: PatternView
@@ -146,7 +170,12 @@ final class SequencerEngine: @unchecked Sendable {
     /// first poll after release flips to the playing page.
     @ObservationIgnored var holdsPage = false
     var masterVolume: Float = 0.8 {
-        didSet { audioEngine.mainMixerNode.outputVolume = masterVolume }
+        didSet {
+            audioOutput.volume = masterVolume
+            // The mixer applies master volume after the callback; the take
+            // gets it from the recorder's gain instead.
+            recordingTap.setGain(masterVolume)
+        }
     }
 
     var isReady = false
@@ -172,6 +201,11 @@ final class SequencerEngine: @unchecked Sendable {
         meterUiState.onPoll = { [weak self] in
             self?.pollAudioThread()
         }
+        for env in envelopes {
+            env.onChange = { [weak self] in self?.publishEnvelopes() }
+        }
+        publishEnvelopes()
+        recordingTap.setGain(masterVolume)
     }
 
     deinit {
@@ -219,17 +253,34 @@ final class SequencerEngine: @unchecked Sendable {
         _ = ReverbPrimes.fdnBaseLengths.count
         _ = ReverbPrimes.diffusionCombLengths.count
         _ = ReverbPrimes.diffusionAllpassLengths.count
+        // The valve stage's oversampler filter table (computed on first use).
+        _ = WaveshaperOversampler2x.taps.count
         // The callback looks up streamed tonal steps' note indices here.
         _ = StreamedEngines.noteIndex.count
-        // LFO is @Observable: each observed getter the callback reads
-        // (via `tick` and `accumulateLFOs`) instantiates its key path on
-        // first use, about 100 allocations. Key paths are cached
-        // process-wide, so reading every observed field once here warms
-        // them for every LFO.
+        // LFO is @Observable: an observed getter instantiates its key path
+        // on first use (about 100 allocations for all of them). The
+        // callback reads only the adopted `LFOConfig` now, so this is a
+        // backstop for any future observed read on the render path; key
+        // paths are cached process-wide, and the Mirror test pins the
+        // list to every observed property.
         let lfo = LFO()
-        _ = (lfo.enabled, lfo.rateHz, lfo.shape, lfo.bindings.count, lfo.rateMode,
-             lfo.division, lfo.phaseOffset, lfo.polarity)
+        for r in lfoWarmReads { r.read(lfo) }
     }
+
+    /// One read per observed `LFO` property, by name, for
+    /// `warmAudioThreadGlobals`. `AudioThreadSafetyTests` compares the
+    /// names with the observed properties (Mirror), so a new observed
+    /// property cannot be left out.
+    static let lfoWarmReads: [(name: String, read: @Sendable (LFO) -> Void)] = [
+        ("enabled", { _ = $0.enabled }),
+        ("rateHz", { _ = $0.rateHz }),
+        ("shape", { _ = $0.shape }),
+        ("bindings", { _ = $0.bindings.count }),
+        ("rateMode", { _ = $0.rateMode }),
+        ("division", { _ = $0.division }),
+        ("phaseOffset", { _ = $0.phaseOffset }),
+        ("polarity", { _ = $0.polarity }),
+    ]
 
     /// Create the setup publisher, wired to `streaming`, and make it this
     /// engine's `setupPublisher`. `initBridge` calls it before publishing
@@ -264,7 +315,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// it to drive `renderBlock` without an audio device. UI thread only.
     func prepareTransport(limiterCeiling: Float?) {
         // The first step plays the latest pending pattern, whatever was
-        // published (or left dirty) while stopped.
+        // published while stopped.
         patternView.resetHandoff()
         position.reset(bpm: patternView.pending.bpm)
         resetSyncedLFOPhases()
@@ -289,9 +340,10 @@ final class SequencerEngine: @unchecked Sendable {
     /// into `bufferList`. Audio thread only (tests call it on their own
     /// render thread).
     /// No lock, allocation, free or dispatch: the pattern comes from the
-    /// `PatternHandoff` slots, the position goes out through
+    /// `PatternHandoff` triple buffer, the position goes out through
     /// `renderedElapsed`.
     func renderBlock(_ bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
+        adoptFXControls()
         sequencerRender(
             buffer: bufferList,
             frameCount: frameCount,
@@ -303,8 +355,8 @@ final class SequencerEngine: @unchecked Sendable {
             modTable: modTable,
             mixRamps: &mixRamps,
             modMonitor: modMonitor,
-            trackDelays: &trackDelays,
-            trackReverbs: &trackReverbs,
+            trackDelays: trackDelays,
+            trackReverbs: trackReverbs,
             masterFX: &masterFX,
             filterBank: filterBank,
             masterBusChain: masterBusChain,
@@ -317,16 +369,33 @@ final class SequencerEngine: @unchecked Sendable {
         )
 
         gdsp_atomic_store(renderedElapsed, Int32(truncatingIfNeeded: position.stepsElapsed))
+        // The output buffer is now the final master (soft clip and meters
+        // done); the tap copies it, never writes it.
+        recordingTap.capture(bufferList, frameCount: frameCount)
     }
 
-    /// The UI side of the render-callback hand-off, run by the 30 Hz meter
-    /// poll (`MeterUiState.onPoll`) while playing: publishes an edit that
-    /// had to wait for the callback (`PatternView.flushPublish`) and shows
-    /// the step the callback last played. One source (`renderedElapsed`),
-    /// so the master step and the elapsed count cannot tear (plan review
-    /// 7). Main thread (a test's UI thread).
+    /// Adopt the newest published track and master FX controls into the
+    /// audio-owned `trackFX` / `masterFX`. Reader side of the hand-offs:
+    /// the render thread, or quiescent. `FXControls` is plain values, so
+    /// the copy holds nothing across the next `acquire()`.
+    private func adoptFXControls() {
+        for t in 0..<trackFXControls.count {
+            let buffer = trackFXControls[t]
+            if buffer.acquire() {
+                trackFX[t].applyControls(buffer.current.pointee)
+            }
+        }
+        if masterFXControls.acquire() {
+            masterFX.applyControls(masterFXControls.current.pointee)
+        }
+    }
+
+    /// Run by the 30 Hz meter poll (`MeterUiState.onPoll`) while playing:
+    /// shows the step the callback last played and lets Follow flip the
+    /// page. Edits never wait for it (they publish at once). One source
+    /// (`renderedElapsed`), so the master step and the elapsed count
+    /// cannot tear (plan review 7). Main thread (a test's UI thread).
     func pollAudioThread() {
-        patternView.flushPublish()
         let elapsed = Int(gdsp_atomic_load(renderedElapsed))
         let step = elapsed >= 0 ? elapsed % max(1, patternView.masterLength) : -1
         if elapsed != currentStepsElapsed { currentStepsElapsed = elapsed }
@@ -350,12 +419,14 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Move the grid's keyboard cursor column (R15); flips the page when
-    /// it crosses a border. Returns the new column.
+    /// it crosses a border, which lets the held steps go (as a page pill
+    /// does). Returns the new column.
     func moveCursor(column: Int, delta: Int) -> Int {
         var next = paging
         let column = next.moveCursor(column: column, delta: delta,
                                      masterLength: patternView.masterLength,
                                      playing: isPlaying)
+        if next.page != paging.page { patternView.clearHeldSteps() }
         if next != paging { paging = next }
         return column
     }
@@ -374,10 +445,15 @@ final class SequencerEngine: @unchecked Sendable {
         if next != paging { paging = next }
     }
 
+    /// The render callback's offset table (LFOs plus the envelopes'
+    /// block-rate FX routes after a block). Tests only.
+    var modTableForTesting: ModOffsetTable { modTable }
+    /// The mix ramps of the last block rendered. Tests only.
+    var mixRampsForTesting: [TrackMixRamp] { mixRamps }
+
     /// The pattern the render callback plays now. Render thread only.
     var renderedPatternForTesting: SequencerPattern {
-        let handoff = patternView.handoff
-        return handoff.slot(handoff.acknowledged).pointee
+        patternView.handoff.current.pointee
     }
 
     func start() {
@@ -392,22 +468,10 @@ final class SequencerEngine: @unchecked Sendable {
         }
         prepareTransport(limiterCeiling: prefCeiling)
 
-        let format = AVAudioFormat(
-            standardFormatWithSampleRate: Double(Const.sampleRate),
-            channels: 2
-        )!
-
-        sourceNode = AVAudioSourceNode(format: format) {
-            [weak self] _, _, frameCount, bufferList -> OSStatus in
-            self?.renderBlock(bufferList, frameCount: Int(frameCount))
-            return noErr
-        }
-
-        audioEngine.attach(sourceNode!)
-        audioEngine.connect(sourceNode!, to: audioEngine.mainMixerNode, format: format)
-
         do {
-            try audioEngine.start()
+            try audioOutput.start { [weak self] bufferList, frameCount in
+                self?.renderBlock(bufferList, frameCount: frameCount)
+            }
             isPlaying = true
             meterUiState.start()
         } catch {
@@ -419,18 +483,34 @@ final class SequencerEngine: @unchecked Sendable {
         isPlaying = false
         meterUiState.stop()
         meterUiState.resetAll()
-        audioEngine.stop()
-        if let node = sourceNode {
-            audioEngine.disconnectNodeOutput(node)
-            audioEngine.detach(node)
-        }
-        sourceNode = nil
+        audioOutput.stop()
         currentStep = -1
         currentStepsElapsed = -1
         gdsp_atomic_store(renderedElapsed, -1)
         syncPaging(masterStep: -1)
         meterState.resetAll()
     }
+
+#if DEBUG
+    /// The audio device seam, for tests: set a `NullAudioOutput` to run
+    /// the real `start` / `stop` / `newPattern` without a device.
+    var audioOutputForTesting: AudioOutput {
+        get { audioOutput }
+        set { audioOutput = newValue }
+    }
+#endif
+
+    /// Whether New Pattern / Init restarts playback after its reset: only
+    /// while a take is recording, so the take continues (live recording);
+    /// otherwise the reset leaves the transport stopped, as before.
+    static func resumesAfterReset(wasPlaying: Bool, recording: Bool) -> Bool {
+        wasPlaying && recording
+    }
+
+    /// Whether a take is recording, as the main actor sees it
+    /// (`LiveRecorder.isRecording`; set by the app). New Pattern / Init
+    /// asks it, not the tap, so a take whose start is still queued counts.
+    @ObservationIgnored var isRecordingTake: @MainActor () -> Bool = { false }
 
     func togglePlayback() {
         isPlaying ? stop() : start()
@@ -514,9 +594,13 @@ final class SequencerEngine: @unchecked Sendable {
 
     /// Apply a decoded preset the way File > Open does: load it, fall back
     /// to `fallbackName` for files that carry no name, then `finishLoad()`.
+    /// The load runs in one `batch`, so a playing callback never adopts a
+    /// half-loaded pattern.
     @MainActor
     func openLoaded(_ preset: GroovyPreset, fallbackName: String?, limiterCeiling: Float?) {
-        SessionPersistence.applyLoaded(preset, to: self, limiterCeiling: limiterCeiling)
+        patternView.batch {
+            SessionPersistence.applyLoaded(preset, to: self, limiterCeiling: limiterCeiling)
+        }
         if patternView.presetName == nil {
             patternView.presetName = fallbackName
         }
@@ -526,13 +610,45 @@ final class SequencerEngine: @unchecked Sendable {
     /// Housekeeping after a whole-session load (Open, New): drop the roll
     /// and undo histories, bump every track's pattern revision (the editor
     /// keys its algorithm controls on it, so they reload from the loaded
-    /// pattern), and republish every streamed setup.
+    /// pattern), republish every streamed setup, and take the loaded state
+    /// as the unsaved-changes baseline.
     @MainActor
     func finishLoad() {
         rollHistory.clearAll()
         for track in Const.tracks { rollHistory.bumpPatternRevision(track: track) }
         patternHistory.clear()
         republishAll()
+        markPresetBaseline()
+    }
+
+    // MARK: - Unsaved changes
+
+    /// The session as a `.groovy` file would hold it, with `name` and
+    /// `artist` left out (a Save that renames is not a change). Encoded
+    /// with sorted keys, so equal states give equal bytes. nil if encoding
+    /// fails.
+    @MainActor
+    func presetComparisonData() -> Data? {
+        var preset = GroovyPreset.from(patternView: patternView, engine: self)
+        preset.name = nil
+        preset.artist = nil
+        return try? preset.encode()
+    }
+
+    /// Take the current state as the "unchanged" reference. Called after
+    /// every load (`finishLoad`) and every successful save.
+    @MainActor
+    func markPresetBaseline() {
+        presetBaseline = presetComparisonData()
+    }
+
+    /// True when the session differs from the state last loaded or saved,
+    /// or when there is no baseline (a restored session that was never
+    /// saved).
+    @MainActor
+    var hasUnsavedChanges: Bool {
+        guard let baseline = presetBaseline else { return true }
+        return presetComparisonData() != baseline
     }
 
     /// File > New: reset the session to a blank launch (the blank seed of
@@ -543,6 +659,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// the clipboard are kept. UI thread only.
     @MainActor
     func newPattern(preferences: Preferences) {
+        let resume = Self.resumesAfterReset(wasPlaying: isPlaying, recording: isRecordingTake())
         if isPlaying { stop() }
         modAssign.cancel()
         patternView.batch {
@@ -561,6 +678,8 @@ final class SequencerEngine: @unchecked Sendable {
             lfo.sampleHoldValue = fresh.sampleHoldValue
             lfo.lastGridCycles = fresh.lastGridCycles
         }
+        // While recording, playback resumes so the take continues.
+        if resume { start() }
     }
 
     // MARK: - FX bypass
@@ -619,9 +738,8 @@ final class SequencerEngine: @unchecked Sendable {
     /// While the lane is bypassed, the three are stored off with every
     /// setting kept (`FXState.bypassed()`).
     func setTrackFX(index: Int, state input: FXState) {
-        guard index < trackFX.count else { return }
-        let state = gatedTrackFX(index: index, input)
-        trackFX[index].applyControls(from: state)
+        guard index >= 0 && index < trackFXControls.count else { return }
+        trackFXControls[index].publish(gatedTrackFX(index: index, input).controls)
     }
 
     /// `input` as the audio path stores it for track `index`: switched off
@@ -673,12 +791,47 @@ final class SequencerEngine: @unchecked Sendable {
     /// Not part of the public API; only accessible via `@testable import`.
     var testDelayProcessors: [DelayProcessor] { trackDelays }
 
-    /// Internal test accessor: the per-track FX state the audio path
-    /// reads. Only accessible via `@testable import`.
-    var testTrackFXStates: [FXState] { trackFX }
+    /// Internal test accessor: track `t`'s post-FX buffer of the last block
+    /// (what an export stem records before its soft clip). Render thread.
+    func testTrackBuffer(_ t: Int, frames: Int) -> (l: [Float], r: [Float]) {
+        (Array(trackBufL[t][0..<frames]), Array(trackBufR[t][0..<frames]))
+    }
 
-    /// Internal test accessor: the master FX state the audio path reads.
-    var testMasterFXState: FXState { masterFX }
+    /// Internal test accessor: the per-track FX state the audio path
+    /// reads, with each hand-off's latest published controls applied (the
+    /// UI's view: what the next block plays). UI thread. Only accessible
+    /// via `@testable import`.
+    var testTrackFXStates: [FXState] {
+        trackFX.indices.map { i in
+            var s = trackFX[i]
+            s.applyControls(trackFXControls[i].latest)
+            return s
+        }
+    }
+
+    /// Internal test accessor: `trackFX` as the render callback sees it
+    /// (adopted controls only), as plain values: no stutter buffer is
+    /// shared with the audio state, so holding it across a render never
+    /// makes the render thread copy. Read only while no render runs.
+    var testTrackFXStatesAudio: [FXAudioSnapshot] { trackFX.map(FXAudioSnapshot.init) }
+
+    /// Internal test accessor: the latest published FX controls per track
+    /// and for the master (the writer's view). UI thread.
+    var testFXControlsLatest: (tracks: [FXControls], master: FXControls) {
+        (trackFXControls.map(\.latest), masterFXControls.latest)
+    }
+
+    /// Internal test accessor: `masterFX` as the render callback sees it
+    /// (see `testTrackFXStatesAudio`).
+    var testMasterFXStateAudio: FXAudioSnapshot { FXAudioSnapshot(masterFX) }
+
+    /// Internal test accessor: the master FX state the audio path reads,
+    /// with the latest published controls applied (see `testTrackFXStates`).
+    var testMasterFXState: FXState {
+        var s = masterFX
+        s.applyControls(masterFXControls.latest)
+        return s
+    }
 
     /// Internal test accessor: the per-track reverb processors.
     var testReverbProcessors: [ReverbProcessor] { trackReverbs }
@@ -695,24 +848,27 @@ final class SequencerEngine: @unchecked Sendable {
     /// path. While the master is bypassed, the three are stored off with
     /// every setting kept (`FXState.bypassed()`).
     func setMasterFX(state input: FXState) {
-        let state = gatedMasterFX(input)
-        masterFX.applyControls(from: state)
+        masterFXControls.publish(gatedMasterFX(input).controls)
     }
 
     func setDynamicsParams(_ params: [String: Double]) {
         // Merge into cache so every key ever set is remembered across rebuilds.
         // UI thread only -- no synchronization needed.
         lastDynamicsParams.merge(params) { _, new in new }
-        masterBusChain.updateParams(params)
-        Self.applyBypassKeys(params, coldStart: false, to: masterBusChain)
+        masterBusChain.edit { c in
+            c.mergeParams(params)
+            Self.applyBypassKeys(params, coldStart: false, to: &c)
+        }
     }
 
     func setAnalogParams(_ params: [String: Double]) {
         // Merge into cache so every key ever set is remembered across rebuilds.
         // UI thread only -- no synchronization needed.
         lastAnalogParams.merge(params) { _, new in new }
-        masterBusChain.updateParams(params)
-        Self.applyBypassKeys(params, coldStart: false, to: masterBusChain)
+        masterBusChain.edit { c in
+            c.mergeParams(params)
+            Self.applyBypassKeys(params, coldStart: false, to: &c)
+        }
     }
 
     // MARK: - Master bus persistence
@@ -770,24 +926,20 @@ final class SequencerEngine: @unchecked Sendable {
     /// Effects that have no `bypassParamKey` (the safety limiter) are never
     /// touched regardless of `coldStart`.
     private static func applyBypassKeys(_ params: [String: Double], coldStart: Bool,
-                                        to chain: MasterBusChain) {
-        for effect in chain.effects {
+                                        to chain: inout MasterBusChain.Config) {
+        for (i, effect) in chain.effects.enumerated() {
             guard let key = effect.bypassParamKey else { continue }
-            let wasBypassed = effect.bypass
+            // Un-bypass false-edge (bypassed -> active): the stage resets when
+            // the audio thread adopts it (`resetOnEnable`), so it resumes from
+            // silence rather than frozen envelope/filter/flux state -- no tail
+            // from a previous loud passage bleeding through on re-enable
+            // (TODO 65). Reset ONLY on the transition, never on a plain param
+            // update or a stays-active push. coldStart skips it: a freshly
+            // built chain already starts from zeroed state.
             if let v = params[key] {
-                effect.bypass = v > 0.5
+                chain.setBypass(v > 0.5, at: i, resetOnEnable: !coldStart)
             } else if coldStart {
-                effect.bypass = effect.defaultBypassed
-            }
-            // Un-bypass false-edge (bypassed -> active): reset the stage so it
-            // resumes from silence rather than frozen envelope/filter/flux
-            // state -- no tail from a previous loud passage bleeding through on
-            // re-enable (TODO 65).  Reset ONLY on the transition, never on a
-            // plain param update or a stays-active push, so steady-state
-            // processing is untouched.  coldStart skips this: a freshly rebuilt
-            // chain already starts from zeroed state.
-            if !coldStart, wasBypassed, !effect.bypass {
-                effect.reset()
+                chain.setBypass(effect.defaultBypassed, at: i, resetOnEnable: false)
             }
         }
     }
@@ -809,8 +961,8 @@ final class SequencerEngine: @unchecked Sendable {
     ///
     /// UI thread only.
     func rebuildMasterChain(preferenceLimiterCeiling: Float? = nil) {
-        masterBusChain.effects = makeMasterBusChain(
-            preferenceLimiterCeiling: preferenceLimiterCeiling).effects
+        masterBusChain.install(from: makeMasterBusChain(
+            preferenceLimiterCeiling: preferenceLimiterCeiling))
     }
 
     /// A new master bus chain with fresh effect instances, configured from
@@ -843,20 +995,17 @@ final class SequencerEngine: @unchecked Sendable {
         if dynamicsToApply["lim_ceiling"] == nil, let ceiling = preferenceLimiterCeiling {
             dynamicsToApply["lim_ceiling"] = Double(ceiling)
         }
-        if !dynamicsToApply.isEmpty {
-            chain.updateParams(dynamicsToApply)
-        }
-
         // Re-apply bypass state from both caches using the cold-start path so
         // that effects with no cached key receive their protocol-defined default
         // (dynamics active, analog stages bypassed -- matching MasterAnalogUIState
         // cold state).  The limiter has no bypassParamKey and is never touched.
         let mergedBypassParams = lastDynamicsParams.merging(lastAnalogParams) { _, new in new }
-        Self.applyBypassKeys(mergedBypassParams, coldStart: true, to: chain)
-
-        // Re-apply cached analog params if any have been set.
-        if !lastAnalogParams.isEmpty {
-            chain.updateParams(lastAnalogParams)
+        // One publish, in today's order: dynamics params, cold-start bypass,
+        // analog params (the analog keys win on overlap).
+        chain.edit { c in
+            if !dynamicsToApply.isEmpty { c.mergeParams(dynamicsToApply) }
+            Self.applyBypassKeys(mergedBypassParams, coldStart: true, to: &c)
+            if !lastAnalogParams.isEmpty { c.mergeParams(lastAnalogParams) }
         }
         return chain
     }
@@ -884,8 +1033,8 @@ final class SequencerEngine: @unchecked Sendable {
     /// engine (`StreamedEngines.slotKeys`); -1
     /// when the engine is not streamed or lacks the key, which keeps the
     /// binding but makes it inactive. Main thread only: each LFO's
-    /// `bindings` array is rebuilt and assigned once (one CoW swap the
-    /// audio thread picks up on its next block), and only when a slot
+    /// `bindings` array is rebuilt and assigned once (one config publish
+    /// the audio thread adopts on its next block), and only when a slot
     /// actually changed. Call after anything that changes bindings or a
     /// track's engine.
     func resolveSynthSlots() {
@@ -898,6 +1047,16 @@ final class SequencerEngine: @unchecked Sendable {
                 }
             }
             if changed { lfo.bindings = bindings }
+        }
+        for env in envelopes {
+            var bindings = env.bindings
+            var changed = false
+            for i in bindings.indices where bindings[i].target.kind == .synth {
+                if StreamedEngines.resolve(&bindings[i].target, in: patternView.pending) {
+                    changed = true
+                }
+            }
+            if changed { env.bindings = bindings }
         }
     }
 
@@ -1133,6 +1292,50 @@ final class SequencerEngine: @unchecked Sendable {
         }
     }
 
+    /// The envelope bank as presets persist it. Used by `GroovyPreset.from`.
+    func persistedEnvelopeConfigs() -> [EnvelopePersistedConfig] {
+        envelopes.map(\.persisted)
+    }
+
+    /// Publish all four envelopes to the C++ envelope bank. Called by every
+    /// envelope write (once per `TriggerEnvelope.batch`). UI thread.
+    func publishEnvelopes() {
+        streaming.publishEnvelopes(envelopes.map { $0.gdspConfig() })
+        // The hit-picking overlay belongs to an envelope on selected hits;
+        // any path that moves it off them ends picking (plan review 5).
+        if let p = modAssign.pickingHits,
+           !envelopes.indices.contains(p) || envelopes[p].source != .selectedHits {
+            modAssign.endHitPicking()
+        }
+    }
+
+    /// Set envelope `envelope`'s TRIGGER source (the TRIGGER menu). Ending
+    /// the overlay is left to `publishEnvelopes`. UI thread.
+    func setTriggerSource(envelope: Int, _ source: EnvelopeTriggerSource) {
+        guard envelopes.indices.contains(envelope) else { return }
+        envelopes[envelope].source = source
+    }
+
+    /// Toggle `(track, step)` in envelope `envelope`'s hit selection
+    /// (ruling 18, plan review 4). Adding needs a hit within the track's
+    /// length; removing a stored selection always works (even with no hit
+    /// there now, or past a shortened length). Not a pattern undo step;
+    /// the session counts as edited, as for any envelope edit. Returns
+    /// whether the selection changed. UI thread.
+    @discardableResult
+    func toggleSelectedHit(envelope: Int, track: Int, step: Int) -> Bool {
+        guard envelopes.indices.contains(envelope) else { return false }
+        let env = envelopes[envelope]
+        let hit = EnvelopeHit(track: track, step: step)
+        if env.selectedHits.contains(hit) {
+            env.selectedHits.remove(hit)
+            return true
+        }
+        guard TriggerEnvelope.isPlayable(hit, in: patternView.pending) else { return false }
+        env.selectedHits.insert(hit)
+        return true
+    }
+
     /// Silence every FX tail: per-track and master stutter captures, and
     /// per-track delay and reverb internal state. Filters and the master
     /// bus chain are left alone. Call only while the render callback is not
@@ -1151,3 +1354,72 @@ final class SequencerEngine: @unchecked Sendable {
         for i in 0..<trackReverbs.count { trackReverbs[i].reset() }
     }
 }
+
+// MARK: - Modulation sources (LFOs and trigger envelopes)
+
+extension SequencerEngine {
+    /// True when `source` names an existing LFO or envelope.
+    func hasSource(_ source: ModSource) -> Bool {
+        switch source {
+        case .lfo(let i): return lfos.indices.contains(i)
+        case .env(let i): return envelopes.indices.contains(i)
+        }
+    }
+
+    /// The bindings of an LFO or envelope (empty for a bad index).
+    func bindings(of source: ModSource) -> [LFOBinding] {
+        guard hasSource(source) else { return [] }
+        switch source {
+        case .lfo(let i): return lfos[i].bindings
+        case .env(let i): return envelopes[i].bindings
+        }
+    }
+
+    /// Replace the bindings of an LFO or envelope (one publish).
+    func setBindings(_ bindings: [LFOBinding], of source: ModSource) {
+        guard hasSource(source) else { return }
+        switch source {
+        case .lfo(let i): lfos[i].bindings = bindings
+        case .env(let i): envelopes[i].bindings = bindings
+        }
+    }
+
+    /// The binding cap of a source (4 for both kinds).
+    func maxBindings(of source: ModSource) -> Int {
+        switch source {
+        case .lfo: return LFO.maxBindings
+        case .env: return TriggerEnvelope.maxBindings
+        }
+    }
+
+    /// Run `body` with LFO and envelope publishing deferred: one publish
+    /// per bank after it (`LFO.batch` + `TriggerEnvelope.batch`).
+    func modBatch(_ body: () -> Void) {
+        LFO.batch(lfos) {
+            TriggerEnvelope.batch(envelopes, body)
+        }
+    }
+
+    /// The row-header trigger tag of `trackIndex` (nil when no envelope's
+    /// TRIGGER is that track). Targets read "<track display name> <knob>":
+    /// a Sound knob by its full param title, an FX knob by
+    /// `ModTarget.qualifiedName` (plan ruling 19).
+    func envelopeTriggerTag(trackIndex: Int) -> EnvelopeTriggerTag? {
+        let pattern = patternView.pending
+        return EnvelopeTriggerTag.make(trackIndex: trackIndex, envelopes: envelopes,
+                                       isPlayable: { TriggerEnvelope.isPlayable($0, in: pattern) }) { target, _ in
+            let i = max(0, min(Const.tracks.count - 1, target.trackIndex))
+            let track = patternView.displayName(for: Const.tracks[i])
+            let knob: String
+            if target.kind == .synth {
+                knob = target.param.map(StreamedEngines.fullTitle(for:)) ?? "Sound"
+            } else {
+                knob = target.kind.qualifiedName
+            }
+            return "\(track) \(knob)"
+        }
+    }
+}
+
+/// Live recording starts and stops the engine's transport.
+extension SequencerEngine: RecordingTransport {}

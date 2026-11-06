@@ -5,6 +5,12 @@ struct BuildID: Comparable, Hashable, Sendable, CustomStringConvertible {
     let versionParts: [Int]
     let build: Int
 
+    /// Builds before 1.0 are beta builds (TestFlight).
+    var isBeta: Bool { (versionParts.first ?? 0) < 1 }
+
+    /// "0.9.0".
+    var versionString: String { versionParts.map(String.init).joined(separator: ".") }
+
     init(version: [Int], build: Int) {
         self.versionParts = version
         self.build = build

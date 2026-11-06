@@ -77,6 +77,8 @@ class ModalReverb: ReverbEffect {
     private static let rampChunk = 32
     private var bankRampLast = false
     private var driveRamp = BlockRamp()
+    /// Test probe: the non-MIX ramp (drive) ramped last block.
+    var debugRampedTargets: Bool { driveRamp.lastBlockRamped }
 
     init(sampleRate: Int) {
         // Pre-allocate fixed-capacity bank: 12 identity biquads (pass-through until configured).

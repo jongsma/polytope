@@ -19,9 +19,16 @@ enum SoundLibrary {
         return dir
     }
 
-    /// File name for a display name: `/` and `:` become `-`, surrounding
-    /// whitespace is trimmed, length is capped, empty becomes "Untitled".
+    /// File name for a display name: `sanitisedBaseName` plus the
+    /// `.groovysound` extension.
     static func fileName(for name: String) -> String {
+        sanitisedBaseName(name) + "." + SoundPreset.fileExtension
+    }
+
+    /// File base name for a display name: `/` and `:` become `-`,
+    /// surrounding whitespace is trimmed, length is capped, empty becomes
+    /// "Untitled". Shared with `PresetLibrary`.
+    static func sanitisedBaseName(_ name: String) -> String {
         var base = name
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
@@ -30,7 +37,7 @@ enum SoundLibrary {
             base = String(base.prefix(maxFileNameLength))
         }
         if base.isEmpty { base = "Untitled" }
-        return base + "." + SoundPreset.fileExtension
+        return base
     }
 
     /// Every decodable sound in `dir`, sorted by name (case-insensitive).

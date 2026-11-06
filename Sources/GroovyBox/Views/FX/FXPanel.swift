@@ -12,8 +12,9 @@ struct FXPanel: View {
     let onAnalogChanged: ([String: Double]) -> Void
     let masterBusChain: MasterBusChain
     @Bindable var engine: SequencerEngine
-
-    @State private var showMaster = false
+    /// MASTER (true) or TRACK view; owned by `EditorPanel` so its "?" can
+    /// open the master bus chapter.
+    @Binding var showMaster: Bool
 
     // Last-active reverb type per track (ReverbSection is recreated on
     // TRACK/MASTER toggles, so the restore memory lives here).
@@ -83,7 +84,7 @@ struct FXPanel: View {
             // LFO targets are per-track; in MASTER view the FILTER /
             // CRUSH edits push to the master bus instead, so assign-mode
             // forces the TRACK view.
-            .onChange(of: engine.modAssign.assigningLFO, initial: true) { _, new in
+            .onChange(of: engine.modAssign.assigning, initial: true) { _, new in
                 guard new != nil else { return }
                 showMaster = false
             }

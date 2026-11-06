@@ -19,7 +19,7 @@ struct ReleaseNotesTests {
     }
 
     private static func allItems(_ entry: ReleaseNoteEntry) -> [String] {
-        entry.new + entry.changed + entry.knownIssues
+        entry.new + entry.changed + entry.knownIssues + entry.comingNext
     }
 
     @Test func entriesAreNewestFirstAndUnique() {
@@ -69,7 +69,8 @@ struct ReleaseNotesTests {
     }
 
     @Test func notesAreUserFacing() {
-        let banned = ["GroovyBox", "GroovyDSP", "C++", "seedTap", "feat/", "fix/", "TODO", "Claude", "callback"]
+        // "C++" is allowed: the user wants testers told the engines run in C++ (2026-11-06).
+        let banned = ["GroovyBox", "GroovyDSP", "seedTap", "feat/", "fix/", "TODO", "Claude", "callback"]
         for entry in ReleaseNotes.all {
             for item in Self.allItems(entry) {
                 #expect(!item.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F })
