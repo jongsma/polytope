@@ -170,6 +170,17 @@ archive from the Organizer so it can't be uploaded by mistake.
    (or set `ITSAppUsesNonExemptEncryption = false` in the Info.plist to skip the
    prompt on future uploads).
 
+### Tag every upload
+
+After a successful upload, tag the commit you archived with its version and push the tag:
+
+```bash
+git tag -a v0.9.1 <archived-commit> -m "Polytope 0.9.1 (5), uploaded to TestFlight"
+git push origin v0.9.1
+```
+
+One tag per uploaded marketing version (v0.9.0, v0.9.1, ...), on the exact commit that was archived, so every TestFlight build can be traced back to its source. Claude does this as part of every release.
+
 ## (e) Internal testing (no Beta App Review)
 
 1. App Store Connect -> your app -> **TestFlight** tab.
