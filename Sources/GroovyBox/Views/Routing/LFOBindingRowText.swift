@@ -7,8 +7,9 @@ enum LFOBindingRowText {
     /// `ModulationAssignState` and the "+ Add binding" button enforce.
     static let cap = LFO.maxBindings
 
-    /// "Bindings 2/4".
-    static func heading(count: Int) -> String { "Bindings \(count)/\(cap)" }
+    /// "MODULATES 2/4" (0.9.1 addendum, goal 9): the section's track menus
+    /// pick what the source moves, apart from what starts an envelope.
+    static func heading(count: Int) -> String { "MODULATES \(count)/\(cap)" }
 
     /// Says what clicking the on/off switch will do.
     static func switchTooltip(enabled: Bool) -> String {

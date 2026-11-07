@@ -7,8 +7,8 @@ struct LFOBindingRowTextTests {
     @Test("the heading shows count over cap")
     func heading() {
         #expect(LFOBindingRowText.cap == 4)
-        #expect(LFOBindingRowText.heading(count: 0) == "Bindings 0/4")
-        #expect(LFOBindingRowText.heading(count: 2) == "Bindings 2/4")
+        #expect(LFOBindingRowText.heading(count: 0) == "MODULATES 0/4")
+        #expect(LFOBindingRowText.heading(count: 2) == "MODULATES 2/4")
     }
 
     @Test("the switch tooltip says what a click will do")

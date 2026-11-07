@@ -27,7 +27,7 @@ struct KnobHaloTests {
         #expect(KnobView.haloOpacity(ModulationLookup(offset: 0.2, bound: true, reachDown: 0.1, reachUp: 0.1)) == 0.85)
     }
 
-    @Test("Engine lookup on an unbound target does not animate; binding flips it")
+    @Test("Engine lookup on an unbound target does not animate; a binding on a running LFO flips it")
     @MainActor
     func engineLookupFollowsBindings() {
         let engine = SequencerEngine()
@@ -35,6 +35,10 @@ struct KnobHaloTests {
         #expect(!KnobView.needsLiveHalo(lookup()))
         engine.lfos[0].bindings.append(
             LFOBinding(target: LFOTarget(trackIndex: 0, kind: .gain), amount: 0.5))
+        // Bound to an LFO that is off: the static quiet ring (0.9.1).
+        #expect(!KnobView.needsLiveHalo(lookup()))
+        #expect(lookup()?.haloStyle == .inactive)
+        engine.lfos[0].enabled = true
         #expect(KnobView.needsLiveHalo(lookup()))
     }
 

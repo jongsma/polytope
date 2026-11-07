@@ -177,8 +177,9 @@ struct PitchSlider: View {
             let totalHeight = geo.size.height
             let noteCount = noteNames.count
             let slotHeight = totalHeight / CGFloat(noteCount)
-            let noteIndex = noteIndexFromName(noteName)
-            let thumbY = totalHeight - (CGFloat(noteIndex) + 0.5) * slotHeight
+            let handle = PitchHandle.place(noteName: noteName, shownOctave: octave)
+            let thumbY = totalHeight - (CGFloat(handle.letterIndex) + 0.5) * slotHeight
+            let inShownOctave = handle.relation == .same
 
             ZStack {
                 RoundedRectangle(cornerRadius: 10)
@@ -186,19 +187,35 @@ struct PitchSlider: View {
                     .opacity(isActive ? 1.0 : 0.3)
 
                 if isActive {
+                    // A note outside the shown octave sits at its letter
+                    // height, faded, with an up or down mark (Addendum 2).
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(trackColor)
+                        .fill(trackColor.opacity(inShownOctave ? 1.0 : PitchHandle.otherOctaveOpacity))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(trackColor, lineWidth: inShownOctave ? 0 : 1.5)
+                        )
                         .frame(height: 32)
                         .padding(.horizontal, 4)
                         .position(x: geo.size.width / 2, y: thumbY)
                         .overlay(
-                            Text(noteName)
-                                .font(.mono(.title3, weight: .heavy))
-                                .foregroundStyle(.black)
-                                .position(x: geo.size.width / 2, y: thumbY)
+                            HStack(spacing: 1) {
+                                Text(noteName)
+                                    .font(.mono(.title3, weight: .heavy))
+                                if let mark = handle.relation.symbolName {
+                                    Image(systemName: mark)
+                                        .font(.system(size: 9, weight: .heavy))
+                                }
+                            }
+                            .foregroundStyle(.black.opacity(inShownOctave ? 1.0 : 0.75))
+                            .position(x: geo.size.width / 2, y: thumbY)
                         )
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isActive
+                ? PitchHandle.accessibilityLabel(noteName: noteName, shownOctave: octave)
+                : "Step off")
             // Click / drag anywhere on the slider sets the note AND
             // activates the step. Double-click disables the step.
             // SimultaneousGesture lets the tap-count-2 fire alongside the
@@ -221,9 +238,67 @@ struct PitchSlider: View {
             )
         }
     }
+}
 
-    private func noteIndexFromName(_ name: String) -> Int {
-        let letter = String(name.prefix(1))
-        return noteNames.firstIndex(of: letter) ?? 0
+/// Where a step's note sits in the pitch window, which shows one octave
+/// at a time (RANGE). The handle goes at the note's letter row; a note in
+/// another octave is marked above or below instead of looking like the
+/// shown octave's note of the same letter. Note names are a natural
+/// letter and an octave digit ("C2", `Const.bassNoteNames`); a sharp or
+/// flat sign after the letter is skipped.
+struct PitchHandle: Equatable {
+    enum Relation: Equatable {
+        case same, above, below
+
+        /// The handle's small mark; nil for the shown octave.
+        var symbolName: String? {
+            switch self {
+            case .same: nil
+            case .above: "arrowtriangle.up.fill"
+            case .below: "arrowtriangle.down.fill"
+            }
+        }
+    }
+
+    static let letters = ["C", "D", "E", "F", "G", "A", "B"]
+    /// Fill opacity of a handle outside the shown octave.
+    static let otherOctaveOpacity = 0.4
+    /// Octaves the parse accepts; anything else counts as the shown octave.
+    static let validOctaves = -1...10
+
+    /// Row from the bottom: 0 = C ... 6 = B.
+    let letterIndex: Int
+    let relation: Relation
+    /// Octaves between the note and the shown octave (0 when same).
+    let octaveDistance: Int
+
+    static func place(noteName: String, shownOctave: Int) -> PitchHandle {
+        let letter = String(noteName.prefix(1)).uppercased()
+        let index = letters.firstIndex(of: letter) ?? 0
+        let rest = noteName.dropFirst().drop { $0 == "#" || $0 == "b" }
+        // A damaged or crafted file may hold any text: accept only a
+        // sane octave, so `octave - shownOctave` and `abs` cannot trap.
+        guard let octave = Int(rest), validOctaves.contains(octave),
+              validOctaves.contains(shownOctave) else {
+            return PitchHandle(letterIndex: index, relation: .same, octaveDistance: 0)
+        }
+        let delta = octave - shownOctave
+        let relation: Relation = delta > 0 ? .above : (delta < 0 ? .below : .same)
+        return PitchHandle(letterIndex: index, relation: relation, octaveDistance: abs(delta))
+    }
+
+    /// "C3", "C3, one octave above", "C1, two octaves below".
+    static func accessibilityLabel(noteName: String, shownOctave: Int) -> String {
+        let handle = place(noteName: noteName, shownOctave: shownOctave)
+        let direction: String
+        switch handle.relation {
+        case .same: return noteName
+        case .above: direction = "above"
+        case .below: direction = "below"
+        }
+        let count = handle.octaveDistance == 1 ? "one octave"
+            : handle.octaveDistance == 2 ? "two octaves"
+            : "\(handle.octaveDistance) octaves"
+        return "\(noteName), \(count) \(direction)"
     }
 }

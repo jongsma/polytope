@@ -64,10 +64,12 @@ struct KnobView: View {
     var labelMinimumScale: CGFloat = 1
 
     /// True when the knob must redraw at display refresh: only a target
-    /// bound to at least one LFO shows a halo. Unbound knobs (and knobs
-    /// with no lookup) stay on the static path.
+    /// bound to a source that can fire shows the moving halo
+    /// (`ModulationLookup.HaloStyle.live`). Unbound knobs, knobs with no
+    /// lookup and knobs bound only to sources that are off (the static
+    /// quiet ring) stay on the static path.
     static func needsLiveHalo(_ lookup: ModulationLookup?) -> Bool {
-        lookup?.bound ?? false
+        lookup?.haloStyle == .live
     }
 
     /// Side of the custom keyboard focus ring. Unbound: the system look
@@ -122,8 +124,9 @@ struct KnobView: View {
     @Environment(\.knobAmountDrag) private var knobAmountDrag
     @FocusState private var isFocused: Bool
 
-    /// True when the knob currently shows a halo (a bound LFO target).
-    private var isBound: Bool { Self.needsLiveHalo(modulationLookup?()) }
+    /// True when the knob currently shows a halo, live or quiet (a bound
+    /// target): the focus ring then encloses the 72pt halo.
+    private var isBound: Bool { modulationLookup?()?.bound ?? false }
 
     /// The interactive knob disc: arc rings, drag gesture, focus, and key handlers.
     /// Extracted into its own property so the type-checker can process the
@@ -277,6 +280,20 @@ struct KnobView: View {
         (lookup.reachDown + lookup.reachUp) > 0 ? 0.85 : 0.40
     }
 
+    /// Quiet halo of a knob bound only to sources that cannot fire (an LFO
+    /// that is off, an envelope with no trigger): a static, faint dashed
+    /// ring over the knob's travel on the 72pt halo circle, no live arc,
+    /// no band, no dot (0.9.1).
+    private var inactiveHalo: some View {
+        Circle()
+            .trim(from: 0.15, to: 0.85)
+            .stroke(Color.secondary.opacity(0.5),
+                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 4]))
+            .rotationEffect(.degrees(90))
+            .frame(width: 72, height: 72)
+            .allowsHitTesting(false)
+    }
+
     @ViewBuilder
     private func haloArc(lookup: ModulationLookup) -> some View {
         let trim = Self.haloArcTrim(base: normalizedValue, offset: lookup.offset)
@@ -328,6 +345,9 @@ struct KnobView: View {
                 // when a binding is added or removed. Unbound knobs take the
                 // plain path and never redraw at display refresh.
                 if let lookup = modulationLookup,
+                   lookup()?.haloStyle == .inactive {
+                    knobDisc.overlay { inactiveHalo }
+                } else if let lookup = modulationLookup,
                    Self.needsLiveHalo(lookup()) {
                     TimelineView(.animation) { _ in
                         // Overlay, not ZStack: the 72pt halo must not grow
@@ -336,7 +356,7 @@ struct KnobView: View {
                         // ring and with unbound neighbours.
                         knobDisc
                             .overlay {
-                                if let m = lookup(), m.bound {
+                                if let m = lookup(), m.haloStyle == .live {
                                     haloArc(lookup: m)
                                 }
                             }

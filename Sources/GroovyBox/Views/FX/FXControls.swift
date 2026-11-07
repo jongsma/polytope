@@ -98,7 +98,8 @@ extension SequencerEngine {
                 offset: self.modMonitor.read(trackIndex: trackIndex, kind: kind),
                 bound: r.bound,
                 reachDown: r.down,
-                reachUp: r.up
+                reachUp: r.up,
+                sourceCanFire: r.live
             )
         }
     }
@@ -120,7 +121,8 @@ extension SequencerEngine {
                 offset: self.modMonitor.read(trackIndex: trackIndex, synthSlot: slot),
                 bound: r.bound,
                 reachDown: r.down,
-                reachUp: r.up
+                reachUp: r.up,
+                sourceCanFire: r.live
             )
         }
     }

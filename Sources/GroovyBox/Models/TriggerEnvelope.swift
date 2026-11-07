@@ -14,6 +14,14 @@ import GroovyDSP
 /// `SequencerEngine` to `publishEnvelopes()`), so it needs no hand-off
 /// buffer and no warm-up list (plan ruling 14). `batch` defers a group of
 /// writes to one publish. UI thread only.
+/// How many of an envelope's custom hits fire on one track
+/// (`TriggerEnvelope.playableHitsPerTrack`).
+struct EnvelopeTrackHits: Equatable, Sendable {
+    /// Index into `Const.tracks`.
+    let track: Int
+    let count: Int
+}
+
 @Observable
 final class TriggerEnvelope: @unchecked Sendable {
     /// Maximum bindings per envelope (as an LFO).
@@ -85,9 +93,18 @@ final class TriggerEnvelope: @unchecked Sendable {
         return h.step >= 0 && h.step < t.length && h.step < t.steps.count && t.steps[h.step]
     }
 
-    /// Selected hits that fire in the pattern (plan review 4): "N hits".
+    /// Selected hits that fire in the pattern (plan review 4).
     func playableHitCount(in patternView: PatternView) -> Int {
         selectedHits.filter { Self.isPlayable($0, in: patternView.pending) }.count
+    }
+
+    /// Selected hits that fire in `pattern`, counted per track, tracks in
+    /// grid order, tracks without one left out (0.9.1 addendum: "Custom
+    /// hits: Hihat (1), Open (1)", "Custom: Hihat, Open").
+    func playableHitsPerTrack(in pattern: SequencerPattern) -> [EnvelopeTrackHits] {
+        var counts: [Int: Int] = [:]
+        for h in selectedHits where Self.isPlayable(h, in: pattern) { counts[h.track, default: 0] += 1 }
+        return counts.sorted { $0.key < $1.key }.map { EnvelopeTrackHits(track: $0.key, count: $0.value) }
     }
     /// ATTACK in ms (0...2000).
     var attackMs: Double = 0 {

@@ -44,7 +44,7 @@ extension ManualPage {
 
     The other generators do not show the mini step lane; their controls and the grid already show the result.
 
-    A hit that an envelope fires on through **Selected hits** shows a small dot in the corner of its cell in the mini step lane (on the Manual row and on the **RESULT** row); point at it to see which envelopes. See [LFO routing](manual:lfo-routing).
+    A hit that an envelope fires on through **Custom hits** shows a bar along the bottom of its cell in the mini step lane (on the Manual row and on the **RESULT** row); point at it to see which envelopes. See [LFO routing](manual:lfo-routing).
 
     ## Manual {#rhythm-manual}
 

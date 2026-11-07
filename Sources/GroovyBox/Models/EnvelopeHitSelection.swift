@@ -41,8 +41,9 @@ extension GDSPEnvConfig {
     }
 }
 
-/// The envelope dots of the editor's mini step lane (ruling 19): a step
-/// that triggers envelopes through their selected hits shows one dot.
+/// The envelope markers of the editor's mini step lane (ruling 19, 0.9.1
+/// addendum): a step that triggers envelopes through their selected hits
+/// shows one bar along its bottom edge.
 enum MiniLaneEnvelopeDots {
     /// The envelopes (0-based, ascending) in `.selectedHits` whose
     /// selection holds `(track, step)`; empty when the step is not a hit.
@@ -57,5 +58,29 @@ enum MiniLaneEnvelopeDots {
     /// "ENV 1, ENV 3".
     static func tooltip(_ envs: [Int]) -> String {
         envs.map { "ENV \($0 + 1)" }.joined(separator: ", ")
+    }
+
+    // The marker (0.9.1 addendum, goal 8): one bar along the bottom edge
+    // of the cell, whatever the number of envelopes, in the envelope
+    // accent colour (`Color.accentColor`) with a black outline so it
+    // shows on a cell of the same colour. It replaces the 5 pt dot,
+    // which was too small to see.
+
+    /// Bar height, outline included.
+    static let markerHeight: Double = 5
+    /// Gap between the bar and the cell's left, right and bottom edges.
+    static let markerInset: Double = 2
+    /// Width of the black outline.
+    static let markerOutline: Double = 1
+
+    /// True when the step shows the marker: it fires at least one
+    /// envelope (`envelopes(track:step:envelopes:isHit:)` not empty).
+    static func showsMarker(_ envs: [Int]) -> Bool { !envs.isEmpty }
+
+    /// The bar's frame in a cell of `width` x `height` (origin top-left):
+    /// the full width less the insets, on the bottom edge.
+    static func markerFrame(width: Double, height: Double) -> CGRect {
+        CGRect(x: markerInset, y: max(0, height - markerInset - markerHeight),
+               width: max(0, width - 2 * markerInset), height: min(markerHeight, height))
     }
 }

@@ -62,10 +62,11 @@ enum EnvelopeKnobs {
 }
 
 /// Detail panel for the selected envelope in the routing window: the
-/// TRIGGER menu (None, the tracks, "Selected hits..."), the drawn shape (`EnvelopeShapeView`), one row of six
+/// FIRES ON menu (None, the tracks, "Custom hits..."; was TRIGGER), the
+/// custom-hits summary, the drawn shape (`EnvelopeShapeView`), one row of six
 /// knobs in `EnvelopeKnobs.controls` order (ATTACK CURVE, ATTACK, DECAY,
 /// SUSTAIN, RELEASE, GATE; accent colour, as envelopes have no colour of
-/// their own) and the bindings list, which
+/// their own) and the MODULATES list (the bindings), which
 /// works exactly as an LFO's (`ModBindingList`).
 struct EnvelopeDetailView: View {
     let envIndex: Int
@@ -74,7 +75,7 @@ struct EnvelopeDetailView: View {
 
     @Environment(\.openWindow) private var openWindow
 
-    /// The TRIGGER menu's "Selected hits..." action (ruling 16): set the
+    /// The FIRES ON menu's "Custom hits..." action (ruling 16): set the
     /// source and open the hit-picking overlay. Returns true when the main
     /// window (where the overlay lives) is closed and must be opened; an
     /// open one brings itself forward (`ContentView`).
@@ -89,34 +90,60 @@ struct EnvelopeDetailView: View {
         engine.patternView.displayName(for: Const.tracks[t])
     }
 
+    /// The FIRES ON row (0.9.1 addendum, goal 9): what starts the
+    /// envelope. On custom hits, a summary of the picked hits per track
+    /// and a note sit under it; clicking them reopens the picker.
     private var triggerPicker: some View {
-        HStack(spacing: 8) {
-            Text("TRIGGER")
-                .font(.mono(.footnote, weight: .semibold))
-                .foregroundStyle(.secondary)
-            Menu {
-                Button("None") { engine.setTriggerSource(envelope: envIndex, .none) }
-                ForEach(Array(Const.tracks.indices), id: \.self) { i in
-                    Button(displayName(i)) { engine.setTriggerSource(envelope: envIndex, .track(i)) }
-                }
-                Divider()
-                Button("Selected hits...") {
-                    if Self.chooseSelectedHits(env: envIndex, engine: engine) {
-                        openWindow(id: "main")
+        let hits = envelope.playableHitsPerTrack(in: engine.patternView.pending)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(EnvelopeTriggerText.rowTitle)
+                    .font(.mono(.footnote, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Menu {
+                    Button("None") { engine.setTriggerSource(envelope: envIndex, .none) }
+                    ForEach(Array(Const.tracks.indices), id: \.self) { i in
+                        Button(displayName(i)) { engine.setTriggerSource(envelope: envIndex, .track(i)) }
                     }
+                    Divider()
+                    Button(EnvelopeTriggerText.customHitsItem) { pickHits() }
+                } label: {
+                    Text(EnvelopeTriggerText.menuLabel(source: envelope.source, displayName: displayName))
+                        .font(.mono(.footnote))
                 }
-            } label: {
-                Text(EnvelopeTriggerText.menuLabel(source: envelope.source,
-                                                   hitCount: envelope.playableHitCount(in: engine.patternView),
-                                                   displayName: displayName))
-                    .font(.mono(.footnote))
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .frame(minWidth: 140, alignment: .leading)
+                .tooltip(EnvelopeTriggerText.menuTooltip)
+                .accessibilityLabel("Fires on")
+                Spacer()
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .frame(minWidth: 140, alignment: .leading)
-            .tooltip("What starts this envelope: a track's hits (muted tracks too), or hits you pick on the grid")
-            .accessibilityLabel("Trigger")
-            Spacer()
+            if let summary = EnvelopeTriggerText.customHitsSummary(source: envelope.source, hits: hits,
+                                                                   displayName: displayName) {
+                Button { pickHits() } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(summary)
+                            .font(.mono(.footnote, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Text(EnvelopeTriggerText.customHitsNote)
+                            .font(.mono(.caption))
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .tooltip(EnvelopeTriggerText.summaryHint)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(EnvelopeTriggerText.summaryHint)
+            }
+        }
+    }
+
+    /// Switch to custom hits (if not already) and open the hit picker.
+    private func pickHits() {
+        if Self.chooseSelectedHits(env: envIndex, engine: engine) {
+            openWindow(id: "main")
         }
     }
 

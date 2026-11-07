@@ -24,6 +24,31 @@ struct ReleaseNoteEntry: Equatable, Sendable {
 enum ReleaseNotes {
     static let all: [ReleaseNoteEntry] = [
         ReleaseNoteEntry(
+            build: BuildID(version: [0, 9, 1], build: 5),
+            date: "2026-11-06",
+            new: [],
+            changed: [
+                "Clearer modulation on / off: the LFO switch now reads ON or OFF. An LFO that is off, or an envelope without a trigger, dims its bindings and says why (\"LFO is off\", \"No trigger: this envelope never fires\"), the sidebar shows its \"off\" or \"no trigger\" in pink while it has bindings, and a knob driven only by such sources shows a faint dashed ring instead of the moving halo.",
+                "Your first binding switches the source on: an LFO that is off turns on, and an envelope that fires on None now fires on the track of the knob you bound. Switch it off again and it stays off.",
+                "Clearer envelope triggers: the envelope panel's TRIGGER row is now FIRES ON and its bindings are listed under MODULATES, so what starts an envelope and what it moves no longer look like the same choice. Custom hits (formerly Selected hits) show as \"Custom hits: Hihat (1), Open (1)\" in the panel and \"Custom: Hihat, Open\" in the sidebar. The grid's E1 tags are grey and sit next to their own track's name, marked \"E1•\" for custom hits, and the mini step lane marks each custom hit with a clear bar.",
+                "Picking hits for an envelope: the banner now says \"Click a step that is on to make it trigger ENV n\", and a click on a step that is off shakes it instead of doing nothing.",
+                "The pitch window now marks notes in a higher or lower octave: a note outside the octave RANGE shows is drawn faded with a small up or down mark, so a C3 no longer looks like a C2.",
+                "While you assign an envelope, the steps that fire it stay bright with a ring on the dimmed grid, and clicking one opens that track's SOUND tab, still assigning.",
+            ],
+            knownIssues: [
+                "Recording across File > New Pattern or Init can click at the switch.",
+                "Scanned with many SC MASSES, a high SC SIM SPEED and SC SHAPE Noise, on a Phase or Polyrhythm track with TIMBRE DRIFT: knob moves take about a tenth of a second to be heard.",
+            ],
+            comingNext: [
+                "Parameter locks: a knob value per step, picked on the grid the same way as envelope hits.",
+                "Envelope followers: modulation that follows a track's loudness.",
+                "Polytope as an AU and VST3 plugin.",
+                "One window: the Mixer and LFO Routing inside the main window.",
+                "A new groove and shuffle engine.",
+                "Further out: MIDI in and out, pattern chaining, iPad and microtonal tunings.",
+            ]
+        ),
+        ReleaseNoteEntry(
             build: BuildID(version: [0, 9, 0], build: 4),
             date: "2026-11-06",
             new: [

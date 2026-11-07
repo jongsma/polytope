@@ -270,20 +270,22 @@ struct SelectedHitTriggerTests {
         env.selectedHits = [Self.hit(Self.snare, 2), Self.hit(Self.snare, 3), Self.hit(Self.snare, 40)]
         env.source = .selectedHits
         #expect(env.playableHitCount(in: pv) == 1)
-        #expect(EnvelopeTriggerText.menuLabel(source: env.source, hitCount: env.playableHitCount(in: pv)) { _ in "X" }
-                == "1 hit")
+        #expect(env.playableHitsPerTrack(in: pv.pending) == [EnvelopeTrackHits(track: Self.snare, count: 1)])
+        #expect(EnvelopeTriggerText.customHitsSummary(source: env.source, hits: env.playableHitsPerTrack(in: pv.pending)) { _ in "X" }
+                == "Custom hits: X (1)")
     }
 
     @Test("trigger status and menu texts")
     func triggerTexts() {
         let name: (Int) -> String = { $0 == Self.snare ? "Snare" : "T\($0)" }
-        #expect(EnvelopeTriggerText.status(source: .none, hitCount: 0, displayName: name) == "off")
-        #expect(EnvelopeTriggerText.status(source: .track(Self.snare), hitCount: 0, displayName: name) == "Snare")
-        #expect(EnvelopeTriggerText.status(source: .selectedHits, hitCount: 1, displayName: name) == "1 hit")
-        #expect(EnvelopeTriggerText.status(source: .selectedHits, hitCount: 3, displayName: name) == "3 hits")
-        #expect(EnvelopeTriggerText.menuLabel(source: .none, hitCount: 0, displayName: name) == "None")
-        #expect(EnvelopeTriggerText.menuLabel(source: .track(Self.snare), hitCount: 0, displayName: name) == "Snare")
-        #expect(EnvelopeTriggerText.menuLabel(source: .selectedHits, hitCount: 3, displayName: name) == "3 hits")
+        let picks = [EnvelopeTrackHits(track: Self.snare, count: 1), EnvelopeTrackHits(track: 5, count: 3)]
+        #expect(EnvelopeTriggerText.status(source: .none, hits: [], displayName: name) == "no trigger")
+        #expect(EnvelopeTriggerText.status(source: .track(Self.snare), hits: [], displayName: name) == "Snare")
+        #expect(EnvelopeTriggerText.status(source: .selectedHits, hits: picks, displayName: name) == "Custom: Snare, T5")
+        #expect(EnvelopeTriggerText.status(source: .selectedHits, hits: [], displayName: name) == "Custom: none")
+        #expect(EnvelopeTriggerText.menuLabel(source: .none, displayName: name) == "None")
+        #expect(EnvelopeTriggerText.menuLabel(source: .track(Self.snare), displayName: name) == "Snare")
+        #expect(EnvelopeTriggerText.menuLabel(source: .selectedHits, displayName: name) == "Custom hits")
     }
 
     @Test("the model drops hits off the grid and keeps out-of-range tracks out of source")

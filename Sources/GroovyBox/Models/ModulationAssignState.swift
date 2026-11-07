@@ -36,6 +36,14 @@ final class ModulationAssignState: @unchecked Sendable {
     /// True while the hit-picking overlay is up.
     var isPickingHits: Bool { pickingHits != nil }
 
+    /// Clicks the hit picker refused (an empty step, or one past the
+    /// track's end). `HitPickerBanner` shakes its prompt on each change,
+    /// so a refused click is never silent (0.9.1). Only its changes matter.
+    private(set) var refusedHitClicks = 0
+
+    /// A hit-picking click landed on a step that is not a hit.
+    func noteRefusedHit() { refusedHitClicks &+= 1 }
+
     /// Open the hit-picking overlay for envelope `env`; cancels assign mode.
     func beginHitPicking(_ env: Int) {
         assigning = nil
@@ -46,6 +54,47 @@ final class ModulationAssignState: @unchecked Sendable {
     /// the envelope leaving `.selectedHits`). No-op when not picking.
     func endHitPicking() {
         if pickingHits != nil { pickingHits = nil }
+    }
+
+    /// True while an envelope (ENV n) is in assign mode.
+    var isAssigningEnvelope: Bool {
+        if case .env = assigning { return true }
+        return false
+    }
+
+    /// A request to show a track's SOUND tab, made by a click on a
+    /// highlighted trigger cell during envelope assign mode (0.9.1
+    /// addendum 3). `ContentView` selects `track` and opens the editor;
+    /// `EditorPanel` turns to SOUND. `serial` makes a repeat click on the
+    /// same track a change.
+    struct SoundTabRequest: Equatable {
+        let track: String
+        let serial: Int
+    }
+
+    /// The latest trigger-cell click, nil before the first.
+    private(set) var soundTabRequest: SoundTabRequest?
+
+    /// The cells the grid highlights while assigning: the hits that fire
+    /// the assigning envelope (`AssignTriggerCells`); empty for an LFO or
+    /// outside assign mode.
+    @MainActor func highlightedTriggerCells(on engine: SequencerEngine) -> Set<EnvelopeHit> {
+        guard case .env(let e)? = assigning, engine.envelopes.indices.contains(e) else { return [] }
+        return AssignTriggerCells.cells(of: engine.envelopes[e], in: engine.patternView.pending)
+    }
+
+    /// A click on grid cell (`track`, `step`) during assign mode. On a
+    /// highlighted trigger cell it requests that track's SOUND tab and
+    /// returns true; assign mode stays on and the step is not toggled.
+    /// Anything else returns false and does nothing.
+    @MainActor @discardableResult
+    func clickTriggerCell(track: Int, step: Int, on engine: SequencerEngine) -> Bool {
+        guard Const.tracks.indices.contains(track),
+              highlightedTriggerCells(on: engine).contains(EnvelopeHit(track: track, step: step))
+        else { return false }
+        soundTabRequest = SoundTabRequest(track: Const.tracks[track],
+                                          serial: (soundTabRequest?.serial ?? 0) &+ 1)
+        return true
     }
 
     @MainActor func begin(_ source: ModSource) {
@@ -113,6 +162,9 @@ final class ModulationAssignState: @unchecked Sendable {
 
     /// Append a new binding of `target` with `amount` to the assigning
     /// source, resolve synth slots and switch the target's section on.
+    /// Every path that creates a binding comes through here; the first
+    /// binding of a source also switches the source on
+    /// (`ModSourceStatus.switchOnForFirstBinding`).
     /// Returns false when not assigning, already bound, or at the
     /// binding cap (4, `LFO.maxBindings` / `TriggerEnvelope.maxBindings`).
     /// Does not change `assigning`.
@@ -121,10 +173,18 @@ final class ModulationAssignState: @unchecked Sendable {
         let bindings = engine.bindings(of: source)
         guard !bindings.contains(where: { $0.target == target }),
               bindings.count < engine.maxBindings(of: source) else { return false }
-        // One publish per source: the new binding arrives with its slot resolved.
+        // The first binding switches the source on (an LFO that is off, an
+        // envelope with TRIGGER None), never a later one: a source the
+        // user switched off after binding stays off (0.9.1).
+        let isFirst = bindings.isEmpty
+        // One publish per source: the new binding arrives with its slot
+        // resolved, and with the source switched on.
         engine.modBatch {
             engine.setBindings(bindings + [LFOBinding(target: target, amount: amount)], of: source)
             engine.resolveSynthSlots()
+            if isFirst {
+                ModSourceStatus.switchOnForFirstBinding(source, trackIndex: target.trackIndex, in: engine)
+            }
         }
         enableTargetSection(target, on: engine)
         return true
@@ -159,5 +219,25 @@ final class ModulationAssignState: @unchecked Sendable {
         }
         engine.patternView.setTrackFX(name, fx)
         engine.setTrackFX(index: target.trackIndex, state: fx.toFXState())
+    }
+}
+
+/// The cells that fire an envelope, which stay lit in envelope assign
+/// mode (0.9.1 addendum 3): every hit of the FIRES ON track within its
+/// length, or the picked custom hits that are hits within their track's
+/// length (`TriggerEnvelope.isPlayable`); none for None.
+enum AssignTriggerCells {
+    static func cells(of envelope: TriggerEnvelope, in pattern: SequencerPattern) -> Set<EnvelopeHit> {
+        switch envelope.source {
+        case .none:
+            return []
+        case .track(let t):
+            guard pattern.tracks.indices.contains(t) else { return [] }
+            let row = pattern.tracks[t]
+            let end = min(max(row.length, 0), row.steps.count)
+            return Set((0..<end).filter { row.steps[$0] }.map { EnvelopeHit(track: t, step: $0) })
+        case .selectedHits:
+            return envelope.selectedHits.filter { TriggerEnvelope.isPlayable($0, in: pattern) }
+        }
     }
 }

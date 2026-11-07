@@ -24,9 +24,9 @@ struct ContentView: View {
 
     /// The grid's keyboard shortcuts act only while no text field is being
     /// edited (see `KeyboardNavigation.gridHandlesKeys`) and not while the
-    /// hit-picking overlay is up (it edits no steps).
+    /// hit-picking overlay or assign mode is up (they edit no steps).
     private var gridOwnsKeys: Bool {
-        !engine.modAssign.isPickingHits
+        !engine.modAssign.isPickingHits && !engine.modAssign.isAssigning
             && KeyboardNavigation.gridHandlesKeys(firstResponder: NSApp.keyWindow?.firstResponder)
     }
 
@@ -67,7 +67,9 @@ struct ContentView: View {
                             showEditor = true
                         }
                     )
-                    .notMappable()
+                    // Envelope assign mode: the grid dims itself, all but
+                    // the envelope's trigger cells (0.9.1 addendum 3).
+                    .notMappable(exempt: engine.modAssign.isAssigningEnvelope)
                     .focusable(true)
                     .focusEffectDisabled()
                     .focused($gridFocused)
@@ -241,6 +243,13 @@ struct ContentView: View {
             guard new != nil else { return }
             showEditor = true
             bringMainWindowForward()
+        }
+        // A click on a trigger cell in envelope assign mode: show that
+        // track's SOUND tab (EditorPanel turns to it); assign mode stays.
+        .onChange(of: engine.modAssign.soundTabRequest) { _, request in
+            guard let request else { return }
+            selectedTrack = request.track
+            showEditor = true
         }
         // "Selected hits..." in the TRIGGER menu: the overlay lives on this
         // window's grid. `initial: true` for a window it opened.

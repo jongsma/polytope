@@ -19,23 +19,47 @@ struct ModulationLookup {
     var reachDown: Double = 0
     var reachUp: Double = 0
 
+    /// True when at least one binding on the target sits on a source that
+    /// can fire (an LFO that is on, an envelope with a trigger;
+    /// `ModSourceStatus.canFire`), muted or not. False when every binding
+    /// is on a source that is off: the halo then takes its quiet look.
+    var sourceCanFire: Bool = true
+
+    /// How `KnobView` draws the halo (0.9.1).
+    enum HaloStyle: Equatable {
+        /// No binding on the target: no halo.
+        case none
+        /// Bound, but only to sources that are off or have no trigger:
+        /// a static, faint dashed ring.
+        case inactive
+        /// Bound to a source that can fire: the moving halo.
+        case live
+    }
+
+    var haloStyle: HaloStyle {
+        guard bound else { return .none }
+        return sourceCanFire ? .live : .inactive
+    }
+
     /// Sum the reach of every switched-on binding `matching` on enabled
     /// LFOs. `bound` is true for any match, enabled or not.
     static func reach(lfos: [LFO], matching: (LFOBinding) -> Bool)
-        -> (down: Double, up: Double, bound: Bool) {
+        -> (down: Double, up: Double, bound: Bool, live: Bool) {
         reach(lfos: lfos, envelopes: [], matching: matching)
     }
 
     /// As `reach(lfos:matching:)`, plus the trigger envelopes: an envelope
     /// is unipolar (0...1), so a switched-on binding's amount >= 0 adds to
     /// `up` and a negative one adds `-amount` to `down`; it counts only
-    /// while the envelope is active (a TRIGGER track, or selected hits). `bound` is true for any match.
+    /// while the envelope is active (a TRIGGER track, or selected hits). `bound` is true for any match;
+    /// `live` for a match on a source that can fire (`ModSourceStatus.canFire`), muted or not.
     static func reach(lfos: [LFO], envelopes: [TriggerEnvelope], matching: (LFOBinding) -> Bool)
-        -> (down: Double, up: Double, bound: Bool) {
-        var down = 0.0, up = 0.0, bound = false
+        -> (down: Double, up: Double, bound: Bool, live: Bool) {
+        var down = 0.0, up = 0.0, bound = false, live = false
         for env in envelopes {
             for b in env.bindings where matching(b) {
                 bound = true
+                if ModSourceStatus.canFire(env) { live = true }
                 guard env.isActive, b.enabled else { continue }
                 if b.amount >= 0 { up += b.amount } else { down -= b.amount }
             }
@@ -43,6 +67,7 @@ struct ModulationLookup {
         for lfo in lfos {
             for b in lfo.bindings where matching(b) {
                 bound = true
+                if ModSourceStatus.canFire(lfo) { live = true }
                 guard lfo.enabled, b.enabled else { continue }
                 switch lfo.polarity {
                 case .bipolar: down += abs(b.amount); up += abs(b.amount)
@@ -50,7 +75,7 @@ struct ModulationLookup {
                 }
             }
         }
-        return (down, up, bound)
+        return (down, up, bound, live)
     }
 }
 

@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// One row in the routing window sidebar. Status chips: enabled dot,
-/// name, rate label (Hz or sync division), and binding-count chip.
+/// name, rate label (Hz or sync division, or "off"), and binding-count
+/// chip. "off" turns `Color.pink` while the LFO has bindings
+/// (`ModSourceStatus.sidebarWarns`).
 struct LFOSidebarRow: View {
     let index: Int
     let lfo: LFO
@@ -18,7 +20,9 @@ struct LFOSidebarRow: View {
 
             Text(rateLabel)
                 .font(.mono(.footnote))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ModSourceStatus.sidebarWarns(canFire: ModSourceStatus.canFire(lfo),
+                                                              bindingCount: lfo.bindings.count)
+                                 ? AnyShapeStyle(Color.pink) : AnyShapeStyle(.secondary))
 
             if !lfo.bindings.isEmpty {
                 Text("\(lfo.bindings.count)")

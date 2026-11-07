@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Detail panel for the selected LFO in the routing window. Hosts the
-/// enable toggle, the live one-bar display (`LFOWaveDisplay`), the shape
+/// ON / OFF pill, the live one-bar display (`LFOWaveDisplay`), the shape
 /// buttons (`LFOShapePicker`), the polarity picker, the RATE knob with its
 /// SYNC chip (a log Hz knob when free, an eight-detent note-value knob
 /// when synced) and the PHASE knob, then the bindings list (each row:
@@ -12,6 +12,7 @@ struct LFODetailView: View {
     let lfoIndex: Int
     @Bindable var lfo: LFO
     @Bindable var engine: SequencerEngine
+    @Environment(\.theme) private var theme
 
     /// Free: log Hz knob (0.05...20, middle 1 Hz). Sync: eight detents,
     /// 4 bars to 1/32. Each mode keeps its own value.
@@ -74,13 +75,43 @@ struct LFODetailView: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// The LFO's on / off switch: a pill reading ON (accent fill, white
+    /// text, the SYNC chip's recipe) or OFF (`theme.crust`, secondary
+    /// text, the `FXPillButton` off recipe), so the state reads at a
+    /// glance (0.9.1). The text is `ModSourceStatus.switchLabel`.
+    private var onOffPill: some View {
+        let on = lfo.enabled
+        return Button {
+            lfo.enabled.toggle()
+        } label: {
+            Text(ModSourceStatus.switchLabel(isOn: on))
+                .font(.mono(.callout, weight: .bold))
+                .foregroundStyle(on ? Color.white : Color.secondary)
+                .frame(minWidth: 32)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 4).fill(on ? Color.accentColor : theme.crust))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(on ? Color.clear : Color.secondary.opacity(0.4), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .tooltip(on ? "LFO is on: click to switch it off" : "LFO is off: click to switch it on")
+        .accessibilityLabel("LFO \(lfoIndex + 1)")
+        .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    Toggle("", isOn: $lfo.enabled)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
+                    Text("LFO \(lfoIndex + 1)")
+                        .font(.mono(.callout, weight: .semibold))
+                        // The pill carries "LFO n" for VoiceOver.
+                        .accessibilityHidden(true)
+                    onOffPill
                     Spacer()
                 }
 

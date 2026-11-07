@@ -1,11 +1,14 @@
 import SwiftUI
 
 /// The bindings section of a modulation source's detail panel (LFO or
-/// envelope): the "Bindings n/4" heading, one row per binding (on/off
+/// envelope): the "MODULATES n/4" heading, one row per binding (on/off
 /// switch, track, target, amount, remove) and "+ Add binding", which
 /// enters assign-mode for `source`, or the "click a knob" hint while it
 /// is assigning. Taken out of `LFODetailView` unchanged; `bindings` is
-/// the source's observed array, so each edit publishes once.
+/// the source's observed array, so each edit publishes once. While the
+/// source cannot fire, a pink hint ("LFO is off", "No trigger: this
+/// envelope never fires") sits over the rows and the rows dim to 0.45
+/// (`ModSourceStatus.dimsBindings`).
 struct ModBindingList: View {
     let source: ModSource
     @Binding var bindings: [LFOBinding]
@@ -27,8 +30,20 @@ struct ModBindingList: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 4) {
+                // A source that cannot fire (LFO off, envelope without a
+                // trigger): the hint says why, and the rows dim but stay
+                // editable (0.9.1).
+                let canFire = ModSourceStatus.canFire(source, in: engine)
+                let dims = ModSourceStatus.dimsBindings(canFire: canFire, bindingCount: bindings.count)
+                if dims, let hint = ModSourceStatus.hint(for: source, canFire: canFire) {
+                    Label(hint, systemImage: "exclamationmark.circle")
+                        .font(.mono(.footnote, weight: .semibold))
+                        .foregroundStyle(Color.pink)
+                        .accessibilityElement(children: .combine)
+                }
                 ForEach(Array(bindings.enumerated()), id: \.element.id) { offset, _ in
                     bindingRow(index: offset)
+                        .opacity(dims ? 0.45 : 1)
                 }
                 if engine.modAssign.assigning == source {
                     // Assign-mode for this source: the targets live in

@@ -17,7 +17,10 @@ extension EnvironmentValues {
 /// assign-mode is active, so the green-ringed targets stand out and a
 /// stray click cannot change a setting mid-assign. Inert otherwise.
 private struct NotMappableModifier: ViewModifier {
-    @Environment(\.assignFocus) private var assignFocus
+    /// True: the region dims and disables itself (see `notMappable(exempt:)`).
+    var exempt = false
+    @Environment(\.assignFocus) private var environmentFocus
+    private var assignFocus: Bool { environmentFocus && !exempt }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -32,6 +35,13 @@ extension View {
     /// Mark a control or region as not LFO-mappable (see `NotMappableModifier`).
     func notMappable() -> some View {
         modifier(NotMappableModifier())
+    }
+
+    /// `notMappable()`, off while `exempt`: the step grid during envelope
+    /// assign mode, which dims all but the envelope's trigger cells itself
+    /// (0.9.1 addendum 3).
+    func notMappable(exempt: Bool) -> some View {
+        modifier(NotMappableModifier(exempt: exempt))
     }
 }
 

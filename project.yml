@@ -15,8 +15,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    MARKETING_VERSION: "0.9.0"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.9.1"
+    CURRENT_PROJECT_VERSION: "5"
     # Automatic signing against the Apple Developer Program team (individual).
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: "AM3K2TRA8U"

@@ -48,7 +48,7 @@ extension ManualPage {
 
     ## Picking hits for an envelope
 
-    When an envelope's TRIGGER is set to **Selected hits...** (see [LFO routing](manual:lfo-routing)), the grid shows a banner, "ENV n: click hits to trigger it", and every step dims except the hits. Click a hit to add it to the envelope or take it out; picked hits carry a ring. Dragging paints nothing, and the step keys are off. The page buttons, FOLLOW and the transport keep working, while the editor and the controls to the left of each row wait. Click **Done** or press Escape to finish. Outside this mode the grid shows no envelope marks; the editor's mini step lane shows a dot on each picked hit.
+    When an envelope's FIRES ON is set to **Custom hits...** (see [LFO routing](manual:lfo-routing)), the grid shows a banner, "Click a step that is on to make it trigger ENV n", and every step dims except the hits. Click a hit to add it to the envelope or take it out; picked hits carry a ring. A click on a step that is off shakes the banner's text. Dragging paints nothing, and the step keys are off. The page buttons, FOLLOW and the transport keep working, while the editor and the controls to the left of each row wait. Click **Done** or press Escape to finish. Outside this mode the steps carry no envelope marks: a track that fires envelopes shows a small grey tag next to its name, such as "E1" or "E1 E3", with a dot for custom hits ("E1•"), and the editor's mini step lane shows a bar along the bottom of each picked hit.
 
     ## Mute, solo and the track name
 

@@ -16,7 +16,7 @@ extension ManualPage {
 
     - **Click or drag** in a column to choose its note. This also turns the step on, so you can write a line on the PITCH tab alone.
     - **Double-click** a column to turn its step off.
-    - **RANGE** picks the octave your clicks write: C1-B1, C2-B2 or C3-B3. Notes you already set keep their octave and show their name, such as A1 or E3.
+    - **RANGE** picks the octave your clicks write: C1-B1, C2-B2 or C3-B3. Notes you already set keep their octave and show their name, such as A1 or E3. A note in another octave sits at its letter's height but is drawn faded, with a small up mark when it is higher than the shown octave and a down mark when it is lower; notes in the shown octave look solid.
     - **FILL ALL** gives every step that is on the note of the first step that is on, across the whole track, not just the visible page.
 
     A step you never gave a note plays C2. Striped columns are past the track's end and cannot be edited; the track's length is on the TRACK tab (see [Track settings](manual:track)).

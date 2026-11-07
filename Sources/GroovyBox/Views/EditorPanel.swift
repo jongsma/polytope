@@ -16,6 +16,10 @@ enum EditorTab: String, CaseIterable {
     static func onAssignStart(current: EditorTab, showingPitch: Bool, showingAlgorithm: Bool) -> EditorTab {
         showingPitch || showingAlgorithm || current == .track ? .sound : current
     }
+
+    /// The tab a click on a trigger cell in envelope assign mode opens
+    /// (0.9.1 addendum 3): the track's Sound knobs, ready to bind.
+    static let onTriggerCellClick: EditorTab = .sound
 }
 
 struct EditorPanel: View {
@@ -281,6 +285,14 @@ struct EditorPanel: View {
             guard new != nil else { return }
             activeTab = EditorTab.onAssignStart(current: activeTab, showingPitch: showPitch,
                                                 showingAlgorithm: showAlgorithm)
+            showPitch = false
+            showAlgorithm = false
+        }
+        // A trigger cell clicked in envelope assign mode (0.9.1 addendum 3).
+        // `initial: true` covers a panel the same click opened.
+        .onChange(of: engine.modAssign.soundTabRequest, initial: true) { _, request in
+            guard request != nil, engine.modAssign.isAssigning else { return }
+            activeTab = EditorTab.onTriggerCellClick
             showPitch = false
             showAlgorithm = false
         }
@@ -579,7 +591,7 @@ struct EditorPanel: View {
 /// whole editor panel and its open menus). Cells past the track's end
 /// get the past-end stripes and are not editable. On the single row and
 /// the RESULT row, a hit that triggers envelopes through their selected
-/// hits carries a dot (`MiniLaneEnvelopeDots`).
+/// hits carries a bar along its bottom edge (`MiniLaneEnvelopeDots`).
 private struct MiniLaneRow: View {
     let patternView: PatternView
     let engine: SequencerEngine
@@ -625,15 +637,18 @@ private struct MiniLaneRow: View {
                                   ? color.opacity(0.4 * opacity + 0.6 * opacity)
                                   : Color.primary.opacity(0.08 * (0.5 + 0.5 * opacity)))
                             .frame(height: 20)
-                            // One dot for any number of envelopes on the step.
-                            .overlay(alignment: .bottomTrailing) {
-                                if !dots.isEmpty {
-                                    // Stroked black, so it shows on a cell of the accent colour.
-                                    Circle()
+                            // One bar for any number of envelopes on the step
+                            // (`MiniLaneEnvelopeDots.markerFrame`), outlined
+                            // black so it shows on a cell of the accent colour.
+                            .overlay(alignment: .bottom) {
+                                if MiniLaneEnvelopeDots.showsMarker(dots) {
+                                    Capsule()
                                         .fill(Color.accentColor)
-                                        .overlay(Circle().strokeBorder(Color.black, lineWidth: 1))
-                                        .frame(width: 5, height: 5)
-                                        .padding(3)
+                                        .overlay(Capsule().strokeBorder(
+                                            Color.black, lineWidth: MiniLaneEnvelopeDots.markerOutline))
+                                        .frame(height: MiniLaneEnvelopeDots.markerHeight)
+                                        .padding(.horizontal, MiniLaneEnvelopeDots.markerInset)
+                                        .padding(.bottom, MiniLaneEnvelopeDots.markerInset)
                                         .allowsHitTesting(false)
                                 }
                             }

@@ -1321,7 +1321,8 @@ final class SequencerEngine: @unchecked Sendable {
     /// length; removing a stored selection always works (even with no hit
     /// there now, or past a shortened length). Not a pattern undo step;
     /// the session counts as edited, as for any envelope edit. Returns
-    /// whether the selection changed. UI thread.
+    /// whether the selection changed; a refused add bumps
+    /// `modAssign.refusedHitClicks` for the banner's cue. UI thread.
     @discardableResult
     func toggleSelectedHit(envelope: Int, track: Int, step: Int) -> Bool {
         guard envelopes.indices.contains(envelope) else { return false }
@@ -1331,7 +1332,11 @@ final class SequencerEngine: @unchecked Sendable {
             env.selectedHits.remove(hit)
             return true
         }
-        guard TriggerEnvelope.isPlayable(hit, in: patternView.pending) else { return false }
+        guard TriggerEnvelope.isPlayable(hit, in: patternView.pending) else {
+            // Refused: the banner gives a short cue instead of nothing.
+            modAssign.noteRefusedHit()
+            return false
+        }
         env.selectedHits.insert(hit)
         return true
     }
@@ -1400,10 +1405,16 @@ extension SequencerEngine {
         }
     }
 
-    /// The row-header trigger tag of `trackIndex` (nil when no envelope's
-    /// TRIGGER is that track). Targets read "<track display name> <knob>":
-    /// a Sound knob by its full param title, an FX knob by
-    /// `ModTarget.qualifiedName` (plan ruling 19).
+    /// The grid's trigger-tag column: every row's tag, one per track
+    /// (0.9.1 addendum, goal 7).
+    func envelopeTagColumn() -> EnvelopeTagColumn {
+        EnvelopeTagColumn(tags: Const.tracks.indices.map { envelopeTriggerTag(trackIndex: $0) })
+    }
+
+    /// The row-header trigger tag of `trackIndex` (nil when no envelope
+    /// fires on that track or on custom hits of it). Targets read
+    /// "<track display name> <knob>": a Sound knob by its full param
+    /// title, an FX knob by `ModTarget.qualifiedName` (plan ruling 19).
     func envelopeTriggerTag(trackIndex: Int) -> EnvelopeTriggerTag? {
         let pattern = patternView.pending
         return EnvelopeTriggerTag.make(trackIndex: trackIndex, envelopes: envelopes,

@@ -21,8 +21,13 @@ struct TrackRow: View {
     /// and open the editor on the VELOCITY knob.
     let onHoldSteps: () -> Void
     /// The envelopes this track's hits trigger (nil: none), shown as a tag
-    /// on the name pill (ruling 19).
+    /// in the row's tag column, right after the name pill (ruling 19,
+    /// 0.9.1 addendum).
     var envelopeTag: EnvelopeTriggerTag? = nil
+    /// The widest tag on any row (`EnvelopeTagColumn.widestLabel`): the
+    /// tag column's width, the same on every row. Nil: no row has a tag,
+    /// and there is no column.
+    var tagColumnWidest: String? = nil
     /// Opens the routing window on envelope n (0-based).
     var onOpenEnvelope: (Int) -> Void = { _ in }
     /// Hit picking (ruling 15): the selected steps of this track for the
@@ -33,6 +38,24 @@ struct TrackRow: View {
     var pickingEnvelope: Int = 0
     /// VoiceOver activate while picking: toggle the step's selection.
     var onToggleHit: (Int) -> Void = { _ in }
+    /// Envelope assign mode (0.9.1 addendum 3): this track's steps that
+    /// fire the assigning envelope, nil when no envelope is assigning.
+    /// While set, the header is disabled and everything but these cells
+    /// (and a trigger track's name and tag) dims.
+    var assignTriggers: Set<Int>? = nil
+    /// The assigning envelope (0-based), for VoiceOver.
+    var assignEnvelope: Int = 0
+    /// VoiceOver activate on a trigger cell: show the track's SOUND tab.
+    var onTriggerClick: (Int) -> Void = { _ in }
+
+    /// Header controls are off limits while picking hits or assigning.
+    private var headerLocked: Bool { hitPicking != nil || assignTriggers != nil }
+    /// Opacity of a header element in envelope assign mode; the name and
+    /// tag of a trigger track stay readable (`keepsTrigger`).
+    private func assignDim(keepsTrigger: Bool = false) -> Double {
+        guard let triggers = assignTriggers else { return 1 }
+        return keepsTrigger && !triggers.isEmpty ? 1 : 0.35
+    }
 
     @Environment(\.theme) private var theme
     @State private var showIdentity = false
@@ -69,7 +92,8 @@ struct TrackRow: View {
         HStack(spacing: 8) {
             // Choke group chip (or an empty slot of the same width).
             ChokeChip(group: patternView.chokeGroup(for: track))
-                .disabled(hitPicking != nil)
+                .disabled(headerLocked)
+                .opacity(assignDim())
 
             Button(action: onSelect) {
                 VStack(spacing: 2) {
@@ -110,19 +134,18 @@ struct TrackRow: View {
                     isPresented: $showIdentity
                 )
             }
-            // Trigger tag: on the pill's top-leading corner, mirroring the
-            // FX-bypass balloon (top-trailing). The name and the rhythm
-            // badge are centred, the badge below the name, so that corner is
-            // free on every row; no column is added. After the double-click,
-            // context menu and popover, so a click on the tag only opens
-            // the envelope.
-            .overlay(alignment: .topLeading) {
-                if let envelopeTag {
-                    EnvelopeTriggerTagView(tag: envelopeTag, color: trackColor, onOpen: onOpenEnvelope)
-                        .offset(x: -6, y: -6)
-                }
+            .disabled(headerLocked)
+            .opacity(assignDim(keepsTrigger: true))
+
+            // Trigger tag (0.9.1 addendum): in its own column next to the
+            // name pill, inside this row, the same for selected and
+            // unselected rows, so it never reaches into another row. Every
+            // row reserves the widest tag's width, so the cells line up.
+            if let tagColumnWidest {
+                EnvelopeTagSlot(widestLabel: tagColumnWidest, tag: envelopeTag, onOpen: onOpenEnvelope)
+                    .disabled(headerLocked)
+                    .opacity(assignDim(keepsTrigger: true))
             }
-            .disabled(hitPicking != nil)
 
             // Mute / Solo chips. Same recipe as the mixer's ChannelStrip,
             // so the M/S state is visible and toggleable from the grid
@@ -141,7 +164,8 @@ struct TrackRow: View {
                     patternView.toggleSoloed(track: track)
                 }
             }
-            .disabled(hitPicking != nil)
+            .disabled(headerLocked)
+            .opacity(assignDim())
 
             HStack(spacing: 4) {
                 let length = patternView.length(for: track)
@@ -155,7 +179,7 @@ struct TrackRow: View {
                             showsCursor: isSelected && column == cursorStep && cursorVisible,
                             cursorColor: theme.accent,
                             accessibilityText: "\(label) step \(step + 1), past the end")
-                        .opacity(hitPicking != nil ? 0.25 : 1)
+                        .opacity(hitPicking != nil ? 0.25 : assignDim())
                     } else {
                         let isActive = patternView.isStepActive(track: track, step: step)
                         let velocity = patternView.velocity(track: track, step: step)
@@ -167,9 +191,11 @@ struct TrackRow: View {
                         let readout = isHeld || step == draggedStep
                             ? Velocity.units(Float(velocity)) : nil
                         let picked = hitPicking?.contains(step) ?? false
+                        let fires = assignTriggers?.contains(step) ?? false
                         let a11y = MultiStepCell.accessibilityText(
                             label: label, step: step, isActive: isActive, isHeld: isHeld,
                             readout: readout) + (picked ? ", triggers ENV \(pickingEnvelope + 1)" : "")
+                            + (fires ? ", fires ENV \(assignEnvelope + 1), activate to show its sound" : "")
 
                         MultiStepCell(
                             isActive: isActive,
@@ -189,6 +215,8 @@ struct TrackRow: View {
                             onActivate: {
                                 if hitPicking != nil {
                                     onToggleHit(step)
+                                } else if assignTriggers != nil {
+                                    if fires { onTriggerClick(step) }
                                 } else {
                                     patternView.toggleCell(track: track, step: step)
                                     onCellClick(column)
@@ -196,24 +224,27 @@ struct TrackRow: View {
                             },
                             onHold: {
                                 // No velocity hold while picking hits.
-                                guard hitPicking == nil else { return }
+                                guard hitPicking == nil, assignTriggers == nil else { return }
                                 if patternView.toggleHeld(track: track, step: step) {
                                     onHoldSteps()
                                 }
                             },
-                            offersHold: hitPicking == nil
+                            offersHold: hitPicking == nil && assignTriggers == nil
                         )
                         // Hit picking: non-hits dim, selected hits ring in the
                         // accent over a black outline, so the ring shows on a
                         // cell of the same colour.
                         .opacity(hitPicking != nil && !isActive ? 0.25 : 1)
+                        // Envelope assign mode: the trigger cells stay at
+                        // full strength, the rest dim like the editor.
+                        .opacity(assignTriggers != nil && !fires ? 0.35 : 1)
                         .overlay {
-                            if picked {
+                            if picked || fires {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 10)
                                         .strokeBorder(Color.black, lineWidth: 3.5)
                                     RoundedRectangle(cornerRadius: 10)
-                                        .strokeBorder(theme.accent, lineWidth: 2)
+                                        .strokeBorder(fires ? Color.accentColor : theme.accent, lineWidth: 2)
                                 }
                                 .padding(-2)
                                 .allowsHitTesting(false)
@@ -231,7 +262,8 @@ struct TrackRow: View {
                     )
                 }
             )
-            .opacity(isSilenced ? 0.4 : 1)
+            // Trigger cells stay at full strength in envelope assign mode.
+            .opacity(isSilenced && assignTriggers == nil ? 0.4 : 1)
         }
         .padding(.horizontal, 24)
     }

@@ -27,13 +27,13 @@ struct EnvelopeTriggerTagTests {
         engine.envelopes[2].trigger = Self.kick
         engine.envelopes[0].trigger = Self.kick
         let tag = try #require(engine.envelopeTriggerTag(trackIndex: Self.kick))
-        #expect(tag.label == "E13")
+        #expect(tag.label == "E1 E3")
         #expect(tag.entries.map(\.envelope) == [0, 2])
         #expect(tag.firstEnvelope == 0)
         #expect(tag.accessibilityLabel == "Triggers envelopes 1 and 3")
         for e in engine.envelopes { e.trigger = Self.kick }
         let all = try #require(engine.envelopeTriggerTag(trackIndex: Self.kick))
-        #expect(all.label == "E1234")
+        #expect(all.label == "E1 E2 E3 E4")
         #expect(all.accessibilityLabel == "Triggers envelopes 1, 2, 3 and 4")
         engine.envelopes[0].trigger = nil
         engine.envelopes[1].trigger = nil
@@ -101,7 +101,7 @@ struct EnvelopeTriggerTagTests {
         engine.envelopes[1].selectedHits = [EnvelopeHit(track: Self.snare, step: 3)]
         engine.envelopes[1].source = .selectedHits
         let tag = try #require(engine.envelopeTriggerTag(trackIndex: Self.snare))
-        #expect(tag.label == "E2")
+        #expect(tag.label == "E2\u{2022}")
         #expect(engine.envelopeTriggerTag(trackIndex: Self.kick) == nil)
         // Only playable picks count, as in the TRIGGER menu's "N hits".
         engine.patternView.setStep(track: "snare", step: 3, active: false)
@@ -150,7 +150,7 @@ struct EnvelopeKnobsTests {
 
     @Test("sidebar status")
     func sidebar() {
-        #expect(EnvelopeTriggerText.status(source: .none, hitCount: 0) { _ in "X" } == "off")
-        #expect(EnvelopeTriggerText.status(source: .track(2), hitCount: 0) { "T\($0)" } == "T2")
+        #expect(EnvelopeTriggerText.status(source: .none, hits: []) { _ in "X" } == "no trigger")
+        #expect(EnvelopeTriggerText.status(source: .track(2), hits: []) { "T\($0)" } == "T2")
     }
 }

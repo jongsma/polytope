@@ -85,6 +85,11 @@ struct SequencerGrid: View {
         // Read in the body so Observation re-runs it on a pattern edit,
         // undo or page change under a still pointer (plan review 4).
         let wantedCursor = brushCursor
+        let tagColumn = engine.envelopeTagColumn()
+        // Envelope assign mode (0.9.1 addendum 3): the grid dims itself,
+        // all but the cells that fire the envelope.
+        let envAssign = engine.modAssign.isAssigningEnvelope
+        let triggerCells = engine.modAssign.highlightedTriggerCells(on: engine)
         VStack(spacing: 0) {
             // Page buttons and FOLLOW, only when some track is over 16.
             if GridPaging.showsPages(masterLength: masterLength) {
@@ -95,8 +100,12 @@ struct SequencerGrid: View {
 
             // Beat markers
             HStack(spacing: 4) {
-                // 76 plus the choke chip slot and its spacing in `TrackRow`.
-                Color.clear.frame(width: 76 + ChokeChip.size + 8)
+                // 76 plus the choke chip slot and its spacing in `TrackRow`,
+                // plus the trigger-tag column when shown.
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: 76 + ChokeChip.size + 8)
+                    tagColumnInset(tagColumn)
+                }
                 ForEach(0..<GridPaging.pageSize, id: \.self) { column in
                     RoundedRectangle(cornerRadius: 2)
                         .fill(column == playheadColumn
@@ -109,6 +118,7 @@ struct SequencerGrid: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 6)
+            .opacity(envAssign ? 0.35 : 1)
 
             // Track rows fill remaining space equally
             ForEach(Const.tracks, id: \.self) { track in
@@ -125,7 +135,8 @@ struct SequencerGrid: View {
                     onCellClick: { column in onCellClick(track, column) },
                     draggedStep: dragged?.track == track ? dragged?.step : nil,
                     onHoldSteps: { onHoldSteps(track) },
-                    envelopeTag: engine.envelopeTriggerTag(trackIndex: Const.tracks.firstIndex(of: track) ?? -1),
+                    envelopeTag: tagColumn.tag(row: Const.tracks.firstIndex(of: track) ?? -1),
+                    tagColumnWidest: tagColumn.widestLabel,
                     onOpenEnvelope: { e in
                         engine.modAssign.selected = .env(e)
                         openWindow(id: "routing")
@@ -136,6 +147,14 @@ struct SequencerGrid: View {
                         guard let env = engine.modAssign.pickingHits,
                               let t = Const.tracks.firstIndex(of: track) else { return }
                         engine.toggleSelectedHit(envelope: env, track: t, step: step)
+                    },
+                    assignTriggers: envAssign
+                        ? Set(triggerCells.filter { $0.track == Const.tracks.firstIndex(of: track) }.map(\.step))
+                        : nil,
+                    assignEnvelope: engine.modAssign.assigning?.index ?? 0,
+                    onTriggerClick: { step in
+                        guard let t = Const.tracks.firstIndex(of: track) else { return }
+                        engine.modAssign.clickTriggerCell(track: t, step: step, on: engine)
                     }
                 )
                 .padding(.vertical, 2)
@@ -158,6 +177,8 @@ struct SequencerGrid: View {
                 .onEnded { value in
                     if engine.modAssign.isPickingHits {
                         pickRelease(at: value.location)
+                    } else if engine.modAssign.isAssigningEnvelope {
+                        triggerRelease(at: value.location)
                     } else {
                         perform(gesture.release(time: value.time.timeIntervalSinceReferenceDate))
                     }
@@ -244,6 +265,15 @@ struct SequencerGrid: View {
         engine.toggleSelectedHit(envelope: env, track: press.row, step: absoluteStep(column: press.step))
     }
 
+    /// Envelope assign mode: a release in the press cell on one of the
+    /// envelope's trigger cells shows that track's SOUND tab
+    /// (`clickTriggerCell` ignores every other cell).
+    private func triggerRelease(at location: CGPoint) {
+        guard let press = pickPress, hitTester.cell(at: location) == press else { return }
+        engine.modAssign.clickTriggerCell(track: press.row, step: absoluteStep(column: press.step),
+                                          on: engine)
+    }
+
     private var hitTester: GridHitTester {
         GridHitTester(rows: Const.tracks.map { cellAreaFrames[$0] ?? .null },
                       steps: GridPaging.pageSize, spacing: 4)
@@ -256,12 +286,28 @@ struct SequencerGrid: View {
             .absoluteStep(column: column)
     }
 
+    /// The trigger-tag column's width plus its spacing (8) in `TrackRow`,
+    /// empty when no row has a tag, so the beat markers and the page bar
+    /// stay in line with the cells.
+    @ViewBuilder
+    private func tagColumnInset(_ column: EnvelopeTagColumn) -> some View {
+        if let widest = column.widestLabel {
+            EnvelopeTagSlot(widestLabel: widest)
+                .frame(height: 1)
+                .clipped()
+            Color.clear.frame(width: 8, height: 1)
+        }
+    }
+
     /// "1-16" ... pills for the pages the master length needs, then FOLLOW.
     private func pageBar(paging: GridPaging, masterLength: Int) -> some View {
         HStack(spacing: 6) {
             // Lines the first pill up with the beat markers (their inset
             // plus their spacing 4, minus this row's spacing 6).
-            Color.clear.frame(width: 76 + ChokeChip.size + 8 + 4 - 6, height: 1)
+            HStack(spacing: 0) {
+                Color.clear.frame(width: 76 + ChokeChip.size + 8 + 4 - 6, height: 1)
+                tagColumnInset(engine.envelopeTagColumn())
+            }
             ForEach(0..<GridPaging.pageCount(masterLength: masterLength), id: \.self) { index in
                 let selected = index == paging.page
                 Button {
@@ -326,8 +372,9 @@ struct SequencerGrid: View {
             perform(gesture.cancel())
             resetGesture()
             strokeStart = value.startLocation
-            if engine.modAssign.isPickingHits {
-                // Picking: remember the press cell only; nothing is painted.
+            if engine.modAssign.isPickingHits || engine.modAssign.isAssigningEnvelope {
+                // Picking, or envelope assign mode: remember the press cell
+                // only; nothing is painted.
                 strokePage = engine.paging.clamped(masterLength: patternView.masterLength)
                 pickPress = hitTester.cell(at: value.startLocation)
                 return
@@ -342,7 +389,7 @@ struct SequencerGrid: View {
             startHoldTimer(pressTime: time)
             guard value.location != value.startLocation else { return }
         }
-        if engine.modAssign.isPickingHits { return }
+        if engine.modAssign.isPickingHits || engine.modAssign.isAssigningEnvelope { return }
         perform(gesture.move(to: hitTester.cell(at: value.location),
                              at: value.location, time: time))
     }

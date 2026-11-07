@@ -175,6 +175,7 @@
 		80C04DDB973A259480263931 /* LayeredTransient.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = 15A4BDF76A7C326BEEA30E13 /* LayeredTransient.h */; };
 		80E9EAEC0F50C42C2220B93E /* Scanned.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = AA3771E32BEBCC07F4580749 /* Scanned.h */; };
 		8219E72CEDAE1F99253D74C6 /* PitchPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6ED310A03B38206A2FE7C73 /* PitchPage.swift */; };
+		82D8EFB2CFC8B6DA6713A925 /* ModSourceStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCA9D5510A1DAC37CEE60F07 /* ModSourceStatus.swift */; };
 		82E30719756988A2822A8428 /* ModBindingList.swift in Sources */ = {isa = PBXBuildFile; fileRef = A98CDBDF41C342499D297EE5 /* ModBindingList.swift */; };
 		8318EE5B27A60D4E9ED6FE84 /* FXPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51ED4A652D4BF984355DDF2F /* FXPanel.swift */; };
 		8370F052B0A0BE8DAA7C37DA /* BPMControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC4B2F71A4A5053CDF89B2A /* BPMControl.swift */; };
@@ -624,6 +625,7 @@
 		CB37A40AFC79DFFC39E167F0 /* TriggerEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriggerEnvelope.swift; sourceTree = "<group>"; };
 		CB549B6E71A2AF8D4AA42F97 /* MasterStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasterStrip.swift; sourceTree = "<group>"; };
 		CB88374953D12454C8B6F7B7 /* KarplusStrong.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = KarplusStrong.cpp; sourceTree = "<group>"; };
+		CCA9D5510A1DAC37CEE60F07 /* ModSourceStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModSourceStatus.swift; sourceTree = "<group>"; };
 		CE0D873FA83BD7E9CD1E2C14 /* VerticalFader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerticalFader.swift; sourceTree = "<group>"; };
 		CE4452BBF1CB74350E3D94A1 /* ParamCurve.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParamCurve.swift; sourceTree = "<group>"; };
 		CF3F855BC5F66BF1E53D4F22 /* AllocCounter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = AllocCounter.cpp; sourceTree = "<group>"; };
@@ -718,6 +720,7 @@
 				DC164BEA04B096ED47278ABC /* KnobDragSensitivity.swift */,
 				93F1575A5D3BD7761D1DB791 /* LFOMonitorState.swift */,
 				E35EFBB251267B548AA61B7A /* ModSource.swift */,
+				CCA9D5510A1DAC37CEE60F07 /* ModSourceStatus.swift */,
 				505F2891007EF5F91026F163 /* ModTarget.swift */,
 				812957F444DF0BF37F05D6FC /* ModulationAssignState.swift */,
 				826F069012DF9ABB2FBC88E3 /* ModulationMonitorState.swift */,
@@ -1487,6 +1490,7 @@
 				82E30719756988A2822A8428 /* ModBindingList.swift in Sources */,
 				71AF0B819E7FF497C84E1AC9 /* ModOffsetTable.swift in Sources */,
 				7C0F2446502D2B5DE519F01A /* ModSource.swift in Sources */,
+				82D8EFB2CFC8B6DA6713A925 /* ModSourceStatus.swift in Sources */,
 				D239B588FFD43554633C4BCA /* ModTarget.swift in Sources */,
 				AA12E2663FB9FF30322A07DD /* ModTargetMenuModel.swift in Sources */,
 				61BFD7B0682AB4772919CE74 /* ModalEngine.swift in Sources */,
@@ -1656,7 +1660,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = AM3K2TRA8U;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1677,7 +1681,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.0;
+				MARKETING_VERSION = 0.9.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1810,7 +1814,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = AM3K2TRA8U;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1825,7 +1829,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.9.0;
+				MARKETING_VERSION = 0.9.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

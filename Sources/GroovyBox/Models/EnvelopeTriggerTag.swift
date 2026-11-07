@@ -1,8 +1,8 @@
 import Foundation
 
-/// The small static tag on a trigger track's row header ("E1", "E13"):
-/// which envelopes the track's hits start, and what each one moves
-/// (plan ruling 19). It shows whenever an envelope's TRIGGER is the track,
+/// The small static tag on a trigger track's row header ("E1", "E1 E3",
+/// "E2•"): which envelopes the track's hits start, and what each one
+/// moves (plan ruling 19; 0.9.1 addendum, goal 7). It shows whenever an envelope's TRIGGER is the track,
 /// or the envelope is on selected hits and its selection holds a step of
 /// the track (batch feedback 2, ruling 20), with or without bindings, and also while the track is muted (a muted
 /// track still fires its envelopes), so it explains why a silent track
@@ -14,14 +14,23 @@ struct EnvelopeTriggerTag: Equatable {
         /// One text per binding, in binding order ("Bass Filter freq";
         /// a muted binding ends in " (off)").
         let targets: [String]
+        /// True when the envelope reaches this track through custom hits
+        /// (`.selectedHits`), not as its FIRES ON track: the label marks
+        /// it "•".
+        var custom: Bool = false
     }
+
+    /// The marker after a custom-hits envelope's number ("E1•").
+    static let customMarker = "\u{2022}"
 
     /// The envelopes this track triggers, lowest first.
     let entries: [Entry]
 
-    /// Compact label: "E" and the envelope numbers ("E1", "E13", "E1234").
+    /// "E" and the number per envelope, space separated, a custom-hits
+    /// envelope marked: "E1", "E1 E3", "E1• E3".
     var label: String {
-        "E" + entries.map { String($0.envelope + 1) }.joined()
+        entries.map { "E\($0.envelope + 1)" + ($0.custom ? Self.customMarker : "") }
+            .joined(separator: " ")
     }
 
     /// One line per envelope: "ENV 1: Bass Filter freq, Snare HEAD FREQ",
@@ -34,9 +43,11 @@ struct EnvelopeTriggerTag: Equatable {
     }
 
     /// "Triggers envelope 1", "Triggers envelopes 1 and 3",
-    /// "Triggers envelopes 1, 2 and 4".
+    /// "Triggers envelopes 1, 2 and 4"; a custom-hits envelope adds
+    /// " on custom hits" ("Triggers envelope 1 on custom hits",
+    /// "Triggers envelopes 1 on custom hits and 3").
     var accessibilityLabel: String {
-        let nums = entries.map { String($0.envelope + 1) }
+        let nums = entries.map { "\($0.envelope + 1)" + ($0.custom ? " on custom hits" : "") }
         guard nums.count > 1 else { return "Triggers envelope \(nums.first ?? "")" }
         return "Triggers envelopes \(nums.dropLast().joined(separator: ", ")) and \(nums.last!)"
     }
@@ -64,8 +75,38 @@ struct EnvelopeTriggerTag: Equatable {
             let targets = env.bindings.map { b in
                 describe(b.target, b.enabled) + (b.enabled ? "" : " (off)")
             }
-            entries.append(Entry(envelope: i, targets: targets))
+            entries.append(Entry(envelope: i, targets: targets, custom: env.source == .selectedHits))
         }
         return entries.isEmpty ? nil : EnvelopeTriggerTag(entries: entries)
+    }
+}
+
+/// Where the trigger tags sit in the step grid (0.9.1 addendum, goal 7):
+/// in a column of their own right after each row's name pill, inside the
+/// row, the same for selected and unselected rows, so a tag never reaches
+/// into another row or onto a filled pill. Every row reserves the same
+/// width, the widest tag's (the font is monospaced, so the longest label
+/// is the widest), so the step cells stay in line; with no tag on any row
+/// the column is absent and the grid is as before.
+struct EnvelopeTagColumn: Equatable {
+    /// One entry per row of `Const.tracks`, nil for a row without a tag.
+    let tags: [EnvelopeTriggerTag?]
+
+    /// True when any row has a tag, so the column (and its share of the
+    /// beat-marker inset) is laid out.
+    var isShown: Bool { widestLabel != nil }
+
+    /// The label that sets the column's width (the longest; the first of
+    /// equal ones), nil without tags.
+    var widestLabel: String? {
+        tags.compactMap { $0?.label }.reduce(nil) { best, l in
+            guard let best else { return l }
+            return l.count > best.count ? l : best
+        }
+    }
+
+    /// The tag drawn in `row`'s column (only the row's own tag).
+    func tag(row: Int) -> EnvelopeTriggerTag? {
+        tags.indices.contains(row) ? tags[row] : nil
     }
 }
