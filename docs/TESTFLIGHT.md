@@ -73,7 +73,7 @@ algorithmically generated sound with structure in space. It is an umbrella by
 construction, which is the point: 15 synthesis engines and 8 rhythm generators,
 each a different place in one machine. The lineage is earned rather than
 decorative -- `StochasticEngine` is Xenakis's, and the sieve theory in
-`docs/TUNING_SYSTEMS.md` is his too. Nothing in audio software uses the name.
+`docs/plans/2026-11-07-tuning-systems-design.md` is his too. Nothing in audio software uses the name.
 
 Names considered and rejected, with reasons, so nobody re-treads this:
 

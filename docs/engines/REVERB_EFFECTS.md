@@ -1,25 +1,31 @@
 # Reverb Effects -- As-Built Reference
 
-> **As-built sync: 2026-06-13.** This document was rewritten to match the
-> audited and fixed implementations in `Sources/GroovyBox/DSP/`. Prior to this
-> date the file described the original proposals, not the shipped code. All
-> engine sections below reflect the current source; unimplemented spec features
-> are noted as proposals.
+> **As-built, audited against the source 2026-11-07.** All reverbs live in
+> `Sources/GroovyBox/DSP/` (Swift). Unimplemented spec features are noted as
+> proposals.
 
-All reverb effects implement the `ReverbEffect` protocol:
+Reverb types (`ReverbProcessor.makeEffect`, the `reverbType` value): 1 FDN,
+2 Spring, 3 Diffusion, 4 Granular, 5 Plate, 6 Modal (0 is off). The sections
+below are in a different order; each heading gives the type number. Knob
+ranges come from `ModTarget.knob(reverbType:)`; defaults from
+`TrackFXUIState` (the engines' own fallback defaults differ in places and
+apply only when a param is missing).
 
-```swift
-protocol ReverbEffect {
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int)
-    func updateParams(_ params: [String: Double])
-    func reset()
-    var name: String { get }
-}
-```
+All reverb effects implement the `ReverbEffect` protocol
+(`Sources/GroovyBox/DSP/ReverbEffect.swift`, a class protocol):
 
-Input is stereo (`left` / `right` inout buffers). Output is the wet+dry mix
-in-place. Effects are stateful classes.
+- `updateParams(_:)` reads the params dictionary into typed fields (clamped
+  to the knob ranges). On the live path it runs on the audio thread at
+  adoption, so it must not allocate, lock or keep a reference to the
+  dictionary. No reverb needs a `prepare` step.
+- `process(left:right:frameCount:sampleRate:)` renders in place: stereo
+  `inout` buffers, output is the dry/wet mix.
+- `applyModulation(_:)` copies the track's LFO offsets once per block,
+  before `process`.
+- `reset()` clears all DSP state (quiescent only).
+- `predelaySamples` (FDN only; 0 elsewhere) for export.
+
+Effects are stateful classes.
 
 FDN is the reference engine; wet level calibration for Diffusion and other
 engines is measured against FDN's output RMS.
@@ -28,7 +34,7 @@ engines is measured against FDN's output RMS.
 
 ## Effects
 
-### 1. FDN -- Feedback Delay Network
+### 1. FDN -- Feedback Delay Network (type 1)
 
 > As-built sync: 2026-06-13 (Tasks 1 + 6; FDN was the calibration reference
 > and was correct; main fix was RT-safety: per-sample arrays -> scalars).
@@ -55,14 +61,20 @@ base (at 44100 Hz): [1559, 1481, 1367, 1249, 1171, 1049, 983, 877]
 These primes avoid common factors < 100.
 
 **Signal chain:**
-1. Pre-delay buffer (`predelay_ms`).
-2. Input diffusion: 2-stage allpass (lengths 142, 107 at 44100 Hz, scaled).
-3. Per-line: read tail, apply one-pole damping LP, multiply by RT60 gain.
-   `lineGains[i] = exp(-6.908 * delayS / decayS)` where `delayS = lineLength / sr`.
+1. Mono input `(L + R) / 2` into the pre-delay buffer (`predelay_ms`, up to
+   100 ms).
+2. Input diffusion: 2-stage allpass, gain `diffusion * 0.7` (lengths 142 and
+   107 at 44100 Hz, scaled by sample rate only, not by SIZE).
+3. Per line: read the tail, apply the one-pole damping LP
+   `state = c * state + (1 - c) * tail` with `c = 0.2 + damping * 0.7`
+   (higher DAMP is darker), multiply by the RT60 gain
+   `lineGains[i] = exp(-6.908 * delayS / decayS)`, `delayS = lineLength / sr`.
 4. Hadamard mix (inline scalars).
-5. Inject input into all 8 lines and write back.
-6. Stereo output taps: L from lines [0]+[2], R from lines [4]+[6] at 1/3 offset.
-7. Highpass (DC removal) + lowpass (tone) per channel.
+5. Inject `diffused * 0.5` into all 8 lines and write back.
+6. Stereo output taps: L from lines [0]+[2], R from lines [4]+[6] at 1/3 of
+   each line's length.
+7. One-pole highpass (LOW CUT) then one-pole lowpass (HIGH CUT, capped at
+   0.45 x the sample rate) per channel.
 8. Dry/wet mix.
 
 **RT-safety:** `lineGains` is an instance field, recomputed only when
@@ -73,7 +85,7 @@ variables (no per-sample array).
 **NaN flush:** per-block check on `lossStates[0]`; clears all lines, diffuser,
 and HP/LP states if non-finite.
 
-**Parameters (8, as exposed in `FXPanel`):**
+**Parameters (8, as exposed in `FXPanel`; Default is what the app sends, from `TrackFXUIState`, not the engine's fallback):**
 
 | Key            | Range      | Default | Description                                      |
 |----------------|------------|---------|--------------------------------------------------|
@@ -105,7 +117,7 @@ Line-length targets glide with the same slew as the delays (0.5 samples per samp
 
 ---
 
-### 2. Diffusion Reverb -- Schroeder Comb/Allpass Network
+### 2. Diffusion Reverb -- Schroeder Comb/Allpass Network (type 3)
 
 > As-built sync: 2026-06-17 (Tasks 1 + 6 of the 2026-06-12 campaign: stereo, level match, RT-safety; Task 1 of the 2026-06-14 FX follow-ups campaign: per-comb modulation phases).
 
@@ -115,14 +127,19 @@ diffuses the echoes into a smoother tail). Computationally cheap; historically
 significant; character-heavy.
 
 **As-built topology (differs from spec):**
-- **4 parallel combs** (spec proposed 5). Using `diffusionCombLengths` from
-  `ReverbPrimes` (prime values scaled by `size`).
-- **2 series allpasses** (spec proposed 3). Using `diffusionAllpassLengths`
-  from `ReverbPrimes`.
-- 1 decorrelation allpass (length 241 at 44100 Hz, scaled by `size`), applied
-  to a side signal derived from the comb-pair difference.
+- **4 parallel combs** (spec proposed 5), lengths `ReverbPrimes.diffusionCombLengths`
+  `[1687, 1601, 2053, 2251]` at 44100 Hz, scaled by `size` and sample rate,
+  fed the mono input `(L + R) / 2` (no pre-delay). Comb outputs are summed
+  and scaled by 0.25.
+- **2 series allpasses** (spec proposed 3), lengths
+  `ReverbPrimes.diffusionAllpassLengths` `[389, 307]`, scaled the same way,
+  gain `diffusion * 0.6`.
+- 1 decorrelation allpass (length 241 at 44100 Hz, scaled by `size`, same
+  gain), applied to a side signal derived from the comb-pair difference.
 
-**Comb gain (RT60):**
+**Comb loop:** each comb's delayed sample goes through a one-pole damping LP,
+`state = c * state + (1 - c) * delayed` with `c = 0.1 + damping * 0.7`, and
+is written back as `input + state * combGain`, with
 ```
 combGains[i] = exp(-6.908 * combDelayS / decayS)
 ```
@@ -146,15 +163,15 @@ brings wet-only RMS within +-3 dB of FDN/Plate on a noise probe.
 **NaN flush:** per-block check on `combStates[0]`; clears all combs, allpasses,
 decorrelation buffer, and HP/LP states if non-finite.
 
-**Parameters (8, as exposed in `FXPanel`):**
+**Parameters (8, as exposed in `FXPanel`; Default is what the app sends, from `TrackFXUIState`, not the engine's fallback):**
 
 | Key            | Range      | Default | Description                                      |
 |----------------|------------|---------|--------------------------------------------------|
 | `rv_size`      | 0.2--2.0   | 1.0     | Scale all delay lengths                          |
 | `rv_decay`     | 0.3--8.0   | 2.5     | RT60 in seconds (honest: combGains from formula) |
-| `rv_diffusion` | 0--1       | 0.65    | Allpass gain = value * 0.7 (both diffusion stages) |
-| `rv_damping`   | 0--1       | 0.4     | Loss-filter depth per comb pass                  |
-| `rv_mod`       | 0--1       | 0.2     | LFO depth for comb modulation (per-comb staggered phases) |
+| `rv_diffusion` | 0--1       | 0.65    | Allpass gain = value * 0.6 (both diffusion stages and the decorrelation allpass) |
+| `rv_damping`   | 0--1       | 0.4     | Loss-filter depth per comb pass (0=bright, 1=dark) |
+| `rv_mod`       | 0--1       | 0.2     | Comb read modulation depth, up to +-4 samples at 1 (0.3 Hz, per-comb staggered phases) |
 | `rv_low_cut`   | 20--500    | 80.0    | Highpass on output (Hz)                          |
 | `rv_high_cut`  | 1000--20000 | 8000  | Lowpass on output (Hz)                           |
 | `rv_mix`       | 0--1       | 0.3     | Dry/wet mix                                      |
@@ -167,7 +184,7 @@ modPhases = [0.0, 0.25, 0.5, 0.75]   // initial values, reset()-restored
 // Per sample, per comb c:
 modPhases[c] += modRate / sr
 if modPhases[c] >= 1 { modPhases[c] -= 1 }
-modOffset = Int(sin(2 * pi * modPhases[c]) * modDepth)
+modOffset = Int(sin(2 * pi * modPhases[c]) * modDepth)   // modDepth = mod * 4
 ```
 
 All four combs use the same `modRate` (0.3 Hz), so this is a fixed 90-degree
@@ -196,7 +213,7 @@ Line-length targets glide with the same slew as the delays (0.5 samples per samp
 
 ---
 
-### 3. Plate Reverb -- Dattorro Tank
+### 3. Plate Reverb -- Dattorro Tank (type 5)
 
 > As-built sync: 2026-06-13 (Tasks 1 + 6: DAMP polarity fix, tank capacity,
 > T60 from true loop period).
@@ -207,15 +224,22 @@ spec's proposed 8-line FDN with Householder mixing. The Dattorro topology
 produces the characteristic plate brightness and smooth, dense tail.
 
 **Signal chain:**
-1. 4-stage input diffusion (allpass cascade, gain `diffusion * 0.625`).
+1. 4-stage input diffusion on the mono input (allpass cascade, gain
+   `diffusion * 0.625`; lengths `plateAllpassLengths[0...3]` = 142, 107, 379,
+   277 at 44100 Hz, scaled by `size` and sample rate).
 2. Two cross-coupled tank loops (L and R):
-   - `tankInL = sig + prevTankR * tankFb`
-   - Tank delay read at `scaledTankLength + modOffset` (clamped to `[1, capacity-1]`).
+   - `tankInL = sig + prevTankR * tankFb` (and R from `prevTankL`).
+   - Tank delay (4000 samples at 44100 Hz, scaled) read at
+     `scaledTankLength + modOffset` for L and `- modOffset` for R (clamped to
+     `[1, capacity-1]`). The modulation is a 0.8 Hz sine of up to +-8 samples
+     at MOD 1.
    - One-pole damping LP on tank output (smoothing form: `c*state + (1-c)*x`).
-   - Tank allpass for extra diffusion.
+   - Tank allpass for extra diffusion (lengths `plateAllpassLengths[6]` = 1800
+     for L and `[7]` = 2656 for R, same gain).
    - `prevTankL = afterApL` (cross-coupling state).
-3. Multi-tap output: `wetL = afterApL + tankR.read(1/3 offset) * 0.5`.
-4. Highpass (DC removal).
+3. Multi-tap output: `wetL = afterApL + tankR.read(1/3 offset) * 0.5` (R
+   mirrored).
+4. One-pole highpass (LOW CUT; there is no HIGH CUT knob).
 5. Dry/wet mix.
 
 **DAMP polarity fix:** the old code used `dampL += c*(x - dampL)` (one-pole
@@ -242,9 +266,10 @@ T60 ~1.7x the label (label 2 s -> 3.37 s). Fixed direction confirmed by
 **Tank capacity fix:** old capacity was 6008 samples (at 44100 Hz), which was
 less than the 8000 needed for SIZE 2. SIZE > 1.5 was a placebo and MOD could
 wrap to a 7-sample tap (tail RMS halved). New capacity:
-`Int(4000 * 2.0 * sr / 44100) + 8 + modDepthMax`. Confirmed by `plateSizeTwoWorks`.
+`Int(4000 * 2.0 * sr / 44100) + 8 + 8` (the second 8 is the maximum MOD
+excursion). Confirmed by `plateSizeTwoWorks`.
 
-**Parameters (7, as exposed in `FXPanel`):**
+**Parameters (7, as exposed in `FXPanel`; Default is what the app sends, from `TrackFXUIState`, not the engine's fallback):**
 
 | Key            | Range     | Default | Description                                      |
 |----------------|-----------|---------|--------------------------------------------------|
@@ -252,7 +277,7 @@ wrap to a 7-sample tap (tail RMS halved). New capacity:
 | `rv_decay`     | 0.3--10.0 | 2.5     | RT60 (seconds); from true loop period            |
 | `rv_damping`   | 0--1      | 0.4     | HF damping: 0=bright, 1=dark (FIXED direction)  |
 | `rv_diffusion` | 0--1      | 0.65    | Allpass gain = value * 0.625 (input and tank)    |
-| `rv_mod`       | 0--1      | 0.2     | Tank modulation depth (suppresses metallic res.) |
+| `rv_mod`       | 0--1      | 0.2     | Tank modulation depth, up to +-8 samples at 0.8 Hz (suppresses metallic res.) |
 | `rv_low_cut`   | 20--500   | 80.0    | Highpass on output (Hz)                          |
 | `rv_mix`       | 0--1      | 0.3     | Dry/wet mix                                      |
 
@@ -276,7 +301,7 @@ Line-length targets glide with the same slew as the delays (0.5 samples per samp
 
 ---
 
-### 4. Spring Reverb -- Allpass Dispersion Chain
+### 4. Spring Reverb -- Allpass Dispersion Chain (type 2)
 
 > As-built sync: 2026-06-13 (Task 7: TONE routed, DAMP polarity fixed, DECAY
 > calibrated, BOUNCE energy-preserving).
@@ -297,7 +322,7 @@ allpass stage lengths.
    the makeup ramp together per sample (`driveRamp`, `makeupRamp`), so they never
    disagree within a block. This overturns the earlier "no /drive post-divide" rule
    (d8615e5): DRIVE now shapes character, not level.
-2. One-pole input highpass (pole 0.98, -3 dB near 145 Hz at 44.1 kHz: spring drivers carry little bass).
+2. One-pole input highpass (first-difference high-pass, pole 0.98, -3 dB about 140 Hz at 44.1 kHz: spring drivers carry little bass).
 3. Per spring: allpass ladder (4 stages, g = 0.7). Loop:
    `sig_j+1 = delayed_j - sig_j * 0.7; write(sig_j + sig_j+1 * 0.7)`.
 4. Per-spring one-pole damping LP: `lpState += dampCoeff * (sig - lpState)`.
@@ -326,8 +351,10 @@ damp=1 -> coefficient=0.05 (very dark). Confirmed by `springDampDirection`.
 
 **DECAY calibration:** the group delay of each allpass stage at DC is
 `L*(1+g)/(1-g)` = L*5.67. Full correction over-corrects for HF; a partial
-factor `groupDelayFactor = 1.35` is applied to the chain's mean length when
-computing the feedback coefficient. Probe basis: label 2.0 s, default damp 0.3
+factor `groupDelayFactor = 1 + (5.67 - 1) * 0.075`, about 1.35, is applied to
+the chain's mean length (the mean over the three springs of each spring's
+summed stage lengths, times the tension scale) when computing the feedback
+coefficient `exp(-6.908 * avgChainLength / (decayS * sr))`. Probe basis: label 2.0 s, default damp 0.3
 -> measured ~2.0 s at 400 Hz. Confirmed by `springT60Honest`.
 
 **TONE routing (was dead):** previously TONE was computed but the result
@@ -343,11 +370,11 @@ Confirmed by `toneIsAudible`.
 **NaN flush:** per-block check on `springState[0]`; clears all spring buffers
 and LP/HP/tone states if non-finite.
 
-**Parameters (7, as exposed in `FXPanel`):**
+**Parameters (7, as exposed in `FXPanel`; Default is what the app sends, from `TrackFXUIState`, not the engine's fallback):**
 
 | Key          | Range     | Default | Description                                         |
 |--------------|-----------|---------|-----------------------------------------------------|
-| `rv_tension` | 0--1      | 0.5     | TENS: allpass stage length scale (0=loose, 1=tight) |
+| `rv_tension` | 0--1      | 0.5     | TENS: allpass stage length scale `0.5 + tension * 1.5` (0 = shortest, brightest boing; 1 = 2x longer, lower) |
 | `rv_decay`   | 0.5--8.0  | 2.5     | RT60 in seconds (calibrated via group-delay factor) |
 | `rv_bounce`  | 0--1      | 0.3     | Cross-spring coupling (Rodrigues rotation angle)    |
 | `rv_tone`    | 0--1      | 0.55    | Output tilt: 0=dark, 1=bright (now routed)          |
@@ -359,7 +386,8 @@ and LP/HP/tone states if non-finite.
 - 3 springs, each with 4 `CircularBuffer` allpass stages. Allpass lengths from
   `ReverbPrimes.springAllpassLengths`, scaled by `tensionScale * sr/44100`.
 - `springLengths` are preallocated (2D array) and hoisted from per-sample
-  `Int()` conversion to a per-block update guarded by `tension != cachedTension`.
+  `Int()` conversion to a per-block update guarded by a tension or
+  sample-rate change.
 - Stereo: L = avg(spring0, spring1), R = avg(spring1, spring2). Spring 1 is
   intentionally shared (real three-spring tanks have mechanical cross-coupling).
 
@@ -381,7 +409,7 @@ Line-length targets glide with the same slew as the delays (0.5 samples per samp
 
 ---
 
-### 5. Modal Reverb -- Resonator Bank
+### 5. Modal Reverb -- Resonator Bank (type 6)
 
 > As-built sync: 2026-06-13 (Task 7: T60 fix, DAMP tilt, per-mode normalization,
 > DRIVE to output, INHRM as deterministic quadratic stretch).
@@ -405,7 +433,7 @@ making the decay **6.9x too long** (label 2 s -> measured 13.08 s). Confirmed
 by `modalT60Honest`.
 
 **Per-mode gain (modeGain[k]):**
-Three factors multiplied:
+Four factors multiplied:
 1. **Impulse normalization:** a unit-gain bandpass has peak impulse response
    ~`alpha = sin(w0) / (2Q)`. Normalizing by `1/alpha` (capped at 80) makes
    the ring-out level decay-invariant and audible on percussion. Before this
@@ -463,7 +491,7 @@ in `process`.
 **NaN flush:** per-block check on `nanProbe` (last wet output); resets all
 active filter states if non-finite.
 
-**Parameters (7, as exposed in `FXPanel`):**
+**Parameters (7, as exposed in `FXPanel`; Default is what the app sends, from `TrackFXUIState`, not the engine's fallback):**
 
 | Key         | Range      | Default | Description                                         |
 |-------------|------------|---------|-----------------------------------------------------|
@@ -490,11 +518,11 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | none |
 | Stepped | none |
 
-Wet/dry MIX ramps per sample through `BlockRamp`. Drive ramps within the block, with the resonator bank rebuilt in 32-sample chunks. Modal TONE has its own UI field, `TrackFXUIState.rvModalTone` (default 200 Hz, 20...4000); Spring keeps the 0...1 `rvTone`. Files saved before the split migrate on load so saved Modal sounds play unchanged.
+Wet/dry MIX ramps per sample through `BlockRamp`. Under TONE, INHRM, DECAY or DAMP modulation (and for one block after it stops) the resonator bank is rebuilt in 32-sample chunks along a linear ramp from the previous block's values, landing exactly on the new ones at block end; a preset change rebuilds at once. DRIVE ramps per sample. Modal TONE has its own UI field, `TrackFXUIState.rvModalTone` (default 200 Hz, 20...4000); Spring keeps the 0...1 `rvTone`. Files saved before the split migrate on load so saved Modal sounds play unchanged.
 
 ---
 
-### 6. Granular Reverb -- Grain Cloud with Real Feedback
+### 6. Granular Reverb -- Grain Cloud with Real Feedback (type 4)
 
 > As-built sync: 2026-06-13 (Task 7: PITCH fix, real DECAY feedback, per-grain
 > shimmer, continuous SPRD, DENS normalization, LCG high-bits, deactivate
@@ -511,9 +539,12 @@ the tail.
    `fbInject` carries the HP-filtered grain-cloud output from the previous
    sample.
 2. Grain scheduler: every `spawnInterval` samples, activate a free grain slot
-   with random offset in `[0, maxOffset]`.
+   (slot 0 is overwritten when all 16 are busy) with a random offset in
+   `[0, maxOffset]`, `maxOffset = SIZE seconds` (capped to the buffer), and
+   an equal-power pan `0.5 + (rand - 0.5) * spread`.
 3. Per active grain: read from buffer at `readPos` (linear interpolation),
-   multiply by Hann window (`0.5 - 0.5 * cos(2*pi*phase)`).
+   multiply by Hann window (`0.5 - 0.5 * cos(2*pi*phase)`) and the grain's
+   pan gain.
 4. Sum grain outputs; apply DENS normalization `1/sqrt(grainsActive)`.
 5. Feedback path: `fb = wetL * decayFb`, one-pole HP to block DC, stash as
    `fbInject` for next sample.
@@ -572,10 +603,11 @@ leak.
 **Hann window:** `0.5 - 0.5 * cos(2*pi*phase)` (standard Hann; normalized to
 peak 1.0 at phase=0.5).
 
-**NaN flush:** per-block check on `fbInjectL` / `fbInjectR`; clears buffer and
-deactivates all grains if non-finite.
+**NaN flush:** checked at the end of each block on `fbInjectL` / `fbInjectR`;
+clears the buffers and feedback high-pass and deactivates all grains if
+non-finite.
 
-**Parameters (7, as exposed in `FXPanel`):**
+**Parameters (7, as exposed in `FXPanel`; Default is what the app sends, from `TrackFXUIState`, not the engine's fallback):**
 
 | Key          | Range      | Default | Description                                         |
 |--------------|------------|---------|-----------------------------------------------------|
@@ -615,23 +647,29 @@ Grains in flight keep their own state, so no slew is needed. Density and feedbac
 
 ## Shared Architecture Notes
 
-All reverb effects are `class` types. Audio thread calls `process`; UI thread
-calls `updateParams` and `reset`. The type-swap in `ReverbProcessor` swaps the
-effect reference on the UI thread; the audio thread reads the old reference
-until the next call. This is an accepted torn-read posture -- a future
-synchronization pass covering the full effect chain is noted in `TODO.md`.
-
-Each engine stores typed parameters as instance fields (updated in
-`updateParams`, which runs on the UI thread) and reads local copies at the top
-of `process`. This is the same accepted torn-read posture as all effects.
+All reverb effects are `class` types. Each track's `ReverbProcessor` hands
+its configuration to the audio thread through a `TripleBuffer<ReverbConfig>`
+(`Sources/GroovyBox/Sequencer/TripleBuffer.swift`), like `DelayProcessor`:
+the UI thread builds the effect instance (on a type change) and the params
+and publishes them as one value; once per block, in `applyModulation`, the
+audio thread adopts the newest config, applies its params (`updateParams`,
+into typed fields) and hands over the LFO offsets, and `process` renders the
+adopted config in place. Old effects are freed on the UI thread, when the
+writer overwrites a slot. `reset()` adopts while no thread renders. No reverb
+allocates, locks or frees on the audio thread; `AudioThreadSafetyTests`
+checks this.
 
 **Sample-rate change (A14, v0.9 clean-ups).** A change of the `sampleRate`
-passed to `process` counts as a fresh start in FDN, Diffusion and Plate: the
-line-length slews and the gain ramps snap to their new targets instead of
-gliding from lengths computed for the old rate, and Plate recomputes its tank
-lengths (it did not before). Spring already snapped; Granular and Modal have no
-length slews. The app runs at a fixed 44.1 kHz today, so this guards hosts and
-future rates (`sampleRateChangeSnaps`).
+passed to `process` counts as a fresh start in FDN, Diffusion, Plate and
+Spring: the line lengths are recomputed for the new rate, and the
+line-length slews and gain ramps snap to their new targets instead of
+gliding from lengths computed for the old rate. Plate recomputes its tank
+lengths and resets its tank-feedback ramp (before A14 it kept the old
+lengths). Spring already snapped. Granular has no length slews and derives
+its sample counts from the rate every block. Modal does not rebuild its
+resonator bank on a rate change alone (its cache keys are preset, TONE,
+INHRM, DECAY and DAMP). The app runs at a fixed 44.1 kHz today, so this
+guards hosts and future rates (`sampleRateChangeSnaps`).
 
 For dry/wet calibration, reverb engines are matched against FDN (the reference):
 wet-only RMS within +-3 dB of FDN/Plate on a broadband noise probe, verified

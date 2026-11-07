@@ -199,7 +199,7 @@ A new algorithm or engine is a feature: write and get approval for its spec and 
 6. Re-run the release benchmark and record the numbers in the batch's spec.
 
 Engines are either **percussion** (unpitched) or **tonal** (respond to `note_hz`).
-See `SYNTH_ENGINES.md` for current engine specs.
+See `docs/engines/SYNTH_ENGINES.md` for current engine specs.
 
 ---
 

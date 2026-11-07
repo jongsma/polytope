@@ -1,29 +1,33 @@
 # Delay Effects -- As-Built Reference
 
-> **As-built sync: 2026-06-13; PitchShift 2026-11-04 (runaway 2026-11-05).** This document was
-> rewritten to match the audited and fixed implementations. Euclidean, BBD,
+> **As-built, audited against the source 2026-11-07.** Euclidean, BBD,
 > Per-Band and Waveguide live in `Sources/GroovyBox/DSP/`; the PitchShift
 > delay's per-sample work is in C++ (`Sources/GroovyDSP/PitchShift.cpp`)
 > behind a Swift adapter in `Sources/GroovyBox/DSP/PitchShiftDelay.swift`.
-> Prior to 2026-06-13 the file described the original proposals, not the
-> shipped code. All engine sections below reflect the current source;
-> unimplemented spec features are noted as proposals.
+> Unimplemented spec features are noted as proposals.
 
-All delay effects implement the `DelayEffect` protocol:
+Delay types (`DelayProcessor.makeEffect`, the `delayType` value): 1 Euclidean,
+2 BBD, 3 Per-Band, 4 Pitch-Shift, 5 Waveguide (0 is off). Knob ranges come
+from `ModTarget.knob(delayType:)`; defaults from `TrackFXUIState`.
 
-```swift
-protocol DelayEffect {
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int)
-    func updateParams(_ params: [String: Double])
-    func reset()
-    var name: String { get }
-}
-```
+All delay effects implement the `DelayEffect` protocol
+(`Sources/GroovyBox/DSP/DelayEffect.swift`, a class protocol):
 
-Input is stereo (`left` / `right` inout buffers). Output is the wet+dry mix
-in-place. Effects are stateful classes -- circular buffers and filter states
-persist across render calls.
+- `updateParams(_:)` reads the params dictionary into typed fields. On the
+  live path it runs on the audio thread at adoption, so it must not allocate,
+  lock or keep a reference to the dictionary.
+- `process(left:right:frameCount:sampleRate:)` renders in place: stereo
+  `inout` buffers, output is the dry/wet mix.
+- `applyModulation(_:)` copies the track's LFO offsets once per block,
+  before `process`.
+- `reset()` clears all DSP state (quiescent only).
+- `longestDelaySamples` tells RING OUT how long to hold.
+- `static prepare(_:previous:sampleRate:)` builds, on the UI thread, anything
+  a param change would have to allocate (Euclidean's tap pattern, Per-Band's
+  band bank); `updateParams(_:prepared:)` applies it at adoption.
+
+Effects are stateful classes: circular buffers and filter states persist
+across render calls.
 
 ---
 
@@ -51,15 +55,19 @@ maximally even but never isochronous unless taps divide steps exactly.
   normalisation.
 
 **Signal chain:**
-1. On `updateParams` / `reset` (UI thread): call `rebuildTaps`. This runs the
-   Bjorklund generator, computes tap offsets + gains, sets up a one-block
-   crossfade if the layout changed. No allocation in `process`.
+1. The Bjorklund pattern for a STEPS / TAPS pair is built on the UI thread
+   (`EuclideanDelay.prepare` returns an `EuclideanLayout`) and copied into a
+   preallocated buffer at adoption. `updateParams` (audio thread, at
+   adoption) and `reset` then call `rebuildTaps`, which computes tap offsets
+   and gains into preallocated arrays and sets up a crossfade if the layout
+   changed. Nothing allocates on the audio thread.
 2. Per-block NaN flush: check LP states + buffer heads; zero all DSP state if
    non-finite.
 3. Per sample:
    a. Effective feedback: `fbEff = feedback / max(1, tapGainSum)`. This bounds
-      loop gain to < 1 regardless of tap count (at max knobs, tapGainSum ~14
-      without the fix would give loop gain ~14 * 0.99 ~ 13.9 -> Inf).
+      loop gain to < 1 regardless of tap count (at TAPS 16 and DECAY 1,
+      tapGainSum is 16; without the division the loop gain would be about
+      16 x FDBK and the tail would blow up).
    b. Sum taps: `wetL += bufferL.read(offset: tapOffsets[ti]) * tapGains[ti]`.
    c. One-pole lowpass on the wet sum, feeding the feedback path only (the output uses the unfiltered sum).
    d. DC-blocking highpass on the feedback path (pole at 0.9995, ~3.5 Hz, to
@@ -69,12 +77,15 @@ maximally even but never isochronous unless taps divide steps exactly.
       `kWetTrim = 1.78` is a calibrated makeup gain (+5 dB) measured 2026-06-13
       to bring wet/dry ratio to ~0 dB at default settings.
 4. Crossfade (click-free retime): when `n_steps`, `n_taps`, or `step_ms`
-   changes, the old tap set is blended out over 512 samples using a linear
-   ramp. The ramp position is global (not restarted per OS block), so it works
-   correctly with any block size including sub-512-sample buffers.
+   changes, the old tap set's summed wet is blended out and the new set's
+   blended in over 512 samples with a linear ramp (a convex mix of the two
+   sums, so the level stays continuous). The ramp position is global (not
+   restarted per OS block), so it works with any block size, including
+   blocks under 512 samples. The feedback write uses the new set's `fbEff`
+   throughout.
 
 **Sync-time clamping:** `samplesPerStep` is clamped so `steps * spp < capacity`
-(8 s buffer at 44100 Hz). Long sync divisions (e.g. 1/1 at 60 BPM = 1000 ms/step,
+(8 s buffer at 44100 Hz). Long sync divisions (e.g. 1/4 at 60 BPM = 1000 ms/step,
 16 steps = 16 000 ms >> 8 s) compress the grid to fit the buffer rather than
 wrapping taps. The relative Euclidean pattern is preserved.
 
@@ -92,15 +103,18 @@ wrapping taps. The relative Euclidean pattern is preserved.
 
 **Unimplemented spec proposals:** `rotation` (pattern rotation in steps),
 second Euclidean layer (`n_taps2` / `layer2_mix`). These remain proposal-only;
-document any implementation in `NEW_SYNTH_ENGINES.md`.
+spec any implementation in `docs/plans/` first.
 
 **Implementation notes:**
-- `EuclideanGenerator` (reuses the sequencer's Bjorklund function directly).
+- `EuclideanGenerator` (the sequencer's Bjorklund generator), called only
+  off the audio thread (`prepare`, `init`, the standalone `updateParams`).
 - Buffers: `CircularBuffer` (two instances: L / R), preallocated to 8 s.
-- `tapOffsets`, `tapGains`, `prevTapOffsets`, `prevTapGains` are all
-  preallocated to capacity 16 -- no allocation after `init`.
-- `rebuildTaps` runs on the UI thread (`updateParams` / `reset`). `process`
+- `tapOffsets`, `tapGains`, `tapSlots` and their `prevTap*` copies are
+  preallocated to capacity 16, the pattern buffer to 32 -- no allocation
+  after `init`.
+- `rebuildTaps` runs at adoption (audio thread) and in `reset`. `process`
   contains a defensive re-check but normally never reaches it.
+- A modulated DECAY rewrites the tap gains in place (`retuneGains`).
 
 #### LFO modulation
 
@@ -140,16 +154,18 @@ delay time** -- this is correct per the labels.
 
 **Chip presets:**
 
-| Preset | Chip    | Stages | Max delay (approx)     | Character                     |
-|--------|---------|--------|------------------------|-------------------------------|
-| 0      | MN3005  | 4096   | ~93 s at min f_clock   | Brightest at a given TIME (fastest clock) |
-| 1      | MN3205  | 2048   | half of MN3005         | Darker than MN3005 at a given TIME |
-| 2      | SAD1024 | 1024   | quarter of MN3005      | Darkest at a given TIME (slowest clock) |
-| 3      | PT2399  | 1024   | same stages as SAD1024 | Hard clip, karaoke character  |
+| Preset | Chip    | Stages | Character                     |
+|--------|---------|--------|-------------------------------|
+| 0      | MN3005  | 4096   | Brightest at a given TIME (fastest clock) |
+| 1      | MN3205  | 2048   | Darker than MN3005 at a given TIME |
+| 2      | SAD1024 | 1024   | Darkest at a given TIME (slowest clock) |
+| 3      | PT2399  | 1024   | Hard clip, karaoke character  |
 
-Note: SAD1024 and PT2399 have identical stage counts; their sonic difference
-comes entirely from the saturation path (tanh vs asymmetric hard clip). On
-clean signals at low drive they are similar.
+The maximum delay is the TIME knob's 1365 ms on every chip; stage count only
+sets the clock, and so the bandwidth, at a given TIME. SAD1024 and PT2399
+have identical stage counts; their difference comes from the saturation path
+(tanh vs asymmetric hard clip) and PT2399's DC blocker. On clean signals at
+low drive they are similar.
 
 **Anti-alias / reconstruction filters (3-pole cascade):**
 Both the input AA lowpass and the output reconstruction lowpass are a cascade of
@@ -161,21 +177,17 @@ lpCutoffTone  = 500 + tone * 7500        // tone 0 -> 500 Hz, tone 1 -> 8 kHz ce
 lpCutoff      = lpCutoffClock + (lpCutoffTone - lpCutoffClock) * tone
 ```
 
-`tone` blends between the clock-tracking dark floor and the brighter ceiling. A
-single one-pole left clock-image content only ~-10 dB down (measured: -9.71 dB at
-the image of a 5 kHz input on chip MN3205 at 100 ms delay). Three cascaded poles
-triple the rolloff slope (18 dB/oct) and push the same image to approximately
--16 dB, meeting the -14 dB bar set by the audit. All three poles share `lpCoeff`
-(cutoff tracks `f_clock/3`) so the bandwidth-tracks-clock dark character is
-preserved. `aaState` and `reconState` are each `[Float]` arrays of `aaPoles = 3`
-preallocated per channel -- allocation-free on the audio thread.
-
-**NOTE on an earlier doc error:** a prior version of this doc showed the AA cutoff
-as `f_clock/3 + (8000 - f_clock/3)*tone` (fixed 8000 Hz ceiling). The actual code
-uses `lpCutoffTone = 500 + tone*7500` (range 500..8000 Hz) and interpolates
-`lpCutoffClock + (lpCutoffTone - lpCutoffClock)*tone`. The functional difference is
-small (they agree at tone=0 and tone=1) but the formula above is the authoritative
-as-built version.
+The cutoff is capped at 0.49 x the sample rate. `tone` blends between the
+clock-tracking dark floor and the brighter ceiling. A single one-pole left
+clock-image content only about 10 dB down (measured: -9.71 dB rel the wet tone,
+MN3205, 200 ms, a 3.5 kHz input whose image folds to 6740 Hz). Three cascaded
+poles triple the rolloff slope (18 dB/oct) and push the same image to -16.19 dB,
+clearing the audit's -14 dB bar. All three poles share `lpCoeff` (cutoff tracks
+`f_clock/3`) so the bandwidth-tracks-clock dark character is preserved.
+`aaState` and `reconState` are each `[Float]` arrays of `aaPoles = 3`
+preallocated per channel -- allocation-free on the audio thread. While TIME
+glides, the cutoff is computed once per block from where the glide will be at
+block end.
 
 **Signal chain:**
 1. Anti-aliasing 3-pole cascaded lowpass before the shift register (cutoff
@@ -186,6 +198,7 @@ as-built version.
    on all chips (the old single-advance code had a dead zone >= ~93 ms on
    MN3005 at low knob settings).
 3. Saturation inside the register-advance loop:
+   The loop input is `aaOut + lastOutput * FDBK`, with FDBK at most 0.9.
    - **MN3005/MN3205/SAD1024 (chips 0-2):** `tanhApprox(x * drive) / drive`.
      The in-loop slope is 1 at every DRIVE, so the loop gain never exceeds
      FDBK and the repeats always die away (a saturator inside a feedback loop
@@ -216,7 +229,7 @@ as-built version.
 |----------------|-----------|---------|------------------------------------------------|
 | `dl_chip`      | 0--3      | 0       | Chip preset (integer: MN3005/MN3205/SAD1024/PT2399) |
 | `dl_time`      | 10--1365  | 60.0    | Target delay time (ms); TIME shared across types |
-| `dl_feedback`  | 0--0.9    | 0.4     | Feedback coefficient (adapter clamps at 0.9, its knob maximum; was 0.98 before 2026-11-05) |
+| `dl_feedback`  | 0--0.9    | 0.4     | Feedback coefficient (adapter clamps at 0.9, its knob maximum: `dl_feedback` is shared, and PITCH stores up to 1.2) |
 | `dl_drive`     | 0.5--3    | 1.2     | Saturation drive                               |
 | `dl_tone`      | 0--1      | 0.5     | Bandwidth: 0 = clock-tracking (dark at long delays), 1 = bright |
 | `dl_lfo_rate`  | 0--10     | 0       | Clock modulation LFO rate (Hz; 0 = static)     |
@@ -258,23 +271,26 @@ Line-length targets glide tape-style: the read position moves at most 0.5 sample
 > As-built sync: 2026-06-13 (Tasks 1 + 3, primarily the stereo bleed fix).
 
 **Technique:** The input is split into `n_bands` frequency bands via
-Linkwitz-Riley crossovers (4th-order, complementary: LP + HP summing flat).
+4th-order Linkwitz-Riley lowpasses; each high part is the input minus its
+low part, so the bands sum back to the input exactly.
 Each band is independently delayed and fed back before recombination. Low
 frequencies arrive at a different time than highs, creating a dispersive,
 "unfolding" echo character.
 
 **Signal chain:**
 1. Band split (per channel, independent L/R crossover instances -- see below).
-   3-band (default): `[0..400 Hz]`, `[400..3000 Hz]`, `[3000..sr/2 Hz]`.
-   Crossovers: two cascaded Butterworth biquad lowpasses; HP = input - LP.
-2. Per band: write dry-band + feedback into a `CircularBuffer`; read back at
-   the band's delay offset.
+   Crossover frequencies: 2 bands `[1200]`, 3 bands (default) `[400, 3000]`,
+   4 bands `[300, 1200, 5000]` Hz. Each crossover is two cascaded
+   Butterworth biquad lowpasses; the split is successive (each band takes
+   the low part of what remains, the top band takes the remainder).
+2. Band `i`'s delay is `base + spread * i / (bands - 1)` ms (clamped to the
+   1.5 s line). Per band: read the delayed sample, write dry-band + feedback
+   into its `CircularBuffer`.
 3. Per-band feedback gain: `min(feedback * pow(tilt, Float(i)), 0.78)`.
-   The 0.78 clamp prevents divergence at max-knob settings (without clamp,
-   max knobs give loop gain ~0.99^4 * 0.99 > 0.78 -> instability at
-   sustained input).
-4. One-pole lowpass on per-band feedback (before write-back).
-5. Sum all band outputs; dry/wet mix.
+   TILT above 1 raises the upper bands' gain (0.85 x 1.5^3 is about 2.9 at
+   max knobs); the 0.78 clamp keeps every band's loop below 1.
+4. One-pole lowpass (FILTER) on the delayed band, feeding the feedback only.
+5. Sum the unfiltered delayed bands; dry/wet mix.
 
 **Stereo isolation:** L and R channels use dedicated `LRCrossover` instances.
 **Before the fix** (audit 2026-06-12), a single shared crossover set caused
@@ -300,11 +316,13 @@ mapping), `randomize` toggle, `xover_1/2/3` user-defined crossover frequencies.
 Crossover frequencies are fixed per band-count in `crossoverFreqs(for:)`.
 
 **Implementation notes:**
-- Delay buffers: 4 `BandState` structs with `CircularBuffer` pairs (L/R),
-  preallocated to 1.5 s max.
-- Band-count changes trigger a `rebuild(bandCount:maxSamples:)` on the audio
-  thread (inside `process`); this allocates new crossover and buffer arrays.
-  Could be moved to `updateParams` in a future cleanup pass.
+- A `PerBandBank` holds one band count's crossovers (L and R) and
+  `BandState`s (`CircularBuffer` pairs preallocated to 1.5 s).
+- The default 3-band bank is built in `init`. A BANDS change builds a new
+  bank on the UI thread (`PerBandDelay.prepare`); the delay processor keeps
+  it alive in the published config and the effect borrows it at adoption,
+  so nothing allocates or frees on the audio thread. A newly borrowed bank
+  starts silent and snaps the band slews.
 - NaN flush covers all bands and both crossover filter sets.
 
 #### LFO modulation
@@ -317,16 +335,15 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlBase`, `dlSpread` |
 | Stepped | none |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. Changing BANDS rebuilds band state and is not a target.
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. Changing BANDS swaps in a fresh bank (see above) and is not a target.
 
 ---
 
 ### 4. PitchShift Delay -- Interval-Stacking Pitch Echo
 
-> As-built sync: 2026-11-04 (redesign in C++, introduced at GroovyDSP ABI 9, ABI 12 at
-> this sync; spec
-> `docs/plans/2026-11-04-pitchshift-delay-design.md`). The 2026-06 pitch
-> quantisation defect is fixed.
+> As-built sync: 2026-11-04, runaway 2026-11-05 (redesign in C++, introduced
+> at GroovyDSP ABI 9; spec `docs/plans/2026-11-04-pitchshift-delay-design.md`).
+> The 2026-06 pitch quantisation defect is fixed: echoes are in tune.
 
 **Technique:** Each feedback echo is shifted by exactly SHIFT semitones, so
 echoes stack: +7 gives fifths, +12 octaves. SHIFT 0 is a plain feedback
@@ -421,9 +438,10 @@ signed off the A/B renders; its measured numbers below are history.
     on the low-passed feedback, blended in over 10 ms (`hpMix`) while
     FDBK > 1, so the loop cannot latch at DC (the probe latched at +-0.597
     without it). Its state runs in every block that is not plain (a plain
-    block: loop gain <= 0.95 and both blends 0, the `dry + FDBK * lp` loop,
-    which skips the high-pass for CPU); a block leaving the plain path
-    re-seeds it (x1 = lp, y1 = 0) while the blend is still 0;
+    block: loop gain <= 0.95, FDBK <= 1, no gain ramp and both blends 0 on
+    both channels; it runs the `dry + FDBK * lp` loop and skips the
+    high-pass for CPU); a block leaving the plain path re-seeds it
+    (x1 = lp, y1 = 0) while the blend is still 0;
   - a **gain ramp:** a block-to-block loop-gain change with either side
     above 1 ramps across the block, so FDBK crossing 1 does not step the
     loop by the makeup (changes at or below 1 still step per block).
@@ -431,6 +449,9 @@ signed off the A/B renders; its measured numbers below are history.
   Old LFO bindings on PITCH FDBK: the knob range grew from 0--0.85 to
   0--1.2, so a binding's normalised amount now reaches 1.41x further in
   FDBK and can push the loop into runaway.
+  The other types share the `dl_feedback` value but clamp it to their own
+  knob maximum on read (Euclidean and BBD 0.9, Per-Band 0.85; Waveguide
+  ignores it), so a PITCH runaway setting never reaches their loops.
 - **Stereo:** L and R have their own buffers, heads, search and filter, and
   share the grain clock.
 
@@ -583,9 +604,9 @@ position = (dl_loss - 0.8) / 0.1999
 decay_seconds = 0.1 * 100^position   -- 0.1 s to 10 s
 lineGains[i] = exp(-6.908 * tripTime / decaySeconds)
 ```
-The UI surfaces this in seconds via `DelaySection.displayLabel`. `dl_feedback`
-is a dead parameter (no audio wiring; no UI knob) -- noted in the param
-description and source.
+The UI surfaces this in seconds via `DelaySection.waveguideDecayLabel`, passed as the knob's `displayLabel`. The gains are
+recomputed every block from the line lengths actually being read (see LFO
+modulation below), so a DECAY drag retunes the tail without clearing buffers.
 
 **Drive (normalized tanh):**
 ```
@@ -599,6 +620,10 @@ span across drive 0.5--3.0: ~1.7 dB.
 safety net only; the orthogonal junction + lineGains < 1 already guarantee
 strict contraction. It does not fire in steady state and is not the termination
 mechanism.
+
+**Input and output:** the input is injected at gain 2.0 (wet about equal to
+dry at MIX 1 and DRIVE 1). After the drive, each channel runs a DC-blocking
+high-pass (pole 0.9995) and a +-2 safety clamp before the mix.
 
 **Stereo output:** L and R taps draw from different line pairs (0+1 vs 2+3),
 so L and R tail are not bit-identical (L/R injection is also separate). The
@@ -615,7 +640,8 @@ tail is genuinely stereo.
 | `dl_drive`      | 0.5--3      | 1.2     | Output saturation drive (normalized tanh)           |
 | `dl_mix`        | 0--1        | 0.5     | Dry/wet mix                                         |
 
-`dl_feedback` is parsed but unused (dead param, no audio wiring).
+`dl_feedback` is still sent in the params but `WaveguideDelay` never reads it
+(no FDBK knob; DECAY is the only loss control).
 
 **Unimplemented spec proposals:** `len_1`..`len_4` custom line lengths (ms),
 `termination` (free vs rigid end), `input_gain` as a separate knob. Custom
@@ -627,7 +653,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 
 | Behaviour | Targets |
 |---|---|
-| Continuous | `dlMix`, `dlDrive`, `dlLoss` (DECAY), `dlImpedance` |
+| Continuous | `dlMix`, `dlDrive`, `dlLoss` (DECAY), `dlImpedance` (classed continuous, but it retunes the line lengths, so the reads glide like FREQ) |
 | Line length (glides) | `dlFreq` |
 | Stepped | none |
 
@@ -635,31 +661,38 @@ Line-length targets glide tape-style: the read position moves at most 0.5 sample
 
 ---
 
-## New DSP Primitives Used
+## Shared DSP Helpers
 
-The delay engines share these DSP utilities from `Sources/GroovyBox/DSP/`:
-
-| Primitive | Used by | Notes |
+| Helper | File | Used by |
 |---|---|---|
-| `CircularBuffer` | All | `read(offset:)` integer tap, `readLinear(offset:)` fractional, `write(_:)`, `clear()` |
-| `BiquadFilter` | PerBand crossovers | `.lowpass(cutoff:sampleRate:)`, `.processSample(_:)` |
-| `EuclideanGenerator` | Euclidean | Reuses sequencer Bjorklund; `generate() -> [Bool]` |
-| `tanhApprox` | BBD, Waveguide | Pade approximant, clamped +-3 -> +-1 |
+| `CircularBuffer` | `DSP/DSPCircularBuffer.swift` | Euclidean, Per-Band, Waveguide (`read(offset:)`, `readLinear(offset:)`, `write(_:)`, `clear()`) |
+| `BiquadFilter` | `DSP/DSPFilters.swift` | Per-Band crossovers |
+| `EuclideanGenerator` | `RhythmGenerators/EuclideanGenerator.swift` | Euclidean (off the audio thread only) |
+| `SlewedLength` | `DSP/SlewedLength.swift` | Line-length glides in Euclidean, BBD, Per-Band, Waveguide (PITCH slews in C++) |
+| `BlockRamp` | `DSP/BlockRamp.swift` | MIX ramps in every type (PITCH passes the block's start and end to C++) |
+| `FXSendGate` | `DSP/FXSendGate.swift` | `DelayProcessor` bypass send |
+
+BBD and Waveguide each carry a private `tanhApprox` (Pade approximant,
+clamped to +-1 beyond +-3). BBD keeps its own shift registers; PITCH keeps its
+own mirrored ring buffers in C++.
 
 ---
 
 ## Shared Architecture Notes
 
 All delay effects are `class` types with persistent state (circular buffers,
-filter states). The audio thread calls `process`; the UI thread calls
-`updateParams` and `reset`. The type-swap mechanism in `DelayProcessor` swaps
-the effect reference on the UI thread; the audio thread reads the old reference
-until the next call. This is an accepted torn-read posture (noted as a future
-synchronization improvement in TODO.md).
-
-`PerBandDelay` currently rebuilds band arrays in `process` when band count
-changes; the other engines do all heavy work in `updateParams` / `reset` so
-`process` is strictly allocation-free.
+filter states). Each track's `DelayProcessor` hands its configuration to the
+audio thread through a `TripleBuffer<DelayConfig>`
+(`Sources/GroovyBox/Sequencer/TripleBuffer.swift`): the UI thread builds the
+effect instance (on a type change), the params and whatever `prepare` built,
+and publishes them as one value. Once per block, in `applyModulation`, the
+audio thread adopts the newest config and applies its params
+(`updateParams(_:prepared:)`), then hands over the LFO offsets; `process`
+renders the adopted config in place. The writer is the only thread that
+overwrites a slot, so effects and prepared objects are freed on the UI thread.
+`adoptPending()` and `reset()` adopt while no thread renders (export
+snapshot, transport stop, tests). No effect allocates, locks or frees on the
+audio thread; `AudioThreadSafetyTests` checks this.
 
 ### Bypass send gate
 

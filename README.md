@@ -229,7 +229,7 @@ These engines respond to per-step pitch (`note_hz`). On the bass track, each ste
 | PhaseDist | CZ-style phase dist | 10 distortion waveforms, dual lines, ring modulation |
 | Scanned | Mass-spring network | Physics-simulated wavetable, 8 initial shapes, nonlinear springs |
 
-See `SYNTH_ENGINES.md` for full signal chains and parameter tables.
+See `docs/engines/SYNTH_ENGINES.md` for full signal chains and parameter tables.
 
 ### About the Quindar Tone
 

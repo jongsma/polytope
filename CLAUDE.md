@@ -15,12 +15,12 @@ swift build
 swift run                                   # launch the app
 swift test                                  # run full test suite
 swift test --filter SequencerPatternTests   # run one suite
-swift test --filter FM2OpTests.testRender   # run one test
+swift test --filter FM2OpTests/rendersAudio # run one test
 ```
 
 The SwiftPM executable product is named `Polytope` (matching the Xcode target's `PRODUCT_NAME`) so `swift run` shows the right name in the menu bar; the target and module stay `GroovyBox`, so `@testable import GroovyBox` is unchanged. An unbundled `swift run` has no app icon -- only the Xcode build does.
 
-Debug builds from `Package.swift` are optimised (Swift `-O -assert-config Debug`, C++ `-O2`), so the full suite runs in about 10 s; set `GROOVY_ONONE=1` on a command for an unoptimised lldb-friendly build. Details: `docs/testing.md` "Optimised debug builds".
+Debug builds from `Package.swift` are optimised (Swift `-O -assert-config Debug`, C++ `-O2`), so the full suite runs in about a minute; set `GROOVY_ONONE=1` on a command for an unoptimised lldb-friendly build. Details: `docs/testing.md` "Optimised debug builds".
 
 There is no lint step configured. Tests live under `Tests/GroovyBoxTests/`; audio output is verified manually by running the app.
 
@@ -105,7 +105,7 @@ SwiftUI with `@Observable`. `PatternView` is the observable projection the UI bi
 
 ## Docs layout
 
-- `docs/engines/` -- **living reference** for synth engines, rhythm algorithms, delay, reverb, and master-bus effects. Start here when touching DSP: `SYNTH_ENGINES.md`, `RHYTHM_ALGORITHMS.md`, `DELAY_EFFECTS.md`, `REVERB_EFFECTS.md`, `MASTER_BUS_EFFECTS.md`, `FILTERS.md`, `NEW_SYNTH_ENGINES.md` (unimplemented engine proposals marked `[DONE]` when shipped). Keep these in sync after any DSP change.
+- `docs/engines/` -- **living as-built reference** for the sound side. Start here when touching DSP: `SYNTH_ENGINES.md` (engines), `RHYTHM_ALGORITHMS.md`, `TRACK_FX.md` (per-track chain, CRUSH, STUTTER, BYPASS; links the three below), `FILTERS.md`, `DELAY_EFFECTS.md`, `REVERB_EFFECTS.md`, `MASTER_BUS_EFFECTS.md`, `MODULATION.md` (LFOs, trigger envelopes, bindings, assign mode, timing). Keep these in sync after any DSP or modulation change. Ideas for new engines or effects are specced in `docs/plans/`, not here.
 - `docs/UI_GUIDELINES.md` -- **living reference** for UI work. Start here when touching any view: colour tokens, theme system, control patterns, spacing, accessibility, per-track vs master state. Update it in the same PR when you establish a new UI convention.
 - `docs/plans/` -- dated design/plan/spec/migration docs (`YYYY-MM-DD-<topic>-design.md` / `-plan.md` / `-redesign.md`). **Put any new spec, plan, design, or migration doc here**, not under `docs/` root and not under a `superpowers/` subdir. Useful for motivation and prior decisions; not authoritative about current code.
 - `docs/testing.md` -- current test-suite coverage map and conventions (Swift Testing).
