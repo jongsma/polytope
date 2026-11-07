@@ -194,9 +194,10 @@ Manager, Developer or Marketing) on the account, so they can see your account
 content. External testers need none of that.
 
 Cost: a beta app description, a feedback email, and **Beta App Review** on the
-first build of each version. As of 2026 that review is running **2-7 days**, not
-the 24 hours older guides claim -- so submit it the same day you upload, and run
-internal testing in parallel rather than waiting.
+first build of each version. How long it takes varies: 0.9.0 (4) was approved
+within a few hours (2026-11-06), while guides from 2026 report up to 2-7 days.
+Submit it the same day you upload, and run internal testing in parallel rather
+than waiting.
 
 1. TestFlight tab -> **External Testing** -> **+** -> name the group.
 2. Add testers by email, or enable the **public link**.
@@ -332,7 +333,7 @@ routinely filed as spam.
 Beta App Review is required for the **first build of each marketing version**.
 Later builds of the same version usually skip full review and reach testers in
 minutes. Changing `MARKETING_VERSION` restarts the clock: the first build of the
-new version is reviewed again, at 2-7 days.
+new version is reviewed again (a few hours for 0.9.0, up to days at busy times).
 
 **So during a beta cycle, bump only `CURRENT_PROJECT_VERSION` and leave
 `MARKETING_VERSION` alone.** 0.8.0 (2), 0.8.0 (3) and so on all reach testers
