@@ -25,3 +25,8 @@ venv/
 *.sublime-workspace
 .superpowers/
 .worktrees/
+
+### Claude Code
+# Per-user approvals: "don't ask again" saves whole commands here, secrets included.
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
