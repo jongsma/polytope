@@ -248,136 +248,56 @@ some sounds are too iconic not to synthesize. If you know who to call, you might
 
 ## Project Structure
 
+A folder map; files come and go, folders rarely do. The code keeps the old name GroovyBox (see Naming).
+
 ```
 groovy.swift/
-├── Package.swift
-├── Sources/GroovyDSP/            C++20 real-time render core (C API in include/GroovyDSP.h)
-├── Sources/GroovyBox/
-│   ├── GroovyBoxApp.swift
-│   ├── ContentView.swift
-│   ├── DSP/                             # Shared DSP primitives
-│   │   ├── DSPFilters.swift             # BiquadFilter (+ highpassDouble)
-│   │   ├── DSPEnvelope.swift            # Exponential decay (+ inout variant)
-│   │   ├── DSPNoise.swift               # White + pink noise (+ inout variants)
-│   │   ├── DSPSaturation.swift          # Asymmetric sat, wave-fold (vDSP)
-│   │   ├── DSPKarplus.swift             # Karplus-Strong synthesis
-│   │   └── DSPUtils.swift               # Normalize
-│   ├── SynthEngines/                    # Pluggable synth engines
-│   │   ├── SynthEngine.swift            # Protocol + registry
-│   │   ├── PitchSweepDrum.swift
-│   │   ├── DualOscNoise.swift
-│   │   ├── MetallicPartials.swift
-│   │   ├── LayeredTransient.swift
-│   │   ├── KarplusStrongEngine.swift
-│   │   ├── ModalEngine.swift
-│   │   ├── FM2OpEngine.swift
-│   │   ├── FM4OpEngine.swift
-│   │   ├── WaveguideEngine.swift
-│   │   ├── VosimEngine.swift
-│   │   ├── PulsarEngine.swift
-│   │   ├── StochasticEngine.swift
-│   │   ├── PhaseDistEngine.swift
-│   │   ├── ScannedEngine.swift
-│   │   └── QuindarTone.swift            # Easter egg (CAPCOM)
-│   ├── Sequencer/                       # Audio-thread sequencer
-│   │   ├── SequencerEngine.swift        # Public API, AVAudioEngine
-│   │   ├── SequencerCallback.swift      # Block-based render callback (4-pass pipeline)
-│   │   ├── SequencerPattern.swift       # TrackState, pattern, voices
-│   │   ├── FXState.swift                # Per-track + master FX state
-│   │   ├── PatternView.swift            # @Observable UI projection
-│   │   └── StreamedSetupPublisher.swift  # Off-thread setup calibration
-│   ├── RhythmGenerators/                # Pluggable rhythm algorithms
-│   │   ├── RhythmGenerator.swift        # Protocol + RhythmMode enum
-│   │   ├── EuclideanGenerator.swift
-│   │   ├── AksakGenerator.swift
-│   │   ├── PolyrhythmGenerator.swift
-│   │   ├── PhaseGenerator.swift
-│   │   ├── GolombGenerator.swift
-│   │   ├── DrunkGenerator.swift
-│   │   ├── FibonacciGenerator.swift
-│   │   └── CellularGenerator.swift
-│   ├── Models/
-│   │   ├── Constants.swift
-│   │   └── GroovyPreset.swift          # Codable preset format
-│   ├── Views/
-│   │   ├── TransportBar.swift
-│   │   ├── BPMControl.swift
-│   │   ├── ExportStatusItem.swift       # Toolbar export progress, Cancel, Reveal in Finder
-│   │   ├── RecordButton.swift           # Toolbar Record button, elapsed time, saved-take notice
-│   │   ├── SequencerGrid.swift
-│   │   ├── TrackRow.swift
-│   │   ├── EditorPanel.swift
-│   │   ├── AlgorithmPicker.swift
-│   │   ├── AlgorithmControls/
-│   │   │   ├── EuclideanControls.swift
-│   │   │   ├── AksakControls.swift
-│   │   │   ├── PolyrhythmControls.swift
-│   │   │   ├── PhaseControls.swift
-│   │   │   ├── GolombControls.swift
-│   │   │   ├── DrunkControls.swift
-│   │   │   ├── FibonacciControls.swift
-│   │   │   ├── CellularControls.swift
-│   │   │   └── ManualControls.swift
-│   │   ├── KnobView.swift
-│   │   ├── SoundEditor.swift
-│   │   ├── FX/                          # FX panel shell + sections
-│   │   │   ├── FXPanel.swift            # Shell: layout + engine pushes
-│   │   │   ├── FXControls.swift         # FXPillButton, LabeledMenu
-│   │   │   ├── TrackFXSections.swift    # Filter / Crush / Stutter
-│   │   │   ├── DelaySection.swift
-│   │   │   ├── ReverbSection.swift
-│   │   │   ├── AnalogSections.swift     # Tape / Xform / Valve / Bus
-│   │   │   └── MasterAnalogUIState.swift
-│   │   ├── BassPitchEditor.swift
-│   │   └── Mixer/                       # Standalone Mixer window (Cmd+Shift+M)
-│   │       ├── MixerWindow.swift
-│   │       ├── ChannelStrip.swift
-│   │       ├── MasterStrip.swift
-│   │       ├── VerticalFader.swift
-│   │       ├── MeterView.swift
-│   │       └── PanSpreadIndicator.swift
-│   ├── Manual/                          # In-app manual: pages, search, navigator
-│   ├── Presets/                         # Preset browser, library, factory starters
-│   ├── Recording/
-│   │   ├── RecordingTap.swift           # Swift wrapper of the C++ recording ring (master-output tap)
-│   │   ├── TakeFileWriter.swift         # Streaming 24-bit WAV / AIFF writer, crash-safe header patches
-│   │   ├── TakeNaming.swift             # Take names, date formats, " 2" on a clash
-│   │   ├── LiveRecorder.swift           # Record / Stop, the writer queue, notices
-│   │   └── RecordingFolder.swift        # Recordings folder, bookmark, fallback
-│   ├── Export/
-│   │   ├── OfflineRender.swift          # Export render through the live pipeline (LOOP / RING OUT)
-│   │   ├── ExportSnapshot.swift         # Private DSP state for one export; TAIL choice
-│   │   ├── ExportLFOFit.swift           # LFO fit note for looping exports
-│   │   ├── AudioExporter.swift          # WAV/AIFF writing, mix and stems
-│   │   ├── ExportProgress.swift         # Render progress and cancel, shared with the render
-│   │   ├── BackgroundExport.swift       # Render and write an export off the main thread
-│   │   ├── ExportController.swift       # App-level export state: phase, progress, quit guard
-│   │   ├── ExportView.swift             # Export UI
-│   │   └── MIDIExporter.swift           # MIDI file export
-│   └── Theme/
-│       └── GroovyTheme.swift
-└── Tests/GroovyBoxTests/
-    ├── DSPTests.swift
-    ├── SynthEngineTests.swift
-    ├── SequencerPatternTests.swift
-    ├── SequencerEngineTests.swift
-    ├── RhythmGeneratorTests.swift
-    ├── RotationTests.swift
-    ├── PresetTests.swift
-    ├── EngineSelectorTests.swift
-    ├── ClapEngineTests.swift
-    ├── FM2OpTests.swift
-    ├── FM4OpTests.swift
-    ├── WaveguideTests.swift
-    ├── VosimTests.swift
-    ├── PulsarTests.swift
-    ├── StochasticTests.swift
-    ├── PhaseDistTests.swift
-    ├── ScannedTests.swift
-    ├── FXTests.swift
-    ├── PipelineTests.swift
-    ├── AudioExporterTests.swift
-    └── MIDIExporterTests.swift
+├── Package.swift               SwiftPM package: the dev, test and CI path (`swift build`, `swift test`)
+├── project.yml                 xcodegen spec for the Xcode app target (TestFlight archives)
+├── GroovyBox.xcodeproj/        generated from project.yml, committed
+├── GroovyBox.entitlements      App Sandbox, user-selected files, Music folder
+├── Assets.xcassets/            app icon
+├── Sources/
+│   ├── GroovyDSP/              C++20 real-time core, plain C API in include/GroovyDSP.h
+│   │                           EngineTable (engines and slots), VoicePool / Voices (streaming
+│   │                           voices), one <Engine>.cpp per engine, Filter / Ladder / Scream,
+│   │                           PitchShift, Envelope, Recorder, shared DSPCore.h
+│   └── GroovyBox/              the Swift app
+│       ├── GroovyBoxApp.swift, ContentView.swift, KeyboardNavigation.swift
+│       ├── Sequencer/          the audio engine: SequencerEngine (AVAudioEngine), SequencerCallback
+│       │                       (render callback), PatternView (UI projection), SequencerPattern,
+│       │                       StreamingVoices / StreamedSetupPublisher, FilterBank, TripleBuffer,
+│       │                       FX and meter state, grid gestures (StepGesture, brush, paging)
+│       ├── SynthEngines/       Swift reference engines (SynthEngine protocol, registry) and
+│       │                       StreamedEngines (param mapping and calibration for the C++ core)
+│       ├── RhythmGenerators/   Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk, Fibonacci, Cellular
+│       ├── DSP/                Swift DSP: delays, reverbs, master-bus stages, LFO, shared primitives
+│       ├── Models/             presets, sessions, preferences, modulation (LFO targets, envelopes,
+│       │                       assign mode), undo history, release notes, parameter units
+│       ├── Presets/            preset browser, user library, loader, Factory/ starter patterns
+│       ├── Recording/          live recording: tap, crash-safe WAV / AIFF writer, take naming, folder
+│       ├── Export/             offline render through the live pipeline, WAV / AIFF / MIDI, stems,
+│       │                       background export
+│       ├── Manual/             the in-app manual: book, Pages/, search, navigator, Markdown renderer
+│       ├── Theme/              theme tokens, typography, palettes, materials, tooltips
+│       └── Views/              SwiftUI: toolbar, grid, track rows, editor panel, sound and pitch editors
+│           ├── AlgorithmControls/   one control view per rhythm generator, plus Manual
+│           ├── FX/                  track and master FX panel sections
+│           ├── Mixer/               standalone Mixer window (Cmd+Shift+M)
+│           ├── Routing/             LFO Routing window: LFOs, envelopes, bindings (Cmd+Shift+L)
+│           └── Manual/              manual window and the "?" help buttons
+├── Tests/
+│   ├── GroovyBoxTests/         the test suite (Swift Testing, ~220 files); map in docs/testing.md
+│   └── GroovyBoxBench/         release-only CPU benchmark (GROOVY_BENCH=1)
+├── docs/
+│   ├── engines/                as-built references: engines, rhythms, track FX, filters, delays,
+│   │                           reverbs, master bus, modulation
+│   ├── plans/                  dated design, plan and research documents
+│   ├── testing.md, UI_GUIDELINES.md, TESTFLIGHT.md, loops.md
+├── .claude/                    the build loop: loop.md, skills/ (next-item, spec-item,
+│                               groovy-verify, babysit, gotcha-sweep), state/ (batch report)
+├── CLAUDE.md                   guidance for Claude Code: architecture, rules, gotchas
+├── CONTRIBUTING.md, TODO.md, LICENSE
 ```
 
 ---
