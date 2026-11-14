@@ -25,7 +25,7 @@ extension ManualPage {
     - **Mixer** opens the Mixer window, with a level, pan, mute and solo per track (Cmd+Shift+M). See [The Mixer](manual:mixer).
     - **Groove style** (the menu with a note symbol, showing the current groove) sets the feel for all tracks: Straight, Swing 55%, Swing 65% or Shuffle. The swing styles delay every second sixteenth note a little, Shuffle the most.
     - **TAP** sets the tempo from your tapping: click it (or press T) on each beat. Two taps are enough; it averages your last few taps, and a pause of two seconds starts a new count.
-    - **BPM** shows the tempo, from 40 to 300. Drag it up or down to change it, or click the number, type a value and press Return (Escape cancels).
+    - **BPM** shows the tempo, from 40 to 300. Drag it up or down to change it, or click the number, type a value and press Return or Tab, or click elsewhere (Escape cancels). A value outside 40-300 is set to the nearest limit.
     - **Master volume and output meter**: the slider sets the overall volume; the two bars beside it show the left and right output level, with a short peak hold.
     - **Record** (Cmd+R) records what you hear to a file, knob moves and all; press it again to stop. Takes save themselves to Music > Polytope > Recordings. See [Export](manual:export).
     - **Play / Stop** (Space) starts and stops the pattern.

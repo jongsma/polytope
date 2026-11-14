@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// Release notes window: opened from Help > What's New in Polytope and,
-/// once per new build, at launch (`WhatsNewPresenter.launchCheck`).
+/// once per new build, at launch (`WhatsNewPresenter.launchCheck`). Help
+/// shows every build of the current minor version; the launch window shows
+/// the unseen builds, with "Show all of 0.9" to expand to the Help view.
 struct WhatsNewWindow: View {
     static let sceneID = "whats-new"
     static let title = "What's New in Polytope"
@@ -51,6 +53,9 @@ struct WhatsNewWindow: View {
             Divider()
 
             HStack {
+                if let all = presenter.expanded, let series = all.series {
+                    Button(WhatsNew.showAllTitle(series: series)) { presenter.showAll() }
+                }
                 Spacer()
                 Button("Close") { dismissWindow(id: Self.sceneID) }
                     .keyboardShortcut(.defaultAction)

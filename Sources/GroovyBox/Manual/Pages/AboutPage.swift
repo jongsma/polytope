@@ -19,7 +19,7 @@ extension ManualPage {
 
     ## What's New
 
-    Help > What's New in Polytope lists what is new and changed in this build. The same window opens by itself the first time you launch a new build, listing what changed since the build you last opened.
+    Help > What's New in Polytope lists what is new and changed in every build of this version, such as all of 0.9 (0.9.0, 0.9.1, 0.9.2), newest first. The same window opens by itself the first time you launch a new build, listing what changed since the build you last opened; **Show all of 0.9** at its bottom lists the whole version.
 
     ## Something missing or wrong?
 

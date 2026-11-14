@@ -41,7 +41,7 @@ extension ManualPage {
     | --- | --- |
     | Space | Play or stop |
     | T | Tap tempo: press on each beat |
-    | Return | Set the tempo you typed into BPM |
+    | Return or Tab | Set the tempo you typed into BPM |
     | Escape | Leave the BPM field without changing the tempo |
 
     ## Step grid

@@ -8,6 +8,15 @@ struct BuildID: Comparable, Hashable, Sendable, CustomStringConvertible {
     /// Builds before 1.0 are beta builds (TestFlight).
     var isBeta: Bool { (versionParts.first ?? 0) < 1 }
 
+    /// Major and minor, e.g. [0, 9] for 0.9.2: the series What's New groups.
+    var minorSeries: [Int] {
+        let padded = versionParts + Array(repeating: 0, count: max(0, 2 - versionParts.count))
+        return Array(padded.prefix(2))
+    }
+
+    /// "0.9".
+    var minorSeriesString: String { minorSeries.map(String.init).joined(separator: ".") }
+
     /// "0.9.0".
     var versionString: String { versionParts.map(String.init).joined(separator: ".") }
 

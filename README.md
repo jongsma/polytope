@@ -27,7 +27,7 @@ A Swift and C++ fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) 
 - **Mutate, randomise, back** -- per track, nudge or re-roll the sound (synth parameters) or the pattern (the rhythm generator's settings) from buttons next to ENGINE and RHYTHM; Back steps through the last 16 rolls.
 - **Synth engine selector** -- switch any engine to any track, knobs update dynamically
 - **Polytope Manual (beta)** -- a searchable in-app manual; Help > Polytope Manual (Option-Cmd-?) opens it, and the ? buttons in the editor, Mixer, LFO Routing, Export and Preferences open it at their chapter. Part 1 (Using Polytope) covers every control; Part 2 (In depth) explains how each engine, rhythm algorithm, filter, delay, reverb and master-bus stage works
-- **What's New** -- a window shown once per new build with what changed since the build you last opened and the current known issues; Help > What's New in Polytope reopens it
+- **What's New** -- a window shown once per new build with what changed since the build you last opened and the current known issues; Help > What's New in Polytope lists every build of the current version, and the launch window's Show all expands to the same
 - **Track rename** -- editable display names per lane
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
 - **Per-track length and pages** -- every track has its own length from 1 to 64 steps (TRACK tab). It either keeps running on its own cycle (KEEP RUNNING) or restarts when the longest track wraps (RESET AT MASTER), so a 7-step hi-hat can drift against a 16-step kick. Past 16 steps the grid shows 16 at a time: page buttons (1-16, 17-32, ...) pick the page, and FOLLOW (on by default for each session) turns the page with the playhead. FOLLOW flips only when the playhead crosses into a page, so a page you pick by hand stays until the next crossing, and the page is held while you drag a brush stroke. Cells past a track's end show stripes and cannot be edited.
@@ -313,7 +313,7 @@ groovy.swift/
 | Copy / Paste Track (Cmd+C / Cmd+V) | Copy the selected track's pattern, generator settings and sound (engine and params), and paste them onto another track; FX, mix, name and colour stay |
 | New Pattern (Cmd+N) | File menu. Stops playback and resets the session to a blank pattern (the preference defaults: steps, rhythm modes, engines, track FX, LFOs and bindings, mixer, master bus, BPM, names, colours); preferences, master volume and the track clipboard stay. Asks first, and the answer defaults to Cancel; save first if you want the old pattern |
 | Help > Polytope Manual (Option-Cmd-?) | Open the searchable manual |
-| Help > What's New in Polytope | Show the current build's release notes |
+| Help > What's New in Polytope | Show the release notes of every build of the current version (all of 0.9) |
 | Clear Pattern (Cmd+Delete) | Empty the selected track's steps and put it in Manual mode; the sound and FX stay |
 | SHIFT `<` `>` (Manual panel) | Move the row one step earlier / later; velocities and notes move with their hits |
 | INVERT / REVERSE / INVERT TO (Manual panel) | Flip every step, play the row backwards, or write this row's inverse onto another track (which becomes Manual and keeps its length) |
@@ -325,7 +325,7 @@ groovy.swift/
 | Algorithm picker | Switch rhythm algorithm for selected track |
 | PLAY/STOP | Toggle playback |
 | Drag BPM number | Change tempo up/down |
-| Click BPM number | Type a specific tempo |
+| Click BPM number | Type a specific tempo (Return, Tab or click away sets it, Escape cancels) |
 | Volume slider | Master output volume |
 | GROOVE picker | Select swing/shuffle style |
 | Drag knob | Adjust synth or algorithm parameter |

@@ -24,6 +24,28 @@ struct ReleaseNoteEntry: Equatable, Sendable {
 enum ReleaseNotes {
     static let all: [ReleaseNoteEntry] = [
         ReleaseNoteEntry(
+            build: BuildID(version: [0, 9, 2], build: 6),
+            date: "2026-11-10",
+            new: [],
+            changed: [
+                "Fixed a likely cause of a freeze when typing a tempo: clicking the BPM number, often right after TAP, could hang Polytope while the audio kept playing.",
+                "The tempo field now takes typing: click the BPM number, type a tempo and press Return or Tab, or click elsewhere, to set it (40 to 300); Escape leaves it unchanged.",
+                "Help > What's New now lists every 0.9 build, so you can see everything that changed in 0.9. The window that opens after an update shows what is new since your last build, and Show all of 0.9 lists the rest.",
+            ],
+            knownIssues: [
+                "Recording across File > New Pattern or Init can click at the switch.",
+                "Scanned with many SC MASSES, a high SC SIM SPEED and SC SHAPE Noise, on a Phase or Polyrhythm track with TIMBRE DRIFT: knob moves take about a tenth of a second to be heard.",
+            ],
+            comingNext: [
+                "Parameter locks: a knob value per step, picked on the grid the same way as envelope hits.",
+                "Envelope followers: modulation that follows a track's loudness.",
+                "Polytope as an AU and VST3 plugin.",
+                "One window: the Mixer and LFO Routing inside the main window.",
+                "A new groove and shuffle engine.",
+                "Further out: MIDI in and out, pattern chaining, iPad and microtonal tunings.",
+            ]
+        ),
+        ReleaseNoteEntry(
             build: BuildID(version: [0, 9, 1], build: 5),
             date: "2026-11-06",
             new: [],

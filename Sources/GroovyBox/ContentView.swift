@@ -288,8 +288,11 @@ struct ContentView: View {
             }
         }
         // Escape order: hit picking > assign mode (LFO or ENV) > held steps
-        // > Export sheet > Editor.
+        // > Export sheet > Editor. While a text field is edited (the BPM
+        // field, a rename) Escape is the field's: it cancels the edit only.
         .onKeyPress(.escape) {
+            guard KeyboardNavigation.gridHandlesKeys(
+                firstResponder: NSApp.keyWindow?.firstResponder) else { return .ignored }
             if engine.modAssign.isPickingHits {
                 engine.modAssign.endHitPicking()
                 return .handled

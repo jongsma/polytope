@@ -6,6 +6,8 @@ import SwiftUI
 /// bar. Keyboard shortcut `T` triggers a tap without focus on the button.
 struct TapTempoButton: View {
     @Binding var bpm: Double
+    /// T, or nil while a text field is edited (`TransportToolbar.tapShortcut`).
+    var shortcut: KeyboardShortcut? = KeyboardShortcut("t", modifiers: [])
     @State private var tracker = TapTempoTracker()
 
     var body: some View {
@@ -16,7 +18,7 @@ struct TapTempoButton: View {
         .controlSize(.small)
         .tooltip("Tap tempo (T) -- click on each beat to set BPM from your tapping")
         .accessibilityLabel("Tap tempo")
-        .keyboardShortcut("t", modifiers: [])
+        .keyboardShortcut(shortcut)
     }
 
     private func registerTap() {

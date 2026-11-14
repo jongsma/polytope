@@ -126,8 +126,9 @@ struct WhatsNewTests {
         #expect(rec == id([0, 9, 0], 1))
     }
 
-    @Test func helpShowsCurrentOnly() {
-        #expect(WhatsNew.helpSelection(current: id([0, 8, 0], 5), notes: fixture).entries.map(\.build) == [id([0, 8, 0], 5)])
+    @Test func helpShowsTheMinorSeriesUpToCurrent() {
+        #expect(WhatsNew.helpSelection(current: id([0, 8, 0], 5), notes: fixture).entries.map(\.build)
+                == [id([0, 8, 0], 5), id([0, 8, 0], 4)])
         #expect(WhatsNew.helpSelection(current: id([0, 8, 0], 6), notes: fixture).entries.map(\.build) == [id([0, 9, 0], 1)])
         #expect(WhatsNew.helpSelection(current: nil, notes: fixture).entries.map(\.build) == [id([0, 9, 0], 1)])
         let empty = WhatsNew.helpSelection(current: nil, notes: [])
@@ -175,6 +176,80 @@ struct WhatsNewTests {
         #expect(one.groups[0].title == "0.8.0 (7) \u{2013} 2026-10-31")
         let two = WhatsNewSelection(entries: [entry([0, 8, 0], 7), entry([0, 8, 0], 5)], since: nil)
         #expect(two.showsGroupTitles == true)
+    }
+
+    // MARK: Whole minor series (0.9.2)
+
+    private var series09: [ReleaseNoteEntry] {
+        [entry([0, 9, 2], 6, date: "2026-11-10"), entry([0, 9, 1], 5, date: "2026-11-06"),
+         entry([0, 9, 0], 4, date: "2026-11-06"), entry([0, 8, 0], 3)]
+    }
+
+    @Test func helpShowsEveryBuildOfTheMinorNewestFirst() {
+        let sel = WhatsNew.helpSelection(current: id([0, 9, 2], 6), notes: series09)
+        #expect(sel.entries.map(\.build) == [id([0, 9, 2], 6), id([0, 9, 1], 5), id([0, 9, 0], 4)])
+        #expect(sel.series == "0.9")
+        #expect(sel.headline == "Beta 0.9 \u{2013} 3 builds")
+        #expect(sel.showsGroupTitles)
+        #expect(sel.groups.map(\.title) == ["0.9.2 (6) \u{2013} 2026-11-10", "0.9.1 (5) \u{2013} 2026-11-06",
+                                            "0.9.0 (4) \u{2013} 2026-11-06"])
+    }
+
+    @Test func helpLeavesOutOtherMinorVersions() {
+        let sel = WhatsNew.helpSelection(current: id([0, 9, 2], 6), notes: series09)
+        #expect(!sel.entries.contains { $0.build == id([0, 8, 0], 3) })
+        let older = WhatsNew.helpSelection(current: id([0, 8, 0], 3), notes: series09)
+        #expect(older.entries.map(\.build) == [id([0, 8, 0], 3)])
+        #expect(older.headline == "Beta 0.8.0 (build 3) \u{2013} 2026-10-31")
+    }
+
+    @Test func seriesKnownIssuesAndComingNextFromNewestOnly() {
+        var notes = series09
+        notes[0].comingNext = ["next 6"]
+        notes[1].comingNext = ["next 5"]
+        let sel = WhatsNew.helpSelection(current: id([0, 9, 2], 6), notes: notes)
+        #expect(sel.knownIssues?.items == ["issue 6"])
+        #expect(sel.comingNext?.items == ["next 6"])
+    }
+
+    @Test func launchShowsOnlyUnseenBuilds() throws {
+        let d = WhatsNew.launchDecision(current: id([0, 9, 2], 6), lastShown: id([0, 9, 1], 5), notes: series09)
+        let (sel, _) = try #require(shown(d))
+        #expect(sel.entries.map(\.build) == [id([0, 9, 2], 6)])
+    }
+
+    @Test func expandedEqualsHelp() throws {
+        let d = WhatsNew.launchDecision(current: id([0, 9, 2], 6), lastShown: id([0, 9, 1], 5), notes: series09)
+        let (sel, _) = try #require(shown(d))
+        let expanded = try #require(WhatsNew.expandedSelection(launch: sel, current: id([0, 9, 2], 6),
+                                                               notes: series09))
+        #expect(expanded == WhatsNew.helpSelection(current: id([0, 9, 2], 6), notes: series09))
+        #expect(WhatsNew.showAllTitle(series: "0.9") == "Show all of 0.9")
+    }
+
+    @Test func noExpandWhenLaunchAlreadyShowsAll() throws {
+        let d = WhatsNew.launchDecision(current: id([0, 9, 2], 6), lastShown: id([0, 8, 0], 3), notes: series09)
+        let (sel, _) = try #require(shown(d))
+        #expect(sel.entries.count == 3)
+        #expect(WhatsNew.expandedSelection(launch: sel, current: id([0, 9, 2], 6), notes: series09) == nil)
+        let single = [entry([0, 9, 0], 4)]
+        let first = WhatsNewSelection(entries: single, since: nil)
+        #expect(WhatsNew.expandedSelection(launch: first, current: id([0, 9, 0], 4), notes: single) == nil)
+    }
+
+    @Test func noExpandWhenLaunchSpansMinorVersions() throws {
+        // Last saw 0.8.0 (3): the launch already lists 0.9.2, 0.9.1 and an 0.8
+        // build, more than "Show all of 0.9" would (the old rule offered it).
+        let notes = [entry([0, 9, 2], 6), entry([0, 9, 1], 5), entry([0, 8, 0], 4), entry([0, 8, 0], 3)]
+        let d = WhatsNew.launchDecision(current: id([0, 9, 2], 6), lastShown: id([0, 8, 0], 3), notes: notes)
+        let (sel, _) = try #require(shown(d))
+        #expect(sel.entries.map(\.build) == [id([0, 9, 2], 6), id([0, 9, 1], 5), id([0, 8, 0], 4)])
+        #expect(WhatsNew.expandedSelection(launch: sel, current: id([0, 9, 2], 6), notes: notes) == nil)
+    }
+
+    @Test func minorSeriesPadsShortVersions() {
+        #expect(id([1], 1).minorSeriesString == "1.0")
+        #expect(id([0, 9, 2], 6).minorSeries == [0, 9])
     }
 }
 
@@ -279,15 +354,28 @@ struct WhatsNewPresenterTests {
         #expect(p.selection == WhatsNew.helpSelection(current: id([0, 8, 0], 7), notes: fixture))
     }
 
-    @Test func helpAfterLaunchShowsCurrentOnly() {
+    @Test func helpAfterLaunchShowsTheSeries() {
         let store = MemoryStore(id([0, 8, 0], 4))
         let p = WhatsNewPresenter(store: store, current: id([0, 8, 0], 7), notes: fixture)
         #expect(p.launchCheck() == true)
         #expect(p.selection.entries.count == 2)
         store.lastShown = id([0, 8, 0], 4)
         p.showFromHelp()
-        #expect(p.selection.entries.map(\.build) == [id([0, 8, 0], 7)])
+        #expect(p.selection.entries.map(\.build) == [id([0, 8, 0], 7), id([0, 8, 0], 5), id([0, 8, 0], 4)])
+        #expect(p.expanded == nil)
         #expect(store.lastShown == id([0, 8, 0], 4))
+    }
+
+    @Test func launchOffersShowAllWhichMatchesHelp() {
+        let store = MemoryStore(id([0, 8, 0], 5))
+        let p = WhatsNewPresenter(store: store, current: id([0, 8, 0], 7), notes: fixture)
+        #expect(p.launchCheck() == true)
+        #expect(p.selection.entries.map(\.build) == [id([0, 8, 0], 7)])
+        #expect(p.expanded?.series == "0.8")
+        p.showAll()
+        #expect(p.selection == WhatsNew.helpSelection(current: id([0, 8, 0], 7), notes: fixture))
+        #expect(p.expanded == nil)
+        #expect(store.lastShown == id([0, 8, 0], 7))
     }
 
     @Test func windowAndMenuNames() {

@@ -649,7 +649,7 @@ VELOCITY (1-127, 127 detents, double-click resets to 100, the default velocity o
 
 The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example for the broader v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
 
-**Informational windows** (the What's New window is the example) are a standalone `Window` scene opened with `openWindow(id:)`, never modal, with `.regularMaterial` chrome and a trailing Close button bound to `.defaultAction` (Return closes it). Help-menu items use `CommandGroup(replacing: .help)`.
+**Informational windows** (the What's New window is the example) are a standalone `Window` scene opened with `openWindow(id:)`, never modal, with `.regularMaterial` chrome and a trailing Close button bound to `.defaultAction` (Return closes it). Secondary actions (What's New's "Show all of 0.9") sit at the leading end of the same bottom bar. Help-menu items use `CommandGroup(replacing: .help)`.
 
 The **manual window** (`Views/Manual/ManualWindow.swift`, Help > Polytope Manual, Option-Cmd-?) is the reference for a reading window: a `Window` scene with a `NavigationSplitView` (chapter list with a sidebar search field, page on the right). The sidebar is a disclosure list: a chapter with level-2 headings is a `DisclosureGroup` (tagged with the page id, as is its label row) listing them as subchapters; chapters start collapsed except the one showing, and selecting or opening a page expands it without collapsing others. A subchapter opens its page scrolled to that heading (a heading without `{#anchor}` gets the id `<pageID>--<n>`). Search results stay a flat list of pages, prose in `Font.mono` capped at 680 pt wide. It has no Close button, unlike What's New: a Return-bound Close button would fight the search field. Pages are drawn block by block by `ManualBlockView`.
 
@@ -848,6 +848,22 @@ Symbols where SwiftUI has a native equivalent; reserve custom views
 for controls without one (`BPMControl` for drag-to-edit numeric,
 `TapTempoButton` for the active-tap pulse animation, `MeterView` for
 the peak meter).
+
+**High-rate state gets its own small view.** Never read state that
+changes many times a second (the 30 Hz meters, the playhead) in the
+body of the toolbar or other always-visible chrome: every read
+re-evaluates that whole body, and a text field inside it drops keys and
+loses focus (the 0.9.2 BPM field freeze). Wrap the read in a view that
+takes the observable object and reads it in its own body, as
+`MasterOutputMeter` does for `MeterUiState` and `SequencerGrid` does for
+`currentStep`. Pin it with an observation-tracking test
+(`BPMControlTests`).
+
+**Inline numeric fields** (`BPMControl`) keep their state in a value
+model (`BPMEdit`): open on the current value with `@FocusState`, commit
+on Return, Tab and focus loss, cancel on Escape (also `.onKeyPress(.escape)`
+returning `.handled`), clamp, and make commit and cancel no-ops once
+closed. The number and the field share one fixed width.
 
 The Play button is tinted via `.tint(theme.bass)` (or
 `theme.destructive` when playing) to preserve the bass-green colour

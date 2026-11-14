@@ -23,7 +23,21 @@ struct TransportToolbar: ToolbarContent {
     @Environment(\.theme) private var theme
     @Environment(\.openWindow) private var openWindow
 
+    /// Space (Play) and T (TAP) have no modifier, so while a text field is
+    /// edited (the BPM field, a rename) they would fire instead of typing.
+    /// `isForwarding` is the app's text-field / sheet / panel gate, the one
+    /// File > Record uses. The buttons stay clickable.
+    static func playShortcut(isForwarding: Bool) -> KeyboardShortcut? {
+        isForwarding ? nil : KeyboardShortcut(.space, modifiers: [])
+    }
+
+    static func tapShortcut(isForwarding: Bool) -> KeyboardShortcut? {
+        isForwarding ? nil : KeyboardShortcut("t", modifiers: [])
+    }
+
     var body: some ToolbarContent {
+        // Changes only when focus moves into or out of a field.
+        let isForwarding = ForwardingWatch.shared.isForwarding
         ToolbarItemGroup(placement: .navigation) {
             // Mark only: the window title already carries "Polytope" from
             // CFBundleName, so the wordmark would say it twice.
@@ -94,7 +108,7 @@ struct TransportToolbar: ToolbarContent {
             TapTempoButton(bpm: Binding(
                 get: { patternView.bpm },
                 set: { engine.setBPM($0) }
-            ))
+            ), shortcut: Self.tapShortcut(isForwarding: isForwarding))
 
             BPMControl(bpm: Binding(
                 get: { patternView.bpm },
@@ -109,13 +123,10 @@ struct TransportToolbar: ToolbarContent {
                     .frame(width: 80)
                     .accessibilityLabel("Master volume")
                     .accessibilityValue("\(Int(masterVolume * 100))%")
-                MeterView(style: .stereo(
-                    leftCurrentDb: engine.meterUiState.masterLeft.currentDb,
-                    leftPeakHoldDb: engine.meterUiState.masterLeft.peakHoldDb,
-                    rightCurrentDb: engine.meterUiState.masterRight.currentDb,
-                    rightPeakHoldDb: engine.meterUiState.masterRight.peakHoldDb
-                ))
-                .frame(width: 8, height: 18)
+                // Its own view: reading the meter here would rebuild the
+                // whole toolbar 30 times a second while audio plays.
+                MasterOutputMeter(meterUiState: engine.meterUiState)
+                    .frame(width: 8, height: 18)
             }
             .tooltip("Master volume and output meter")
 
@@ -129,10 +140,27 @@ struct TransportToolbar: ToolbarContent {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
             }
             .tint(isPlaying ? theme.destructive : theme.bass)
-            .keyboardShortcut(.space, modifiers: [])
+            .keyboardShortcut(Self.playShortcut(isForwarding: isForwarding))
             .accessibilityLabel(isPlaying ? "Stop" : "Play")
             .tooltip(isPlaying ? "Stop (Space)" : "Play (Space)")
         }
     }
 }
 
+
+/// The toolbar's master output meter. Reads `MeterUiState` in its own body,
+/// so the 30 Hz meter poll redraws only this view, never the rest of the
+/// toolbar (`BPMControl` included: a rebuilt BPM field dropped keystrokes
+/// and could hang the main thread, 0.9.2).
+struct MasterOutputMeter: View {
+    let meterUiState: MeterUiState
+
+    var body: some View {
+        MeterView(style: .stereo(
+            leftCurrentDb: meterUiState.masterLeft.currentDb,
+            leftPeakHoldDb: meterUiState.masterLeft.peakHoldDb,
+            rightCurrentDb: meterUiState.masterRight.currentDb,
+            rightPeakHoldDb: meterUiState.masterRight.peakHoldDb
+        ))
+    }
+}
