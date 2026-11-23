@@ -389,7 +389,7 @@ minutes. Changing `MARKETING_VERSION` restarts the clock: the first build of the
 new version is reviewed again (a few hours for 0.9.0, up to days at busy times).
 
 **So during a beta cycle, bump only `CURRENT_PROJECT_VERSION` and leave
-`MARKETING_VERSION` alone.** 0.8.0 (2), 0.8.0 (3) and so on all reach testers
+`MARKETING_VERSION` alone.** Project rule since 2026-11-23: every new build raises only the build number (0.9.2 (7), (8), ...) until the user explicitly asks for a new version; tag such builds `v0.9.2-7`. 0.8.0 (2), 0.8.0 (3) and so on all reach testers
 fast. Move to 0.9.0 when there is a real reason to, not per upload, and expect
 to re-enter the review queue when you do.
 
