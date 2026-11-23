@@ -34,6 +34,14 @@ The beta is in testers' hands. Before any new feature, the user wants the open s
 - Nothing new allocates, locks or makes a system call on the audio thread (`AudioThreadSafetyTests`).
 - No identity guard moves, except one confined to item 4, stated in the commit.
 
+## Builder-check rulings (Claude's calls)
+
+- **Clap (3):** the flake is unseeded randomness in the tests (`Float.random`, `UInt32.random` in `LayeredTransient.render`), not shared state. "Root cause" means that: move the affected tests (`smackLevelZero`, `airLevelZero` and the other `engine.render` checks) to seeded renders. The gate stays 10 green parallel full runs.
+- **S&H (1):** the generator state lives in `LFO` (`@ObservationIgnored`); the seed travels in `LFOConfig` and is reseeded at adoption when it changes. The UI draws a fresh seed at transport start. An export replays from the play's seed at bar 1, and "export equals playback" is tested for a play that starts at bar 1. The test pins the draw sequence to the seed. Update `SplitMix64`'s header, which says production keeps the system generator.
+- **Scanned Noise (2):** the bar is the first publish (phase 1). Phase 1 may be approximate within the existing 0.5 dB `staleScalesBounded` level-error bar, and the final setup stays byte-identical.
+- **SVF peak (4):** a trim confined to RES 18-20 on SVF 12 only, at every DRIVE, is accepted under the beta rule and reported in the batch report. `svf24Damping` keeps its own guards. The full `resonanceBoundGridDriven` grid and `FilterSteadyIdentityTests` run before and after.
+- **PITCH p99 (5):** only a bit-exact speedup of the correlation search counts; spreading searches over blocks would change the sound and is out. Bar: GRAIN 20 p99 at or below 0.111 ms (10 % tolerance for machine noise), mean no higher than today. If a bit-exact speedup cannot reach it, record the measured gain and leave the item open in TODO rather than change the sound.
+
 ## Done when
 
 1. Tests show:
