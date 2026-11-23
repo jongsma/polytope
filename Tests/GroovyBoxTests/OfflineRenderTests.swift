@@ -445,6 +445,131 @@ struct OfflineRenderTests {
         #expect(Self.maxDiff(a, b) == 0)
     }
 
+    // MARK: - Sample-and-hold (seeded per play)
+
+    /// The fixed S&H seeds the export tests run on (never the seed Play
+    /// draws: a check on a random draw flakes when the dice land badly).
+    static let sampleHoldSeeds: [UInt64] = [0x5EED, 0x5EED + 1, 0x5EED + 2]
+
+    /// The kick on every beat through an 800 Hz filter whose FREQ an S&H
+    /// LFO (synced to quarters, amount 0.5) moves: a new level per beat.
+    /// Play draws a random seed; the rig checks it did, then reseeds with
+    /// the fixed `seed`.
+    static func sampleHoldRig(seed: UInt64 = sampleHoldSeeds[0]) -> EngineRig {
+        let rig = Self.makeRig(hits: [Self.kick: [0, 4, 8, 12]]) { e in
+            Self.editFX(e, Self.kick) { $0.filterOn = true; $0.filterFreq = 800 }
+            e.lfos[0].shape = .sampleHold
+            Self.bind(e.lfos[0], track: Self.kick, .filterFreq, amount: 0.5, sync: .quarter)
+        }
+        #expect(rig.engine.lfos[0].sampleHoldSeed != 0, "Play drew a seed")
+        rig.engine.lfos[0].reseedSampleHold(seed)
+        return rig
+    }
+
+    /// A LOOP export of `rig` and the number of progress reports it made
+    /// (one per rendered block, warm-up included).
+    static func loopWithReports(_ rig: EngineRig) -> (file: StereoBuffer, reports: Int) {
+        final class Count: @unchecked Sendable { var n = 0 }
+        let count = Count()
+        let progress = ExportProgress { _ in count.n += 1 }
+        let snap = rig.engine.makeExportSnapshot(dry: false)
+        let out = OfflineRender.render(snap, trackIndices: all, steps: 16, repetitions: 1,
+                                       tail: .loop, output: .mix, progress: progress)
+        return (out?[0] ?? StereoBuffer(left: [], right: []), count.n)
+    }
+
+    /// The most blocks a capped LOOP warm-up renders, halved: a settled
+    /// warm-up stays well under it.
+    static var cappedReports: Int {
+        OfflineRender.loopWarmUpCapSeconds * Const.sampleRate / OfflineRender.blockSize / 2
+    }
+
+    @Test("an S&H export equals playback from Play, and a new Play draws new levels")
+    func sampleHoldExportMatchesPlayback() {
+        var last: (rig: EngineRig, file: StereoBuffer, N: Int)?
+        for seed in Self.sampleHoldSeeds {
+            let rig = Self.sampleHoldRig(seed: seed)
+            Self.primeLiveFiltersForRingOut(rig.engine)
+            let S = Self.stepSamples(rig)
+            let N = 16 * S
+            // Compared up to the block that reaches N: in that block RING OUT
+            // and playback differ when the kick's FREQ falls there while the
+            // step-12 tail still sounds (a pre-existing difference, also with
+            // a square LFO at amount -0.5, unrelated to S&H). The S&H level
+            // per beat is the same up to there.
+            let M = N / OfflineRender.blockSize * OfflineRender.blockSize
+            let file = Self.export(rig, tail: .ringOut)[0]
+            let liveOut = Self.live(rig, samples: N)
+            #expect(file.left.count > N)
+            #expect(Self.maxDiff(Array(file.left[0..<M]), Array(liveOut.l[0..<M])) <= 1e-4, "seed \(seed)")
+            #expect(Self.maxDiff(Array(file.right[0..<M]), Array(liveOut.r[0..<M])) <= 1e-4, "seed \(seed)")
+            let peaks = (0..<4).map { b in Self.peak(file.left[(b * 4 * S)..<((b + 1) * 4 * S)]) }
+            #expect((peaks.max() ?? 0) > 0.01, "audible, seed \(seed)")
+            #expect(Set(peaks).count > 1, "the S&H moves, seed \(seed): per-beat peaks \(peaks)")
+            last = (rig, file, N)
+        }
+        guard let (rig, file, N) = last else { return }
+
+        // A new Play: a new (random) seed, new levels.
+        let before = rig.engine.lfos[0].sampleHoldSeed
+        rig.engine.prepareTransport(limiterCeiling: Preferences.shared.safetyClipCeiling)
+        Self.primeLiveFilters(rig.engine)
+        Self.primeLiveFiltersForRingOut(rig.engine)
+        #expect(rig.engine.lfos[0].sampleHoldSeed != before, "a new Play draws a new seed")
+        let again = Self.export(rig, tail: .ringOut)[0]
+        #expect(again.left.count > N)
+        #expect(Self.maxDiff(Array(file.left[0..<N]), Array(again.left[0..<N])) > 1e-3)
+    }
+
+    @Test("a LOOP export with S&H is deterministic and its warm-up settles")
+    func loopExportWithSampleHoldIsDeterministic() {
+        let rig = Self.sampleHoldRig()
+        let N = 16 * Self.stepSamples(rig)
+        let a = Self.loopWithReports(rig)
+        let b = Self.loopWithReports(rig)
+        #expect(a.file.left.count == N)
+        #expect(Self.maxDiff(a.file, b.file) == 0)
+        #expect(Self.peak(a.file.left[...]) > 0.01)
+        #expect(a.reports < Self.cappedReports, "warm-up capped: \(a.reports) blocks")
+    }
+
+    @Test("an export before the first Play keeps the held value and does not reseed")
+    func exportBeforeFirstPlayKeepsHeldValue() {
+        let engine = SequencerEngine()
+        let lfo = engine.lfos[0]
+        lfo.enabled = true
+        lfo.shape = .sampleHold
+        lfo.rateHz = 1
+        lfo.phase = 0.1
+        lfo.sampleHoldValue = 0.25
+        #expect(lfo.sampleHoldSeed == 0)
+
+        let copy = engine.makeExportSnapshot(dry: false).lfos[0]
+        #expect(copy.sampleHoldSeed == 0)
+        #expect(copy.tick(frames: 512, sampleRate: 44100, bpm: 120) == 0.25)
+
+        // LOOP: a wrap draws, a rewind restores the starting held value.
+        let loopCopy = engine.makeExportSnapshot(dry: false).lfos[0]
+        loopCopy.phase = 0.995
+        _ = loopCopy.tick(frames: 512, sampleRate: 44100, bpm: 120)
+        #expect(loopCopy.sampleHoldValue != 0.25, "the wrap drew")
+        loopCopy.rewindSampleHold()
+        loopCopy.phase = 0.1
+        #expect(loopCopy.tick(frames: 512, sampleRate: 44100, bpm: 120) == 0.25)
+
+        // A LOOP export of a rig whose S&H was never seeded.
+        let rig = Self.sampleHoldRig()
+        rig.engine.lfos[0].reseedSampleHold(0)
+        rig.engine.lfos[0].sampleHoldValue = 0.25
+        let N = 16 * Self.stepSamples(rig)
+        let a = Self.loopWithReports(rig)
+        let b = Self.loopWithReports(rig)
+        #expect(a.file.left.count == N)
+        #expect(Self.maxDiff(a.file, b.file) == 0)
+        #expect(Self.peak(a.file.left[...]) > 0.01)
+        #expect(a.reports < Self.cappedReports, "warm-up capped: \(a.reports) blocks")
+    }
+
     @Test("a free LFO starts at its live phase")
     func freeLFOStartsAtLivePhase() {
         let rig = Self.makeRig(hits: [Self.kick: [0, 4, 8, 12]]) { e in

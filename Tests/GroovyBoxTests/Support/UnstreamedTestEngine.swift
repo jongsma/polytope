@@ -14,7 +14,7 @@ struct UnstreamedTestEngine: SynthEngine {
 
     init(tonal: Bool = false) { self.tonal = tonal }
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let hz = Float(params["note_hz"] ?? 200)
         let level = Float(params["level"] ?? 0.8)
         let sr = Float(sampleRate)

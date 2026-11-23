@@ -43,7 +43,7 @@ struct KarplusEngineTests {
         params["ks_ring"] = 8
         params["ks_loop_drive"] = 0.5
         let sr = 44100
-        let output = engine.render(sampleCount: sr * 2, sampleRate: sr, params: params)
+        let output = engine.render(sampleCount: sr * 2, sampleRate: sr, params: params, seed: SeededRenderTests.testSeed)
 
         #expect(output.count == sr * 2)
         for (i, v) in output.enumerated() {
@@ -70,7 +70,7 @@ struct KarplusEngineTests {
         params["body_decay"] = 0.8
 
         let sr = 44100
-        let output = engine.render(sampleCount: sr, sampleRate: sr, params: params)
+        let output = engine.render(sampleCount: sr, sampleRate: sr, params: params, seed: SeededRenderTests.testSeed)
 
         // Count zero crossings in [0.40s, 0.60s] -- inside the new loop window
         // but past the old 0.25s cap.
@@ -83,12 +83,3 @@ struct KarplusEngineTests {
         #expect(crossings > 5, "only \(crossings) zero crossings in tail -- loop not running past old cap")
     }
 }
-
-// Note on test design (from plan self-review):
-// The DSPKarplus exciter uses non-seeded Float.random, so two renders with
-// identical params are NOT bit-identical. Tests therefore check structural
-// properties (range bounds, key existence, finiteness, peak bound, zero-
-// crossing count) rather than pointwise equality. This intentionally deviates
-// from the spec's "bit-identical to pre-change reference buffer" tests, which
-// are not implementable against the current unseeded RNG without a wider
-// change (seeding or injecting an RNG), which is out of scope.

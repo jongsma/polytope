@@ -126,7 +126,8 @@ struct FM4OpEngine: SynthEngine {
         [1, 2, 3, 4]  // 8
     ]
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+    /// Deterministic: draws no randomness, so it ignores `seed`.
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
         let twoPi = Float.pi * 2

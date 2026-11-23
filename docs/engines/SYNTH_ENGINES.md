@@ -27,9 +27,10 @@ protocol SynthEngine {
     var isTonal: Bool { get }                        // default false
     var group: String? { get }                       // picker group ("FM"); default nil
     var streamKind: Int32 { get }                    // GDSP_ENGINE_*; 0 = silent
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float]
 }
+// Extension: render(sampleCount:sampleRate:params:) forwards a random seed
+// (the app). Tests use the seeded render (`SeededRenderTests` guards it).
 ```
 
 | Engine (`name`) | Subtitle | `GDSP_ENGINE_*` | Tonal | Default on |
@@ -894,6 +895,17 @@ or x0.45, or x1.4 on DualOscNoise) to line up with the rest of the kit.
   drift); Scanned at 128 masses and sim speed 4 with drift, 16.6 ms for one
   playing note and 44.1 ms for four; the same Scanned setting with the
   Noise exciter about 95 ms and 125 ms.
+  An approximate phase-1 Noise scale was tried (fix batch 0.9.2 (7), worst
+  `|20 log10(approx / exact)|` over the Noise grid of every continuous knob,
+  defaults and heavy, drift 0.15 and 0, against the 0.5 dB bar): the
+  output-RMS ratio over a short window misses on `sc_nonlin` (5.8 dB at
+  0.5 s, 4.4 dB over the whole hit, 1.4 dB with one correction step), the
+  pre-saturation ratio over the whole hit misses by 3.0 dB, and the exact
+  algorithm run on a window holds 0.5 dB only from about 0.8 s (0.30 dB),
+  where it saves about 6 % (86 / 107 ms against 91 / 117 ms). Even free
+  scales leave the four-note case at about 51 ms. So phase 1 still computes
+  them exactly; the two Noise cases in `calibrationLatency` are measured,
+  not asserted (release, worst of 9: 90.8 ms and 116.7 ms).
 - **`prepare` and aux.** A few Swift steps look at a whole buffer:
   `pinkNoise` normalises each pink buffer by its own peak, and
   LayeredTransient runs its tone band-pass twice. A per-engine `prepare`

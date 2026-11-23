@@ -37,7 +37,8 @@ import GroovyDSP
 /// - LOOP: warm up pass after pass, unrecorded, until the file is the
 ///   steady state of the loop, then record `N`. Each pass renders `N` and
 ///   goes back to the start (position `reset` + `armForStart`, synced LFOs
-///   `phase = 0`, `lastGridCycles = 0`) keeping every DSP state, so a
+///   `phase = 0`, `lastGridCycles = 0`, every LFO's sample-and-hold
+///   rewound to bar 1's draws) keeping every DSP state, so a
 ///   delay or reverb tail longer than `N` builds up as it does in
 ///   playback. Warm-up ends once two consecutive passes match (max abs
 ///   difference of the mix, or of every stem, below `loopSteadyTolerance`)
@@ -528,6 +529,9 @@ enum OfflineRender {
                 lfo.phase = 0
                 lfo.lastGridCycles = 0
             }
+            // Every pass replays bar 1's S&H draws, so the passes repeat
+            // and the LOOP warm-up settles.
+            for lfo in snapshot.lfos { lfo.rewindSampleHold() }
         }
 
         /// One block through the live pipeline, into `outL` / `outR`.

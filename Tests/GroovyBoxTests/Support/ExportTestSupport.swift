@@ -71,9 +71,12 @@ extension LFO {
             division = other.division
             phaseOffset = other.phaseOffset
             polarity = other.polarity
+            reseedSampleHold(other.sampleHoldSeed)
         }
         phase = other.phase
         sampleHoldValue = other.sampleHoldValue
         lastGridCycles = other.lastGridCycles
+        appliedSampleHoldSeed = other.appliedSampleHoldSeed
+        sampleHoldRng = other.sampleHoldRng
     }
 }

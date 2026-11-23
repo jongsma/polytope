@@ -53,7 +53,8 @@ struct PhaseDistEngine: SynthEngine {
                      "Resonance 1", "Resonance 2", "Resonance 3", "Fractal", "Staircase"]
     ]
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+    /// Deterministic: draws no randomness, so it ignores `seed`.
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 

@@ -14,7 +14,7 @@ struct VosimTests {
 
     @Test("VOSIM renders non-silent output")
     func rendersAudio() {
-        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams)
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams, seed: SeededRenderTests.testSeed)
         #expect(output.count == 22050)
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
@@ -24,11 +24,11 @@ struct VosimTests {
     func formantEffect() {
         var params1 = engine.defaultParams
         params1["vo_formant1"] = 400
-        let low = engine.render(sampleCount: 22050, sampleRate: 44100, params: params1)
+        let low = engine.render(sampleCount: 22050, sampleRate: 44100, params: params1, seed: SeededRenderTests.testSeed)
 
         var params2 = engine.defaultParams
         params2["vo_formant1"] = 3000
-        let high = engine.render(sampleCount: 22050, sampleRate: 44100, params: params2)
+        let high = engine.render(sampleCount: 22050, sampleRate: 44100, params: params2, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(low.count, high.count) {
@@ -41,11 +41,11 @@ struct VosimTests {
     func pulseCount() {
         var params1 = engine.defaultParams
         params1["vo_pulses"] = 1
-        let sparse = engine.render(sampleCount: 22050, sampleRate: 44100, params: params1)
+        let sparse = engine.render(sampleCount: 22050, sampleRate: 44100, params: params1, seed: SeededRenderTests.testSeed)
 
         var params16 = engine.defaultParams
         params16["vo_pulses"] = 16
-        let dense = engine.render(sampleCount: 22050, sampleRate: 44100, params: params16)
+        let dense = engine.render(sampleCount: 22050, sampleRate: 44100, params: params16, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(sparse.count, dense.count) {

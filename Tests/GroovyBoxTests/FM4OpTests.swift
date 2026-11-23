@@ -42,7 +42,7 @@ struct FM4OpTests {
     @Test("FM4Op renders non-silent output with default params")
     func rendersAudio() {
         let output = engine.render(sampleCount: 22050, sampleRate: 44100,
-                                   params: engine.defaultParams)
+                                   params: engine.defaultParams, seed: SeededRenderTests.testSeed)
         #expect(output.count == 22050)
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01, "Default patch should be audible")
@@ -55,7 +55,7 @@ struct FM4OpTests {
         for algo in 1...8 {
             var params = engine.defaultParams
             params["fm_algo"] = Double(algo)
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410, "Algo \(algo) wrong count")
             let peak = output.map { abs($0) }.max() ?? 0
             #expect(peak > 0.01, "Algo \(algo) silent")
@@ -68,11 +68,11 @@ struct FM4OpTests {
     func algoDifference() {
         var chainParams = engine.defaultParams
         chainParams["fm_algo"] = 1
-        let chain = engine.render(sampleCount: 22050, sampleRate: 44100, params: chainParams)
+        let chain = engine.render(sampleCount: 22050, sampleRate: 44100, params: chainParams, seed: SeededRenderTests.testSeed)
 
         var additiveParams = engine.defaultParams
         additiveParams["fm_algo"] = 8
-        let additive = engine.render(sampleCount: 22050, sampleRate: 44100, params: additiveParams)
+        let additive = engine.render(sampleCount: 22050, sampleRate: 44100, params: additiveParams, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(chain.count, additive.count) {
@@ -88,7 +88,7 @@ struct FM4OpTests {
             var params = engine.defaultParams
             // Apply same waveform to all four ops so the change actually affects output
             for op in 1...4 { params["op\(op)_wave"] = Double(wave) }
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410, "Wave \(wave) wrong count")
             let hasNaN = output.contains { $0.isNaN || $0.isInfinite }
             #expect(!hasNaN, "Wave \(wave) produced NaN/Inf")
@@ -99,11 +99,11 @@ struct FM4OpTests {
     func waveformDifference() {
         var sineParams = engine.defaultParams
         for op in 1...4 { sineParams["op\(op)_wave"] = 0 }
-        let sine = engine.render(sampleCount: 22050, sampleRate: 44100, params: sineParams)
+        let sine = engine.render(sampleCount: 22050, sampleRate: 44100, params: sineParams, seed: SeededRenderTests.testSeed)
 
         var absParams = engine.defaultParams
         for op in 1...4 { absParams["op\(op)_wave"] = 2 }
-        let absSine = engine.render(sampleCount: 22050, sampleRate: 44100, params: absParams)
+        let absSine = engine.render(sampleCount: 22050, sampleRate: 44100, params: absParams, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(sine.count, absSine.count) {
@@ -117,11 +117,11 @@ struct FM4OpTests {
     func noteHzAffectsOutput() {
         var lowParams = engine.defaultParams
         lowParams["note_hz"] = 110
-        let low = engine.render(sampleCount: 22050, sampleRate: 44100, params: lowParams)
+        let low = engine.render(sampleCount: 22050, sampleRate: 44100, params: lowParams, seed: SeededRenderTests.testSeed)
 
         var highParams = engine.defaultParams
         highParams["note_hz"] = 440
-        let high = engine.render(sampleCount: 22050, sampleRate: 44100, params: highParams)
+        let high = engine.render(sampleCount: 22050, sampleRate: 44100, params: highParams, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(low.count, high.count) {
@@ -136,12 +136,12 @@ struct FM4OpTests {
         var noFb = engine.defaultParams
         noFb["fm_algo"] = 1
         noFb["op4_feedback"] = 0
-        let dry = engine.render(sampleCount: 22050, sampleRate: 44100, params: noFb)
+        let dry = engine.render(sampleCount: 22050, sampleRate: 44100, params: noFb, seed: SeededRenderTests.testSeed)
 
         var fbParams = engine.defaultParams
         fbParams["fm_algo"] = 1
         fbParams["op4_feedback"] = 0.8
-        let wet = engine.render(sampleCount: 22050, sampleRate: 44100, params: fbParams)
+        let wet = engine.render(sampleCount: 22050, sampleRate: 44100, params: fbParams, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(dry.count, wet.count) {
@@ -156,7 +156,7 @@ struct FM4OpTests {
         for algoVal in [-1.0, 0.0, 9.0, 99.0] {
             var params = engine.defaultParams
             params["fm_algo"] = algoVal
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410)
             let hasNaN = output.contains { $0.isNaN || $0.isInfinite }
             #expect(!hasNaN, "Out-of-range algo \(algoVal) produced NaN/Inf")
@@ -168,7 +168,7 @@ struct FM4OpTests {
         for waveVal in [-5.0, 8.0, 99.0] {
             var params = engine.defaultParams
             for op in 1...4 { params["op\(op)_wave"] = waveVal }
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410)
             let hasNaN = output.contains { $0.isNaN || $0.isInfinite }
             #expect(!hasNaN, "Out-of-range wave \(waveVal) produced NaN/Inf")

@@ -83,7 +83,12 @@ extension LFO {
     /// A new LFO with this one's config and running state. The running
     /// fields (written by the audio thread) are read once each. A synced
     /// LFO starts on the bar, as `SequencerEngine.resetSyncedLFOPhases`
-    /// does at Play; a free one keeps its live phase and held value.
+    /// does at Play; a free one keeps its live phase. The sample-and-hold
+    /// seed carries over, so the export draws the play's levels from bar 1:
+    /// with a non-zero seed the copy's first tick reseeds and replaces the
+    /// held value with the seed's first draw (synced or free). Only an LFO
+    /// never seeded (seed 0, no Play yet) keeps the copied held value
+    /// (`startHeldValue`).
     /// `lastGridCycles` (an optional the audio thread writes) is never
     /// read: only synced LFOs use it, and they start at 0; a free copy
     /// gets `nil`.
@@ -98,6 +103,10 @@ extension LFO {
             copy.division = division
             copy.phaseOffset = phaseOffset
             copy.polarity = polarity
+            // The play's S&H seed: the copy's first tick adopts it and
+            // replays the play's draws from its start (seed 0: no reseed,
+            // the copied held value stays).
+            copy.reseedSampleHold(sampleHoldSeed)
         }
         copy.lastGridCycles = nil
         if copy.rateMode == .sync {

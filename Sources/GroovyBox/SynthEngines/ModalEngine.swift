@@ -41,11 +41,6 @@ struct ModalEngine: SynthEngine {
         "body_inharm": .percent, "drive": .multiplier, "hp_freq": .hz
     ]
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
-               seed: UInt32.random(in: .min ... .max))
-    }
-
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount

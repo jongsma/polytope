@@ -24,6 +24,28 @@ struct ReleaseNoteEntry: Equatable, Sendable {
 enum ReleaseNotes {
     static let all: [ReleaseNoteEntry] = [
         ReleaseNoteEntry(
+            build: BuildID(version: [0, 9, 2], build: 7),
+            date: "2026-11-23",
+            new: [],
+            changed: [
+                "The LFO S&H shape runs more steadily while audio plays. Each play still draws new levels, and an export plays the same levels as the playback it renders from bar 1.",
+                "Fixed a rare overshoot of the SVF 12 filter at full RES with DRIVE.",
+                "The PITCH delay uses a little less CPU at its busiest moments, with the same sound.",
+            ],
+            knownIssues: [
+                "Recording across File > New Pattern or Init can click at the switch.",
+                "Scanned with many SC MASSES, a high SC SIM SPEED and SC SHAPE Noise, on a Phase or Polyrhythm track with TIMBRE DRIFT: knob moves take about a tenth of a second to be heard.",
+            ],
+            comingNext: [
+                "Parameter locks: a knob value per step, picked on the grid the same way as envelope hits.",
+                "Envelope followers: modulation that follows a track's loudness.",
+                "Polytope as an AU and VST3 plugin.",
+                "One window: the Mixer and LFO Routing inside the main window.",
+                "A new groove and shuffle engine.",
+                "Further out: MIDI in and out, pattern chaining, iPad and microtonal tunings.",
+            ]
+        ),
+        ReleaseNoteEntry(
             build: BuildID(version: [0, 9, 2], build: 6),
             date: "2026-11-10",
             new: [],

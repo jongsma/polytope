@@ -160,7 +160,7 @@ protocol SynthEngine: Sendable {
     var subtitle: String { get }
     var defaultParams: [String: Double] { get }
     var paramRanges: [String: ClosedRange<Double>] { get }
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float]
 }
 ```
 

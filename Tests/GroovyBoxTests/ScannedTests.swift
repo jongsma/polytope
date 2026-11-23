@@ -14,7 +14,7 @@ struct ScannedTests {
 
     @Test("Scanned renders non-silent output")
     func rendersAudio() {
-        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams)
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams, seed: SeededRenderTests.testSeed)
         #expect(output.count == 22050)
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
@@ -25,7 +25,7 @@ struct ScannedTests {
         for shape in 0...7 {
             var params = engine.defaultParams
             params["sc_shape"] = Double(shape)
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410, "Shape \(shape) wrong count")
         }
     }
@@ -34,11 +34,11 @@ struct ScannedTests {
     func stiffnessEffect() {
         var soft = engine.defaultParams
         soft["sc_stiffness"] = 0.05
-        let softOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: soft)
+        let softOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: soft, seed: SeededRenderTests.testSeed)
 
         var hard = engine.defaultParams
         hard["sc_stiffness"] = 0.9
-        let hardOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: hard)
+        let hardOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: hard, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(softOut.count, hardOut.count) {
@@ -56,7 +56,7 @@ struct ScannedTests {
             params["sc_sim_speed"] = 4.0
             params["sc_strike"] = 1.0
             params["sc_nonlin"] = 1.0
-            let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             let peak = output.map { abs($0) }.max() ?? 0
             let hasNaN = output.contains { $0.isNaN || $0.isInfinite }
             #expect(!hasNaN, "Shape \(shape) produced NaN/Inf at extreme params")
@@ -68,11 +68,11 @@ struct ScannedTests {
     func shapesDiffer() {
         var params0 = engine.defaultParams
         params0["sc_shape"] = 0
-        let pluck = engine.render(sampleCount: 22050, sampleRate: 44100, params: params0)
+        let pluck = engine.render(sampleCount: 22050, sampleRate: 44100, params: params0, seed: SeededRenderTests.testSeed)
 
         var params2 = engine.defaultParams
         params2["sc_shape"] = 2
-        let noise = engine.render(sampleCount: 22050, sampleRate: 44100, params: params2)
+        let noise = engine.render(sampleCount: 22050, sampleRate: 44100, params: params2, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(pluck.count, noise.count) {

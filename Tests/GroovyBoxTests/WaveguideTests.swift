@@ -32,7 +32,7 @@ struct WaveguideTests {
 
     @Test("Waveguide renders non-silent output")
     func rendersAudio() {
-        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams)
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams, seed: SeededRenderTests.testSeed)
         #expect(output.count == 22050)
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
@@ -43,7 +43,7 @@ struct WaveguideTests {
         for excite in 0...3 {
             var params = engine.defaultParams
             params["wg_excite"] = Double(excite)
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410, "Exciter \(excite) wrong count")
             let peak = output.map { abs($0) }.max() ?? 0
             #expect(peak > 0.01, "Exciter \(excite) silent")
@@ -54,11 +54,11 @@ struct WaveguideTests {
     func dampingAffectsSustain() {
         var shortParams = engine.defaultParams
         shortParams["wg_damping"] = 0.85
-        let short = engine.render(sampleCount: 22050, sampleRate: 44100, params: shortParams)
+        let short = engine.render(sampleCount: 22050, sampleRate: 44100, params: shortParams, seed: SeededRenderTests.testSeed)
 
         var longParams = engine.defaultParams
         longParams["wg_damping"] = 0.999
-        let long = engine.render(sampleCount: 22050, sampleRate: 44100, params: longParams)
+        let long = engine.render(sampleCount: 22050, sampleRate: 44100, params: longParams, seed: SeededRenderTests.testSeed)
 
         let tailStart = 22050 * 3 / 4
         let shortTail = short[tailStart...].map { $0 * $0 }.reduce(0, +)
@@ -71,12 +71,12 @@ struct WaveguideTests {
         var noDetune = engine.defaultParams
         noDetune["wg_detune"] = 0
         noDetune["wg_excite"] = 1
-        let clean = engine.render(sampleCount: 22050, sampleRate: 44100, params: noDetune)
+        let clean = engine.render(sampleCount: 22050, sampleRate: 44100, params: noDetune, seed: SeededRenderTests.testSeed)
 
         var withDetune = engine.defaultParams
         withDetune["wg_detune"] = 0.05
         withDetune["wg_excite"] = 1
-        let detuned = engine.render(sampleCount: 22050, sampleRate: 44100, params: withDetune)
+        let detuned = engine.render(sampleCount: 22050, sampleRate: 44100, params: withDetune, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(clean.count, detuned.count) {
@@ -90,12 +90,12 @@ struct WaveguideTests {
         var cleanParams = engine.defaultParams
         cleanParams["wg_nonlin"] = 0
         cleanParams["wg_excite"] = 1
-        let clean = engine.render(sampleCount: 22050, sampleRate: 44100, params: cleanParams)
+        let clean = engine.render(sampleCount: 22050, sampleRate: 44100, params: cleanParams, seed: SeededRenderTests.testSeed)
 
         var dirtyParams = engine.defaultParams
         dirtyParams["wg_nonlin"] = 0.8
         dirtyParams["wg_excite"] = 1
-        let dirty = engine.render(sampleCount: 22050, sampleRate: 44100, params: dirtyParams)
+        let dirty = engine.render(sampleCount: 22050, sampleRate: 44100, params: dirtyParams, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(clean.count, dirty.count) {

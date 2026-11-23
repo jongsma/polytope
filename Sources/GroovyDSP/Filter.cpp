@@ -221,6 +221,7 @@ struct TickCtx {
     double shelfGLad;        // BASS shelf gain, LADDER (FREQ / 2)
     double shelfGDio;        // BASS shelf gain, DIODE (FREQ / 4)
     float bpGain, bpGain24;
+    float svfTrim;           // the SVF 12 output trim at the top of RES with DRIVE (`svf12Trim`)
     LadderStep ls[2];        // per side: k_eff differs between sides while the breathing runs
     ScreamStep cs, ds;      // CLIP, DIODE
     int tap;
@@ -283,7 +284,7 @@ float tapsOne(FilterChannel &c, int s, double v0, const TickCtx &x) GDSP_NONBLOC
     if (x.w == nullptr) {
         const int type = x.tap & 3;
         switch (tapEngine(x.tap)) {
-        case kEngineSvf12: return select(type, c.svf[s].tick(v0, x.g, x.r), x.bpGain);
+        case kEngineSvf12: return select(type, c.svf[s].tick(v0, x.g, x.r), x.bpGain) * x.svfTrim;
         case kEngineSvf24: return svf24One(c, s, v0, x, type);
         case kEngineLadder: {
             const LadderStep &l = x.ls[s];
@@ -309,7 +310,7 @@ float tapsOne(FilterChannel &c, int s, double v0, const TickCtx &x) GDSP_NONBLOC
         const SvfState::Out o = c.svf[s].tick(v0, x.g, x.r);
         for (int i = x.begin[kEngineSvf12]; i < x.end[kEngineSvf12]; ++i) {
             const int t = x.taps[i];
-            y += x.w[t] * select(t, o, x.bpGain);
+            y += x.w[t] * (select(t, o, x.bpGain) * x.svfTrim);
         }
     }
     if (x.begin[kEngineSvf24] < x.end[kEngineSvf24]) {
@@ -730,6 +731,11 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
     const float dKc = (t.kClip - c.kClip) * inv;
     const float dKd = (t.kDiode - c.kDiode) * inv;
     const float dRes = (t.res - c.res) * inv;
+    // The SVF 12 output trim at both block ends, ramped linearly like the
+    // drive constants (equal ends: a zero step, the value stays exact; 1
+    // at DRIVE 0 or RES up to the knee, so those stay bit-identical).
+    float svfTrim = svf12Trim(c.res, c.drive);
+    const float dTrim = (svf12Trim(t.res, t.drive) - svfTrim) * inv;
     // DIODE top-of-RES stage: runs while its blend is above 0 at either
     // block end (RES above 17); otherwise skipped, its state cleared, so
     // it contributes exactly nothing below RES 17. Its detector runs on
@@ -807,7 +813,7 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
     // after frame 0 changes nothing, so frame 0's controls are every frame's.
     const bool driveRamps = dd.gain != 0.0f || dd.trim != 0.0f || dd.bias != 0.0f || dd.w != 0.0f;
     const bool steady = dLog == 0.0f && dR == 0.0f && dR24 == 0.0f && dK == 0.0f && dBass == 0.0f &&
-                        dKc == 0.0f && dKd == 0.0f && dRes == 0.0f && !driveRamps && dhLad == 0.0 &&
+                        dKc == 0.0f && dKd == 0.0f && dRes == 0.0f && dTrim == 0.0f && !driveRamps && dhLad == 0.0 &&
                         c.nFades == 0 && c.on && c.onGain >= 1.0f;
 #if defined(GDSP_DEBUG_PROBES)
     if (steady) { ++b->steadyBlocks[channel]; }
@@ -837,6 +843,8 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
             if (!steady || i == 0) {
                 c.logHz += dLog; c.r += dR; c.r24 += dR24; c.k += dK; c.bass += dBass;
                 c.kClip += dKc; c.kDiode += dKd; c.res += dRes;
+                svfTrim += dTrim;
+                x.svfTrim = svfTrim;
                 hLad += dhLad;
                 x.g = freqRamps ? std::tan(piOverOs * std::exp(double(c.logHz))) : gSteady;
                 c.gLast = x.g;

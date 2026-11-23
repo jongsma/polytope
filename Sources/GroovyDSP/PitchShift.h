@@ -50,6 +50,8 @@ struct GDSPPitchShift {
     bool energyCheck = false;    // compare each slid coarse energy with a direct sum
     double energyError = 0;      // largest |slid - direct| since the last check call
     double energyMin = INFINITY; // smallest slid energy since the last check call
+    bool scoreCheck = false;     // recompute each blocked search score with the one-candidate pass
+    double scoreError = 0;       // largest |fast - direct| score since the check was switched on
     int64_t splices = 0, searches = 0, clamps = 0;
     double maxAbsOffset = 0;
 };

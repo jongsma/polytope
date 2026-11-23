@@ -492,6 +492,31 @@ max, no pass bound; the gate compares the mean with its baseline). In the whole 
 PITCH sends" runs at a mean of 7.47 % of the budget, and "Waveguide sends"
 at 7.78 %.
 
+**Search speed-up (fix batch 0.9.2 (7), bit-exact, bar not met).** The
+search's p99 at GRAIN 20 was over the old Swift engine's (0.128 against
+0.111 ms). The coarse pass now scores four candidates per pass over the
+shared reference window (`dot1x4`) and each refine two (`dot2x2`); every
+candidate keeps its own accumulators in the one-candidate order, so every
+score is bit-identical (`blockedScoresMatchExactly` recomputes each with
+the score check, `scoreError` 0; a swapped accumulator turns it red, which
+the output pins alone missed for the coarse pass). Output pinned by
+`searchIsBitExact` and the PITCH goldens. A per-`place()` memo of refine
+scores was tried first and dropped: refine centres are distinct coarse peaks
+at least 8 samples apart, so the +-3 windows never overlap (0 hits). A
+precomputed energy-slide term and a four-lane score were slower. Release
+bench, median of three runs (mean / p99 / max ms):
+
+| GRAIN | before | after |
+|---|---|---|
+| 20 | 0.0820 / 0.1321 / 0.1637 | 0.0820 / 0.1266 / 0.2149 |
+| 60 | 0.0557 / 0.1008 / 0.1787 | 0.0549 / 0.0932 / 0.1319 |
+
+The bar (GRAIN 20 p99 at or under 0.111 x 1.1 = 0.1221 ms) is not met: the
+search is near the FP throughput limit of its exact arithmetic (no fused
+multiply-add, fixed summation order), and the running energy sum is a
+serial chain. Spreading searches over blocks would meet it but changes the
+sound, so it stays out; the item stays open.
+
 **Limits:**
 - At SHIFT -24, two heads read only half the input (each grain covers
   `r Ge` of input, and grains start every `Ge / 2`), so a transient of a few

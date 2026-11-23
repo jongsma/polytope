@@ -48,11 +48,6 @@ struct KarplusStrongEngine: SynthEngine {
 
     var discreteParams: [String: [String]] { ["sub_octave": ["-1 OCT", "NOTE"]] }
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
-               seed: UInt32.random(in: .min ... .max))
-    }
-
     /// Additive partial base levels, k = 1...4 (C++ kPartialLevel).
     private static let partialLevel: [Float] = [1, 0.35, 0.18, 0.08]
 

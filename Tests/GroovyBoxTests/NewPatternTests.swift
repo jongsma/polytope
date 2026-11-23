@@ -398,6 +398,7 @@ struct NewPatternTests {
         e.prepareTransport(limiterCeiling: nil)
         rig.render(samples: 3 * rig.stepSamples + 100)
         e.stop()
+        #expect(e.lfos[3].appliedSampleHoldSeed != 0)
         #expect(e.lfos[0].phase != 0)
         #expect(e.lfos[2].lastGridCycles != nil)
         #expect(e.lfos[3].sampleHoldValue != 0)
@@ -420,6 +421,9 @@ struct NewPatternTests {
             #expect(lfo.phase == fresh.phase, "LFO \(i + 1) phase \(lfo.phase)")
             #expect(lfo.sampleHoldValue == fresh.sampleHoldValue, "LFO \(i + 1)")
             #expect(lfo.lastGridCycles == fresh.lastGridCycles, "LFO \(i + 1)")
+            #expect(lfo.sampleHoldSeed == 0, "LFO \(i + 1) S&H seed")
+            #expect(lfo.appliedSampleHoldSeed == 0, "LFO \(i + 1) applied S&H seed")
+            #expect(lfo.runtime.latest.sampleHoldSeed == 0, "LFO \(i + 1) published S&H seed")
         }
     }
 

@@ -47,24 +47,6 @@ struct LayeredTransient: SynthEngine {
 
     var streamKind: Int32 { Int32(GDSP_ENGINE_LAYERED) }
 
-    /// Production render: a random voice seed (plan ruling 9). Once the clap
-    /// streams, this no longer feeds playback.
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
-               seed: UInt32.random(in: .min ... .max))
-    }
-
-    /// Test-only seeded entry point, kept for its signature (plan ruling 8):
-    /// routes to the `VoiceRng`-seeded render with the low 32 bits of `seed`,
-    /// so the output is bit-exact reproducible from the seed.
-    func renderForTesting(
-        sampleCount: Int, sampleRate: Int,
-        params: [String: Double], seed: UInt64
-    ) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
-               seed: UInt32(truncatingIfNeeded: seed))
-    }
-
     /// Seeded render: the fidelity reference for the streamed C++ voice.
     /// Noise streams: 0 smack white; 1 + 2L / 2 + 2L layer L pink / white;
     /// 17 tone pink; 18 air white; 19 air pink.

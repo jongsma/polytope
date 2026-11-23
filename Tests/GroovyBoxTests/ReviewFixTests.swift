@@ -31,7 +31,7 @@ struct ReviewFixTests {
         for (k, v) in stored {
             #expect(try #require(pd.paramRanges[k]).contains(v))
         }
-        let out = pd.render(sampleCount: 256, sampleRate: 44100, params: stored)
+        let out = pd.render(sampleCount: 256, sampleRate: 44100, params: stored, seed: SeededRenderTests.testSeed)
         #expect(out.count == 256)
     }
 

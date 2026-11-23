@@ -14,7 +14,7 @@ struct PulsarTests {
 
     @Test("Pulsar renders non-silent output")
     func rendersAudio() {
-        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams)
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams, seed: SeededRenderTests.testSeed)
         #expect(output.count == 22050)
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
@@ -25,7 +25,7 @@ struct PulsarTests {
         for shape in 0...3 {
             var params = engine.defaultParams
             params["pu_shape"] = Double(shape)
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410, "Shape \(shape) wrong count")
             let peak = output.map { abs($0) }.max() ?? 0
             #expect(peak > 0.01, "Shape \(shape) silent")
@@ -36,11 +36,11 @@ struct PulsarTests {
     func dutyEffect() {
         var narrow = engine.defaultParams
         narrow["pu_duty"] = 0.1
-        let narrowOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: narrow)
+        let narrowOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: narrow, seed: SeededRenderTests.testSeed)
 
         var wide = engine.defaultParams
         wide["pu_duty"] = 0.9
-        let wideOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: wide)
+        let wideOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: wide, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(narrowOut.count, wideOut.count) {
@@ -53,11 +53,11 @@ struct PulsarTests {
     func formantMix() {
         var pitched = engine.defaultParams
         pitched["pu_formant_mix"] = 0
-        let pitchedOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: pitched)
+        let pitchedOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: pitched, seed: SeededRenderTests.testSeed)
 
         var formanted = engine.defaultParams
         formanted["pu_formant_mix"] = 1
-        let formantedOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: formanted)
+        let formantedOut = engine.render(sampleCount: 22050, sampleRate: 44100, params: formanted, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(pitchedOut.count, formantedOut.count) {

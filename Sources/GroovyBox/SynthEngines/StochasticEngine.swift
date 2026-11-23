@@ -50,11 +50,6 @@ struct StochasticEngine: SynthEngine {
         "st_interp": ["None", "Linear", "Cubic", "Sinusoidal", "Exponential", "Drunk"]
     ]
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
-               seed: UInt32.random(in: .min ... .max))
-    }
-
     /// Seeded reference for the streamed port: the control points (chaos,
     /// then the distribution draws, per point) draw from VoiceRng stream 0,
     /// the Drunk wobble from stream 1 (B5 ruling 3).

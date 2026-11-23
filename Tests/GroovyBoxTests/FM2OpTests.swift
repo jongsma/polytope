@@ -33,7 +33,7 @@ struct FM2OpTests {
 
     @Test("FM2Op renders non-silent output")
     func rendersAudio() {
-        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams)
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams, seed: SeededRenderTests.testSeed)
         #expect(output.count == 22050)
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01)
@@ -43,11 +43,11 @@ struct FM2OpTests {
     func algoDifference() {
         var serialParams = engine.defaultParams
         serialParams["fm_algo"] = 1
-        let serial = engine.render(sampleCount: 44100, sampleRate: 44100, params: serialParams)
+        let serial = engine.render(sampleCount: 44100, sampleRate: 44100, params: serialParams, seed: SeededRenderTests.testSeed)
 
         var parallelParams = engine.defaultParams
         parallelParams["fm_algo"] = 3
-        let parallel = engine.render(sampleCount: 44100, sampleRate: 44100, params: parallelParams)
+        let parallel = engine.render(sampleCount: 44100, sampleRate: 44100, params: parallelParams, seed: SeededRenderTests.testSeed)
 
         let serialEnergy = serial.map { $0 * $0 }.reduce(0, +)
         let parallelEnergy = parallel.map { $0 * $0 }.reduce(0, +)
@@ -59,11 +59,11 @@ struct FM2OpTests {
     func waveformDifference() {
         var sineParams = engine.defaultParams
         sineParams["op1_wave"] = 0
-        let sine = engine.render(sampleCount: 44100, sampleRate: 44100, params: sineParams)
+        let sine = engine.render(sampleCount: 44100, sampleRate: 44100, params: sineParams, seed: SeededRenderTests.testSeed)
 
         var absParams = engine.defaultParams
         absParams["op1_wave"] = 2
-        let absSine = engine.render(sampleCount: 44100, sampleRate: 44100, params: absParams)
+        let absSine = engine.render(sampleCount: 44100, sampleRate: 44100, params: absParams, seed: SeededRenderTests.testSeed)
 
         var diff: Float = 0
         for i in 0..<min(sine.count, absSine.count) {
@@ -77,7 +77,7 @@ struct FM2OpTests {
         for algo in 1...4 {
             var params = engine.defaultParams
             params["fm_algo"] = Double(algo)
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410, "Algo \(algo) wrong count")
             let peak = output.map { abs($0) }.max() ?? 0
             #expect(peak > 0.01, "Algo \(algo) silent")
@@ -90,7 +90,7 @@ struct FM2OpTests {
             var params = engine.defaultParams
             params["op1_wave"] = Double(wave)
             params["op2_wave"] = Double(wave)
-            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params)
+            let output = engine.render(sampleCount: 4410, sampleRate: 44100, params: params, seed: SeededRenderTests.testSeed)
             #expect(output.count == 4410, "Wave \(wave) wrong count")
         }
     }

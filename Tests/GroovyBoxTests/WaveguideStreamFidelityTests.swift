@@ -33,10 +33,11 @@ struct WaveguideStreamFidelityTests {
         return out
     }
 
-    static func reference(_ p: [String: Double], hz: Double, frames: Int = 44100) -> [Float] {
+    static func reference(_ p: [String: Double], hz: Double, frames: Int = 44100,
+                          seed: UInt32 = SeededRenderTests.testSeed) -> [Float] {
         var q = p
         q["note_hz"] = hz
-        return WaveguideEngine().render(sampleCount: frames, sampleRate: 44100, params: q)
+        return WaveguideEngine().render(sampleCount: frames, sampleRate: 44100, params: q, seed: seed)
     }
 
     static func peak(_ x: [Float]) -> Float { x.map { abs($0) }.max() ?? 0 }
@@ -118,16 +119,17 @@ struct WaveguideStreamFidelityTests {
         return out
     }
 
-    /// The Swift reference draws its noise from the unseedable system RNG, so
-    /// two reference renders differ by up to ~5 dB on a 10 ms envelope. Compare
-    /// ensemble-mean energy envelopes: 64 Swift renders against 64 C++ renders
-    /// with independent seeds, each C++ render normalised to its own peak.
+    /// The Swift reference's noise streams do not mirror the C++ voice's, so
+    /// two renders differ by up to ~5 dB on a 10 ms envelope. Compare
+    /// ensemble-mean energy envelopes: 64 seeded Swift renders against 64 C++
+    /// renders, each side over its own distinct seeds, each C++ render
+    /// normalised to its own peak.
     @Test("noise exciters match ensemble envelope and peak", arguments: [0, 1, 2])
     func noiseExcitersMatch(excite: Int) {
         var p = Self.base
         p["wg_excite"] = Double(excite)
         let n = 64
-        let refEnv = Self.meanEnergyEnvelope(n) { _ in Self.reference(p, hz: 110) }
+        let refEnv = Self.meanEnergyEnvelope(n) { Self.reference(p, hz: 110, seed: SeededRenderTests.testSeed &+ UInt32($0)) }
         let gotEnv = Self.meanEnergyEnvelope(n) { Self.streamedNormalised(p, hz: 110, seed: UInt32($0 * 7919 + 100)) }
         var total: Float = 0, count: Float = 0
         let floor = (refEnv.max() ?? 0) * 1e-6   // -60 dB below the loudest window
@@ -140,7 +142,7 @@ struct WaveguideStreamFidelityTests {
         let normPeakDB = abs(20 * log10(Self.peak(Self.streamedNormalised(p, hz: 110, seed: 12345)) / Self.peak(ref)))
         // Shipped path: calibration seed (StreamedEngines.calibrationSeed) through gdsp_calibrate.
         let shippedPeakDB = abs(20 * log10(Self.peak(Self.streamed(p, hz: 110, seed: StreamedEngines.calibrationSeed)) / Self.peak(ref)))
-        // Typical 0.05-0.6 dB; the unseeded Swift ensemble has a tail past 1 dB
+        // Typical 0.05-0.6 dB; the Swift ensemble has a tail past 1 dB
         // in late low-energy windows. A real decay or level bug is several dB.
         #expect(envDB <= 1.5, "ensemble env \(envDB)")
         #expect(normPeakDB <= 0.1, "normalised peak \(normPeakDB)")

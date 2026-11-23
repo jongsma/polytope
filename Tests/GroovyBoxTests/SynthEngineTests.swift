@@ -31,7 +31,7 @@ struct SynthEngineTests {
     func enginesRenderAudio() {
         for engine in SynthEngines.all {
             let output = engine.render(sampleCount: 22050, sampleRate: 44100,
-                                        params: engine.defaultParams)
+                                        params: engine.defaultParams, seed: SeededRenderTests.testSeed)
             #expect(output.count == 22050, "\(engine.name) wrong output length")
             let peak = output.map { abs($0) }.max() ?? 0
             #expect(peak > 0.01, "\(engine.name) produced silent output")
@@ -42,7 +42,7 @@ struct SynthEngineTests {
     func enginesSampleCount() {
         for engine in SynthEngines.all {
             let output = engine.render(sampleCount: 1000, sampleRate: 44100,
-                                        params: engine.defaultParams)
+                                        params: engine.defaultParams, seed: SeededRenderTests.testSeed)
             #expect(output.count == 1000, "\(engine.name) wrong count")
         }
     }

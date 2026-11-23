@@ -47,7 +47,15 @@ preview (`LFOPreview`), so the drawing cannot drift from the sound.
 | `sampleHold` | S&H | a held uniform draw in -1...1 |
 
 S&H draws a new value when the read phase wraps, or when one block advances a
-whole cycle or more (`LFO.swift:452`).
+whole cycle or more (`LFO.tick`). The draws come from an in-process seeded
+`SplitMix64` (`LFO.sampleHoldDraw`, the `VoiceRng.bipolar` mapping), never the
+system generator, which may enter the kernel on the audio thread. Each Play
+draws a fresh non-zero seed per LFO on the UI thread
+(`SequencerEngine.prepareTransport`) and publishes it in `LFOConfig.sampleHoldSeed`;
+`tick` adopts a changed seed with a first held level, so block 1 of a play
+starts on a fresh level (not the previous play's last one) and every play
+draws new levels. Seed 0 means never seeded: no adoption draw. The seed is not
+persisted; New Pattern resets it to 0.
 
 **Rate** (`LFORateMode`, `LFO.swift:42`):
 
@@ -90,8 +98,9 @@ the whole `LFOConfig` (enabled, rate, shape, mode, division, phase offset,
 polarity and the flattened routes) through a `TripleBuffer`
 (`LFO.runtime`), and `LFO.batch` makes a group of writes one publish. `tick`
 adopts the newest config and reads it in place; the audio thread never reads
-an observed field. `phase`, `sampleHoldValue` and `lastGridCycles` are written
-by the audio thread and are `@ObservationIgnored`.
+an observed field. `phase`, `sampleHoldValue`, `lastGridCycles` and the S&H
+generator state (`sampleHoldRng`, `appliedSampleHoldSeed`) are written by the
+audio thread and are `@ObservationIgnored`.
 
 ### 2. Trigger envelopes (ENV 1-4)
 
@@ -434,8 +443,8 @@ exponential knob law.
 **New Pattern** (`SequencerEngine.newPattern`, `SequencerEngine.swift:661`):
 cancels assign mode, loads `GroovyPreset.blank` (default LFOs: off, 1 Hz,
 sine, no bindings; four envelopes off), ends hit picking, and resets each
-LFO's running phase, S&H value and grid count to a fresh `LFO()`'s, as at a
-blank launch.
+LFO's running phase, S&H value, S&H generator and seed (0) and grid count to
+a fresh `LFO()`'s, as at a blank launch.
 
 ---
 
@@ -449,6 +458,16 @@ LFOs, envelopes and mix ramps follow the live code path:
   (`ExportSnapshotTests`). For RING OUT, block 0's LFO offsets are computed
   on copies first, so a FREQ LFO does not ramp from the unmodulated knob over
   the first block (`OfflineRender.blockZeroModulation`).
+- **S&H:** the copy carries the play's S&H seed and replays its draws from
+  its start: with a non-zero seed its first tick replaces the copied held
+  value with the seed's first draw, free LFOs included. So an export of a
+  play started at bar 1 plays the same levels as that playback
+  (`OfflineRenderTests.sampleHoldExportMatchesPlayback`, run on fixed seeds;
+  only its "a new Play draws a new seed" check uses Play's random one). LOOP
+  rewinds every LFO's S&H at each pass (`LFO.rewindSampleHold`), so every pass,
+  the recorded one included, plays bar 1's draws and the warm-up settles: a
+  LOOP file's S&H levels are playback's first pass, not its second. An export
+  before any Play (seed 0) keeps the copied held value and draws from seed 0.
 - **Envelopes:** the snapshot carries the published configs (dry exports
   too); the offline voice pool adopts them before the first block. A track
   filter an envelope moves is armed to prime on its first sub-block, with no

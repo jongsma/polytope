@@ -117,9 +117,22 @@ Its linear response equals the RBJ biquad evaluated at twice the sample rate.
 - **RES -> R** (`svfDamping`). RES 0.5 to 10 is Q, with `R = 1 / (2Q)` (1 down to
   0.05). RES 10 to 20 runs R linearly from 0.05 to -0.01, so the top of the knob
   self-oscillates from the dither.
+- **Top-of-RES trim** (`svf12Trim`, fix batch 0.9.2 (7)). Above a knee at RES 19, SVF 12's
+  output (every type) is scaled by `1 - eps DRIVE t`, `t = (RES - 19) / (20 - 19)`,
+  `eps = 0.0115`: 1 at RES 20 DRIVE 0, 0.9885 at RES 20 DRIVE 1. It is computed at both
+  block ends from the ramped RES and DRIVE and ramped per sample like the drive
+  constants. DRIVE 0 and RES up to 19 are exactly 1, so they stay bit-identical
+  (`driveZeroPinned`, `svfTrimConfinedToTop`); SVF 24 is not trimmed. Why: a full-scale
+  kick at 440 Hz, RES 20, DRIVE 1 peaked 2.114 against the 2.1 bound; with the trim it
+  peaks 2.0898 (`resonanceBoundGridDriven`). Raising R instead (more damping above the
+  knee) was tried first: the smallest step that keeps the DRIVE 1 self-oscillation above
+  -12 dBFS (+0.0005 at RES 20) only reaches 2.112, and the 2.09 target needed +0.0065,
+  which drops the DRIVE 1 ring to -16 dBFS (`selfOscillationDriven` bar: within 1 dB of
+  DRIVE 0).
 - **BP** is normalised to a 0 dB peak (`bpGain = 2 max(R, kMinBpR)`, `kMinBpR` 0.025,
   Q 20), so a self-oscillating BP sits about 26 dB under LP.
-- **Self-oscillation.** RES 20 rings at -11.67 dBFS at DRIVE 0, 0.5 and 1. It rises
+- **Self-oscillation.** RES 20 rings at -11.67 dBFS at DRIVE 0, -11.72 at DRIVE 0.5 and
+  -11.77 at DRIVE 1 (the top-of-RES trim; -11.67 at every DRIVE before it). It rises
   toward the top of the range (-8.6 dBFS at 15 kHz; checked by ear, accepted).
 
 **24 dB.** Two TPT SVFs in series per side: `svfBw` at Q 0.707, then the resonant
@@ -145,8 +158,8 @@ This was checked by ear on 2026-11-03 and kept.
 **Thin margins.** The damping constants pass a 527-point grid in only 43 places. The
 kick bound peaks at 1.884 against 2.0, and the binding small-signal case (HP, Q 2,
 -20 dBFS) reads 0.090 dB against 0.100. Any DSP change to the SVF needs a re-sweep
-of `kLoopHeadroom` and `kNlDamp`. The DRIVE 1 bound is already over its bar at one
-point (see Known issues).
+of `kLoopHeadroom` and `kNlDamp`. The DRIVE 1 bound holds at SVF 12 440 Hz only with
+the top-of-RES trim (2.0898 against 2.1).
 
 ### 2. LADDER -- transistor ladder
 
@@ -715,9 +728,6 @@ Sound quality is checked by ear; the open listening checks are in `TODO.md`.
 
 ## Known issues
 
-- **SVF 12 at RES 20, DRIVE 1.** At 440 Hz a full-scale kick peaks at 2.114 against the
-  2.1 bound (`resonanceBoundGridDriven`, marked `withKnownIssue`). Every other engine and
-  FREQ in the grid stays under the bar. Open in `TODO.md`.
 - **High-RES tuning.** DIODE at RES 20 reads -12.7 / -42.9 cents at 10 / 12 kHz (zero
   crossings); above about 14 kHz its scream sits near 14.7 kHz whatever FREQ is. CLIP
   reads -10 to -25 cents from 7 to 16 kHz. No test row covers these.

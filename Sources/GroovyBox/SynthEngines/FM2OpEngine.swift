@@ -51,7 +51,8 @@ struct FM2OpEngine: SynthEngine {
         "op2_decay": .seconds, "op2_feedback": .percent
     ]
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+    /// Deterministic: draws no randomness, so it ignores `seed`.
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 

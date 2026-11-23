@@ -35,12 +35,17 @@ struct ClapEngineTests {
         var params = engine.defaultParams
         params["smack_level"] = 0
 
-        let withoutSmack = engine.render(sampleCount: 44100, sampleRate: 44100, params: params)
-        let withSmack = engine.render(sampleCount: 44100, sampleRate: 44100, params: engine.defaultParams)
+        // The observed flake: proven over eight seeds, paired per seed.
+        for k in 0..<UInt32(8) {
+            let seed = SeededRenderTests.testSeed &+ k
+            let withoutSmack = engine.render(sampleCount: 44100, sampleRate: 44100, params: params, seed: seed)
+            let withSmack = engine.render(sampleCount: 44100, sampleRate: 44100,
+                                          params: engine.defaultParams, seed: seed)
 
-        let earlyWithout = withoutSmack.prefix(88).map { abs($0) }.max() ?? 0
-        let earlyWith = withSmack.prefix(88).map { abs($0) }.max() ?? 0
-        #expect(earlyWithout < earlyWith, "Smack level 0 should reduce initial transient")
+            let earlyWithout = withoutSmack.prefix(88).map { abs($0) }.max() ?? 0
+            let earlyWith = withSmack.prefix(88).map { abs($0) }.max() ?? 0
+            #expect(earlyWithout < earlyWith, "Smack level 0 should reduce initial transient (seed \(seed))")
+        }
     }
 
     @Test("Air level 0 produces dry clap with no tail")
@@ -48,10 +53,14 @@ struct ClapEngineTests {
         var params = engine.defaultParams
         params["air_level"] = 0
 
-        let output = engine.render(sampleCount: 44100, sampleRate: 44100, params: params)
+        // The observed flake: proven over eight seeds.
+        for k in 0..<UInt32(8) {
+            let seed = SeededRenderTests.testSeed &+ k
+            let output = engine.render(sampleCount: 44100, sampleRate: 44100, params: params, seed: seed)
 
-        let tail = output.suffix(from: 8820).map { abs($0) }.max() ?? 0
-        #expect(tail < 0.01, "Air level 0 should produce no tail, got peak \(tail)")
+            let tail = output.suffix(from: 8820).map { abs($0) }.max() ?? 0
+            #expect(tail < 0.01, "Air level 0 should produce no tail, got peak \(tail) (seed \(seed))")
+        }
     }
 
     @Test("Higher body_level lifts body region energy")
@@ -59,7 +68,7 @@ struct ClapEngineTests {
         // body_level is a deterministic gain on the body stage; with smack
         // providing the post-normalize peak (it's the loudest sample by
         // design), body region energy scales linearly with body_level.
-        // Seeded RNG via renderForTesting gives bit-exact reproducible
+        // The seeded render gives bit-exact reproducible
         // output -- the previous unseeded version flaked at ~30% on
         // unlucky `Float.random` draws.
         let runs = 5
@@ -72,11 +81,11 @@ struct ClapEngineTests {
             for i in 0..<runs {
                 var p = engine.defaultParams
                 p["body_level"] = bodyLevel
-                let out = engine.renderForTesting(
+                let out = engine.render(
                     sampleCount: renderLen,
                     sampleRate: 44100,
                     params: p,
-                    seed: baseSeed &+ UInt64(i))
+                    seed: UInt32(truncatingIfNeeded: baseSeed &+ UInt64(i)))
                 sum += out[analyzeStart..<analyzeEnd].map { $0 * $0 }.reduce(0, +)
             }
             return sum / Float(runs)
@@ -94,31 +103,32 @@ struct ClapEngineTests {
 
     @Test("Clap renders non-silent output")
     func rendersAudio() {
-        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams)
+        let output = engine.render(sampleCount: 22050, sampleRate: 44100, params: engine.defaultParams,
+                                   seed: SeededRenderTests.testSeed)
         #expect(output.count == 22050)
         let peak = output.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01, "Clap produced silent output")
     }
 
-    @Test("renderForTesting with same seed produces same output")
-    func renderForTestingDeterministic() {
+    @Test("the seeded render with the same seed produces the same output")
+    func seededRenderDeterministic() {
         let params = engine.defaultParams
-        let outA = engine.renderForTesting(
+        let outA = engine.render(
             sampleCount: 4096, sampleRate: 44100,
             params: params, seed: 999)
-        let outB = engine.renderForTesting(
+        let outB = engine.render(
             sampleCount: 4096, sampleRate: 44100,
             params: params, seed: 999)
         #expect(outA == outB)
     }
 
-    @Test("renderForTesting with different seeds produces different output")
-    func renderForTestingDivergent() {
+    @Test("the seeded render with different seeds produces different output")
+    func seededRenderDivergent() {
         let params = engine.defaultParams
-        let outA = engine.renderForTesting(
+        let outA = engine.render(
             sampleCount: 4096, sampleRate: 44100,
             params: params, seed: 1)
-        let outB = engine.renderForTesting(
+        let outB = engine.render(
             sampleCount: 4096, sampleRate: 44100,
             params: params, seed: 2)
         #expect(outA != outB)

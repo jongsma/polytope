@@ -52,7 +52,8 @@ struct DSPTests {
     @Test("Pink noise has correct length")
     func pinkNoiseLength() {
         var noise = [Float](repeating: 0, count: 1000)
-        pinkNoise(into: &noise, count: 1000)
+        var rng = VoiceRng(seed: 1)
+        pinkNoise(into: &noise, count: 1000, rng: &rng)
         #expect(noise.count == 1000)
     }
 

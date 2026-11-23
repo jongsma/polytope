@@ -50,7 +50,12 @@ struct WaveguideEngine: SynthEngine {
         "wg_excite": ["Noise Burst", "Impulse", "Filtered Noise", "Sine Burst"]
     ]
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+    /// Seeded render. The noise burst and impulse tail draw from
+    /// `VoiceRng.stream(seed, 0)`, the Filtered Noise exciter's pink noise
+    /// from stream 1. It does not mirror the C++ voice's noise streams (the
+    /// fidelity tests' tolerance absorbs the difference); it only makes
+    /// the Swift reference reproducible from its seed.
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let n = sampleCount
 
@@ -88,7 +93,8 @@ struct WaveguideEngine: SynthEngine {
 
         // Generate exciter signal
         let exciterN = min(Int(sr * attack), n)
-        let exciter = generateExciter(type: exciteType, length: exciterN, pitch: pitch, sampleRate: sr)
+        let exciter = generateExciter(type: exciteType, length: exciterN, pitch: pitch, sampleRate: sr,
+                                      seed: seed)
 
         // Inject exciter into forward line at position (scalar: modular index wraparound)
         let injectPoint = max(0, min(fwdLen - 1, Int(Float(fwdLen) * position)))
@@ -189,8 +195,10 @@ struct WaveguideEngine: SynthEngine {
         return sig
     }
 
-    private func generateExciter(type: Int, length: Int, pitch: Float, sampleRate: Float) -> [Float] {
+    private func generateExciter(type: Int, length: Int, pitch: Float, sampleRate: Float,
+                                 seed: UInt32) -> [Float] {
         guard length > 0 else { return [] }
+        var burstRng = VoiceRng.stream(seed, 0)
         var exciter = [Float](repeating: 0, count: length)
 
         // Linear ramp for envelope: env[i] = 1 - i/length
@@ -204,7 +212,7 @@ struct WaveguideEngine: SynthEngine {
         case 0:
             // Noise burst: noise * envelope
             for i in 0..<length {
-                exciter[i] = Float.random(in: -1...1)
+                exciter[i] = burstRng.bipolar()
             }
             vDSP_vmul(exciter, 1, envelope, 1, &exciter, 1, vDSP_Length(length))
 
@@ -216,7 +224,7 @@ struct WaveguideEngine: SynthEngine {
             exciter[0] = 1.0
             if length > 1 {
                 for i in 1..<length {
-                    exciter[i] = Float.random(in: -1...1)
+                    exciter[i] = burstRng.bipolar()
                 }
                 // Apply shared envelope to tail (indices 1..<length)
                 exciter.withUnsafeMutableBufferPointer { excPtr in
@@ -230,7 +238,8 @@ struct WaveguideEngine: SynthEngine {
         case 2:
             // Filtered noise (breathy): bandpass-filtered pink noise * envelope
             var noise = [Float](repeating: 0, count: length)
-            pinkNoise(into: &noise, count: length)
+            var pinkRng = VoiceRng.stream(seed, 1)
+            pinkNoise(into: &noise, count: length, rng: &pinkRng)
             var bp = BiquadFilter.bandpass(center: pitch, bandwidth: pitch * 1.5, sampleRate: sampleRate)
             noise = bp.process(noise)
             vDSP_vmul(noise, 1, envelope, 1, &exciter, 1, vDSP_Length(length))

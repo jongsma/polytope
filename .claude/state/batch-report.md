@@ -284,3 +284,17 @@ Hand check: the clap (LayeredTransient) tail on its own and in the kit; a knob d
 
 Hand check: read the What's New text (Sources/GroovyBox/Models/ReleaseNotes.swift, or Help > What's New in Polytope) and edit; then remove the DRAFT marker.
 
+
+---
+
+## Batch 2026-11-23: fix batch 0.9.2 (7)
+
+- Deterministic engine tests: every engine has a seeded render; 64 test calls in 12 files moved to it; a guard test blocks the unseeded one; new Gotcha in CLAUDE.md (user-approved). This is the real Clap-flake fix. The app still draws a random seed per hit, so nothing sounds different.
+- LFO sample-and-hold: seeded generator, a new seed per play (no system random call on the audio thread); an export from bar 1 plays the same levels as playback.
+- SVF 12: an output trim above RES 19, scaled by DRIVE, brings the RES 20 DRIVE 1 peak from 2.114 to 2.090. Only that corner changes (self-oscillation at RES 20 DRIVE 1 is 0.1 dB quieter); DRIVE 0 and SVF 24 unchanged. The suite now has no known issues.
+- PITCH: bit-exact faster search; GRAIN 20 p99 0.1321 -> 0.1266 ms (bar 0.1221 missed, still open in TODO); same sound.
+- Scanned Noise knob latency: not fixed (no faster phase 1 kept the level within 0.5 dB); 91 / 117 ms measured, still open in TODO.
+- New TODO: a pre-existing RING OUT vs playback mismatch at a block-rate modulation crossing.
+- Version 0.9.2 (7) (build number only). 10 consecutive full test runs green, 2295 tests.
+
+Hand check: an LFO with S&H on a filter, play twice (different levels each play), export from bar 1 (matches what you heard); SVF 12 at full RES with DRIVE (no harsh peak, same character).

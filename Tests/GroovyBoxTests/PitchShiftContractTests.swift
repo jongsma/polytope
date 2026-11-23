@@ -333,4 +333,45 @@ struct PitchShiftContractTests {
         #expect(minE >= 0, "\(shift): smallest slid energy \(minE)")
         #expect(err <= 1e-5, "\(shift): slid energy off by \(err)")
     }
+
+    // MARK: - Search speed-up (fix batch 0.9.2 (7), Task 5)
+
+    /// The drive the search pins use: `goldenProbeSignal()` looped to 10 s,
+    /// TIME 200 ms, SHIFT +7, FDBK 0.5, in 512-frame blocks.
+    static func searchDrive(grain: Double, scoreCheck: Bool = false)
+        -> (l: [Float], r: [Float], e: PitchShiftDelay) {
+        let g = goldenProbeSignal()
+        let x = (0..<(10 * 44100)).map { g[$0 % g.count] }
+        let e = PitchShiftDelay(sampleRate: 44100)
+        e.updateParams(["dl_time": 200, "dl_shift": 7, "dl_grain": grain, "dl_feedback": 0.5,
+                        "dl_filter": 12000, "dl_mix": 0.5])
+        if scoreCheck { gdsp_debug_pitchshift_score_check(e.handleForTesting, 1) }
+        let (l, r) = driveDelayEngineStereo(e, signalL: x, signalR: x)
+        return (l, r, e)
+    }
+
+    /// Recorded before the search speed-up (3e22399 PITCH). Never re-pin:
+    /// the speed-up must be bit-exact.
+    static let searchPins: [Double: (UInt64, UInt64)] = [
+        20: (5327536572993111113, 5327536572993111113),
+        60: (6060390003977176981, 6060390003977176981),
+    ]
+
+    @Test("the PITCH search output is pinned (the speed-up is bit-exact)", arguments: [20.0, 60.0])
+    func searchIsBitExact(grain: Double) {
+        let (l, r, e) = Self.searchDrive(grain: grain)
+        #expect(Self.stats(e).searches > 100)
+        let got = (fingerprint(l), fingerprint(r))
+        #expect(got == Self.searchPins[grain] ?? (0, 0), "GRAIN \(grain): \(got.0), \(got.1)")
+    }
+
+    @Test("blocked search scores equal the one-candidate ones exactly", arguments: [20.0, 60.0])
+    func blockedScoresMatchExactly(grain: Double) {
+        let (l, r, e) = Self.searchDrive(grain: grain, scoreCheck: true)
+        let st = Self.stats(e)
+        #expect(st.searches > 100)
+        #expect(st.scoreError == 0, "GRAIN \(grain): score error \(st.scoreError)")
+        // The check does not change the output.
+        #expect((fingerprint(l), fingerprint(r)) == Self.searchPins[grain] ?? (0, 0))
+    }
 }

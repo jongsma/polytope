@@ -135,15 +135,12 @@ struct LayeredStreamTests {
         #expect(StreamedEngines.synthSlot(for: live, in: pattern) >= 0)
     }
 
-    @Test("renderForTesting stays deterministic per seed")
-    func renderForTestingSeeded() {
+    @Test("the seeded render stays deterministic per seed")
+    func seededRenderStaysDeterministic() {
         let e = LayeredTransient()
-        let a = e.renderForTesting(sampleCount: 22050, sampleRate: 44100, params: e.defaultParams, seed: 3)
-        let b = e.renderForTesting(sampleCount: 22050, sampleRate: 44100, params: e.defaultParams, seed: 3)
+        let a = e.render(sampleCount: 22050, sampleRate: 44100, params: e.defaultParams, seed: 3)
+        let b = e.render(sampleCount: 22050, sampleRate: 44100, params: e.defaultParams, seed: 3)
         #expect(a == b)
-        // Routed to the VoiceRng-seeded render (plan ruling 8).
-        let c = e.render(sampleCount: 22050, sampleRate: 44100, params: e.defaultParams, seed: 3)
-        #expect(a == c)
     }
 
     // MARK: - Ruling F: fade the air into its structural cut when air_decay is modulated

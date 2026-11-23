@@ -70,6 +70,31 @@ Dot dot2(const float *a, const float *b, int n) GDSP_NONBLOCKING {
     return {ab, bb};
 }
 
+/// `dot2` of one `a` against two `b`s in one pass (`a` loaded once), each
+/// with `dot2`'s accumulators, order and `hsum`: bit-identical to `dot2`.
+void dot2x2(const float *a, const float *b0, const float *b1, int n, Dot out[2]) GDSP_NONBLOCKING {
+    V4 ab0 = 0, ab1 = 0, ab2 = 0, ab3 = 0, bb0 = 0, bb1 = 0, bb2 = 0, bb3 = 0;
+    V4 cd0 = 0, cd1 = 0, cd2 = 0, cd3 = 0, dd0 = 0, dd1 = 0, dd2 = 0, dd3 = 0;
+    int i = 0;
+    for (; i + 16 <= n; i += 16) {
+        const V4 x0 = load4(a + i), x1 = load4(a + i + 4), x2 = load4(a + i + 8), x3 = load4(a + i + 12);
+        const V4 y0 = load4(b0 + i), y1 = load4(b0 + i + 4), y2 = load4(b0 + i + 8), y3 = load4(b0 + i + 12);
+        const V4 z0 = load4(b1 + i), z1 = load4(b1 + i + 4), z2 = load4(b1 + i + 8), z3 = load4(b1 + i + 12);
+        ab0 += x0 * y0; ab1 += x1 * y1; ab2 += x2 * y2; ab3 += x3 * y3;
+        bb0 += y0 * y0; bb1 += y1 * y1; bb2 += y2 * y2; bb3 += y3 * y3;
+        cd0 += x0 * z0; cd1 += x1 * z1; cd2 += x2 * z2; cd3 += x3 * z3;
+        dd0 += z0 * z0; dd1 += z1 * z1; dd2 += z2 * z2; dd3 += z3 * z3;
+    }
+    float ab = hsum(ab0, ab1, ab2, ab3), bb = hsum(bb0, bb1, bb2, bb3);
+    float cd = hsum(cd0, cd1, cd2, cd3), dd = hsum(dd0, dd1, dd2, dd3);
+    for (; i < n; ++i) {
+        ab += a[i] * b0[i]; bb += b0[i] * b0[i];
+        cd += a[i] * b1[i]; dd += b1[i] * b1[i];
+    }
+    out[0] = {ab, bb};
+    out[1] = {cd, dd};
+}
+
 float dot1(const float *a, const float *b, int n) GDSP_NONBLOCKING {
     V4 s0 = 0, s1 = 0, s2 = 0, s3 = 0;
     int i = 0;
@@ -82,6 +107,33 @@ float dot1(const float *a, const float *b, int n) GDSP_NONBLOCKING {
     float s = hsum(s0, s1, s2, s3);
     for (; i < n; ++i) { s += a[i] * b[i]; }
     return s;
+}
+
+/// `dot1` of one `a` against four `b`s in one pass: `a` is loaded once,
+/// and each b keeps its own four accumulators in `dot1`'s order and its
+/// own `hsum`, so each result is bit-identical to `dot1(a, bk, n)`.
+void dot1x4(const float *a, const float *b0, const float *b1, const float *b2, const float *b3, int n,
+            float out[4]) GDSP_NONBLOCKING {
+    V4 p0 = 0, p1 = 0, p2 = 0, p3 = 0, q0 = 0, q1 = 0, q2 = 0, q3 = 0;
+    V4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, t0 = 0, t1 = 0, t2 = 0, t3 = 0;
+    int i = 0;
+    for (; i + 16 <= n; i += 16) {
+        const V4 x0 = load4(a + i), x1 = load4(a + i + 4), x2 = load4(a + i + 8), x3 = load4(a + i + 12);
+        p0 += x0 * load4(b0 + i); p1 += x1 * load4(b0 + i + 4);
+        p2 += x2 * load4(b0 + i + 8); p3 += x3 * load4(b0 + i + 12);
+        q0 += x0 * load4(b1 + i); q1 += x1 * load4(b1 + i + 4);
+        q2 += x2 * load4(b1 + i + 8); q3 += x3 * load4(b1 + i + 12);
+        r0 += x0 * load4(b2 + i); r1 += x1 * load4(b2 + i + 4);
+        r2 += x2 * load4(b2 + i + 8); r3 += x3 * load4(b2 + i + 12);
+        t0 += x0 * load4(b3 + i); t1 += x1 * load4(b3 + i + 4);
+        t2 += x2 * load4(b3 + i + 8); t3 += x3 * load4(b3 + i + 12);
+    }
+    float s0 = hsum(p0, p1, p2, p3), s1 = hsum(q0, q1, q2, q3);
+    float s2 = hsum(r0, r1, r2, r3), s3 = hsum(t0, t1, t2, t3);
+    for (; i < n; ++i) {
+        s0 += a[i] * b0[i]; s1 += a[i] * b1[i]; s2 += a[i] * b2[i]; s3 += a[i] * b3[i];
+    }
+    out[0] = s0; out[1] = s1; out[2] = s2; out[3] = s3;
 }
 
 float sumSquares(const float *a, int n) GDSP_NONBLOCKING {
@@ -183,19 +235,38 @@ struct Search {
     int64_t mLo, mHi;
 };
 
+/// The score check (`gdsp_debug_pitchshift_score_check`): `fast` against
+/// the direct single-candidate score.
+void checkScore(GDSPPitchShift &p, float fast, float direct) GDSP_NONBLOCKING {
+    const double err = std::fabs(double(fast) - double(direct));
+    if (err > p.scoreError || !(err == err)) { p.scoreError = err == err ? err : INFINITY; }
+}
+
 /// Best fine-pass candidate within +-kFineRadius of mc, and its
 /// sub-sample offset from a parabola through its score and its
 /// neighbours' (0 at the edge of the range or for a flat top).
-void refine(const Search &s, int64_t mc, int64_t &mOut, float &sOut, double &fracOut) GDSP_NONBLOCKING {
+void refine(GDSPPitchShift &p, const Search &s, int64_t mc, int64_t &mOut, float &sOut,
+            double &fracOut) GDSP_NONBLOCKING {
     const int64_t lo = mc - kFineRadius < s.mLo ? s.mLo : mc - kFineRadius;
     const int64_t hi = mc + kFineRadius > s.mHi ? s.mHi : mc + kFineRadius;
     float v[2 * kFineRadius + 1];
+    // Two candidates per pass (`dot2x2`), the odd one out alone.
+    int64_t m = lo;
+    for (; m + 1 <= hi; m += 2) {
+        Dot d[2];
+        dot2x2(s.ref, s.cand0 + (s.mHi - m), s.cand0 + (s.mHi - m - 1), kL, d);
+        v[m - lo] = score(d[0], kL);
+        v[m + 1 - lo] = score(d[1], kL);
+        if (p.scoreCheck) {
+            checkScore(p, v[m - lo], score(dot2(s.ref, s.cand0 + (s.mHi - m), kL), kL));
+            checkScore(p, v[m + 1 - lo], score(dot2(s.ref, s.cand0 + (s.mHi - m - 1), kL), kL));
+        }
+    }
+    if (m <= hi) { v[m - lo] = score(dot2(s.ref, s.cand0 + (s.mHi - m), kL), kL); }
     sOut = -INFINITY;
     mOut = mc;
-    for (int64_t m = lo; m <= hi; ++m) {
-        const float x = score(dot2(s.ref, s.cand0 + (s.mHi - m), kL), kL);
-        v[m - lo] = x;
-        if (x > sOut) { sOut = x; mOut = m; }
+    for (int64_t k = lo; k <= hi; ++k) {
+        if (v[k - lo] > sOut) { sOut = v[k - lo]; mOut = k; }
     }
     fracOut = 0;
     if (mOut > lo && mOut < hi) {
@@ -243,43 +314,67 @@ double place(GDSPPitchShift &p, PitchShiftChannel &c, double dOut, double dNom, 
     // one candidate to the next (double, so the running sum does not drift).
     const float *e0 = s.cand0 + kCoarseOff;
     double energy = 0;
-    for (int64_t m = mLo; m <= mHi && count < p.coarseCap; m += kCoarseStep, ++count) {
-        const int64_t at = mHi - m;
-        if (m == mLo) {
-            // Seeded in double too: a float seed after a loud window leaves
-            // an error larger than a quiet candidate's whole energy.
-            energy = 0;
-            for (int t = 0; t < kCoarseLen; ++t) {
-                const double x = e0[at + t];
-                energy += x * x;
+    // Four candidates at a time (CPU, fix batch 0.9.2 (7)): their energies
+    // slide in candidate order as before, then one `dot1x4` pass over the
+    // shared reference window; scores and the best pick in candidate order.
+    // Every score is bit-identical to the one-candidate pass (the score
+    // check, `gdsp_debug_pitchshift_score_check`, recomputes each).
+    const float *refC = s.ref + kCoarseOff;
+    for (int64_t m = mLo; m <= mHi && count < p.coarseCap;) {
+        int g = 0;
+        int64_t at[4] = {0, 0, 0, 0};
+        double en[4] = {0, 0, 0, 0};
+        for (; g < 4 && m <= mHi && count + g < p.coarseCap; ++g, m += kCoarseStep) {
+            const int64_t a = mHi - m;
+            at[g] = a;
+            if (m == mLo) {
+                // Seeded in double too: a float seed after a loud window leaves
+                // an error larger than a quiet candidate's whole energy.
+                energy = 0;
+                for (int t = 0; t < kCoarseLen; ++t) {
+                    const double x = e0[a + t];
+                    energy += x * x;
+                }
+            } else {
+                for (int t = 0; t < kCoarseStep; ++t) {
+                    const double in = e0[a + t], out = e0[a + kCoarseLen + t];
+                    energy += in * in - out * out;
+                }
             }
+            en[g] = energy;
+            if (p.energyCheck) {
+                double direct = 0;
+                for (int t = 0; t < kCoarseLen; ++t) {
+                    const double x = e0[a + t];
+                    direct += x * x;
+                }
+                const double err = std::fabs(energy - direct);
+                if (err > p.energyError) { p.energyError = err; }
+                if (energy < p.energyMin) { p.energyMin = energy; }
+            }
+        }
+        float ab[4];
+        if (g == 4) {
+            dot1x4(refC, e0 + at[0], e0 + at[1], e0 + at[2], e0 + at[3], kCoarseLen, ab);
         } else {
-            for (int t = 0; t < kCoarseStep; ++t) {
-                const double in = e0[at + t], out = e0[at + kCoarseLen + t];
-                energy += in * in - out * out;
-            }
+            for (int j = 0; j < g; ++j) { ab[j] = dot1(refC, e0 + at[j], kCoarseLen); }
         }
-        if (p.energyCheck) {
-            double direct = 0;
-            for (int t = 0; t < kCoarseLen; ++t) {
-                const double x = e0[at + t];
-                direct += x * x;
+        for (int j = 0; j < g; ++j, ++count) {
+            const float v = score({ab[j], en[j] < 0 ? 0.0f : float(en[j])}, kCoarseLen);
+            if (p.scoreCheck) {
+                const float direct = dot1(refC, e0 + at[j], kCoarseLen);
+                checkScore(p, v, score({direct, en[j] < 0 ? 0.0f : float(en[j])}, kCoarseLen));
             }
-            const double err = std::fabs(energy - direct);
-            if (err > p.energyError) { p.energyError = err; }
-            if (energy < p.energyMin) { p.energyMin = energy; }
+            p.coarse[count] = v;
+            if (v > bestC) { bestC = v; kBest = count; }
         }
-        const float ab = dot1(s.ref + kCoarseOff, e0 + at, kCoarseLen);
-        const float v = score({ab, energy < 0 ? 0.0f : float(energy)}, kCoarseLen);
-        p.coarse[count] = v;
-        if (v > bestC) { bestC = v; kBest = count; }
     }
     double dIn = dNom;
     if (bestC > 0) {
         int64_t mF;
         float sF;
         double fracF;
-        refine(s, mLo + int64_t(kBest) * kCoarseStep, mF, sF, fracF);
+        refine(p, s, mLo + int64_t(kBest) * kCoarseStep, mF, sF, fracF);
         // Plan review 3: among candidates scoring at least 0.98 x the best,
         // the one nearest the nominal start. Walk the coarse peaks outward
         // from the nominal start; refine the first few that could qualify.
@@ -309,7 +404,7 @@ double place(GDSPPitchShift &p, PitchShiftChannel &c, double dOut, double dNom, 
             int64_t mR;
             float sR;
             double fracR;
-            refine(s, m, mR, sR, fracR);
+            refine(p, s, m, mR, sR, fracR);
             if (sR >= kNearFraction * sF && std::fabs(double(mR) - target) < distF) {
                 mPick = mR;
                 fracPick = fracR;
@@ -530,6 +625,13 @@ extern "C" void gdsp_debug_pitchshift_stats(const GDSPPitchShift *p, GDSPPitchSh
     out->searches = p->searches;
     out->clamps = p->clamps;
     out->maxAbsOffset = p->maxAbsOffset;
+    out->scoreError = p->scoreError;
+}
+
+extern "C" void gdsp_debug_pitchshift_score_check(GDSPPitchShift *p, int32_t enable) {
+    if (!p) { return; }
+    p->scoreCheck = enable != 0;
+    p->scoreError = 0;
 }
 
 extern "C" void gdsp_debug_pitchshift_geometry(const GDSPPitchShift *p, float delaySamples, float shiftSemis,

@@ -800,13 +800,15 @@ struct AudioThreadSafetyTests {
         var changes = 0
         for block in 0..<64 {
             // UI side, outside the counted region.
-            switch block % 5 {
+            switch block % 6 {
             case 0:
                 let n = 1 + block % 4
                 lfo.bindings = (0..<n).map { Self.kickBinding(kinds[$0], amount: 0.1 * Double($0 + 1)) }
             case 1: lfo.bindings[0].amount = block % 2 == 0 ? 0.3 : -0.4
             case 2: lfo.rateHz = 0.5 + Double(block % 7)
             case 3: lfo.shape = shapes[block % shapes.count]
+            // A new S&H seed: its adoption (reseed and first draw) is counted.
+            case 4: lfo.reseedSampleHold(UInt64(block) &+ 1)
             default: lfo.enabled.toggle()
             }
             let want = lfo.config

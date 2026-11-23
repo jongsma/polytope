@@ -5,9 +5,9 @@
 ///
 /// SplitMix64 is the standard textbook seedable PRNG: fast, simple,
 /// high-quality enough for noise-driven unit tests. Not cryptographic.
-/// Used by `renderForTesting(seed:)` test entries and by `TimbreDrift`
-/// for deterministic per-track param offsets. Engine noise sources in
-/// production audio code continue to use `SystemRandomNumberGenerator`.
+/// Production uses it for the LFO sample-and-hold draws (`LFO.tick`,
+/// seeded per play) and for `TimbreDrift`'s deterministic per-track param
+/// offsets. Engine noise uses `VoiceRng`, which mirrors the C++ streams.
 struct SplitMix64: RandomNumberGenerator {
     private var state: UInt64
 

@@ -41,11 +41,6 @@ struct MetallicPartials: SynthEngine {
 
     var streamKind: Int32 { Int32(GDSP_ENGINE_METALLIC) }
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
-               seed: UInt32.random(in: .min ... .max))
-    }
-
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
         let sr = Float(sampleRate)
         let decay = Float(max(params["decay"] ?? 0.038, 0.001))

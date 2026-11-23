@@ -30,11 +30,11 @@ protocol SynthEngine: Sendable {
     /// default) = the engine does not stream and its track is silent.
     var streamKind: Int32 { get }
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float]
-
-    /// Seeded render: the fidelity reference for streamed ports. Noise
-    /// stream k of `seed` matches the C++ voice's stream k. Engines without
-    /// noise, or not yet ported, ignore the seed.
+    /// Seeded render: the fidelity reference for streamed ports, and the
+    /// render every test uses (`SeededRenderTests` guards it). Two renders
+    /// with the same seed are identical. Noise stream k of `seed` matches
+    /// the C++ voice's stream k where the engine is ported stream for
+    /// stream; engines without noise ignore the seed.
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float]
 }
 
@@ -45,8 +45,12 @@ extension SynthEngine {
     var group: String? { nil }
     var streamKind: Int32 { 0 }
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params)
+    /// Self-seeding render: draws a random voice seed per call, so every
+    /// call sounds a little different (wanted in the app). Tests must use
+    /// the seeded render instead (`SeededRenderTests.noUnseededRenderInTests`).
+    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
+        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
+               seed: UInt32.random(in: .min ... .max))
     }
 
     /// Clamp `params` into this engine's `paramRanges`. Preset and sound

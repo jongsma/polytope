@@ -445,7 +445,7 @@ typedef struct {
     float mixStart;      /* mix before the block's first frame */
     float mixEnd;        /* mix at the last frame; == mixStart: constant */
 } GDSPPitchShiftParams;
-typedef struct { int64_t splices, searches, clamps; double maxAbsOffset; } GDSPPitchShiftStats;
+typedef struct { int64_t splices, searches, clamps; double maxAbsOffset, scoreError; } GDSPPitchShiftStats;
 typedef struct GDSPPitchShift GDSPPitchShift;
 GDSPPitchShift *gdsp_pitchshift_create(int32_t sampleRate);
 void gdsp_pitchshift_destroy(GDSPPitchShift *p);
@@ -454,8 +454,9 @@ void gdsp_pitchshift_reset(GDSPPitchShift *p, float delaySamples);
 /* Audio thread. In place, any frame count; left and right must not alias. */
 void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *right, int32_t frames,
                              const GDSPPitchShiftParams *params) GDSP_NONBLOCKING;
-/* Test-only: splice, search and head-clamp counts, and the largest
-   |placed head - nominal start| over searched splices. */
+/* Test-only: splice, search and head-clamp counts, the largest
+   |placed head - nominal start| over searched splices, and the score
+   check's error (gdsp_debug_pitchshift_score_check). */
 void gdsp_debug_pitchshift_stats(const GDSPPitchShift *p, GDSPPitchShiftStats *out);
 /* Test-only: the grain length and longest read delay (samples) the unit
    uses for these values (its short-TIME rule). */
@@ -466,6 +467,11 @@ void gdsp_debug_pitchshift_geometry(const GDSPPitchShift *p, float delaySamples,
    none), then reset both and switch the check on (1) or off (0). */
 void gdsp_debug_pitchshift_energy_check(GDSPPitchShift *p, int32_t enable, double *maxError,
                                         double *minEnergy);
+/* Test-only: switch the score check on (1) or off (0) and zero its error.
+   While on, every search score from a blocked (multi-candidate) pass is
+   recomputed with the single-candidate dot product, and the stats'
+   scoreError holds the largest |fast - direct| since (0: bit-exact). */
+void gdsp_debug_pitchshift_score_check(GDSPPitchShift *p, int32_t enable);
 /* Test-only: zero the counters above. */
 void gdsp_debug_pitchshift_clear_stats(GDSPPitchShift *p);
 /* Test-only: 1 places every grain at its nominal start (no search). */

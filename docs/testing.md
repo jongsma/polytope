@@ -157,6 +157,7 @@ guards above (filter references and FNV-1a pins).
 | `DSPTests` | `DSP/` primitives | Biquad low/high/band-pass response, envelopes, noise, saturation, wave-fold; envelope, noise and Karplus-Strong tests use the live `into:` / `rng:` forms |
 | `SynthEngineTests` | `SynthEngines/` registry | All engines registered, `defaultParams` keys match `paramRanges`, non-silent output, correct sample count |
 | `ClapEngineTests`, `FM2OpTests`, `WaveguideTests`, `VosimTests`, `PulsarTests`, `StochasticTests`, `PhaseDistTests`, `ScannedTests` | Per-engine detail | Signal-chain specifics: discrete param labels, parameter sensitivity, algorithm/waveform variations |
+| `SeededRenderTests` | Seeded engine renders (guard) | Every engine (and QuindarTone) renders identically twice from one seed and is audible (`sameSeedSameRender`); no file under `Tests/` calls the self-seeding `render(sampleCount:sampleRate:params:)`, multi-line calls included, comments ignored, a nested `seed:` not counted (`noUnseededRenderInTests`, `guardCatchesMultilineCall`). Engine tests use `render(..., seed: SeededRenderTests.testSeed)` |
 | `RhythmGeneratorTests` | `RhythmGenerators/` | Known patterns (Euclidean clave/cinco/bossa, Aksak presets, Golomb rulers, cellular Wolfram rules, Fibonacci ranges and modulo wrap) |
 | `RotationTests` | Pattern rotation | Offset 0 is identity; positive/negative offsets rotate correctly on single-stem and multi-stem generators |
 | `StepFillTests` | `Sequencer/StepFill` | Each fill at 16/12/32/1 steps; Clear is empty; labels and help text |

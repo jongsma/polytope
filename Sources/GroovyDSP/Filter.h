@@ -41,12 +41,32 @@ inline float svfDamping(float q) GDSP_NONBLOCKING {
     return 0.05f - 0.006f * (q - 10.0f);
 }
 
+/// SVF 12 output trim at the top of RES with DRIVE (fix batch 0.9.2 (7)):
+/// 1 - eps DRIVE t, t = (RES - 19) / (20 - 19), applied to every SVF 12
+/// type's output. DRIVE 0 and RES up to 19 give exactly 1, so they stay
+/// bit-identical; SVF 24 is never trimmed. A full-scale kick at 440 Hz,
+/// RES 20, DRIVE 1 peaked 2.114, over the 2.1 bound. Raising the damping
+/// instead (plan rung 1) pulls the DRIVE 1 self-oscillation under -12
+/// dBFS before the peak falls far enough (2.112 at the most R that keeps
+/// it), so the trim is on the output: eps 0.0115 (the smallest in 0.0005
+/// steps with a 440 Hz DRIVE 1 peak at or under 2.09: 2.0898; the RES 20
+/// DRIVE 1 ring falls 0.1 dB, -11.67 -> -11.77 dBFS at 440 Hz).
+inline float svf12Trim(float q, float drive) GDSP_NONBLOCKING {
+    constexpr float kKnee = 19.0f;
+    constexpr float kEps = 0.0115f;
+    if (!(drive > 0.0f) || !(q > kKnee)) { return 1.0f; }
+    const float t = (std::fmin(q, 20.0f) - kKnee) / (20.0f - kKnee);
+    return 1.0f - kEps * std::fmin(drive, 1.0f) * t;
+}
+
 /// RES knob -> damping of the resonant (second) stage of the SVF 24 pair.
 /// Up to RES 10 its Q is sqrt(2) RES: with the first stage at Q 0.707
 /// (-3 dB at FREQ) the pair's gain at FREQ is RES, the same as the SVF 12's
 /// and the ladder's, so RES feels the same on every model and slope.
-/// 10...20 runs R to the SVF 12's -0.01, so RES 20 self-oscillates at the
-/// SVF 12's level (the resonant stage is last, nothing filters it).
+/// 10...20 runs R to -0.01 on its own, the SVF 12's R at RES 20, so at
+/// DRIVE 0 RES 20 self-oscillates at the SVF 12's level (the resonant
+/// stage is last, nothing filters it). Above RES 19 with DRIVE the SVF 12's
+/// output is trimmed (`svf12Trim`) and the SVF 24 is not.
 inline float svf24Damping(float q) GDSP_NONBLOCKING {
     constexpr float kTop = 0.0353553391f;  // 1 / (2 sqrt(2) 10)
     q = std::fmin(std::fmax(q, 0.5f), 20.0f);

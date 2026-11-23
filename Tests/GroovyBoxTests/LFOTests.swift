@@ -59,6 +59,40 @@ struct LFOTests {
         #expect(v1 == 0.3)  // value unchanged within cycle
     }
 
+    @Test("S&H draws are pinned to the seed: one at adoption, one per wrap")
+    func sampleHoldDrawsArePinnedToTheSeed() {
+        let lfo = LFO(enabled: true, rateHz: 1, shape: .sampleHold)
+        lfo.reseedSampleHold(42)
+        var r = SplitMix64(seed: 42)
+        let d = (0..<5).map { _ in LFO.sampleHoldDraw(&r) }
+        let want = [d[0], d[1], d[1], d[2], d[2], d[3], d[3], d[4]]
+        var got: [Float] = []
+        for _ in 0..<8 {
+            _ = lfo.tick(frames: 22050, sampleRate: 44100, bpm: 120)
+            got.append(lfo.sampleHoldValue)
+        }
+        #expect(got == want)
+        #expect(Set(d).count == 5, "the draws differ")
+        #expect(d.allSatisfy { (-1...1).contains($0) })
+    }
+
+    @Test("S&H values vary between plays: each Play draws a new non-zero seed")
+    @MainActor
+    func sampleHoldValuesVaryBetweenPlays() {
+        let engine = SequencerEngine()
+        engine.lfos[0].enabled = true
+        engine.lfos[0].shape = .sampleHold
+        #expect(engine.lfos[0].sampleHoldSeed == 0)
+        engine.prepareTransport(limiterCeiling: nil)
+        let first = engine.lfos[0].sampleHoldSeed
+        engine.prepareTransport(limiterCeiling: nil)
+        let second = engine.lfos[0].sampleHoldSeed
+        #expect(first != 0)
+        #expect(second != 0)
+        #expect(first != second)
+        #expect(engine.lfos[0].runtime.latest.sampleHoldSeed == second, "the seed is published")
+    }
+
     @Test("LFOBinding round-trips through Codable")
     func bindingCodable() throws {
         let original = LFOBinding(

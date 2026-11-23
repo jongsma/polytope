@@ -258,6 +258,9 @@ struct LFOConfig: Equatable, Sendable {
     var phaseOffset: Double
     var polarity: LFOPolarity
     var routes: [LFORoute]
+    /// Seed of the sample-and-hold generator for this play; 0 = never
+    /// seeded. `tick` reseeds when it changes (`LFO.reseedSampleHold`).
+    var sampleHoldSeed: UInt64 = 0
 }
 
 /// Low-Frequency Oscillator. Free-running, block-rate evaluated.
@@ -280,6 +283,13 @@ struct LFOConfig: Equatable, Sendable {
 /// `tick`; no copy of it outlives the next `tick`. The audio thread
 /// mutates `phase`, `sampleHoldValue` and `lastGridCycles`; the UI reads
 /// `phase` only for the monitor display.
+///
+/// Sample-and-hold draws from an in-process `SplitMix64`, never the system
+/// generator (which may enter the kernel on the audio thread). The UI
+/// draws a fresh seed per play (`SequencerEngine.prepareTransport`) and
+/// publishes it in the config; `tick` adopts it with a first held value,
+/// so every play draws new levels and an export replaying the play's seed
+/// from bar 1 plays the same ones.
 @Observable
 final class LFO: @unchecked Sendable {
     var enabled: Bool { didSet { publishConfig() } }
@@ -317,6 +327,23 @@ final class LFO: @unchecked Sendable {
     @ObservationIgnored
     var sampleHoldValue: Float
 
+    /// UI thread: the sample-and-hold seed carried into `config` (0 =
+    /// never seeded). Set through `reseedSampleHold`; not persisted.
+    @ObservationIgnored
+    private(set) var sampleHoldSeed: UInt64 = 0
+
+    /// Audio-thread-mutated (render owner): the S&H generator and the seed
+    /// it was last reseeded from.
+    @ObservationIgnored
+    var sampleHoldRng = SplitMix64(seed: 0)
+    @ObservationIgnored
+    var appliedSampleHoldSeed: UInt64 = 0
+
+    /// The held value this LFO started with (`init`, `exportCopy`): what
+    /// `rewindSampleHold` restores when it was never seeded.
+    @ObservationIgnored
+    var startHeldValue: Float
+
     /// Audio-thread-mutated: the unwrapped cycle count of the last grid
     /// tick (synced LFOs with a grid), nil before the first one. Lets
     /// `tick` see how far a block advanced when it spans whole cycles.
@@ -345,6 +372,7 @@ final class LFO: @unchecked Sendable {
         self.shape = shape
         self.phase = phase
         self.sampleHoldValue = sampleHoldValue
+        self.startHeldValue = sampleHoldValue
         // Every slot starts on the config of these fields (the rest are
         // the property defaults), which is what `publishConfig()` would
         // build here.
@@ -359,7 +387,31 @@ final class LFO: @unchecked Sendable {
         LFOConfig(enabled: enabled, rateHz: rateHz, shape: shape,
                   rateMode: rateMode, division: division,
                   phaseOffset: phaseOffset, polarity: polarity,
-                  routes: bindings.map(LFORoute.init))
+                  routes: bindings.map(LFORoute.init),
+                  sampleHoldSeed: sampleHoldSeed)
+    }
+
+    /// Publish a new sample-and-hold seed (0 = never seeded). UI thread.
+    func reseedSampleHold(_ seed: UInt64) {
+        sampleHoldSeed = seed
+        publishConfig()
+    }
+
+    /// One S&H level in [-1, 1] from `rng` (the `VoiceRng.bipolar` mapping).
+    static func sampleHoldDraw(_ rng: inout SplitMix64) -> Float {
+        Float(Double(rng.next() &>> 40) * (1.0 / 16777216.0)) * 2 - 1
+    }
+
+    /// Back to the start of the adopted seed's draws, as at the play's
+    /// first block: reseed and draw the first level, or, never seeded,
+    /// restore the starting held value. Render owner only (LOOP restart).
+    func rewindSampleHold() {
+        sampleHoldRng = SplitMix64(seed: appliedSampleHoldSeed)
+        if appliedSampleHoldSeed != 0 {
+            sampleHoldValue = Self.sampleHoldDraw(&sampleHoldRng)
+        } else {
+            sampleHoldValue = startHeldValue
+        }
     }
 
     /// Publish the current fields to the audio thread (deferred to the
@@ -420,6 +472,13 @@ final class LFO: @unchecked Sendable {
     func tick(frames: Int, sampleRate: Double, bpm: Double, gridSteps: Double? = nil) -> Float {
         runtime.acquire()
         let config = runtime.current
+        let seed = config.pointee.sampleHoldSeed
+        if seed != appliedSampleHoldSeed {
+            // A new play's seed: start its draws with a first held level.
+            appliedSampleHoldSeed = seed
+            sampleHoldRng = SplitMix64(seed: seed)
+            sampleHoldValue = Self.sampleHoldDraw(&sampleHoldRng)
+        }
         let prevPhase = phase
         // Cycles this block advanced (unwrapped); 0 when unknown.
         var advance = 0.0
@@ -450,7 +509,7 @@ final class LFO: @unchecked Sendable {
         // A wrap draws; so does a block of a whole cycle or more, whose
         // wrapped phase can land at or past where it started.
         if shape == .sampleHold && (outputPhase < prevOutputPhase || advance >= 1) {
-            sampleHoldValue = Float.random(in: -1...1)
+            sampleHoldValue = Self.sampleHoldDraw(&sampleHoldRng)
         }
         return Float(shape.output(phase: outputPhase, held: Double(sampleHoldValue)))
     }

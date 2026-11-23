@@ -51,11 +51,6 @@ struct PulsarEngine: SynthEngine {
         "pu_shape": ["Windowed Sine", "Gaussian", "Triangle", "Square"]
     ]
 
-    func render(sampleCount: Int, sampleRate: Int, params: [String: Double]) -> [Float] {
-        render(sampleCount: sampleCount, sampleRate: sampleRate, params: params,
-               seed: UInt32.random(in: .min ... .max))
-    }
-
     /// Seeded reference for the streamed port: the pulsaret noise draws from
     /// VoiceRng stream 0 (B5 ruling 3).
     func render(sampleCount: Int, sampleRate: Int, params: [String: Double], seed: UInt32) -> [Float] {

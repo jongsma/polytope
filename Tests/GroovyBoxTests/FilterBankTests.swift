@@ -501,17 +501,46 @@ struct FilterBankTests {
         #expect(y.allSatisfy { $0.isFinite }, "\(model) \(cutoff) Hz finite")
         let peak = y.map { abs($0) }.max() ?? 0
         #expect(peak > 0.01, "\(model) \(cutoff) Hz is audible")
-        if model == "SVF 12" && cutoff == 440 {
-            // Known issue (filter follow-ups C3, not widened by ruling): SVF
-            // 12 at 440 Hz, RES 20, DRIVE 1 peaks at 2.114 on the kick, over
-            // the 2.1 bar. Open as a filter follow-up.
-            withKnownIssue("SVF 12 RES 20 DRIVE 1 at 440 Hz peaks 2.114 (bar 2.1)") {
-                #expect(peak < 2.1, "\(model) \(cutoff) Hz peak \(peak)")
-            }
-        } else {
-            #expect(peak < 2.1, "\(model) \(cutoff) Hz peak \(peak)")
+        // SVF 12 at 440 Hz peaked 2.114 before its RES 19-20 DRIVE trim
+        // (fix batch 0.9.2 (7), `svf12Trim`): 2.0898 since.
+        #expect(peak < 2.1, "\(model) \(cutoff) Hz peak \(peak)")
+    }
+
+    /// The cases the SVF 12 RES trim (fix batch 0.9.2 (7), Task 4) must
+    /// not move: SVF 12 below the knee (RES 19) at DRIVE 0 and 1, SVF 12 at
+    /// any RES at DRIVE 0 (the trim scales with DRIVE), the knee itself,
+    /// and SVF 24 (never trimmed). Name, model, RES, DRIVE.
+    static let svfTrimPinCases: [(String, String, Float, Float)] = [
+        ("SVF 12 RES 10 D0", "SVF 12", 10, 0), ("SVF 12 RES 10 D1", "SVF 12", 10, 1),
+        ("SVF 12 RES 15 D0", "SVF 12", 15, 0), ("SVF 12 RES 15 D1", "SVF 12", 15, 1),
+        ("SVF 12 RES 18 D0", "SVF 12", 18, 0), ("SVF 12 RES 18 D1", "SVF 12", 18, 1),
+        ("SVF 12 RES 18.5 D0", "SVF 12", 18.5, 0), ("SVF 12 RES 18.5 D1", "SVF 12", 18.5, 1),
+        ("SVF 12 RES 19 D0", "SVF 12", 19, 0), ("SVF 12 RES 19 D1", "SVF 12", 19, 1),
+        ("SVF 12 RES 19.5 D0", "SVF 12", 19.5, 0), ("SVF 12 RES 20 D0", "SVF 12", 20, 0),
+        ("SVF 24 RES 20 D0", "SVF 24", 20, 0), ("SVF 24 RES 20 D1", "SVF 24", 20, 1),
+    ]
+    /// Recorded on the code before the trim (3e22399 filter). Never re-pin.
+    static let svfTrimPins: [String: UInt64] = [
+        "SVF 12 RES 10 D0": 9444572090189486748, "SVF 12 RES 10 D1": 18364169560953846594,
+        "SVF 12 RES 15 D0": 1325084691272073780, "SVF 12 RES 15 D1": 8190968038291332226,
+        "SVF 12 RES 18 D0": 16630619721882905753, "SVF 12 RES 18 D1": 8745969361994255997,
+        "SVF 12 RES 18.5 D0": 6455754025901455912, "SVF 12 RES 18.5 D1": 17744762952635720674,
+        "SVF 12 RES 19 D0": 8737042465645205708, "SVF 12 RES 19 D1": 16522511870460411473,
+        "SVF 12 RES 19.5 D0": 7611504828791952093, "SVF 12 RES 20 D0": 8779791189253331057,
+        "SVF 24 RES 20 D0": 18248570563138245898, "SVF 24 RES 20 D1": 16286676173515207336,
+    ]
+
+    @Test("the SVF 12 RES trim is confined to RES above 19 with DRIVE")
+    func svfTrimConfinedToTop() {
+        for (name, model, res, drive) in Self.svfTrimPinCases {
+            let y = T.render(Self.syntheticKick(), params: Self.engine(model, cutoff: 440, res: res, drive: drive))
+            let hash = fingerprint(y)
+            #expect(Self.peakAbs(y) > 0.01, "\(name) is audible")
+            #expect(hash == Self.svfTrimPins[name], "\(name): \(hash)")
         }
     }
+
+    static func peakAbs(_ y: [Float]) -> Float { y.map { abs($0) }.max() ?? 0 }
 
     @Test("a primed channel starts with no fade-in")
     func primeStartsWithoutFade() {

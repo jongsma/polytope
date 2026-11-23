@@ -319,6 +319,10 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.resetHandoff()
         position.reset(bpm: patternView.pending.bpm)
         resetSyncedLFOPhases()
+        // A fresh sample-and-hold seed per play (0 means never seeded), so
+        // every play draws new levels without the system generator on the
+        // audio thread; an export replays this seed from bar 1.
+        for lfo in lfos { lfo.reseedSampleHold(UInt64.random(in: 1 ... .max)) }
         position.armForStart() // force immediate step boundary at grid 0
         streaming.reset()
         gdsp_atomic_store(renderedElapsed, -1)
@@ -677,6 +681,9 @@ final class SequencerEngine: @unchecked Sendable {
             lfo.phase = fresh.phase
             lfo.sampleHoldValue = fresh.sampleHoldValue
             lfo.lastGridCycles = fresh.lastGridCycles
+            lfo.sampleHoldRng = fresh.sampleHoldRng
+            lfo.appliedSampleHoldSeed = fresh.appliedSampleHoldSeed
+            lfo.reseedSampleHold(0)
         }
         // While recording, playback resumes so the take continues.
         if resume { start() }
