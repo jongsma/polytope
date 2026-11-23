@@ -42,6 +42,18 @@ The beta is in testers' hands. Before any new feature, the user wants the open s
 - **SVF peak (4):** a trim confined to RES 18-20 on SVF 12 only, at every DRIVE, is accepted under the beta rule and reported in the batch report. `svf24Damping` keeps its own guards. The full `resonanceBoundGridDriven` grid and `FilterSteadyIdentityTests` run before and after.
 - **PITCH p99 (5):** only a bit-exact speedup of the correlation search counts; spreading searches over blocks would change the sound and is out. Bar: GRAIN 20 p99 at or below 0.111 ms (10 % tolerance for machine noise), mean no higher than today. If a bit-exact speedup cannot reach it, record the measured gain and leave the item open in TODO rather than change the sound.
 
+## Addendum: deterministic engine tests (user, 2026-11-23)
+
+The Clap flake recurred because the May fix (a45485b) seeded one check, not the cause. Every engine's `render(sampleCount:sampleRate:params:)` draws its own random noise seed per call (wanted in the app), and 72 test calls in 17 test files use it for level and threshold checks; only LayeredTransient has a seeded `renderForTesting`.
+
+Goal 3 grows to:
+- **A seeded entry point on every engine.** The `SynthEngine` protocol gets a seeded render (for example `render(sampleCount:sampleRate:params:seed:)`, with the existing call forwarding a random seed), implemented by every engine. LayeredTransient's `renderForTesting` folds into it.
+- **All test calls seeded.** Every test call of the self-seeding render moves to the seeded one.
+- **A guard.** A test fails if any file under `Tests/` calls the self-seeding `render(sampleCount:sampleRate:params:)`.
+- **A Gotcha** in CLAUDE.md, approved by the user: "Tests must never render with unseeded randomness. Each engine's `render` draws a random noise seed per call, so a level or threshold check on it flakes when the dice land badly (the Clap flake, fixed for one check in May, came back from the same cause). Use the seeded render. Fix a flaky test for its whole class, and add a guard."
+
+Done when also includes: the guard passes; every engine implements the seeded render and two renders with the same seed are identical; no identity guard moves.
+
 ## Done when
 
 1. Tests show:
