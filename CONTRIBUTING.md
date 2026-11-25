@@ -263,4 +263,4 @@ PR checklist:
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+By contributing, you agree that your contributions are licensed under the GNU General Public License v3 (see `LICENSE`), and that the copyright holders may also distribute them as part of Polytope on the Mac App Store and TestFlight.

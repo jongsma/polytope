@@ -1707,7 +1707,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 ToneFreak. All rights reserved.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 Klaas-Jan Jongsma and Tonie van der Loon. All rights reserved.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -1761,7 +1761,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 ToneFreak. All rights reserved.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright (c) 2026 Klaas-Jan Jongsma and Tonie van der Loon. All rights reserved.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

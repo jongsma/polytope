@@ -7,8 +7,6 @@ Internally the project is still called **GroovyBox**; on the Apple side (App
 Store, TestFlight, the app you launch) it is **Polytope**. See
 [Naming](#naming) below.
 
-A Swift and C++ fork of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneFreak Digital.
-
 ---
 
 ## Features
@@ -297,7 +295,7 @@ groovy.swift/
 ├── .claude/                    the build loop: loop.md, skills/ (next-item, spec-item,
 │                               groovy-verify, babysit, gotcha-sweep), state/ (batch report)
 ├── CLAUDE.md                   guidance for Claude Code: architecture, rules, gotchas
-├── CONTRIBUTING.md, TODO.md, LICENSE
+├── CONTRIBUTING.md, TODO.md, LICENSE, NOTICE
 ```
 
 ---
@@ -337,11 +335,12 @@ groovy.swift/
 
 ## License
 
-MIT License -- see [LICENSE](LICENSE) for details.
+GNU General Public License v3 -- see [LICENSE](LICENSE). Copyright (c) 2026 Klaas-Jan Jongsma and Tonie van der Loon. Third-party notices: [NOTICE](NOTICE).
 
 ---
 
 ## Credits
 
-Built by **Klaas-Jan Jongsma**
-Forked from [Groovy Box](https://codeberg.org/tonefreak/groovy-box) by ToneFreak Digital
+Made by **Klaas-Jan Jongsma** and **Tonie van der Loon**.
+
+Started as a Swift port of [Groovy Box](https://codeberg.org/tonefreak/groovy-box) (ToneFreak Digital, MIT); since rewritten.
