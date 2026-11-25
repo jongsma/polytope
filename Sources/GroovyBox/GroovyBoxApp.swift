@@ -168,6 +168,10 @@ struct GroovyBoxApp: App {
 /// whether to cancel it and quit; during the write it waits for the files.
 /// The session save on quit stays on `willTerminateNotification`.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        AppIcon.installForUnbundledRun()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
             Self.terminateReply(ExportController.shared) {

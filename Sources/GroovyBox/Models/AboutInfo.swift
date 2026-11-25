@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// What Polytope > About Polytope shows: version and build from the bundle
 /// (falling back to the newest release-notes build for an unbundled
@@ -37,6 +37,32 @@ struct AboutInfo: Equatable, Sendable {
     /// The running app's About information.
     static let current = AboutInfo.make(infoDictionary: Bundle.main.infoDictionary,
                                         notes: ReleaseNotes.all)
+}
+
+/// The app icon. The Xcode app has its own (`NSApp.applicationIconImage`,
+/// from `Assets.xcassets`); an unbundled `swift run` has none, so macOS
+/// shows a generic folder: SwiftPM bundles a copy of the 512 pt icon
+/// (`Sources/GroovyBox/Resources/AppIcon.png`) for it.
+enum AppIcon {
+    /// The SwiftPM copy, nil in the Xcode app or if it is missing.
+    static func bundledImage() -> NSImage? {
+#if SWIFT_PACKAGE
+        guard let url = Bundle.module.url(forResource: "AppIcon", withExtension: "png") else { return nil }
+        return NSImage(contentsOf: url)
+#else
+        return nil
+#endif
+    }
+
+    /// The icon to draw: the bundled copy under SwiftPM, else the app's.
+    @MainActor
+    static var image: NSImage { bundledImage() ?? NSApp.applicationIconImage }
+
+    /// Under `swift run`, show the Polytope icon in the Dock too.
+    @MainActor
+    static func installForUnbundledRun() {
+        if let image = bundledImage() { NSApp.applicationIconImage = image }
+    }
 }
 
 /// The bundled `NOTICE` (licence and credits), shown by the About window's

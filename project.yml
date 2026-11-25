@@ -55,9 +55,11 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - path: Sources/GroovyBox
-        # SwiftPM's copy of NOTICE; the app bundles the root NOTICE below.
+        # SwiftPM's copies of NOTICE and the icon; the app bundles the root
+        # NOTICE below and the icon from Assets.xcassets.
         excludes:
           - Resources/NOTICE
+          - Resources/AppIcon.png
       - path: Assets.xcassets
       # Licence and credits, shown by About Polytope > Acknowledgements.
       - path: NOTICE

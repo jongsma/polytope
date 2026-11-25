@@ -21,7 +21,7 @@ struct AboutWindow: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image(nsImage: AppIcon.image)
                 .resizable()
                 .frame(width: 96, height: 96)
                 .accessibilityHidden(true)

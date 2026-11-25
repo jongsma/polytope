@@ -103,6 +103,15 @@ struct AboutInfoTests {
         #expect(copy == root)
     }
 
+    @Test("swift run bundles a copy of the app icon, equal to the asset catalog's")
+    func bundledAppIconMatchesCatalog() throws {
+        let image = try #require(AppIcon.bundledImage())
+        #expect(image.size.width > 0)
+        let copy = try Data(contentsOf: Self.repoRoot.appendingPathComponent("Sources/GroovyBox/Resources/AppIcon.png"))
+        let catalog = try Data(contentsOf: Self.repoRoot.appendingPathComponent("Assets.xcassets/AppIcon.appiconset/icon_512x512.png"))
+        #expect(copy == catalog)
+    }
+
     @Test("the Xcode project bundles NOTICE as a resource")
     func xcodeProjectBundlesNotice() throws {
         let pbx = try String(contentsOf: Self.repoRoot.appendingPathComponent("GroovyBox.xcodeproj/project.pbxproj"),

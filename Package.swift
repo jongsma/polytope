@@ -73,8 +73,10 @@ let package = Package(
             path: "Sources/GroovyBox",
             // The licence and credits for About > Acknowledgements: a byte
             // copy of the root NOTICE (SwiftPM cannot reach outside the
-            // target folder; AboutInfoTests pins the copy).
-            resources: [.copy("Resources/NOTICE")],
+            // target folder; AboutInfoTests pins the copy). AppIcon.png is
+            // a copy of the 512 pt app icon, so an unbundled `swift run`
+            // shows it in the Dock and the About window (pinned too).
+            resources: [.copy("Resources/NOTICE"), .copy("Resources/AppIcon.png")],
             swiftSettings: swiftDebugOpt
         ),
     ] + testTargets,
