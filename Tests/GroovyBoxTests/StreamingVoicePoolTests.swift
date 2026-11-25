@@ -492,6 +492,36 @@ struct StreamingVoicePoolTests {
         #expect(gdsp_active_voices(c.h) == 0)
     }
 
+    @Test("a self-choke queued before the track's trigger fades the old voice and keeps the new one (MONO)")
+    func selfChokeBeforeTriggerKeepsNewVoice() {
+        // MONO (pass 1) queues a non-sparing choke of the track right before
+        // its own trigger at the same offset: the voice from an earlier
+        // block fades over 180 samples from the offset; the new voice does
+        // not exist yet when the choke runs, so it plays untouched.
+        let a = Pool(), b = Pool(), c = Pool()
+        for pool in [a, b, c] {
+            var s = Self.setup(Self.sineBurst); gdsp_publish_track(pool.h, 0, &s)
+            _ = pool.render([Self.trigger(offset: 0)])
+        }
+        var choke = Self.choke()
+        choke.offset = 100
+        let outA = a.render([choke, Self.trigger(offset: 100)]).l
+        let outB = b.render([Self.trigger(offset: 100)]).l
+        let outC = c.render([]).l
+        #expect(Array(outA[0..<100]) == Array(outB[0..<100]), "untouched before the hit")
+        for i in 100..<280 {
+            let expected = (outB[i] - outC[i]) + outC[i] * Float(280 - i) / 180
+            #expect(abs(outA[i] - expected) < 1e-6, "fade sample \(i)")
+        }
+        for i in 280..<512 {
+            #expect(abs(outA[i] - (outB[i] - outC[i])) < 1e-6, "sample \(i)")
+        }
+        #expect(outB[280...].indices.contains { abs(outB[$0] - outC[$0]) > 1e-3 }, "the new voice sounds")
+        #expect(outC[280...].contains { abs($0) > 1e-3 }, "the old voice rings without the choke")
+        _ = a.render([])
+        #expect(gdsp_active_voices(a.h) == 1)
+    }
+
     @Test("base param change while ringing is smooth")
     func baseParamChangeWhileRingingIsSmooth() {
         let pool = Pool()

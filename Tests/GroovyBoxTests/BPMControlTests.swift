@@ -194,12 +194,12 @@ struct BPMControlTests {
     @Test("an edited field (field editor first responder) sets the gate and keeps keys off the grid")
     func fieldEditorGates() {
         let fieldEditor = NSTextView()
-        #expect(PatternCommands.forwardsToResponderChain(firstResponder: fieldEditor,
-                                                         modalSessionRunning: false,
-                                                         keyWindowIsSheetOrPanel: false))
+        #expect(PatternCommands.shortcutsForwardToResponderChain(firstResponder: fieldEditor,
+                                                                 modalSessionRunning: false,
+                                                                 keyWindow: .regular))
         #expect(!KeyboardNavigation.gridHandlesKeys(firstResponder: fieldEditor))
-        #expect(!PatternCommands.forwardsToResponderChain(firstResponder: NSView(),
-                                                          modalSessionRunning: false,
-                                                          keyWindowIsSheetOrPanel: false))
+        #expect(!PatternCommands.shortcutsForwardToResponderChain(firstResponder: NSView(),
+                                                                  modalSessionRunning: false,
+                                                                  keyWindow: .regular))
     }
 }

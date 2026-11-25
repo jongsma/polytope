@@ -1,15 +1,17 @@
 import Foundation
 
 /// A restorable state of the edited tracks, taken before an edit.
-/// `sounds` is empty unless the edit touched sounds. `chokeGroups` holds
-/// the edited tracks' choke groups; it is kept apart from
-/// `TrackPatternState` so copy / paste does not carry the group. Track
+/// `sounds` is empty unless the edit touched sounds. `chokeGroups` and
+/// `monos` hold the edited tracks' choke groups and MONO switches; they
+/// are kept apart from
+/// `TrackPatternState` so copy / paste does not carry them. Track
 /// lengths live in `TrackPatternState` (R7).
 struct PatternHistoryEntry: Equatable {
     var name: String
     var tracks: [String: TrackPatternState]
     var sounds: [String: TrackSound]
     var chokeGroups: [String: Int] = [:]
+    var monos: [String: Bool] = [:]
 }
 
 /// Describes an edit about to happen, so history can decide whether it

@@ -21,6 +21,10 @@ extension ManualPage {
 
     Help > What's New in Polytope lists what is new and changed in every build of this version, such as all of 0.9 (0.9.0, 0.9.1, 0.9.2), newest first. The same window opens by itself the first time you launch a new build, listing what changed since the build you last opened; **Show all of 0.9** at its bottom lists the whole version.
 
+    ## About Polytope
+
+    Polytope > About Polytope shows the version and build you are running, marked Beta before version 1.0, and the date the build was released. It also lists the copyright and where Polytope came from. **Acknowledgements** shows the licence and credits in full. The **Manual** and **What's New** buttons open those windows.
+
     ## Something missing or wrong?
 
     If the manual leaves out something you needed, or says something the app does not do, please tell us through TestFlight's feedback. Name the page and what you were trying to do.

@@ -27,9 +27,20 @@ enum TrackResetChoice: CaseIterable {
     }
 }
 
+/// The MONO pill's texts (`TrackPanel.monoToggle`).
+enum TrackMonoText {
+    static let title = "MONO"
+    static let tooltip = "A new hit cuts this track's previous hit"
+    static let accessibilityLabel = "Mono"
+
+    static func accessibilityValue(isOn: Bool) -> String {
+        isOn ? "On" : "Off"
+    }
+}
+
 /// The TRACK editor tab: the selected track's own settings -- LENGTH,
-/// the reset choice, CHOKE and the VELOCITY of held steps -- in one
-/// section row (`UI_GUIDELINES.md`
+/// the reset choice, CHOKE with the MONO pill beside it, and the VELOCITY
+/// of held steps -- in one section row (`UI_GUIDELINES.md`
 /// "Section row"). Nothing here is an LFO target, so the panel is
 /// `.notMappable()`.
 struct TrackPanel: View {
@@ -80,7 +91,10 @@ struct TrackPanel: View {
             Divider()
             resetSection
             Divider()
-            chokeMenu
+            HStack(spacing: 8) {
+                chokeMenu
+                monoToggle
+            }
             Divider()
             velocitySection
             Spacer(minLength: 0)
@@ -227,5 +241,32 @@ struct TrackPanel: View {
         .fixedSize()
         .accessibilityLabel("Choke group")
         .tooltip("Sounds in the same choke group cut each other off")
+    }
+
+    // MARK: - MONO
+
+    /// MONO: a new hit cuts this track's previous hit (`TrackState.mono`).
+    /// A pill like the reset pills, in the track colour when on.
+    private var monoToggle: some View {
+        let isOn = patternView.isMono(track)
+        return Button {
+            patternView.setMono(!isOn, for: track)
+        } label: {
+            Text(TrackMonoText.title)
+                .font(.mono(.callout, weight: .bold))
+                .foregroundStyle(isOn ? .black : Color.secondary)
+                .padding(.horizontal, pillHorizontalPadding)
+                .padding(.vertical, pulldownVerticalPadding)
+                .background(
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(isOn ? color : Color.primary.opacity(0.08))
+                )
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel(TrackMonoText.accessibilityLabel)
+        .accessibilityValue(TrackMonoText.accessibilityValue(isOn: isOn))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .tooltip(TrackMonoText.tooltip)
     }
 }

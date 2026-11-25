@@ -512,6 +512,31 @@ struct AudioThreadSafetyTests {
         #expect(peak.isFinite)
     }
 
+    @Test("MONO self-chokes through the live renderBlock do not allocate")
+    func monoBlocksNoAlloc() {
+        // The chokeBlocksNoAlloc rig with MONO on for four tracks: every
+        // hit on them queues a self-choke before its trigger.
+        let rig = EngineRig { pv in
+            pv.clearAll()
+            pv.setGroove("Straight")
+            pv.setChokeGroup(2, for: "kick")
+            pv.setChokeGroup(2, for: "snare")
+            for (track, steps) in ["hihat": [0, 2, 4, 6], "openhat": [0, 1, 4, 5],
+                                   "kick": [0, 4], "snare": [2, 4], "bass": [0, 1, 2, 3]] {
+                for s in steps { pv.setStep(track: track, step: s, active: true) }
+            }
+            for track in ["hihat", "openhat", "kick", "bass"] { pv.setMono(true, for: track) }
+        }
+        #expect(rig.engine.patternView.isMono("openhat"))
+        let S = rig.stepSamples
+        gdsp_malloc_counter_begin()
+        rig.render(samples: 8 * S, frames: 512)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "MONO blocks allocated or freed \(n) times")
+        let peak = (0..<512).map { abs(rig.left[$0]) }.max() ?? 0
+        #expect(peak.isFinite)
+    }
+
     @Test("four envelopes bound to Sound, filter, level and delay targets render without allocating")
     @MainActor
     func envelopesBoundAndTriggeringNoAlloc() throws {

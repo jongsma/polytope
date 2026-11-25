@@ -24,6 +24,29 @@ struct ReleaseNoteEntry: Equatable, Sendable {
 enum ReleaseNotes {
     static let all: [ReleaseNoteEntry] = [
         ReleaseNoteEntry(
+            build: BuildID(version: [0, 9, 2], build: 8),
+            date: "2026-11-25",
+            new: [
+                "About Polytope (in the Polytope menu) shows the version and build, whether it is a beta, the release date, credits and acknowledgements, with links to the manual and What's New.",
+                "MONO on the TRACK tab: when it is on, a new hit on the track cuts off the track's previous hit, with the same short fade as a choke. Off, hits overlap as before. It is saved with the pattern and works in exports.",
+            ],
+            changed: [
+                "Undo and Redo now reach the pattern while the track name popover is open, as long as you are not typing in its name field. While you type, they still undo the typing.",
+            ],
+            knownIssues: [
+                "Recording across File > New Pattern or Init can click at the switch.",
+                "Scanned with many SC MASSES, a high SC SIM SPEED and SC SHAPE Noise, on a Phase or Polyrhythm track with TIMBRE DRIFT: knob moves take about a tenth of a second to be heard.",
+            ],
+            comingNext: [
+                "Parameter locks: a knob value per step, picked on the grid the same way as envelope hits.",
+                "Envelope followers: modulation that follows a track's loudness.",
+                "Polytope as an AU and VST3 plugin.",
+                "One window: the Mixer and LFO Routing inside the main window.",
+                "A new groove and shuffle engine.",
+                "Further out: MIDI in and out, pattern chaining, iPad and microtonal tunings.",
+            ]
+        ),
+        ReleaseNoteEntry(
             build: BuildID(version: [0, 9, 2], build: 7),
             date: "2026-11-23",
             new: [],

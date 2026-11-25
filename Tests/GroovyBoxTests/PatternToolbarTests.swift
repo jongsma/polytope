@@ -74,10 +74,11 @@ struct PatternToolbarTests {
                 == "Back to the sound before the last mutate or randomise")
     }
 
-    private func forwards(_ responder: NSResponder?, modal: Bool = false, sheet: Bool = false) -> Bool {
+    private func forwards(_ responder: NSResponder?, modal: Bool = false,
+                          kind: PatternCommands.KeyWindowKind = .regular) -> Bool {
         PatternCommands.forwardsToResponderChain(firstResponder: responder,
                                                  modalSessionRunning: modal,
-                                                 keyWindowIsSheetOrPanel: sheet)
+                                                 keyWindow: kind)
     }
 
     @Test("menu commands forward to a text view")
@@ -93,8 +94,10 @@ struct PatternToolbarTests {
 
     @Test("menu commands forward while a sheet or panel is key")
     func forwardsForSheetOrPanel() {
-        #expect(forwards(nil, sheet: true))
-        #expect(forwards(NSView(), sheet: true))
+        #expect(forwards(nil, kind: .sheet))
+        #expect(forwards(NSView(), kind: .sheet))
+        #expect(forwards(nil, kind: .panel))
+        #expect(forwards(NSView(), kind: .panel))
     }
 
     @Test("menu commands act on the pattern without a text responder or modal")

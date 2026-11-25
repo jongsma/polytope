@@ -1237,8 +1237,9 @@ final class SequencerEngine: @unchecked Sendable {
         engineReplaced(track: track)
     }
 
-    /// Every history entry records the edited tracks' choke groups, so any
-    /// future path that changes a group must record an undo step.
+    /// Every history entry records the edited tracks' choke groups and
+    /// MONO switches, so any future path that changes one must record an
+    /// undo step.
     private func currentEntry(name: String, tracks: [String], sounds: [String]) -> PatternHistoryEntry {
         var patterns: [String: TrackPatternState] = [:]
         for track in tracks {
@@ -1250,11 +1251,13 @@ final class SequencerEngine: @unchecked Sendable {
                                             params: patternView.params[track] ?? [:])
         }
         var groups: [String: Int] = [:]
+        var monos: [String: Bool] = [:]
         for track in tracks where patternView.pending.trackIndex(for: track) != nil {
             groups[track] = patternView.chokeGroup(for: track)
+            monos[track] = patternView.isMono(track)
         }
         return PatternHistoryEntry(name: name, tracks: patterns, sounds: trackSounds,
-                                   chokeGroups: groups)
+                                   chokeGroups: groups, monos: monos)
     }
 
     /// The current state of what `entry` restores, for the other stack.
@@ -1278,6 +1281,9 @@ final class SequencerEngine: @unchecked Sendable {
             }
             for (track, group) in entry.chokeGroups {
                 patternView.applyChokeGroup(group, for: track)
+            }
+            for (track, on) in entry.monos {
+                patternView.applyMono(on, for: track)
             }
         }
     }

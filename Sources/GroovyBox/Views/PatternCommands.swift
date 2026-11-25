@@ -14,17 +14,27 @@ extension FocusedValues {
     }
 }
 
-/// Whether the Edit menu forwards to the responder chain (a text field is
-/// being edited, or a modal, sheet or panel is key; see
-/// `PatternCommands.forwardsToResponderChain`), and whether File > New
-/// Pattern is blocked, kept observable so the menus' enabled state follows
-/// focus. Refreshed after every window update; it only writes on a change.
+/// Whether the keyboard shortcuts (Space, T, Cmd+R, Save as Preset) and the
+/// Edit menu forward to the responder chain, and whether File > New Pattern
+/// is blocked, kept observable so the menus' enabled state follows focus.
+/// The two gates differ only for a popover: `isForwarding` treats a key
+/// popover like any panel (today's rule,
+/// `PatternCommands.shortcutsForwardToResponderChain`), while
+/// `editMenuForwarding` lets Undo / Redo reach the pattern from a popover
+/// whose text field is not being edited
+/// (`PatternCommands.forwardsToResponderChain`). Refreshed after every
+/// window update; it only writes on a change.
 @MainActor
 @Observable
 final class ForwardingWatch {
     static let shared = ForwardingWatch()
 
+    /// Space, T, Cmd+R and Save as Preset stand aside: a text field is
+    /// edited, or a modal, sheet, panel or popover is key.
     private(set) var isForwarding = false
+    /// The Edit menu forwards: a text field is edited, or a modal, sheet or
+    /// panel is key. A key popover alone does not count.
+    private(set) var editMenuForwarding = false
     @ObservationIgnored private var observer: NSObjectProtocol?
 
     private init() {
@@ -44,8 +54,10 @@ final class ForwardingWatch {
     private(set) var newPatternBlocked = false
 
     func refresh() {
-        let now = PatternCommands.forwardsToResponderChain()
+        let now = PatternCommands.shortcutsForwardToResponderChain()
         if now != isForwarding { isForwarding = now }
+        let edit = PatternCommands.forwardsToResponderChain()
+        if edit != editMenuForwarding { editMenuForwarding = edit }
         let blocked = FileCommands.newPatternBlocks()
         if blocked != newPatternBlocked { newPatternBlocked = blocked }
     }
@@ -55,24 +67,35 @@ final class ForwardingWatch {
 /// Clear Pattern for the selected track. While a text field is being edited,
 /// or a modal, sheet or panel is key, every item forwards to the responder
 /// chain instead, so the field keeps its own undo, copy, paste and select all.
+/// A key popover (the track identity popover) forwards only while its text
+/// field is being edited.
 struct PatternCommands: Commands {
     let engine: SequencerEngine
     @FocusedValue(\.selectedTrack) private var selectedTrack: String?
     private let watch = ForwardingWatch.shared
 
-    /// True when the menu should leave the key to the responder chain
+    /// The kind of the key window, for the forwarding gates.
+    enum KeyWindowKind: Equatable, Sendable {
+        case none, regular, popover, panel, sheet
+    }
+
+    /// True when the Edit menu should leave the key to the responder chain
     /// instead of the pattern:
     /// - a text field is being edited (its field editor is an `NSTextView`,
     ///   an `NSText`);
     /// - a modal session runs (Save / Open panels via `runModal`); or
-    /// - the key window is a sheet or panel (the Export sheet, a sandboxed
+    /// - the key window is a sheet or a panel (the Export sheet, a sandboxed
     ///   save panel whose first responder is a remote view, not `NSText`).
     /// Otherwise Cmd+C / V / Z would act on the track behind the modal.
+    /// A key popover forwards only while a text field in it is edited (the
+    /// first case), so Undo / Redo reach the pattern from the track identity
+    /// popover after, say, a colour swatch click.
     @MainActor
     static func forwardsToResponderChain(firstResponder: NSResponder?,
                                          modalSessionRunning: Bool,
-                                         keyWindowIsSheetOrPanel: Bool) -> Bool {
-        firstResponder is NSText || modalSessionRunning || keyWindowIsSheetOrPanel
+                                         keyWindow: KeyWindowKind) -> Bool {
+        firstResponder is NSText || modalSessionRunning
+            || keyWindow == .panel || keyWindow == .sheet
     }
 
     /// `forwardsToResponderChain` for the app's current state.
@@ -80,7 +103,28 @@ struct PatternCommands: Commands {
     static func forwardsToResponderChain() -> Bool {
         forwardsToResponderChain(firstResponder: NSApp.keyWindow?.firstResponder,
                                  modalSessionRunning: modalSessionRunning(),
-                                 keyWindowIsSheetOrPanel: keyWindowIsSheetOrPanel())
+                                 keyWindow: keyWindowKind(NSApp.keyWindow))
+    }
+
+    /// The gate for Space, T, Cmd+R and Save as Preset
+    /// (`ForwardingWatch.isForwarding`): as `forwardsToResponderChain`, but
+    /// a key popover always counts, like any panel.
+    @MainActor
+    static func shortcutsForwardToResponderChain(firstResponder: NSResponder?,
+                                                 modalSessionRunning: Bool,
+                                                 keyWindow: KeyWindowKind) -> Bool {
+        forwardsToResponderChain(firstResponder: firstResponder,
+                                 modalSessionRunning: modalSessionRunning,
+                                 keyWindow: keyWindow)
+            || keyWindow == .popover
+    }
+
+    /// `shortcutsForwardToResponderChain` for the app's current state.
+    @MainActor
+    static func shortcutsForwardToResponderChain() -> Bool {
+        shortcutsForwardToResponderChain(firstResponder: NSApp.keyWindow?.firstResponder,
+                                         modalSessionRunning: modalSessionRunning(),
+                                         keyWindow: keyWindowKind(NSApp.keyWindow))
     }
 
     /// True while a modal session runs (Save / Open panels via `runModal`,
@@ -90,16 +134,26 @@ struct PatternCommands: Commands {
         NSApp.modalWindow != nil
     }
 
-    /// True when the key window is a sheet (`isSheet`, or it has a
-    /// `sheetParent`: the Export sheet, an alert sheet) or a panel (a
-    /// sandboxed save panel, a popover's window).
+    /// Classify a key window: a sheet (`isSheet`, or it has a `sheetParent`:
+    /// the Export sheet, an alert sheet), a popover's window (AppKit's
+    /// `_NSPopoverWindow`, an `NSPanel` subclass, so it is checked first), a
+    /// panel (a sandboxed save panel) or a regular window.
     @MainActor
-    static func keyWindowIsSheetOrPanel() -> Bool {
-        NSApp.keyWindow.map { $0.isSheet || $0 is NSPanel || $0.sheetParent != nil } ?? false
+    static func keyWindowKind(_ window: NSWindow?) -> KeyWindowKind {
+        guard let window else { return .none }
+        if window.isSheet || window.sheetParent != nil { return .sheet }
+        if isPopoverWindowClassName(NSStringFromClass(type(of: window))) { return .popover }
+        if window is NSPanel { return .panel }
+        return .regular
+    }
+
+    /// True for a popover window's class name (`_NSPopoverWindow`).
+    nonisolated static func isPopoverWindowClassName(_ name: String) -> Bool {
+        name.contains("Popover")
     }
 
     var body: some Commands {
-        let forwarding = watch.isForwarding
+        let forwarding = watch.editMenuForwarding
         let history = engine.patternHistory
         let track = selectedTrack
         // The hit-picking overlay edits no steps: pattern edits wait.

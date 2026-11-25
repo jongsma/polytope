@@ -71,6 +71,10 @@ let package = Package(
             name: "GroovyBox",
             dependencies: ["GroovyDSP"],
             path: "Sources/GroovyBox",
+            // The licence and credits for About > Acknowledgements: a byte
+            // copy of the root NOTICE (SwiftPM cannot reach outside the
+            // target folder; AboutInfoTests pins the copy).
+            resources: [.copy("Resources/NOTICE")],
             swiftSettings: swiftDebugOpt
         ),
     ] + testTargets,

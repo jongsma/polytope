@@ -422,6 +422,18 @@ private func sequencerRenderChunk(
                     chokeGroup(of: trackIdx, group: group, offset: offset,
                                pattern: slot, streaming: streaming)
                 }
+                // MONO: a self-choke right before the track's own
+                // trigger(s), so the previous hit fades over the choke fade
+                // from this hit's sample. Not sparing: the new voice (both
+                // stems of a two-stem step) does not exist yet when the
+                // choke runs, so it is never touched. Grooves delay a step
+                // by less than one step, so hits keep their order and MONO
+                // cuts the hit that sounds earlier when the later-sounding
+                // hit starts. The self-choke takes one slot of the shared
+                // event queue (`hitCapacity`); MONO off queues nothing.
+                if slot.pointee.tracks[trackIdx].mono {
+                    streaming.addChoke(track: trackIdx, offset: offset, spareSameOffset: false)
+                }
                 triggerStreamed(pattern: slot, trackIdx: trackIdx, step: s,
                                 offset: offset, streaming: streaming)
             }

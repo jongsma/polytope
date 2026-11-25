@@ -16,6 +16,15 @@ struct TrackPanelTests {
         #expect(!TrackResetChoice.keepRunning.resetsAtMaster)
     }
 
+    @Test("the MONO pill's title, tooltip and VoiceOver texts")
+    func monoTexts() {
+        #expect(TrackMonoText.title == "MONO")
+        #expect(TrackMonoText.tooltip == "A new hit cuts this track's previous hit")
+        #expect(TrackMonoText.accessibilityLabel == "Mono")
+        #expect(TrackMonoText.accessibilityValue(isOn: true) == "On")
+        #expect(TrackMonoText.accessibilityValue(isOn: false) == "Off")
+    }
+
     @Test("the reset pills write the track's reset choice")
     func resetPillWrites() {
         let view = PatternView()

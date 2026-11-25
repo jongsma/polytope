@@ -906,6 +906,18 @@ or x0.45, or x1.4 on DualOscNoise) to line up with the rest of the kit.
   scales leave the four-note case at about 51 ms. So phase 1 still computes
   them exactly; the two Noise cases in `calibrationLatency` are measured,
   not asserted (release, worst of 9: 90.8 ms and 116.7 ms).
+- **Chokes and MONO.** Pass 1 queues chokes as events at the hit's sample
+  (`StreamingVoices.addChoke`); a choked voice fades over 180 samples
+  (`kChokeFade`) from that sample, and a voice that has not sounded yet in
+  the block is cut outright unless the choke spares same-step hits. A choke
+  group's hit chokes the other members. MONO (`TrackState.mono`, TRACK tab)
+  is a self-choke: it is queued right before the track's own trigger, so the
+  new hit (both stems of a two-stem step) plays and the track's previous hit
+  fades from the new hit's sample. The self-choke uses one slot of the
+  shared event queue (`hitCapacity`, one short of `GDSP_MAX_EVENTS`); MONO
+  off queues nothing, so the render is unchanged. Grooves delay a step by
+  less than one step, so hits keep their order and MONO cuts the hit that
+  sounds earlier when the later-sounding hit starts.
 - **`prepare` and aux.** A few Swift steps look at a whole buffer:
   `pinkNoise` normalises each pink buffer by its own peak, and
   LayeredTransient runs its tone band-pass twice. A per-engine `prepare`

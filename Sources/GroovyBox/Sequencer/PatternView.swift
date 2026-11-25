@@ -1196,6 +1196,7 @@ final class PatternView: @unchecked Sendable {
         for i in 0..<pending.tracks.count {
             pending.tracks[i].length = fileLength
             pending.tracks[i].resetAtMaster = false
+            pending.tracks[i].mono = false
             pending.tracks[i].steps = pending.resized(pending.tracks[i].steps, to: storage, default: false)
             pending.tracks[i].velocities = pending.resized(
                 pending.tracks[i].velocities, to: storage, default: 1.0)
@@ -1290,6 +1291,8 @@ final class PatternView: @unchecked Sendable {
             pending.tracks[idx].customColor = trackPreset.customColor
             pending.tracks[idx].chokeGroup = ChokeGroups.clamped(
                 trackPreset.chokeGroup ?? ChokeGroups.defaultGroup(forTrack: trackPreset.name))
+            // A file without `mono` (before 0.9.2 (8)) loads MONO off.
+            pending.tracks[idx].mono = trackPreset.mono ?? false
 
             // Track FX: a preset without `fx` (pre-2026-10-09) resets to
             // defaults so the previous pattern's FX do not leak through.
@@ -1395,6 +1398,34 @@ final class PatternView: @unchecked Sendable {
     func applyChokeGroup(_ group: Int, for track: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
         pending.tracks[idx].chokeGroup = ChokeGroups.clamped(group)
+        publish()
+    }
+
+    // MARK: - MONO
+
+    /// Whether a new hit on `track` cuts its previous hit (false for an
+    /// unknown track).
+    func isMono(_ track: String) -> Bool {
+        guard let idx = pending.trackIndex(for: track) else { return false }
+        return pending.tracks[idx].mono
+    }
+
+    /// Turn `track`'s MONO on or off, as one undo step and one publish. No
+    /// step when unchanged.
+    func setMono(_ on: Bool, for track: String) {
+        guard let idx = pending.trackIndex(for: track),
+              pending.tracks[idx].mono != on else { return }
+        edit(PatternEdit(name: "Mono", tracks: [track],
+                         coalesceKey: nil, includesSound: false)) {
+            pending.tracks[idx].mono = on
+            publish()
+        }
+    }
+
+    /// Write `track`'s MONO without recording (undo applies through this).
+    func applyMono(_ on: Bool, for track: String) {
+        guard let idx = pending.trackIndex(for: track) else { return }
+        pending.tracks[idx].mono = on
         publish()
     }
 

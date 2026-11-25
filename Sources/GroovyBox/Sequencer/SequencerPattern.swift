@@ -33,6 +33,10 @@ struct TrackState {
     /// undoable, but not part of `TrackPatternState`, so paste does not
     /// carry it and Clear Pattern keeps it.
     var chokeGroup: Int
+    /// MONO: a new hit cuts this track's previous hit (self-choke). Saved
+    /// in presets; undoable; not part of `TrackPatternState`, so paste does
+    /// not carry it and Clear Pattern keeps it.
+    var mono: Bool
     /// How many of the `Const.maxSteps` entries play (1...`Const.maxSteps`).
     /// Shortening hides steps, lengthening brings them back (R1).
     var length: Int
@@ -75,6 +79,7 @@ struct TrackState {
         self.customColor = nil
         self.notes = [String](repeating: "C2", count: count)
         self.chokeGroup = ChokeGroups.defaultGroup(forTrack: name)
+        self.mono = false
         self.length = min(max(length, 1), Const.maxSteps)
         self.resetAtMaster = false
     }

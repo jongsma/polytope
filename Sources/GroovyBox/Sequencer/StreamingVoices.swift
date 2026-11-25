@@ -250,7 +250,10 @@ final class StreamingVoices: @unchecked Sendable {
     /// this block at an offset `>= offset` are spared (same-step hits both
     /// play). `offset` may lie beyond the block (deferred in `render`, in
     /// order with triggers). The flag travels in `GDSPEvent.stemB`, unused
-    /// by chokes otherwise. Dropped when the queue is full.
+    /// by chokes otherwise. Dropped when the queue is full. MONO queues a
+    /// self-choke (`spareSameOffset: false`) right before the track's own
+    /// trigger, so it fades the track's previous voices but never the new
+    /// one; it uses one `hitCapacity` slot per hit.
     func addChoke(track: Int, offset: Int, spareSameOffset: Bool) {
         guard eventCount < Self.hitCapacity else { return }
         events[eventCount] = GDSPEvent(

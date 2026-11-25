@@ -27,7 +27,8 @@ struct FileCommands: Commands {
     /// Open panels and an app-modal alert all use `runModal`), the key
     /// window is a sheet (the Export sheet, the alert sheet), or the main
     /// window has a sheet attached (the Export sheet while the Mixer is
-    /// key). Unlike the Edit menu's `keyWindowIsSheetOrPanel`, a key panel
+    /// key). Unlike `PatternCommands.keyWindowKind`'s panel and popover
+    /// cases, which make the Edit menu or the shortcuts forward, a key panel
     /// does not block it: the track-rename popover's window is a panel.
     @MainActor
     static func newPatternBlocks(keyWindow: NSWindow?,
@@ -102,7 +103,7 @@ struct FileCommands: Commands {
     /// The enabled check repeats at click time.
     @MainActor
     private func requestSaveAsPreset() {
-        guard newPatternEnabled(), !PatternCommands.forwardsToResponderChain() else { return }
+        guard newPatternEnabled(), !PatternCommands.shortcutsForwardToResponderChain() else { return }
         if let window = WeakWindowRef.main.window, window.isVisible {
             window.makeKeyAndOrderFront(nil)
         } else if !WeakWindowRef.main.isOpen {

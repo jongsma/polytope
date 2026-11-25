@@ -364,6 +364,27 @@ Please check: an LFO set to sample-and-hold on a filter, played and then
 exported.
 ```
 
+### What to Test -- build 0.9.2 (8)
+
+Drafted 2026-11-25; same marketing version; may still get a short Beta App Review (see "Review is per version").
+
+```
+Build 8 adds three small things you asked for.
+- About Polytope (in the Polytope menu) shows the version and build, whether
+  it is a beta, the release date, credits and acknowledgements, with links to
+  the manual and What's New.
+- MONO on the TRACK tab: when it is on, a new hit on the track cuts off the
+  track's previous hit, with the same short fade as a choke. Off, hits
+  overlap as before. It is saved with the pattern and works in exports.
+- Undo and Redo now reach the pattern while the track name popover is open,
+  as long as you are not typing in its name field. While you type, they
+  still undo the typing.
+
+Please check: MONO on a long bass or open hat, played and exported; Cmd+Z
+while the track name popover is open, after clicking a colour; Polytope >
+About Polytope and its Acknowledgements.
+```
+
 ### Feedback email
 
 Not recorded here -- set it to whichever address you want testers writing to.

@@ -147,6 +147,15 @@ struct GroovyBoxApp: App {
         .defaultSize(width: 900, height: 640)
         .windowResizability(.contentMinSize)
 
+        Window(AboutWindow.title, id: AboutWindow.sceneID) {
+            AboutWindow(info: .current)
+                .environment(\.theme, theme)
+                .environment(\.preferences, preferences)
+                .preferredColorScheme(theme.preferredColorScheme)
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+
         Settings {
             PreferencesView(preferences: preferences, presetName: engine.patternView.presetName)
                 .environment(\.theme, theme)

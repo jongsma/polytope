@@ -298,3 +298,18 @@ Hand check: read the What's New text (Sources/GroovyBox/Models/ReleaseNotes.swif
 - Version 0.9.2 (7) (build number only). 10 consecutive full test runs green, 2295 tests.
 
 Hand check: an LFO with S&H on a filter, play twice (different levels each play), export from bar 1 (matches what you heard); SVF 12 at full RES with DRIVE (no harsh peak, same character).
+
+---
+
+# Batch loop/batch-2026-11-25 (base a2459fe)
+
+## Batch 0.9.2 (8): About window, MONO, Undo with the popover open
+
+- About Polytope (Polytope menu): version and build, Beta below 1.0, release date from What's New, copyright for Klaas-Jan Jongsma and Tonie van der Loon, Acknowledgements (the NOTICE text), links to the manual and What's New, "Send feedback through TestFlight".
+- MONO on the TRACK tab, next to CHOKE: a new hit cuts the track's previous hit with the choke fade, in playback and export; off is bit-identical to before; saved only when on, undoable, cleared by New Pattern. The two stems of a Polyrhythm / Phase track on one step both play.
+- Undo / Redo (and Copy / Paste / Clear) reach the pattern while the track name popover is open and its name field is not being edited.
+- Version 0.9.2 (8) with What's New and What to Test.
+
+Rulings: (R1) the only popover is the track name / colour popover; pulldowns are menus and never had the bug, so nothing is claimed for them. (R2) Space, T and Cmd+R keep today's rule while a popover is open; only the Edit menu changed. (R3) a two-stem MONO test. (R4) docs note the shared event queue and that hits keep their order. (R5) release copy says a same-version build may still get a short review. The implementer added two factual notes to the design doc (the review wording and R1).
+
+Hand check (short): Polytope > About Polytope; MONO on a tonal track (Scanned bass) on and off while playing; open a track's name popover, click a colour, Cmd+Z undoes the last pattern edit.

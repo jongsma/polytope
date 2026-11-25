@@ -29,7 +29,7 @@ Store, TestFlight, the app you launch) it is **Polytope**. See
 - **Track rename** -- editable display names per lane
 - **Editor panel** -- algorithm picker, per-algorithm controls, step row sub-tracks, sound knobs
 - **Per-track length and pages** -- every track has its own length from 1 to 64 steps (TRACK tab). It either keeps running on its own cycle (KEEP RUNNING) or restarts when the longest track wraps (RESET AT MASTER), so a 7-step hi-hat can drift against a 16-step kick. Past 16 steps the grid shows 16 at a time: page buttons (1-16, 17-32, ...) pick the page, and FOLLOW (on by default for each session) turns the page with the playhead. FOLLOW flips only when the playhead crosses into a page, so a page you pick by hand stays until the next crossing, and the page is held while you drag a brush stroke. Cells past a track's end show stripes and cannot be edited.
-- **Choke groups** -- put any track in choke group 1, 2 or 3 (CHOKE pulldown on the TRACK tab, chip in the grid) and the sounds in a group cut each other off; HIHAT and OPEN start in group 1
+- **Choke groups** -- put any track in choke group 1, 2 or 3 (CHOKE pulldown on the TRACK tab, chip in the grid) and the sounds in a group cut each other off; HIHAT and OPEN start in group 1. MONO next to it makes a new hit cut off the track's own previous hit
 - **Live recording** -- Record (Cmd+R) streams the master output, exactly as heard, to a 24-bit 44.1 kHz WAV or AIFF take in Music > Polytope > Recordings while you play: knob moves, mutes, preset changes and New Pattern all land in one take. Takes save automatically with a "Saved" notice and Show in Finder; Settings > Recording sets the folder, the name prefix, the date format, the preset name and the format. A writer that falls behind or a full disk stops the take cleanly and keeps what was written
 - **Lock-free audio thread** -- double-buffered pattern state, no allocations
 - **Block-based audio pipeline** -- 4-pass architecture with vDSP/Accelerate throughout
@@ -316,7 +316,7 @@ groovy.swift/
 | SHIFT `<` `>` (Manual panel) | Move the row one step earlier / later; velocities and notes move with their hits |
 | INVERT / REVERSE / INVERT TO (Manual panel) | Flip every step, play the row backwards, or write this row's inverse onto another track (which becomes Manual and keeps its length) |
 | Page buttons / FOLLOW | Appear when a track is longer than 16 steps. A page button shows steps 17-32 and so on; FOLLOW turns the page when the playhead crosses into one. Picking a page by hand holds until the next crossing |
-| TRACK tab (editor) | LENGTH (1-64), KEEP RUNNING / RESET AT MASTER, and CHOKE for the selected track. Length and reset are saved with the pattern |
+| TRACK tab (editor) | LENGTH (1-64), KEEP RUNNING / RESET AT MASTER, CHOKE and MONO for the selected track. Length, reset and MONO are saved with the pattern |
 | Export (Cmd+E) | Audio exports render and write in the background: the toolbar shows a progress bar and Cancel, then "Exported to <folder>" with Reveal in Finder. One export at a time; quitting during an export asks first |
 | Export LENGTH | Longest track (the master length) or Full cycle (until every track lines up again; ignores empty, muted and solo-hidden tracks and is capped at 10 minutes, REPEAT included) |
 | Click track name | Select for editing, opens editor panel |

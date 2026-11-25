@@ -2,7 +2,7 @@ extension ManualPage {
     static let track = ManualPage(id: "track", part: .using, title: "Track settings", markdown: #"""
     # Track settings
 
-    The TRACK tab holds the selected track's own settings: how long it is, how it loops, which sounds it cuts off, and the velocity of held steps. Open it from the editor's tab row; it is the first tab.
+    The TRACK tab holds the selected track's own settings: how long it is, how it loops, which sounds it cuts off, whether a new hit cuts off the track's own previous hit (MONO), and the velocity of held steps. Open it from the editor's tab row; it is the first tab.
 
     ## LENGTH
 
@@ -30,6 +30,16 @@ extension ManualPage {
     A track in a group shows its number in a small chip next to its name in the grid.
 
     When two tracks of one group hit on the same step, the choke setting in [Preferences](manual:preferences) decides: both play, or the lower track in the grid wins.
+
+    ## MONO
+
+    The MONO button sits next to CHOKE. When it is on, each new hit on the track cuts off the track's own previous hit, with the same short fade a choke uses, so only one hit of the track sounds at a time. Use it on a long bass or an open hat that should not pile up.
+
+    MONO is off by default, and then hits overlap: a hit keeps ringing while the next one starts. Overlapping tails are worth keeping; they phase against each other, which gives a pattern movement, for example after **Invert**.
+
+    - On a Phase or Polyrhythm track, both halves count as one track: a hit of either half cuts what the other half is still playing. When both halves hit on the same step, both play.
+    - MONO plays the same in exports and is saved with the pattern. Undo turns it back, and File > New Pattern turns it off.
+    - The button lights up in the track's colour while it is on. The grid shows nothing extra.
 
     ## VELOCITY
 

@@ -263,6 +263,10 @@ struct TrackPreset: Codable {
     /// not carry it; decoding fills in `ChokeGroups.defaultGroup` of the
     /// track id (not the display name), so old files keep the hats choke.
     var chokeGroup: Int?
+    /// MONO (a new hit cuts the track's previous hit). Written only when
+    /// on, so files with MONO off are unchanged; nil (files before
+    /// 0.9.2 (8)) loads off.
+    var mono: Bool?
     /// Own length (1...64) and reset choice. nil in files before
     /// per-track length: the track plays the file's `stepCount`, keeps
     /// running.
@@ -278,7 +282,7 @@ struct TrackPreset: Codable {
          panSpread: Float, pan: Float = 0, timbreDrift: Float,
          rhythmMode: RhythmModeCodable, synthParams: [String: Double],
          engineName: String, displayName: String? = nil, customColor: String? = nil,
-         fx: TrackFXUIState? = nil, chokeGroup: Int? = nil,
+         fx: TrackFXUIState? = nil, chokeGroup: Int? = nil, mono: Bool? = nil,
          length: Int? = nil, resetAtMaster: Bool? = nil,
          stemA: [Bool]? = nil, stemB: [Bool]? = nil) {
         self.name = name
@@ -299,6 +303,7 @@ struct TrackPreset: Codable {
         self.customColor = customColor
         self.fx = fx
         self.chokeGroup = chokeGroup
+        self.mono = mono
         self.length = length
         self.resetAtMaster = resetAtMaster
         self.stemA = stemA
@@ -329,6 +334,7 @@ struct TrackPreset: Codable {
         fx = try c.decodeIfPresent(TrackFXUIState.self, forKey: .fx)
         chokeGroup = try c.decodeIfPresent(Int.self, forKey: .chokeGroup)
             ?? ChokeGroups.defaultGroup(forTrack: name)
+        mono = try c.decodeIfPresent(Bool.self, forKey: .mono)
         length = try c.decodeIfPresent(Int.self, forKey: .length)
         resetAtMaster = try c.decodeIfPresent(Bool.self, forKey: .resetAtMaster)
         stemA = try c.decodeIfPresent([Bool].self, forKey: .stemA)
@@ -460,6 +466,7 @@ extension GroovyPreset {
                     customColor: track.customColor,
                     fx: patternView.trackFX(track.name),
                     chokeGroup: track.chokeGroup,
+                    mono: track.mono ? true : nil,
                     length: track.length,
                     resetAtMaster: track.resetAtMaster,
                     stemA: keepsManualStems(track) ? track.stemA : nil,
