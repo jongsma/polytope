@@ -349,7 +349,7 @@ directly.
 
 ### What to Test -- build 0.9.2 (7)
 
-Drafted 2026-11-25; same marketing version, so no Beta App Review.
+Drafted 2026-11-25; same marketing version, but it still went to Beta App Review (see "Review is per version").
 
 ```
 Build 7 is a small fix release, with no new features.
@@ -401,9 +401,14 @@ routinely filed as spam.
 ### Review is per version, not per build
 
 Beta App Review is required for the **first build of each marketing version**.
-Later builds of the same version usually skip full review and reach testers in
-minutes. Changing `MARKETING_VERSION` restarts the clock: the first build of the
-new version is reviewed again (a few hours for 0.9.0, up to days at busy times).
+Later builds of the same version *may* skip full review; Apple decides per
+build. Observed 2026-11-25: 0.9.2 (7) went to "Waiting for Review" for the
+external groups although only the build number changed, and cleared the same
+day. Expect a short review anyway; it is much faster than a first build.
+Internal testers (section (e)) never wait for review, so add yourselves there to
+get a build at once. Changing `MARKETING_VERSION` restarts the clock: the first
+build of the new version is reviewed again (a few hours for 0.9.0, up to days at
+busy times).
 
 **So during a beta cycle, bump only `CURRENT_PROJECT_VERSION` and leave
 `MARKETING_VERSION` alone.** Project rule since 2026-11-23: every new build raises only the build number (0.9.2 (7), (8), ...) until the user explicitly asks for a new version; tag such builds `v0.9.2-7`. 0.8.0 (2), 0.8.0 (3) and so on all reach testers
