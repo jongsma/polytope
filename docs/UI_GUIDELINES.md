@@ -630,6 +630,20 @@ Any horizontal row that can be wider than its space (the Sound tab's knob row in
 - Pinned controls (the Sound row's LEVEL) sit outside the `OverflowRow`, so they never scroll.
 - The decisions (which sides hide content, the page target, a 1 pt epsilon so sub-pixel offsets never flash an arrow) live in `OverflowRowState`, tested in `OverflowRowStateTests`. macOS 14 has no point-based scroll position, so the row lays invisible 8 pt scroll anchors under its content and pages with `ScrollViewReader.scrollTo` to the anchor nearest the target; offset and widths come from `onGeometryChange`.
 
+### What belongs on which editor page
+
+Each page of the editor answers one question about the selected track. A new control goes on the page whose question it answers (user, 2026-11-25):
+
+| Page | Question | Holds |
+|---|---|---|
+| TRACK | How does this track behave as a lane? | LENGTH, the reset choice, CHOKE, MONO, VELOCITY of held steps: how hits play over time, whatever the sound |
+| PITCH | Which note does each step play? | the per-step notes of a tonal track |
+| RHYTHM | Where do the hits fall? | the rhythm mode and its generator settings |
+| SOUND | What does one hit sound like? | the engine and its parameters, the track LEVEL |
+| FX | What happens to the track's audio after the voices? | FILTER, CRUSH, STUTTER, DELAY, REVERB, BYPASS; MASTER shows the master bus |
+
+The Mixer window holds the mix (level, pan, mute, solo); the LFO Routing window holds modulation. TRACK, PITCH and RHYTHM hold no LFO targets.
+
 ### TRACK tab
 
 The TRACK tab of the editor (`TrackPanel`) holds the selected track's own settings in one section row: LENGTH (a 1-64 knob, double-click resets to the default track length), the reset choice as two pills (KEEP RUNNING / RESET AT MASTER, grouped for VoiceOver as "Track reset"), CHOKE (moved here from the pulldown row above the RHYTHM panel) and VELOCITY. Nothing on it is an LFO target, so the panel is `.notMappable()`.
