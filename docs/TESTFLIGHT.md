@@ -347,6 +347,23 @@ Send feedback through TestFlight (screenshot or crash prompt) or message me
 directly.
 ```
 
+### What to Test -- build 0.9.2 (7)
+
+Drafted 2026-11-25; same marketing version, so no Beta App Review.
+
+```
+Build 7 is a small fix release, with no new features.
+- The LFO sample-and-hold shape runs more steadily while audio plays. It still
+  gives new levels on each play, and an export from bar 1 now plays the same
+  levels you heard.
+- Fixed a rare overshoot of the SVF 12 filter at full resonance with DRIVE.
+- The PITCH delay uses a little less CPU at its busiest moments, with the same
+  sound.
+
+Please check: an LFO set to sample-and-hold on a filter, played and then
+exported.
+```
+
 ### Feedback email
 
 Not recorded here -- set it to whichever address you want testers writing to.
