@@ -84,7 +84,7 @@ struct EnvelopeExportTests {
         #expect(OfflineRender.envelopeFilterTracks(rig.engine.streaming.lastEnvelopes) == [Self.bass])
         let N = 16 * O.stepSamples(rig)
         let file = O.export(rig, tail: .ringOut)[0]
-        let live = O.live(rig, samples: N)
+        let live = O.playback(rig, samples: N)
         #expect(O.peak(live.l[...]) > 0.01)
         #expect(file.left.count > N)
         #expect(O.maxDiff(Array(file.left[0..<N]), live.l) <= 1e-4)

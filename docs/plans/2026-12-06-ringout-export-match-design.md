@@ -1,6 +1,6 @@
 # RING OUT export matches playback up to N
 
-Date: 2026-12-06. Status: short design (small fix), from `TODO.md` backlog.
+Date: 2026-12-06. Status: done 2026-12-06 (plan `docs/plans/2026-12-06-ringout-export-match-plan.md`): the cause was the tests' playback reference, which cut its last callback at N; the export already matched playback.
 
 ## Intent
 

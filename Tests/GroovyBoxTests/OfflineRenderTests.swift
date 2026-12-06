@@ -110,6 +110,19 @@ struct OfflineRenderTests {
         return (l, r)
     }
 
+    /// Playback from Play through `samples` in whole callbacks of
+    /// `OfflineRender.blockSize` (512), the export's block grid; the last
+    /// callback runs past `samples` and is trimmed. Block-rate modulation
+    /// (LFOs) is evaluated at each block's end, so a reference whose last
+    /// callback is cut at `samples` is not playback: compare an export
+    /// through `N` against this, not `live`.
+    static func playback(_ rig: EngineRig, samples: Int) -> (l: [Float], r: [Float]) {
+        let b = OfflineRender.blockSize
+        let blocks = (samples + b - 1) / b
+        let out = live(rig, samples: blocks * b)
+        return (Array(out.l[0..<samples]), Array(out.r[0..<samples]))
+    }
+
     static func export(_ rig: EngineRig, dry: Bool = false, tracks: [Int] = all, steps: Int = 16,
                        repetitions: Int = 1, tail: ExportTail,
                        output: OfflineRender.Output = .mix,
@@ -152,7 +165,7 @@ struct OfflineRenderTests {
         let S = Self.stepSamples(rig)
         let N = 16 * S
         let file = Self.export(rig, tail: .ringOut)[0]
-        let liveOut = Self.live(rig, samples: N)
+        let liveOut = Self.playback(rig, samples: N)
         #expect(file.left.count > N)
         #expect(Self.maxDiff(Array(file.left[0..<N]), liveOut.l) <= 1e-4)
         #expect(Self.maxDiff(Array(file.right[0..<N]), liveOut.r) <= 1e-4)
@@ -492,17 +505,11 @@ struct OfflineRenderTests {
             Self.primeLiveFiltersForRingOut(rig.engine)
             let S = Self.stepSamples(rig)
             let N = 16 * S
-            // Compared up to the block that reaches N: in that block RING OUT
-            // and playback differ when the kick's FREQ falls there while the
-            // step-12 tail still sounds (a pre-existing difference, also with
-            // a square LFO at amount -0.5, unrelated to S&H). The S&H level
-            // per beat is the same up to there.
-            let M = N / OfflineRender.blockSize * OfflineRender.blockSize
             let file = Self.export(rig, tail: .ringOut)[0]
-            let liveOut = Self.live(rig, samples: N)
+            let liveOut = Self.playback(rig, samples: N)
             #expect(file.left.count > N)
-            #expect(Self.maxDiff(Array(file.left[0..<M]), Array(liveOut.l[0..<M])) <= 1e-4, "seed \(seed)")
-            #expect(Self.maxDiff(Array(file.right[0..<M]), Array(liveOut.r[0..<M])) <= 1e-4, "seed \(seed)")
+            #expect(Self.maxDiff(Array(file.left[0..<N]), liveOut.l) <= 1e-4, "seed \(seed)")
+            #expect(Self.maxDiff(Array(file.right[0..<N]), liveOut.r) <= 1e-4, "seed \(seed)")
             let peaks = (0..<4).map { b in Self.peak(file.left[(b * 4 * S)..<((b + 1) * 4 * S)]) }
             #expect((peaks.max() ?? 0) > 0.01, "audible, seed \(seed)")
             #expect(Set(peaks).count > 1, "the S&H moves, seed \(seed): per-beat peaks \(peaks)")
@@ -519,6 +526,34 @@ struct OfflineRenderTests {
         let again = Self.export(rig, tail: .ringOut)[0]
         #expect(again.left.count > N)
         #expect(Self.maxDiff(Array(file.left[0..<N]), Array(again.left[0..<N])) > 1e-3)
+    }
+
+    @Test("RING OUT equals playback through N with a square LFO moving in the block that reaches N")
+    func squareLFOExportMatchesPlaybackThroughN() {
+        func makeSquareRig() -> EngineRig {
+            let rig = Self.makeRig(hits: [Self.kick: [0, 4, 8, 12]]) { e in
+                Self.editFX(e, Self.kick) { $0.filterOn = true; $0.filterFreq = 800 }
+                e.lfos[0].shape = .square
+                Self.bind(e.lfos[0], track: Self.kick, .filterFreq, amount: -0.5, sync: .quarter)
+            }
+            Self.primeLiveFiltersForRingOut(rig.engine)
+            return rig
+        }
+        let rig = makeSquareRig()
+        let N = 16 * Self.stepSamples(rig)
+        // The case needs N inside a block, so the LFO moves in the block
+        // that reaches N while the step-12 tail sounds.
+        #expect(N % OfflineRender.blockSize != 0)
+        let file = Self.export(rig, tail: .ringOut)[0]
+        let liveOut = Self.playback(rig, samples: N)
+        #expect(file.left.count > N)
+        #expect(Self.peak(file.left[(12 * Self.stepSamples(rig))..<N]) > 0.01, "the step-12 tail sounds")
+        #expect(Self.maxDiff(Array(file.left[0..<N]), liveOut.l) <= 1e-4)
+        #expect(Self.maxDiff(Array(file.right[0..<N]), liveOut.r) <= 1e-4)
+        // Guard: the case lands. A reference cut at N (the old workaround's
+        // cause) differs, so the LFO really moves in the block that reaches N.
+        let cut = Self.live(makeSquareRig(), samples: N)
+        #expect(Self.maxDiff(cut.l, liveOut.l) > 1e-3, "the LFO moves in the block that reaches N")
     }
 
     @Test("a LOOP export with S&H is deterministic and its warm-up settles")

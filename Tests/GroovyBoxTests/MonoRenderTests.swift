@@ -186,7 +186,7 @@ struct MonoRenderTests {
         let S = Offline.stepSamples(rig)
         let N = 16 * S
         let file = Offline.export(rig, tail: .ringOut)[0]
-        let live = Offline.live(rig, samples: N)
+        let live = Offline.playback(rig, samples: N)
         #expect(Offline.maxDiff(Array(file.left.prefix(N)), live.l) == 0)
         #expect(Offline.maxDiff(Array(file.right.prefix(N)), live.r) == 0)
 
