@@ -115,4 +115,27 @@ struct PreferencesExtendedTests {
     func defaultLengthOptions() {
         #expect(Preferences.defaultTrackLengthOptions == [16, 32, 64])
     }
+
+    @Test("Pattern pad click and Track paste round-trip through UserDefaults")
+    func patternPreferencesRoundTrip() {
+        let suite = "test.prefs.patterns"
+        let prefs = Preferences.makeForTesting(suiteName: suite)
+        #expect(prefs.patternPadClick == .selectAndQueue)
+        #expect(prefs.trackPaste == .rhythmAndSound)
+        prefs.patternPadClick = .selectOnly
+        prefs.trackPaste = .rhythmOnly
+        let store = UserDefaults(suiteName: suite)!
+        #expect(store.string(forKey: Preferences.patternPadClickKey) == PatternPadClick.selectOnly.rawValue)
+        #expect(store.string(forKey: Preferences.trackPasteKey) == TrackPasteMode.rhythmOnly.rawValue)
+        let reread = Preferences.makeForTesting(seededDefaults: store)
+        #expect(reread.patternPadClick == .selectOnly)
+        #expect(reread.trackPaste == .rhythmOnly)
+
+        // An unknown stored value falls back to the default.
+        store.set("bogus", forKey: Preferences.patternPadClickKey)
+        store.set("bogus", forKey: Preferences.trackPasteKey)
+        let fallback = Preferences.makeForTesting(seededDefaults: store)
+        #expect(fallback.patternPadClick == .selectAndQueue)
+        #expect(fallback.trackPaste == .rhythmAndSound)
+    }
 }

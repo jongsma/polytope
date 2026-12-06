@@ -154,6 +154,21 @@ extension ThemeVariant {
 
 
 extension Theme {
+    /// The queued pattern pad's fill (`PatternPad`): orange in System and
+    /// each Catppuccin variant's built-in peach. Fixed per variant, never
+    /// the user-overridable `accent` (`withAccent` leaves it alone), so a
+    /// queued pad never matches the playing green (`bass`) and keeps
+    /// `.black` text readable.
+    var queued: Color {
+        switch variant {
+        case .system: return .orange
+        case .catppuccinMocha: return Color(hex: "fab387")
+        case .catppuccinMacchiato: return Color(hex: "f5a97f")
+        case .catppuccinFrappe: return Color(hex: "ef9f76")
+        case .catppuccinLatte: return Color(hex: "fe640b")
+        }
+    }
+
     /// Returns a copy of this theme with `accent` replaced. Used by the
     /// Preferences accent-override flow. Chrome (window backgrounds,
     /// materials, mantle, crust) stays identical -- only `accent` is

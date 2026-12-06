@@ -14,8 +14,9 @@ struct PatternToolbarTests {
             PatternToolbarText.redo(name: "Clear Pattern"),
             PatternToolbarText.redo(name: nil),
             PatternToolbarText.copy,
-            PatternToolbarText.paste(canPaste: true),
-            PatternToolbarText.paste(canPaste: false),
+            PatternToolbarText.paste(canPaste: true, withSound: true),
+            PatternToolbarText.paste(canPaste: true, withSound: false),
+            PatternToolbarText.paste(canPaste: false, withSound: true),
             PatternToolbarText.clear,
         ]
         for subject in ["pattern", "sound"] {
@@ -47,15 +48,18 @@ struct PatternToolbarTests {
 
     @Test("copy, paste and clear name their key commands")
     func trackCommands() {
-        #expect(PatternToolbarText.copy == "Copy track: pattern and sound (Cmd+C)")
-        #expect(PatternToolbarText.paste(canPaste: true)
-                == "Paste track: replace this track's pattern and sound (Cmd+V)")
-        #expect(PatternToolbarText.clear == "Clear pattern: empty this track, keep its sound (Cmd+Delete)")
+        #expect(PatternToolbarText.copy == "Copy track: rhythm and sound (Cmd+C)")
+        #expect(PatternToolbarText.paste(canPaste: true, withSound: true)
+                == "Paste track: replace this track's rhythm and sound (Cmd+V)")
+        #expect(PatternToolbarText.paste(canPaste: true, withSound: false)
+                == "Paste track: replace this track's rhythm, keep its sound (Cmd+V)")
+        #expect(PatternToolbarText.clear == "Clear track: empty this track's rhythm, keep its sound (Cmd+Delete)")
     }
 
     @Test("disabled paste says to copy a track first")
     func pasteDisabled() {
-        #expect(PatternToolbarText.paste(canPaste: false) == "Paste track: copy a track first")
+        #expect(PatternToolbarText.paste(canPaste: false, withSound: true) == "Paste track: copy a track first")
+        #expect(PatternToolbarText.paste(canPaste: false, withSound: false) == "Paste track: copy a track first")
     }
 
     @Test("roll texts follow the spec for pattern and sound")

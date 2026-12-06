@@ -100,16 +100,20 @@ void EnvBank::process(const GDSPEvent *events, int32_t eventCount, int32_t n, fl
         float peak = 0;
         int32_t cursor = 0;
         uint64_t anyMask = 0;
-        for (int t = 0; t < GDSP_MAX_TRACKS; ++t) { anyMask |= c.stepMask[t]; }
+        for (int q = 0; q < GDSP_PATTERNS; ++q) {
+            for (int t = 0; t < GDSP_MAX_TRACKS; ++t) { anyMask |= c.stepMask[q][t]; }
+        }
         if ((c.trigger >= 0 || anyMask != 0) && n > 0) {
             for (int k = 0; k < count; ++k) {
                 const GDSPEvent &ev = events[k];
                 if (ev.type != GDSP_EVENT_ENV) { continue; }
-                // A track match, or the event's step selected in its track's mask.
+                // A track match, or the event's step selected in its track's
+                // mask of the playing pattern (stemB, clamped to the bank).
                 const bool byTrack = c.trigger >= 0 && ev.track == c.trigger;
+                const int32_t pat = ev.stemB < 0 ? 0 : (ev.stemB >= GDSP_PATTERNS ? GDSP_PATTERNS - 1 : ev.stemB);
                 const bool byStep = anyMask != 0 && ev.track >= 0 && ev.track < GDSP_MAX_TRACKS
                     && ev.noteIndex >= 0 && ev.noteIndex < 64
-                    && ((c.stepMask[ev.track] >> uint32_t(ev.noteIndex)) & 1u) != 0;
+                    && ((c.stepMask[pat][ev.track] >> uint32_t(ev.noteIndex)) & 1u) != 0;
                 if (!byTrack && !byStep) { continue; }
                 // An offset before the cursor (out of order) fires at the cursor.
                 int32_t at = ev.offset < cursor ? cursor : (ev.offset >= n ? n - 1 : ev.offset);

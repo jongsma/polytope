@@ -25,9 +25,9 @@ struct SelectedHitTriggerTests {
     func cBankFiresOnMaskOnly() {
         let core = EnvelopeCoreTests.Core()
         var a = EnvelopeCoreTests.config(trigger: -1, gate: 16)
-        a.setStepMask(1 << 2, track: Self.snare)
+        a.setStepMask(1 << 2, pattern: 0, track: Self.snare)
         var b = EnvelopeCoreTests.config(trigger: -1, gate: 16)
-        b.setStepMask(1 << 2, track: Self.kick)
+        b.setStepMask(1 << 2, pattern: 0, track: Self.kick)
         core.publish([a, b])
         func ev(_ track: Int, step: Int32, at: Int32, vel: Float) -> GDSPEvent {
             GDSPEvent(type: Int32(GDSP_EVENT_ENV), track: Int32(track), offset: at, noteIndex: step,
@@ -128,16 +128,16 @@ struct SelectedHitTriggerTests {
         }
         let c = engine.streaming.lastEnvelopes[0]
         #expect(c.trigger == -1)
-        #expect(c.stepMask(track: Self.kick) == 1 | (UInt64(1) << 63))
-        #expect(c.stepMask(track: Self.bass) == 1 << 4)
-        #expect(c.stepMask(track: Self.snare) == 0)
+        #expect(c.stepMask(pattern: 0, track: Self.kick) == 1 | (UInt64(1) << 63))
+        #expect(c.stepMask(pattern: 0, track: Self.bass) == 1 << 4)
+        #expect(c.stepMask(pattern: 0, track: Self.snare) == 0)
         #expect(c.hasTrigger)
         let mask = engine.streaming.envelopeTriggerMask
         #expect(mask == (Int32(1) << Int32(Self.kick)) | (Int32(1) << Int32(Self.bass)))
         env.source = .track(Self.snare)
         let t = engine.streaming.lastEnvelopes[0]
         #expect(t.trigger == Int32(Self.snare))
-        #expect((0..<Int(GDSP_MAX_TRACKS)).allSatisfy { t.stepMask(track: $0) == 0 })
+        #expect((0..<Int(GDSP_MAX_TRACKS)).allSatisfy { t.stepMask(pattern: 0, track: $0) == 0 })
         #expect(engine.streaming.envelopeTriggerMask == Int32(1) << Int32(Self.snare))
         #expect(env.selectedHits.count == 3, "the selection stays stored")
     }
@@ -269,9 +269,9 @@ struct SelectedHitTriggerTests {
         let env = engine.envelopes[0]
         env.selectedHits = [Self.hit(Self.snare, 2), Self.hit(Self.snare, 3), Self.hit(Self.snare, 40)]
         env.source = .selectedHits
-        #expect(env.playableHitCount(in: pv) == 1)
-        #expect(env.playableHitsPerTrack(in: pv.pending) == [EnvelopeTrackHits(track: Self.snare, count: 1)])
-        #expect(EnvelopeTriggerText.customHitsSummary(source: env.source, hits: env.playableHitsPerTrack(in: pv.pending)) { _ in "X" }
+        #expect(env.playableHitCount(in: pv, pattern: 0) == 1)
+        #expect(env.playableHitsPerTrack(in: pv.pending, pattern: 0) == [EnvelopeTrackHits(track: Self.snare, count: 1)])
+        #expect(EnvelopeTriggerText.customHitsSummary(source: env.source, hits: env.playableHitsPerTrack(in: pv.pending, pattern: 0)) { _ in "X" }
                 == "Custom hits: X (1)")
     }
 

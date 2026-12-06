@@ -97,6 +97,26 @@ struct KeyboardNavigationTests {
         #expect(pv.heldSteps == nil)
     }
 
+    /// Follow keeps the cursor on the page only while the grid shows the
+    /// playing pattern; another pattern's grid pages like a stopped one.
+    @Test("With Follow on, arrow keys cross pages in a pattern that is not playing")
+    @MainActor
+    func cursorCrossesPagesInNonPlayingPattern() {
+        let rig = PatternSelectionTests.playingRig { pv in
+            pv.setStep(track: "kick", step: 0, active: true)
+        }
+        let engine = rig.engine
+        PatternSelectionTests.store(engine.patternView, 2, length: 32, ["snare": [0]])
+        rig.render(samples: 2 * rig.stepSamples)
+        engine.pollAudioThread()
+        engine.patternView.selectPattern(2)
+        #expect(engine.isPlaying && engine.playingPattern == 0)
+        #expect(engine.paging.follow)
+        #expect(!engine.showsPlayhead)
+        let column = engine.moveCursor(column: 15, delta: 1)
+        #expect(column == 0 && engine.paging.page == 1)
+    }
+
     @Test("With every track at 16 the arrow keys wrap the 16 columns as before")
     @MainActor
     func cursorSixteenSteps() {

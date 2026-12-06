@@ -80,7 +80,8 @@ final class ModulationAssignState: @unchecked Sendable {
     /// outside assign mode.
     @MainActor func highlightedTriggerCells(on engine: SequencerEngine) -> Set<EnvelopeHit> {
         guard case .env(let e)? = assigning, engine.envelopes.indices.contains(e) else { return [] }
-        return AssignTriggerCells.cells(of: engine.envelopes[e], in: engine.patternView.pending)
+        let pending = engine.patternView.pending
+        return AssignTriggerCells.cells(of: engine.envelopes[e], in: pending, pattern: pending.selectedPattern)
     }
 
     /// A click on grid cell (`track`, `step`) during assign mode. On a
@@ -90,7 +91,8 @@ final class ModulationAssignState: @unchecked Sendable {
     @MainActor @discardableResult
     func clickTriggerCell(track: Int, step: Int, on engine: SequencerEngine) -> Bool {
         guard Const.tracks.indices.contains(track),
-              highlightedTriggerCells(on: engine).contains(EnvelopeHit(track: track, step: step))
+              highlightedTriggerCells(on: engine).contains(
+                  EnvelopeHit(pattern: engine.patternView.pending.selectedPattern, track: track, step: step))
         else { return false }
         soundTabRequest = SoundTabRequest(track: Const.tracks[track],
                                           serial: (soundTabRequest?.serial ?? 0) &+ 1)
@@ -225,9 +227,12 @@ final class ModulationAssignState: @unchecked Sendable {
 /// The cells that fire an envelope, which stay lit in envelope assign
 /// mode (0.9.1 addendum 3): every hit of the FIRES ON track within its
 /// length, or the picked custom hits that are hits within their track's
-/// length (`TriggerEnvelope.isPlayable`); none for None.
+/// length (`TriggerEnvelope.isPlayable`); none for None. Only hits of
+/// pattern `p` (the selected one, whose rhythm `pattern.tracks` holds);
+/// every cell carries `p`.
 enum AssignTriggerCells {
-    static func cells(of envelope: TriggerEnvelope, in pattern: SequencerPattern) -> Set<EnvelopeHit> {
+    static func cells(of envelope: TriggerEnvelope, in pattern: SequencerPattern,
+                      pattern p: Int) -> Set<EnvelopeHit> {
         switch envelope.source {
         case .none:
             return []
@@ -235,9 +240,9 @@ enum AssignTriggerCells {
             guard pattern.tracks.indices.contains(t) else { return [] }
             let row = pattern.tracks[t]
             let end = min(max(row.length, 0), row.steps.count)
-            return Set((0..<end).filter { row.steps[$0] }.map { EnvelopeHit(track: t, step: $0) })
+            return Set((0..<end).filter { row.steps[$0] }.map { EnvelopeHit(pattern: p, track: t, step: $0) })
         case .selectedHits:
-            return envelope.selectedHits.filter { TriggerEnvelope.isPlayable($0, in: pattern) }
+            return envelope.selectedHits.filter { $0.pattern == p && TriggerEnvelope.isPlayable($0, in: pattern) }
         }
     }
 }

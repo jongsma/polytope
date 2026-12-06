@@ -318,7 +318,7 @@ struct PatternUndoTests {
         engine.stepBackPattern(track: "kick")
         #expect(pv.patternSnapshot(track: "kick") == start)
         #expect(engine.patternHistory.canUndo == false, "nothing to restore, no step")
-        #expect(engine.rollHistory.canPopPattern(track: "kick") == false)
+        #expect(engine.rollHistory.canPopPattern(track: "kick", pattern: 0) == false)
 
         engine.rollPattern(track: "kick", kind: .randomise, using: &rng)
         let first = pv.patternSnapshot(track: "kick")
@@ -329,5 +329,267 @@ struct PatternUndoTests {
         engine.stepBackPattern(track: "kick")
         #expect(pv.patternSnapshot(track: "kick") == start)
         #expect(engine.patternHistory.undoName == "Back")
+    }
+}
+
+/// One undo history across the 16 patterns, whole-pattern undo steps and
+/// the track paste preference (multiple patterns, Task 5, R12).
+@Suite("Pattern undo across patterns")
+@MainActor
+struct PatternUndoAcrossPatternsTests {
+    static func index(_ track: String) -> Int { Const.tracks.firstIndex(of: track)! }
+
+    private func makeEngine() -> SequencerEngine {
+        let engine = SequencerEngine()
+        engine.patternView.loadDefaultsFromEngines()
+        return engine
+    }
+
+    /// Pattern `i` with `hits` (track -> steps), through the real API.
+    private func store(_ pv: PatternView, _ i: Int, _ hits: [String: [Int]]) {
+        var r = PatternRhythm.empty(trackLength: 16)
+        for (track, steps) in hits {
+            for s in steps { r.tracks[Self.index(track)].steps[s] = true }
+        }
+        pv.setPatternRhythm(r, at: i)
+    }
+
+    @Test func undoInOtherPatternSelectsIt() {
+        let e = makeEngine(), pv = e.patternView
+        store(pv, 7, ["kick": [0, 5, 9]])
+        pv.selectPattern(3)
+        e.patternHistory.clear()
+        let p3Before = pv.patternRhythm(3)
+        pv.toggleCell(track: "kick", step: 2)
+        #expect(pv.isStepActive(track: "kick", step: 2))
+        pv.selectPattern(7)
+        let p7 = pv.patternRhythm(7)
+        e.undo()
+        #expect(pv.selectedPattern == 3)
+        #expect(!pv.isStepActive(track: "kick", step: 2))
+        #expect(pv.patternRhythm(3) == p3Before)
+        #expect(pv.patternRhythm(7) == p7)
+        // Published: the callback's bank has the undone pattern 3 and
+        // pattern 7 as it was.
+        let published = pv.handoff.latestPublished
+        #expect(published.patterns[7] == p7)
+        #expect(published.selectedPattern == 3)
+    }
+
+    @Test func redoReselects() {
+        let e = makeEngine(), pv = e.patternView
+        store(pv, 7, ["kick": [0, 5]])
+        pv.selectPattern(3)
+        e.patternHistory.clear()
+        pv.toggleCell(track: "kick", step: 2)
+        let p3After = pv.patternRhythm(3)
+        pv.selectPattern(7)
+        let p7 = pv.patternRhythm(7)
+        e.undo()
+        pv.selectPattern(7)
+        e.redo()
+        #expect(pv.selectedPattern == 3)
+        #expect(pv.patternRhythm(3) == p3After)
+        #expect(pv.patternRhythm(7) == p7)
+        // The redo's inverse records pattern 3 too.
+        pv.selectPattern(5)
+        e.undo()
+        #expect(pv.selectedPattern == 3)
+        #expect(!pv.isStepActive(track: "kick", step: 2))
+        #expect(pv.patternRhythm(7) == p7)
+    }
+
+    @Test func wholePatternPasteIsOneUndoStep() throws {
+        let e = makeEngine(), pv = e.patternView
+        let kick = Self.index("kick")
+        store(pv, 1, ["kick": [0, 4], "snare": [8]])
+        let env = e.envelopes[0]
+        env.source = .selectedHits
+        env.selectedHits = [EnvelopeHit(pattern: 1, track: kick, step: 4)]
+        e.copyPattern(1)
+        pv.selectPattern(1)
+        e.patternHistory.clear()
+        let p6Before = pv.patternRhythm(6)
+        e.pastePattern(into: 6)
+        #expect(pv.patternRhythm(6) == pv.patternRhythm(1))
+        #expect(e.patternHistory.undoName == "Paste Pattern")
+        e.undo()
+        #expect(!e.patternHistory.canUndo, "one undo step")
+        #expect(pv.patternRhythm(6) == p6Before)
+        #expect(env.hits(inPattern: 6).isEmpty)
+        #expect(e.streaming.lastEnvelopes[0].stepMask(pattern: 6, track: kick) == 0)
+        #expect(pv.selectedPattern == 6, "undo shows the pattern it changed")
+        pv.selectPattern(2)
+        e.redo()
+        #expect(pv.selectedPattern == 6)
+        #expect(pv.patternRhythm(6) == pv.patternRhythm(1))
+        #expect(env.hits(inPattern: 6) == [EnvelopeHit(pattern: 6, track: kick, step: 4)])
+        #expect(e.streaming.lastEnvelopes[0].stepMask(pattern: 6, track: kick) == 1 << 4)
+        // Pasting identical contents records nothing.
+        e.patternHistory.clear()
+        e.pastePattern(into: 6)
+        #expect(!e.patternHistory.canUndo)
+    }
+
+    @Test func clearWholePatternUndoRestoresHits() {
+        let e = makeEngine(), pv = e.patternView
+        let kick = Self.index("kick")
+        store(pv, 2, ["kick": [0, 8]])
+        let env = e.envelopes[1]
+        env.source = .selectedHits
+        env.selectedHits = [EnvelopeHit(pattern: 2, track: kick, step: 8),
+                            EnvelopeHit(pattern: 4, track: kick, step: 3)]
+        let p2 = pv.patternRhythm(2)
+        e.patternHistory.clear()
+        e.clearWholePattern(2)
+        #expect(!pv.hasContent(pattern: 2))
+        #expect(env.hits(inPattern: 2).isEmpty)
+        #expect(e.patternHistory.undoName == "Clear Pattern")
+        e.undo()
+        #expect(!e.patternHistory.canUndo)
+        #expect(pv.patternRhythm(2) == p2)
+        #expect(env.hits(inPattern: 2) == [EnvelopeHit(pattern: 2, track: kick, step: 8)])
+        #expect(env.hits(inPattern: 4) == [EnvelopeHit(pattern: 4, track: kick, step: 3)])
+        #expect(e.streaming.lastEnvelopes[1].stepMask(pattern: 2, track: kick) == 1 << 8)
+        #expect(pv.handoff.latestPublished.patterns[2] == p2)
+    }
+
+    @Test func kitEditsStayInHistory() {
+        let e = makeEngine(), pv = e.patternView
+        store(pv, 7, ["kick": [1, 3, 11]])
+        pv.selectPattern(3)
+        let groupBefore = pv.chokeGroup(for: "kick")
+        e.patternHistory.clear()
+        pv.setChokeGroup(groupBefore == 2 ? 3 : 2, for: "kick")
+        #expect(pv.chokeGroup(for: "kick") != groupBefore)
+        pv.selectPattern(7)
+        let kick7 = pv.patternRhythm(7).tracks[Self.index("kick")]
+        e.undo()
+        #expect(pv.chokeGroup(for: "kick") == groupBefore)
+        #expect(pv.selectedPattern == 3)
+        #expect(pv.patternRhythm(7).tracks[Self.index("kick")] == kick7)
+    }
+
+    @Test func coalescingBreaksOnPatternSwitch() {
+        let e = makeEngine(), pv = e.patternView
+        pv.selectPattern(3)
+        pv.setRhythmMode(track: "kick", mode: .euclidean(EuclideanGenerator(k: 3, n: 16)))
+        pv.selectPattern(4)
+        pv.setRhythmMode(track: "kick", mode: .euclidean(EuclideanGenerator(k: 9, n: 16)))
+        pv.selectPattern(3)
+        e.patternHistory.clear()
+        pv.setLength(6, for: "kick")
+        pv.selectPattern(4)
+        pv.setLength(12, for: "kick")
+        #expect(pv.rhythmMode(for: "kick") == .euclidean(EuclideanGenerator(k: 9, n: 12)))
+        e.undo()
+        #expect(pv.selectedPattern == 4)
+        #expect(pv.length(for: "kick") == 16)
+        #expect(e.patternHistory.canUndo, "two undo steps")
+        e.undo()
+        #expect(pv.selectedPattern == 3)
+        #expect(pv.length(for: "kick") == 16)
+        #expect(!e.patternHistory.canUndo)
+    }
+
+    @Test func resetPatternBankBreaksCoalescing() {
+        let e = makeEngine(), pv = e.patternView
+        pv.selectPattern(3)
+        e.patternHistory.clear()
+        pv.setLength(12, for: "kick")
+        pv.resetPatternBank()
+        #expect(pv.selectedPattern == 0)
+        pv.setLength(10, for: "kick")
+        e.undo()
+        #expect(e.patternHistory.canUndo, "two undo steps")
+    }
+
+    @Test func clearAllClearsTheHistory() {
+        let e = makeEngine(), pv = e.patternView
+        pv.selectPattern(3)
+        pv.toggleCell(track: "kick", step: 2)
+        e.clearAll()
+        #expect(pv.selectedPattern == 0)
+        #expect(!e.patternHistory.canUndo)
+        #expect(!e.patternHistory.canRedo)
+    }
+
+    /// Init empties patterns 2..16, so their envelope selected hits go
+    /// with them; pattern 1's stay, as Init kept them before multiple
+    /// patterns (envelopes are kit).
+    @Test func clearAllDropsEnvelopeHitsOfClearedPatterns() {
+        let e = makeEngine()
+        let kick = Self.index("kick")
+        let first = EnvelopeHit(pattern: 0, track: kick, step: 1)
+        e.envelopes[0].source = .selectedHits
+        e.envelopes[0].selectedHits = [first, EnvelopeHit(pattern: 5, track: kick, step: 1)]
+        e.envelopes[1].selectedHits = [EnvelopeHit(pattern: 15, track: kick, step: 3)]
+        e.clearAll()
+        #expect(e.envelopes[0].selectedHits == [first])
+        #expect(e.envelopes[1].selectedHits.isEmpty)
+    }
+
+    @Test func applyPatternContentsRejectsBadRhythmWhole() {
+        let e = makeEngine(), pv = e.patternView
+        let kick = Self.index("kick")
+        let env = e.envelopes[0]
+        env.source = .selectedHits
+        env.selectedHits = [EnvelopeHit(pattern: 5, track: kick, step: 1)]
+        let p5 = pv.patternRhythm(5)
+        var bad = PatternRhythm.empty(trackLength: 16)
+        bad.tracks.removeLast()
+        e.applyPatternContents(PatternClipboard(rhythm: bad, envelopeHits: [[]]), to: 5)
+        #expect(pv.patternRhythm(5) == p5)
+        #expect(env.hits(inPattern: 5) == [EnvelopeHit(pattern: 5, track: kick, step: 1)])
+    }
+
+    @Test func trackPasteRhythmAndSoundChangesKit() {
+        let e = makeEngine(), pv = e.patternView
+        store(pv, 0, ["snare": [4, 12]])
+        pv.setEngine(track: "snare", engine: FM2OpEngine())
+        e.copyTrack("snare")
+        let kickIn5 = pv.patternRhythm(5).tracks[Self.index("kick")]
+        pv.selectPattern(3)
+        e.patternHistory.clear()
+        e.pasteTrack("kick")
+        #expect(pv.engineName(for: "kick") == FM2OpEngine().name)
+        #expect(pv.isStepActive(track: "kick", step: 4))
+        #expect(pv.patternRhythm(5).tracks[Self.index("kick")] == kickIn5)
+    }
+
+    @Test func trackPasteRhythmOnlyKeepsKit() {
+        let e = makeEngine(), pv = e.patternView
+        e.trackPasteMode = { .rhythmOnly }
+        store(pv, 0, ["snare": [4, 12]])
+        pv.setEngine(track: "snare", engine: FM2OpEngine())
+        e.copyTrack("snare")
+        let kickEngine = pv.engineName(for: "kick")
+        let kickParams = pv.params["kick"]
+        let others = (0..<Const.patternCount).filter { $0 != 3 }.map { pv.patternRhythm($0) }
+        pv.selectPattern(3)
+        let p3Before = pv.patternRhythm(3)
+        e.patternHistory.clear()
+        e.pasteTrack("kick")
+        #expect(pv.engineName(for: "kick") == kickEngine)
+        #expect(pv.params["kick"] == kickParams)
+        #expect(pv.isStepActive(track: "kick", step: 4))
+        #expect(pv.isStepActive(track: "kick", step: 12))
+        #expect((0..<Const.patternCount).filter { $0 != 3 }.map { pv.patternRhythm($0) } == others)
+        #expect(e.patternHistory.lastUndo?.sounds.isEmpty == true)
+        e.undo()
+        #expect(pv.patternRhythm(3) == p3Before)
+        #expect(pv.engineName(for: "kick") == kickEngine)
+    }
+
+    @Test func applyPreferencesWiresPadClickAndTrackPaste() {
+        let prefs = Preferences.makeForTesting(suiteName: "test.prefs.patternWiring")
+        let e = makeEngine()
+        e.applyPreferences(prefs)
+        #expect(e.padClickMode() == .selectAndQueue)
+        #expect(e.trackPasteMode() == .rhythmAndSound)
+        prefs.patternPadClick = .selectOnly
+        prefs.trackPaste = .rhythmOnly
+        #expect(e.padClickMode() == .selectOnly)
+        #expect(e.trackPasteMode() == .rhythmOnly)
     }
 }

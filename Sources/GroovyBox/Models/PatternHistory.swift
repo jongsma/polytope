@@ -12,6 +12,31 @@ struct PatternHistoryEntry: Equatable {
     var sounds: [String: TrackSound]
     var chokeGroups: [String: Int] = [:]
     var monos: [String: Bool] = [:]
+    /// The pattern `tracks` belong to: the selected pattern when the entry
+    /// was taken, whenever `tracks` is non-empty (kit edits too, since
+    /// they capture rhythm); for a whole-pattern entry its index. nil only
+    /// when the entry holds no rhythm. Undo / redo select it first (R12).
+    var pattern: Int? = nil
+    /// A whole-pattern copy / paste / clear's before state; nil for
+    /// track edits.
+    var wholePattern: WholePatternState? = nil
+}
+
+/// One pattern's rhythm and the envelopes' selected hits in it (hits
+/// stored in pattern 0, as `PatternClipboard` holds them), for the undo
+/// step of a whole-pattern paste or clear.
+struct WholePatternState: Equatable {
+    var index: Int
+    var rhythm: PatternRhythm
+    var envelopeHits: [Set<EnvelopeHit>]
+
+    init(index: Int, contents: PatternClipboard) {
+        self.index = index
+        rhythm = contents.rhythm
+        envelopeHits = contents.envelopeHits
+    }
+
+    var contents: PatternClipboard { PatternClipboard(rhythm: rhythm, envelopeHits: envelopeHits) }
 }
 
 /// Describes an edit about to happen, so history can decide whether it
@@ -127,6 +152,13 @@ final class PatternHistory: @unchecked Sendable {
     func clear() {
         undoStack.removeAll()
         redoStack.removeAll()
+        resetCoalescing()
+    }
+
+    /// The next edit starts a new step. Called when the selected pattern
+    /// changes, so a drag in one pattern never folds into an edit in
+    /// another (R12).
+    func breakCoalescing() {
         resetCoalescing()
     }
 

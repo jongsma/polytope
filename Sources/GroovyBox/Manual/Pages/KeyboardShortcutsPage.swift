@@ -21,19 +21,25 @@ extension ManualPage {
 
     ## Edit menu
 
-    These act on the selected track. While you type in a text field, such as a track name, they work on the text instead.
+    These act on the selected track, or on the selected pattern where it says so. While you type in a text field, such as a track name, they work on the text instead.
 
     | Keys | Action |
     | --- | --- |
     | Cmd+Z | Undo the last pattern edit |
     | Cmd+Shift+Z | Redo |
-    | Cmd+C | Copy Track: the pattern and the sound |
-    | Cmd+V | Paste Track onto the selected track |
-    | Cmd+Delete | Clear Pattern of the selected track |
+    | Cmd+C | Copy Track: its rhythm and the sound |
+    | Cmd+V | Paste Track onto the selected track (the sound too, unless Track paste is Rhythm only) |
+    | Cmd+Delete | Clear Track: empty the selected track |
+    | Option+Cmd+C | Copy Pattern: the whole selected pattern |
+    | Option+Cmd+V | Paste Pattern over the selected pattern |
+    | Option+Cmd+Delete | Clear Pattern: empty the whole selected pattern |
+    | Cmd+[ | Select the previous pattern (wraps around) |
+    | Cmd+] | Select the next pattern (wraps around) |
+    | Cmd+Return | Queue the selected pattern (while playing) |
     | Cmd+X | Cut (text fields only) |
     | Cmd+A | Select All (text fields only) |
 
-    See [The step grid](manual:grid) for what copy, paste and clear keep.
+    See [The step grid](manual:grid) for what copy, paste and clear keep, and [Patterns](manual:patterns) for the pattern pads.
 
     ## Transport
 
@@ -46,7 +52,7 @@ extension ManualPage {
 
     ## Step grid
 
-    These work while the grid has focus and no text field is being edited.
+    These work while the grid has focus and no text field is being edited. The grid leaves keys held with Cmd to the menus.
 
     | Keys | Action |
     | --- | --- |

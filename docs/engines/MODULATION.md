@@ -126,7 +126,7 @@ display order:
 | GATE | `gateSteps` | 1...16 steps | 1 | one detent per step |
 
 Every field clamps on write, and a non-finite value falls back to the default
-(`TriggerEnvelope.swift:109-136`). The panel also draws the shape
+(the property observers in `TriggerEnvelope.swift`). The panel also draws the shape
 (`EnvelopeShapeView`, from the setup-only `gdsp_env_render_shape`).
 
 **The law** (`EnvState`, `Envelope.h:24-119`). Times convert to samples as
@@ -167,20 +167,25 @@ TRIGGER; `EnvelopeTriggerText`, `Views/Routing/EnvelopeSidebarRow.swift`):
 - **A track** (`.track(t)`): every hit of that track, once per hit step (a
   two-stem track fires once).
 - **Custom hits** (`.selectedHits`; menu item "Custom hits..."): a stored set
-  of (track, step) hits on any tracks, picked on the grid (see "Hit picking").
+  of (pattern, track, step) hits on any tracks, picked on the grid (see "Hit
+  picking"). Each hit belongs to the pattern it was picked in and fires only
+  while that pattern plays; the grid, the tag, the mini-lane markers, the
+  hit counts and the summaries show the selected pattern's hits only.
   A stored step that is not a hit, or lies past the track's length, fires
   nothing. The selection is kept when the source changes.
 
 `isActive` (and `ModSourceStatus.canFire`) is true for a track, or for custom
 hits with a non-empty selection. The sidebar status reads "no trigger", the
 track's name, or "Custom: Hihat, Open"; the summary under FIRES ON reads
-"Custom hits: Hihat (1), Open (1)" or "Custom hits: none picked".
+"Custom hits: Hihat (1), Open (1)", "Custom hits: none picked" (nothing stored in any pattern) or "Custom hits: none in this pattern" (hits stored, but none in the selected pattern); the sidebar likewise reads "Custom: none" or "Custom: none here".
 
-**C++ step mask.** `TriggerEnvelope.gdspConfig()` (`TriggerEnvelope.swift:199`)
+**C++ step mask.** `TriggerEnvelope.gdspConfig()` (in `TriggerEnvelope.swift`)
 sends `trigger` (the track, or -1) and, for custom hits, trigger -1 plus one
-64-bit step mask per track (bit s of `stepMask[t]`, ABI 13). The bank fires
-an envelope on a `GDSP_EVENT_ENV` event whose track matches `trigger`, or
-whose step (`noteIndex`) is set in that track's mask (`Envelope.cpp:104-121`).
+64-bit step mask per pattern and track (bit s of `stepMask[p][t]`,
+`GDSP_PATTERNS` = 16, ABI 14). The bank fires an envelope on a
+`GDSP_EVENT_ENV` event whose track matches `trigger`, or whose step
+(`noteIndex`) is set in that track's mask of the event's pattern (`stemB`,
+the playing pattern after any switch at that step, clamped to 0...15).
 `StreamingVoices.publishEnvelopes` also stores a trigger-track mask (any
 envelope's track, or any track with a non-zero step mask) in a heap atomic;
 pass 1 queues ENV events only for those tracks.
@@ -425,7 +430,9 @@ LFO and envelope offsets on the same target add.
   are optional and default to free, 1/4, 0 and bipolar for older files. A
   file without `lfos` keeps the current LFOs.
 - `envelopes`: per envelope `trigger`, the six controls, `bindings`, and for
-  custom hits `triggerHits: true` and `hits` (sorted), written only when used
+  custom hits `triggerHits: true` and `hits` (sorted by pattern, track, step;
+  a hit's `pattern` is written only when not 0 and read as 0 when missing),
+  written only when used
   so other envelopes encode as before (`EnvelopePersistedConfig`). A file
   without `envelopes` (before 2026-11-04) loads all four off, unlike `lfos`.
   A binding with an unknown target is dropped; an off-grid hit entry is

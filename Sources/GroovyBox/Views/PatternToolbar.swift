@@ -13,15 +13,17 @@ enum PatternToolbarText {
         return "Redo \(name) (Shift+Cmd+Z)"
     }
 
-    static let copy = "Copy track: pattern and sound (Cmd+C)"
+    static let copy = "Copy track: rhythm and sound (Cmd+C)"
 
-    static func paste(canPaste: Bool) -> String {
-        canPaste
-            ? "Paste track: replace this track's pattern and sound (Cmd+V)"
-            : "Paste track: copy a track first"
+    /// `withSound`: the "Track paste" preference is "Rhythm and sound".
+    static func paste(canPaste: Bool, withSound: Bool) -> String {
+        guard canPaste else { return "Paste track: copy a track first" }
+        return withSound
+            ? "Paste track: replace this track's rhythm and sound (Cmd+V)"
+            : "Paste track: replace this track's rhythm, keep its sound (Cmd+V)"
     }
 
-    static let clear = "Clear pattern: empty this track, keep its sound (Cmd+Delete)"
+    static let clear = "Clear track: empty this track's rhythm, keep its sound (Cmd+Delete)"
 
     /// `subject` is "pattern" or "sound".
     static func mutate(_ subject: String) -> String {
@@ -45,6 +47,7 @@ enum PatternToolbarText {
 struct PatternToolbar: View {
     @Bindable var engine: SequencerEngine
     let track: String
+    @Environment(\.preferences) private var preferences
 
     var body: some View {
         let history = engine.patternHistory
@@ -59,7 +62,8 @@ struct PatternToolbar: View {
             }
             RollButtons(
                 subject: "pattern",
-                canStepBack: engine.rollHistory.canPopPattern(track: track),
+                canStepBack: engine.rollHistory.canPopPattern(
+                    track: track, pattern: engine.patternView.selectedPattern),
                 rollDisabled: false,
                 onMutate: { engine.rollPattern(track: track, kind: .mutate) },
                 onRandomise: { engine.rollPattern(track: track, kind: .randomise) },
@@ -68,7 +72,9 @@ struct PatternToolbar: View {
                 ToolbarIconButton(symbol: "doc.on.doc",
                                   text: PatternToolbarText.copy) { engine.copyTrack(track) }
                 ToolbarIconButton(symbol: "doc.on.clipboard",
-                                  text: PatternToolbarText.paste(canPaste: engine.canPaste),
+                                  text: PatternToolbarText.paste(
+                                      canPaste: engine.canPaste,
+                                      withSound: preferences.trackPaste == .rhythmAndSound),
                                   enabled: engine.canPaste) { engine.pasteTrack(track) }
                 ToolbarIconButton(symbol: "eraser",
                                   text: PatternToolbarText.clear) { engine.clearPattern(track) }

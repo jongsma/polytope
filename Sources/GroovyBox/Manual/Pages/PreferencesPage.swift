@@ -25,6 +25,8 @@ extension ManualPage {
 
     - **Hide mini step lane**: hides the mini step lane on the RHYTHM tab for Manual tracks, where the grid is already the place to edit. Phase and Polyrhythm tracks always show it, because their rows appear nowhere else. See [Rhythm generators](manual:rhythm).
     - **Choke groups, sounds on the same step**: when two tracks of one choke group hit on the same step, either **Both play** (the default) or **Lower track wins**: only the track lower in the grid plays. See [Track settings](manual:track).
+    - **Pattern pad click** (Patterns section): what a plain click on a pattern pad does while playing. **Select and queue** (the default) selects the pattern and queues it, and Option-click only selects. **Select only** swaps them. While stopped, a click only selects either way. See [Patterns](manual:patterns).
+    - **Track paste** (Patterns section): what Paste Track (Cmd+V) puts on the selected track. **Rhythm and sound** (the default) pastes both; **Rhythm only** pastes the rhythm and keeps the track's own sound. Clear Track empties the rhythm only, either way.
     - **Default engine per track**: the engine each of the six tracks gets on a blank pattern. **Default** keeps the built-in choice. See [Sound](manual:sound).
     - **Gain**, **Pan spread** and **Timbre drift**: the starting values for every track on a blank pattern. Gain is the Mixer fader, from 0 to 1.5 (1 is 0 dB). Pan spread and timbre drift are used by Phase and Polyrhythm tracks; they start at 0.6 and 0.15.
 

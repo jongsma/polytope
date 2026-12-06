@@ -4,6 +4,8 @@ enum Const {
     static let tracks = ["kick", "snare", "hihat", "openhat", "clap", "bass"]
     static let steps = 16
     static let maxSteps = 64
+    /// Pattern slots in the bank (pads 1..16).
+    static let patternCount = 16
     static let sampleRate = 44100
 
     static let trackLabels: [String: String] = [

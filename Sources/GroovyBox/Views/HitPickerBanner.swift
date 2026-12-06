@@ -22,7 +22,8 @@ struct HitPickerBanner: View {
 
     var body: some View {
         if let env = engine.modAssign.pickingHits, engine.envelopes.indices.contains(env) {
-            let count = engine.envelopes[env].playableHitCount(in: engine.patternView)
+            let count = engine.envelopes[env].playableHitCount(in: engine.patternView,
+                                                               pattern: engine.patternView.pending.selectedPattern)
             HStack(spacing: 12) {
                 Text(HitPickerText.prompt(envelope: env))
                     .font(.mono(.callout, weight: .semibold))

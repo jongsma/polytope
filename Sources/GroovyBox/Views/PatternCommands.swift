@@ -63,8 +63,23 @@ final class ForwardingWatch {
     }
 }
 
-/// Edit menu: Undo / Redo for pattern edits and Copy Track / Paste Track /
-/// Clear Pattern for the selected track. While a text field is being edited,
+/// The Edit menu's titles for the pattern bank and the per-track items,
+/// kept here so they are tested (R8). "Clear Pattern" clears the whole
+/// selected pattern; the per-track item is "Clear Track".
+enum PatternCommandTitles {
+    static let copyPattern = "Copy Pattern"
+    static let pastePattern = "Paste Pattern"
+    static let clearPattern = "Clear Pattern"
+    static let clearTrack = "Clear Track"
+    static let previousPattern = "Previous Pattern"
+    static let nextPattern = "Next Pattern"
+    static let queueSelectedPattern = "Queue Selected Pattern"
+}
+
+/// Edit menu: Undo / Redo for pattern edits, Copy Track / Paste Track /
+/// Clear Track for the selected track, and Copy Pattern / Paste Pattern /
+/// Clear Pattern, Previous / Next Pattern and Queue Selected Pattern for
+/// the pattern bank (R8). While a text field is being edited,
 /// or a modal, sheet or panel is key, every item forwards to the responder
 /// chain instead, so the field keeps its own undo, copy, paste and select all.
 /// A key popover (the track identity popover) forwards only while its text
@@ -192,7 +207,7 @@ struct PatternCommands: Commands {
             .keyboardShortcut("v", modifiers: .command)
             .disabled(!forwarding && (picking || track == nil || !engine.canPaste))
 
-            Button(forwarding ? "Delete to Start of Line" : "Clear Pattern") {
+            Button(forwarding ? "Delete to Start of Line" : PatternCommandTitles.clearTrack) {
                 perform("deleteToBeginningOfLine:") { if let track, !picking { engine.clearPattern(track) } }
             }
             .keyboardShortcut(.delete, modifiers: .command)
@@ -204,6 +219,57 @@ struct PatternCommands: Commands {
             .keyboardShortcut("a", modifiers: .command)
             .disabled(!forwarding)
         }
+
+        // The pattern bank (R8). These are not text-field commands: while
+        // the Edit menu forwards they are disabled, so the key reaches the
+        // field (or nothing), never the pattern.
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button(PatternCommandTitles.copyPattern) {
+                unlessForwarding { engine.copyPattern(engine.patternView.selectedPattern) }
+            }
+            .keyboardShortcut("c", modifiers: [.command, .option])
+            .disabled(forwarding)
+
+            Button(PatternCommandTitles.pastePattern) {
+                unlessForwarding { if !picking { engine.pastePattern(into: engine.patternView.selectedPattern) } }
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option])
+            .disabled(forwarding || picking || !engine.canPastePattern)
+
+            Button(PatternCommandTitles.clearPattern) {
+                unlessForwarding { if !picking { engine.clearWholePattern(engine.patternView.selectedPattern) } }
+            }
+            .keyboardShortcut(.delete, modifiers: [.command, .option])
+            .disabled(forwarding || picking)
+
+            Divider()
+            Button(PatternCommandTitles.previousPattern) {
+                unlessForwarding { engine.selectAdjacentPattern(-1) }
+            }
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(forwarding)
+
+            Button(PatternCommandTitles.nextPattern) {
+                unlessForwarding { engine.selectAdjacentPattern(1) }
+            }
+            .keyboardShortcut("]", modifiers: .command)
+            .disabled(forwarding)
+
+            Button(PatternCommandTitles.queueSelectedPattern) {
+                unlessForwarding { engine.queueSelectedPattern() }
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(forwarding || !engine.canQueueSelectedPattern)
+        }
+    }
+
+    /// Run `action` unless the Edit menu forwards right now (checked at
+    /// click time, so it holds even if the menu state lags).
+    @MainActor
+    private func unlessForwarding(_ action: () -> Void) {
+        guard !Self.forwardsToResponderChain() else { return }
+        action()
     }
 
     /// Forward `selector` to the responder chain, or run `action`. The

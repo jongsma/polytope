@@ -1,14 +1,44 @@
 import Foundation
 import GroovyDSP
 
-/// One selectable hit of a trigger envelope: a step of a track (batch
-/// feedback 2, selected-hit triggers). Ordered by track, then step.
+/// One selectable hit of a trigger envelope: a step of a track in one
+/// pattern (batch feedback 2, selected-hit triggers; per pattern since
+/// multiple patterns, R5). Ordered by pattern, then track, then step.
+/// Codable with `pattern` omitted when 0 and read as 0 when missing, so
+/// files from before patterns, and pattern-0 hits, are unchanged.
 struct EnvelopeHit: Hashable, Codable, Sendable, Comparable {
+    let pattern: Int
     let track: Int
     let step: Int
 
+    init(pattern: Int = 0, track: Int, step: Int) {
+        self.pattern = pattern
+        self.track = track
+        self.step = step
+    }
+
+    /// The same hit in pattern `p`.
+    func inPattern(_ p: Int) -> EnvelopeHit { EnvelopeHit(pattern: p, track: track, step: step) }
+
     static func < (a: EnvelopeHit, b: EnvelopeHit) -> Bool {
-        a.track != b.track ? a.track < b.track : a.step < b.step
+        if a.pattern != b.pattern { return a.pattern < b.pattern }
+        return a.track != b.track ? a.track < b.track : a.step < b.step
+    }
+
+    private enum CodingKeys: String, CodingKey { case pattern, track, step }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pattern = try c.decodeIfPresent(Int.self, forKey: .pattern) ?? 0
+        track = try c.decode(Int.self, forKey: .track)
+        step = try c.decode(Int.self, forKey: .step)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        if pattern != 0 { try c.encode(pattern, forKey: .pattern) }
+        try c.encode(track, forKey: .track)
+        try c.encode(step, forKey: .step)
     }
 }
 
@@ -21,23 +51,41 @@ enum EnvelopeTriggerSource: Equatable, Sendable {
 }
 
 extension GDSPEnvConfig {
-    /// True when the config can start: a trigger track or any selected step.
+    /// True when the config can start: a trigger track or any selected
+    /// step in any pattern.
     var hasTrigger: Bool {
         if trigger >= 0 { return true }
-        for t in 0..<Int(GDSP_MAX_TRACKS) where stepMask(track: t) != 0 { return true }
+        return withUnsafeBytes(of: stepMask) { raw in
+            raw.bindMemory(to: UInt64.self).contains { $0 != 0 }
+        }
+    }
+
+    /// True when `track` has a selected step in any pattern.
+    func hasStepMask(track: Int) -> Bool {
+        guard track >= 0, track < Int(GDSP_MAX_TRACKS) else { return false }
+        for p in 0..<Int(GDSP_PATTERNS) where stepMask(pattern: p, track: track) != 0 { return true }
         return false
     }
 
-    /// Track `track`'s selected-step mask (bit s: step s); 0 for a bad index.
-    func stepMask(track: Int) -> UInt64 {
-        guard track >= 0, track < Int(GDSP_MAX_TRACKS) else { return 0 }
-        return withUnsafeBytes(of: stepMask) { $0.bindMemory(to: UInt64.self)[track] }
+    /// Pattern `pattern`'s selected-step mask of track `track` (bit s:
+    /// step s); 0 for a bad index.
+    func stepMask(pattern: Int, track: Int) -> UInt64 {
+        guard let i = Self.maskIndex(pattern: pattern, track: track) else { return 0 }
+        return withUnsafeBytes(of: stepMask) { $0.bindMemory(to: UInt64.self)[i] }
     }
 
-    /// Set track `track`'s selected-step mask (ignored for a bad index).
-    mutating func setStepMask(_ mask: UInt64, track: Int) {
-        guard track >= 0, track < Int(GDSP_MAX_TRACKS) else { return }
-        withUnsafeMutableBytes(of: &stepMask) { $0.bindMemory(to: UInt64.self)[track] = mask }
+    /// Set pattern `pattern`'s selected-step mask of track `track`
+    /// (ignored for a bad index).
+    mutating func setStepMask(_ mask: UInt64, pattern: Int, track: Int) {
+        guard let i = Self.maskIndex(pattern: pattern, track: track) else { return }
+        withUnsafeMutableBytes(of: &stepMask) { $0.bindMemory(to: UInt64.self)[i] = mask }
+    }
+
+    /// Row-major index of `stepMask[pattern][track]`, nil off the bank.
+    private static func maskIndex(pattern: Int, track: Int) -> Int? {
+        guard pattern >= 0, pattern < Int(GDSP_PATTERNS),
+              track >= 0, track < Int(GDSP_MAX_TRACKS) else { return nil }
+        return pattern * Int(GDSP_MAX_TRACKS) + track
     }
 }
 
@@ -46,10 +94,12 @@ extension GDSPEnvConfig {
 /// shows one bar along its bottom edge.
 enum MiniLaneEnvelopeDots {
     /// The envelopes (0-based, ascending) in `.selectedHits` whose
-    /// selection holds `(track, step)`; empty when the step is not a hit.
-    static func envelopes(track: Int, step: Int, envelopes: [TriggerEnvelope], isHit: Bool) -> [Int] {
+    /// selection holds `(track, step)` of pattern `pattern` (the selected
+    /// one); empty when the step is not a hit.
+    static func envelopes(track: Int, step: Int, pattern: Int, envelopes: [TriggerEnvelope],
+                          isHit: Bool) -> [Int] {
         guard isHit else { return [] }
-        let h = EnvelopeHit(track: track, step: step)
+        let h = EnvelopeHit(pattern: pattern, track: track, step: step)
         return envelopes.indices.filter {
             envelopes[$0].source == .selectedHits && envelopes[$0].selectedHits.contains(h)
         }

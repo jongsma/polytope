@@ -312,6 +312,31 @@ private struct TracksPreferences: View {
             }
 
             Section {
+                Picker("Pattern pad click", selection: $preferences.patternPadClick) {
+                    ForEach(PatternPadClick.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                Text("What a plain click on a pattern pad does while playing; Option-click does the other.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Picker("Track paste", selection: $preferences.trackPaste) {
+                    ForEach(TrackPasteMode.allCases, id: \.self) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                Text("Rhythm only pastes the steps into the selected pattern and keeps the track's sound.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Patterns")
+            }
+
+            Section {
                 ForEach(Const.tracks, id: \.self) { track in
                     HStack {
                         Text(track.uppercased())

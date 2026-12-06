@@ -60,8 +60,12 @@ final class StreamedSetupPublisher: @unchecked Sendable {
     }
 
     /// Publish every track's setup synchronously (slow: calibrates whole
-    /// hits), cancelling queued work for each track.
-    func publishAll(tracks: [TrackState], userParams: [String: [String: Double]]) {
+    /// hits), cancelling queued work for each track. `multiStem` names the
+    /// tracks that have stems in any pattern (R6,
+    /// `SequencerPattern.multiStemTrackNames`): only they get the drifted
+    /// stem-B params.
+    func publishAll(tracks: [TrackState], userParams: [String: [String: Double]],
+                    multiStem: Set<String>) {
         for track in tracks {
             guard track.engine.streamKind != 0 else {
                 clear(track.name)
@@ -73,7 +77,8 @@ final class StreamedSetupPublisher: @unchecked Sendable {
                 return generation[track.name, default: 0]
             }
             if let index = Self.trackIndex(track.name) {
-                let drift = Self.wantsDrift(track) ? track.timbreDrift : 0
+                let drift = Self.wantsDrift(track, multiStem: multiStem.contains(track.name))
+                    ? track.timbreDrift : 0
                 let setup = StreamedEngines.setup(engine: track.engine, params: params,
                                                   drift: drift, trackName: track.name)
                 // Publish under the lock with a generation re-check, like
@@ -92,13 +97,19 @@ final class StreamedSetupPublisher: @unchecked Sendable {
     /// or engine switch). A track whose engine does not stream is cleared
     /// synchronously. Also the entry point for timbre
     /// drift changes and multi-stem mode changes: one setup holds both the
-    /// base and the drifted params.
-    func invalidate(track: TrackState, userParams: [String: Double]) {
+    /// base and the drifted params. `multiStem`: the track has stems in any
+    /// pattern (R6, `SequencerPattern.anyPatternMultiStem`). `playingNotes`:
+    /// the notes a tonal engine calibrates first (A9 phase 1), the union
+    /// over every pattern (`playingNotes(_:)` of
+    /// `SequencerPattern.trackRhythms(track:)`).
+    func invalidate(track: TrackState, userParams: [String: Double], multiStem: Bool,
+                    playingNotes: Set<Int>) {
         guard track.engine.streamKind != 0 else {
             clear(track.name)
             return
         }
-        publishStreamed(track: track, userParams: userParams)
+        publishStreamed(track: track, userParams: userParams, multiStem: multiStem,
+                        playingNotes: playingNotes)
     }
 
     // MARK: - Setups
@@ -145,7 +156,8 @@ final class StreamedSetupPublisher: @unchecked Sendable {
     /// Bump the generation, then calibrate and publish the track's setup
     /// on the queue. One setup holds both the base and the drifted params,
     /// so knob and drift changes share one generation counter.
-    private func publishStreamed(track: TrackState, userParams: [String: Double]) {
+    private func publishStreamed(track: TrackState, userParams: [String: Double], multiStem: Bool,
+                                 playingNotes: Set<Int>) {
         let name = track.name
         guard let index = Self.trackIndex(name) else { return }
         let gen: Int = lock.withLock {
@@ -157,14 +169,15 @@ final class StreamedSetupPublisher: @unchecked Sendable {
             let stale = { [self] in lock.withLock { generation[name, default: 0] != gen } }
             guard !stale() else { return }
             let params = mergedParams(engine: track.engine, userParams: userParams)
-            let drift = Self.wantsDrift(track) ? track.timbreDrift : 0
+            let drift = Self.wantsDrift(track, multiStem: multiStem) ? track.timbreDrift : 0
             // A9: a tonal engine first calibrates only the notes the track
             // plays (plus the reference note) and publishes, so a knob drag
             // is heard within one short calibration; then all 21 notes.
             // Percussion has one calibration and publishes once.
             var phases: [Set<Int>?] = [nil]
             if gdsp_engine_is_tonal(track.engine.streamKind) != 0 {
-                phases.insert(Self.playingNotes(track), at: 0)
+                phases.insert(playingNotes.isEmpty ? [StreamedEngines.fallbackNoteIndex] : playingNotes,
+                              at: 0)
             }
             for notes in phases {
                 // Scanned phase 1 reuses the last fresh seed scales when
@@ -194,20 +207,31 @@ final class StreamedSetupPublisher: @unchecked Sendable {
     /// Note indices the track plays (A9 phase 1): its on-steps within its
     /// length, either stem included; C2 when it plays none.
     static func playingNotes(_ track: TrackState) -> Set<Int> {
+        playingNotes([TrackRhythm(track)])
+    }
+
+    /// The union of the notes `rows` play (a track's rhythm in every
+    /// pattern); C2 when none plays any.
+    static func playingNotes(_ rows: [TrackRhythm]) -> Set<Int> {
         var out = Set<Int>()
-        let n = min(track.length, track.steps.count, track.notes.count)
-        for s in 0..<max(n, 0) {
-            let on = track.steps[s] || (track.stemA.map { s < $0.count && $0[s] } ?? false)
-                || (track.stemB.map { s < $0.count && $0[s] } ?? false)
-            if on { out.insert(StreamedEngines.resolveNoteIndex(track.notes[s])) }
+        for row in rows {
+            let n = min(row.length, row.steps.count, row.notes.count)
+            for s in 0..<max(n, 0) {
+                let on = row.steps[s] || (row.stemA.map { s < $0.count && $0[s] } ?? false)
+                    || (row.stemB.map { s < $0.count && $0[s] } ?? false)
+                // From the note names: the working copy's cached indices
+                // may be stale.
+                if on { out.insert(StreamedEngines.resolveNoteIndex(row.notes[s])) }
+            }
         }
         if out.isEmpty { out.insert(StreamedEngines.fallbackNoteIndex) }
         return out
     }
 
-    /// Only multi-stem tracks with non-zero drift get drifted variants.
-    private static func wantsDrift(_ track: TrackState) -> Bool {
-        track.stemA != nil && track.stemB != nil && track.timbreDrift > 0
+    /// Only tracks with stems in some pattern (R6) and non-zero drift get
+    /// drifted variants.
+    private static func wantsDrift(_ track: TrackState, multiStem: Bool) -> Bool {
+        multiStem && track.timbreDrift > 0
     }
 
     private func mergedParams(engine: any SynthEngine, userParams: [String: Double]?) -> [String: Double] {

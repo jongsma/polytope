@@ -261,13 +261,74 @@ struct AudioThreadSafetyTests {
 
         // And two bars of further blocks (each step boundary, the choke on
         // the next bar's step 0).
-        rig.pattern.tracks[Const.tracks.firstIndex(of: "kick")!].steps[4] = true
+        // The callback plays the bank: prepare the edit outside the counted
+        // region (the by-value render would otherwise re-prepare it there).
+        let kick = Const.tracks.firstIndex(of: "kick")!
+        rig.pattern.tracks[kick].steps[4] = true
+        rig.pattern.preparePublished(stepSamples: rig.position.stepSamples)
+        rig.streaming.enableTriggerTap(capacity: 256)
         gdsp_malloc_counter_begin()
         for _ in 0..<(2 * 16 * 5513 / 512 + 1) { rig.render(frames: 512) }
         let more = gdsp_malloc_counter_end()
         #expect(more == 0, "steady blocks allocated \(more) times")
+        #expect(rig.streaming.drainTriggerTap().contains { Int($0.track) == kick },
+                "the kick added on step 4 plays")
         let peak = (0..<512).map { abs(rig.left[$0]) }.max() ?? 0
         #expect(peak.isFinite)
+    }
+
+    @Test("a queued pattern switch neither allocates nor frees on the render thread")
+    func noAllocationsAcrossPatternSwitch() {
+        let rig = EngineRig { pv in
+            pv.setStep(track: Self.kick, step: 0, active: true)
+            pv.setStep(track: "hihat", step: 2, active: true)
+        }
+        let engine = rig.engine
+        let S = rig.stepSamples
+        do {
+            var r = engine.patternView.patternRhythm(1)
+            let snare = Const.tracks.firstIndex(of: "snare")!
+            for t in r.tracks.indices { r.tracks[t].length = 12 }
+            r.tracks[snare].steps[0] = true
+            r.tracks[snare].steps[5] = true
+            engine.patternView.setPatternRhythm(r, at: 1)
+        }
+        rig.render(samples: 256)                  // first block outside the count
+        engine.patternView.queuePattern(1)
+        engine.streaming.enableTriggerTap(capacity: 256)
+        gdsp_malloc_counter_begin()
+        rig.render(samples: 30 * S)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "the switch allocated or freed \(n) times")
+        let snare = Int32(Const.tracks.firstIndex(of: "snare")!)
+        #expect(engine.streaming.drainTriggerTap().contains { $0.track == snare })
+        engine.pollAudioThread()
+        #expect(engine.playingPattern == 1)
+    }
+
+    @Test("a play-now adoption (load while playing) neither allocates nor frees")
+    func noAllocationsAcrossPlayNow() {
+        let rig = EngineRig { pv in
+            pv.setStep(track: Self.kick, step: 0, active: true)
+        }
+        let engine = rig.engine
+        let S = rig.stepSamples
+        let snare = Const.tracks.firstIndex(of: "snare")!
+        do {
+            var r = engine.patternView.patternRhythm(2)
+            for s in 0..<16 { r.tracks[snare].steps[s] = true }
+            engine.patternView.setPatternRhythm(r, at: 2)
+        }
+        rig.render(samples: S + 256)              // first blocks outside the count
+        engine.patternView.playNow(2)
+        engine.streaming.enableTriggerTap(capacity: 256)
+        gdsp_malloc_counter_begin()
+        rig.render(samples: 4 * S)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "the play-now adoption allocated or freed \(n) times")
+        #expect(engine.streaming.drainTriggerTap().contains { $0.track == Int32(snare) })
+        engine.pollAudioThread()
+        #expect(engine.playingPattern == 2)
     }
 
     // MARK: - Choke group

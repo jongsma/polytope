@@ -331,7 +331,7 @@ Not saved:
   `SessionPersistence.applyLoaded`).
 - **Audio state.** Crush hold, stutter capture and delay / reverb tails.
 - **Undo.** FX knob edits are not undo steps: the pattern history records
-  pattern and sound (engine and params), not `TrackFXUIState`.
+  rhythm and sound (engine and params), not `TrackFXUIState`.
 
 ---
 

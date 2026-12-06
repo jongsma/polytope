@@ -37,7 +37,7 @@ extension ManualPage {
 
     ## Opening a pattern
 
-    Click **Open** in the toolbar or press **Cmd+O**, then pick a .groovy file. It replaces everything in the current pattern. If the pattern changed since it was loaded or saved, Polytope asks first, as the PRESETS menu does; an unchanged pattern is replaced without asking, and after Polytope reopens your last pattern the first Open asks once. Opening keeps playing. Opening a pattern clears the undo history and any effects you had bypassed with BYPASS. If the file cannot be read, an alert names the file and gives the reason, and your pattern is left as it was.
+    Click **Open** in the toolbar or press **Cmd+O**, then pick a .groovy file. It replaces everything in the current pattern. If the pattern changed since it was loaded or saved, Polytope asks first, as the PRESETS menu does; an unchanged pattern is replaced without asking, and after Polytope reopens your last pattern the first Open asks once. Opening keeps playing: the pattern selected in the file plays from the next step. Opening a pattern clears the undo history and any effects you had bypassed with BYPASS. If the file cannot be read, an alert names the file and gives the reason, and your pattern is left as it was.
 
     ## What a pattern preset keeps
 
@@ -45,9 +45,11 @@ extension ManualPage {
 
     - Its name and, if it has one, the artist.
     - The tempo and the groove style.
-    - For each track: its steps, velocities and notes, its length, KEEP RUNNING or RESET AT MASTER, its choke group, its rhythm mode with the generator's settings, its engine and knobs, its effects, its level, pan, pan spread and timbre drift, mute and solo, and its name and colour.
+    - All 16 patterns (see [Patterns](manual:patterns)) and which one is selected. For each track in each pattern: its steps, velocities and notes, its length, KEEP RUNNING or RESET AT MASTER, and its rhythm mode with the generator's settings. For each track, once for all patterns: its choke group, its engine and knobs, its effects, its level, pan, pan spread and timbre drift, mute and solo, and its name and colour.
     - The four LFOs and the four trigger envelopes, with their settings and bindings.
     - The master filter, crush and stutter, the dynamics and the analog stages.
+
+    A file saved before patterns existed opens as pattern 1, with the other 15 patterns empty, and sounds the same as before.
 
     It does not keep the master volume, BYPASS, the undo history, the Export window's choices or your Preferences.
 
@@ -57,13 +59,13 @@ extension ManualPage {
 
     ## New Pattern
 
-    **File > New Pattern** (**Cmd+N**) starts again from a blank pattern. Polytope first asks "Start a new pattern?", because this clears the steps, sounds, effects, LFOs, envelopes, mixer and master bus. **Cancel** is the default, so Return and Escape both keep your work; click **New Pattern** to go ahead. **Init** in the PRESETS menu gives the same blank pattern, but asks only when the pattern changed since it was loaded or saved.
+    **File > New Pattern** (**Cmd+N**) starts again from a blank pattern. Polytope first asks "Start a new pattern?", because this clears all 16 patterns (and selects pattern 1), the sounds, effects, LFOs, envelopes, mixer and master bus. **Cancel** is the default, so Return and Escape both keep your work; click **New Pattern** to go ahead. **Init** in the PRESETS menu gives the same blank pattern, but asks only when the pattern changed since it was loaded or saved.
 
     The new pattern stops playback and starts from the defaults on the Session and Tracks tabs of [Preferences](manual:preferences), whatever the startup setting says. Your Preferences, the master volume and the copied track stay as they were. The undo history is cleared.
 
     ## Undo and redo
 
-    **Cmd+Z** undoes the last pattern edit and **Cmd+Shift+Z** redoes it: steps, velocity, notes, track length, choke groups, rhythm changes, the row tools and pasted tracks. Sound and FX changes are not in the history, so save a preset before big changes to a sound. See [The step grid](manual:grid) for the full list.
+    **Cmd+Z** undoes the last pattern edit and **Cmd+Shift+Z** redoes it: steps, velocity, notes, track length, choke groups, rhythm changes, the row tools, pasted tracks and whole patterns. Undoing an edit made in another pattern selects that pattern (see [Patterns](manual:patterns)). Sound and FX changes are not in the history, so save a preset before big changes to a sound. See [The step grid](manual:grid) for the full list.
 
     Opening a pattern, loading a preset or starting a new one clears the history; there is no undo past it.
 

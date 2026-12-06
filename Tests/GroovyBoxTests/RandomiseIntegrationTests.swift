@@ -105,7 +105,7 @@ struct RandomiseIntegrationTests {
         let other = try #require(SynthEngines.all.first { $0.name != engine.patternView.engineName(for: "kick") })
         engine.setEngine(track: "kick", engine: other)
         #expect(engine.rollHistory.canPopSound(track: "kick") == false)
-        #expect(engine.rollHistory.canPopPattern(track: "kick"))
+        #expect(engine.rollHistory.canPopPattern(track: "kick", pattern: 0))
 
         engine.rollSound(track: "kick", kind: .mutate, using: &rng)
         let sound = SoundPreset(name: "X", engineName: other.name, synthParams: [:], fx: TrackFXUIState())

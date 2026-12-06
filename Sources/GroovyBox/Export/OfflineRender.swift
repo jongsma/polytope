@@ -219,6 +219,10 @@ enum OfflineRender {
         }
 
         var pattern = snapshot.pattern
+        // The selected pattern only (R13): whatever queue the snapshot
+        // carries, no derived pattern (clamped, LOOP's passes, RING OUT's
+        // silent tail) ever switches.
+        pattern.queuedPattern = -1
         // R10: a render shorter than the master length cuts every longer
         // track to `steps`.
         if steps < pattern.masterLength {
@@ -227,7 +231,7 @@ enum OfflineRender {
         pattern.preparePublished(stepSamples: stepSamples)
 
         let pass = Pass(snapshot: snapshot, pattern: pattern, tracks: tracks, output: output,
-                        progress: progress)
+                        stepSamples: stepSamples, progress: progress)
         if snapshot.dry {
             pass.total = length
             pass.renderDry(length: length)
@@ -308,7 +312,7 @@ enum OfflineRender {
         var recordStart: (rendered: Int, budget: Int)?
 
         init(snapshot: ExportSnapshot, pattern: SequencerPattern, tracks: [Int], output: Output,
-             progress: ExportProgress?) {
+             stepSamples: Int, progress: ExportProgress?) {
             self.progress = progress
             self.snapshot = snapshot
             self.pattern = pattern
@@ -316,6 +320,10 @@ enum OfflineRender {
             for t in silent.tracks.indices {
                 silent.tracks[t].steps = [Bool](repeating: false, count: silent.tracks[t].steps.count)
             }
+            // The callback plays the bank row: sync the silenced working
+            // copy into it now (the swap would too), queue already dropped.
+            silent.queuedPattern = -1
+            silent.preparePublished(stepSamples: stepSamples)
             self.silent = silent
             hold = OfflineRender.ringOutHold(snapshot, pattern: pattern)
             self.tracks = tracks
@@ -357,7 +365,8 @@ enum OfflineRender {
             }
             // As `SequencerEngine.prepareTransport`: the first block hits
             // the step-0 boundary at its first sample.
-            position.reset(bpm: pattern.bpm)
+            position.reset(bpm: pattern.bpm, pattern: pattern.selectedPattern,
+                           playNowGeneration: pattern.playNowGeneration)
             position.armForStart()
         }
 
@@ -523,7 +532,8 @@ enum OfflineRender {
         func restart() {
             needsSwap = false
             playing = pattern
-            position.reset(bpm: pattern.bpm)
+            position.reset(bpm: pattern.bpm, pattern: pattern.selectedPattern,
+                           playNowGeneration: pattern.playNowGeneration)
             position.armForStart()
             for lfo in snapshot.lfos where lfo.rateMode == .sync {
                 lfo.phase = 0

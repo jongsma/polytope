@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 enum KeyboardNavigation {
     /// Shifts `current` by `delta` within `[0, count)`, wrapping at both edges.
@@ -27,5 +28,14 @@ enum KeyboardNavigation {
     @MainActor
     static func gridHandlesKeys(firstResponder: NSResponder?) -> Bool {
         !(firstResponder is NSTextView)
+    }
+
+    /// False for a Command-modified key press: Cmd+Return (Queue Selected
+    /// Pattern), Cmd+[ / Cmd+] and the other Command keys belong to the
+    /// menus, so the grid's Return never toggles a step with Command held
+    /// (also while the menu item is disabled, e.g. Cmd+Return while
+    /// stopped).
+    static func gridTakesKey(modifiers: EventModifiers) -> Bool {
+        !modifiers.contains(.command)
     }
 }

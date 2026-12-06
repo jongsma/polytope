@@ -625,6 +625,7 @@ private struct MiniLaneRow: View {
                     let isOn = steps[step]
                     let dots = showsEnvelopeDots
                         ? MiniLaneEnvelopeDots.envelopes(track: trackIndex, step: step,
+                                                         pattern: patternView.pending.selectedPattern,
                                                          envelopes: engine.envelopes, isHit: isOn)
                         : []
                     Button {

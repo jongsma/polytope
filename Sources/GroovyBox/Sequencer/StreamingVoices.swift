@@ -168,7 +168,7 @@ final class StreamingVoices: @unchecked Sendable {
             if c.trigger >= 0 && c.trigger < Int32(Self.trackCount) {
                 bits |= Int32(1) << c.trigger
             }
-            for t in 0..<Self.trackCount where c.stepMask(track: t) != 0 {
+            for t in 0..<Self.trackCount where c.hasStepMask(track: t) {
                 bits |= Int32(1) << Int32(t)
             }
         }
@@ -283,14 +283,17 @@ final class StreamingVoices: @unchecked Sendable {
     /// Queue an envelope trigger for `track`'s hit at its step `step`
     /// (ruling 4): offset as `addTrigger`, `velocity` 0...1, `stepSamples`
     /// the step length at the hit (carried in `GDSPEvent.gain`, plan review
-    /// 5); the step rides in `GDSPEvent.noteIndex` for selected-hit masks.
+    /// 5); the step rides in `GDSPEvent.noteIndex` and the playing
+    /// pattern `pattern` in `GDSPEvent.stemB` for selected-hit masks (R5).
     /// Not recorded by the trigger tap. Dropped when the queue is full.
-    func addEnvTrigger(track: Int, step: Int, offset: Int, velocity: Float, stepSamples: Int) {
+    func addEnvTrigger(track: Int, step: Int, offset: Int, velocity: Float, stepSamples: Int,
+                       pattern: Int) {
         guard eventCount < Self.hitCapacity else { return }
         events[eventCount] = GDSPEvent(
             type: Int32(GDSP_EVENT_ENV), track: Int32(clamping: track),
             offset: Int32(clamping: offset), noteIndex: Int32(clamping: step),
-            velocity: velocity, gain: Float(stepSamples), pan: 0, panRole: 0, stemB: 0)
+            velocity: velocity, gain: Float(stepSamples), pan: 0, panRole: 0,
+            stemB: Int32(clamping: pattern))
         eventCount += 1
     }
 

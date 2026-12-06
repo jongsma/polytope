@@ -259,4 +259,150 @@ struct EnvelopeTriggerTests {
         #expect(l[g - 1] == 0.5 * vel)
         #expect(l[g] < l[g - 1], "release at 4 old steps")
     }
+    // MARK: - Selected hits per pattern (multiple patterns, R5)
+
+    @Test("the C++ pattern count is the app's")
+    func patternCountMatches() {
+        #expect(Const.patternCount == Int(GDSP_PATTERNS))
+    }
+
+    @Test("old hit JSON without a pattern decodes as pattern 0")
+    func oldHitJSONDecodesAsPattern0() throws {
+        let h = try JSONDecoder().decode(EnvelopeHit.self, from: Data(#"{"track": 2, "step": 5}"#.utf8))
+        #expect(h == EnvelopeHit(pattern: 0, track: 2, step: 5))
+        let p = try JSONDecoder().decode(EnvelopeHit.self,
+                                         from: Data(#"{"pattern": 3, "track": 2, "step": 5}"#.utf8))
+        #expect(p == EnvelopeHit(pattern: 3, track: 2, step: 5))
+        let c = try JSONDecoder().decode(EnvelopePersistedConfig.self,
+                                         from: Data(#"{"triggerHits": true, "hits": [{"track": 1, "step": 2}]}"#.utf8))
+        #expect(c.hits == [EnvelopeHit(pattern: 0, track: 1, step: 2)])
+    }
+
+    @Test("a pattern-0 hit encodes without the pattern key")
+    func pattern0HitEncodesWithoutPatternKey() throws {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        let zero = String(decoding: try enc.encode(EnvelopeHit(track: 1, step: 2)), as: UTF8.self)
+        #expect(zero == #"{"step":2,"track":1}"#)
+        let three = String(decoding: try enc.encode(EnvelopeHit(pattern: 3, track: 1, step: 2)), as: UTF8.self)
+        #expect(three == #"{"pattern":3,"step":2,"track":1}"#)
+        let back = try JSONDecoder().decode(EnvelopeHit.self, from: Data(three.utf8))
+        #expect(back.pattern == 3)
+    }
+
+    @Test("hits order by pattern, then track, then step; off-bank patterns are off the grid")
+    func hitOrderAndGrid() {
+        let a = EnvelopeHit(pattern: 0, track: 5, step: 63)
+        let b = EnvelopeHit(pattern: 1, track: 0, step: 0)
+        #expect(a < b)
+        #expect(EnvelopeHit(pattern: 1, track: 0, step: 3) < EnvelopeHit(pattern: 1, track: 1, step: 0))
+        #expect(TriggerEnvelope.isOnGrid(EnvelopeHit(pattern: 15, track: 0, step: 0)))
+        #expect(!TriggerEnvelope.isOnGrid(EnvelopeHit(pattern: 16, track: 0, step: 0)))
+        #expect(!TriggerEnvelope.isOnGrid(EnvelopeHit(pattern: -1, track: 0, step: 0)))
+    }
+
+    @Test("selected hits publish one step mask per pattern")
+    func masksPerPattern() {
+        let env = TriggerEnvelope()
+        TriggerEnvelope.batch([env]) {
+            env.selectedHits = [EnvelopeHit(pattern: 0, track: Self.kick, step: 1),
+                                EnvelopeHit(pattern: 7, track: Self.kick, step: 3),
+                                EnvelopeHit(pattern: 15, track: Self.snare, step: 63)]
+            env.source = .selectedHits
+        }
+        let c = env.gdspConfig()
+        #expect(c.stepMask(pattern: 0, track: Self.kick) == 1 << 1)
+        #expect(c.stepMask(pattern: 7, track: Self.kick) == 1 << 3)
+        #expect(c.stepMask(pattern: 15, track: Self.snare) == UInt64(1) << 63)
+        #expect(c.stepMask(pattern: 0, track: Self.snare) == 0)
+        #expect(c.hasTrigger)
+        #expect(env.hits(inPattern: 7) == [EnvelopeHit(pattern: 7, track: Self.kick, step: 3)])
+        env.replaceHits(inPattern: 7, with: [EnvelopeHit(pattern: 2, track: Self.bass, step: 4)])
+        #expect(env.hits(inPattern: 7) == [EnvelopeHit(pattern: 7, track: Self.bass, step: 4)])
+        #expect(env.selectedHits.count == 3)
+        env.replaceHits(inPattern: 7, with: [])
+        #expect(env.hits(inPattern: 7).isEmpty)
+        #expect(env.selectedHits.count == 2)
+    }
+
+    @Test("the C bank uses the event's pattern, clamped to the bank")
+    func cBankUsesEventPattern() {
+        let core = EnvelopeCoreTests.Core()
+        var a = EnvelopeCoreTests.config(trigger: -1, d: 1, gate: 1)
+        a.setStepMask(1, pattern: 15, track: Self.kick)
+        var b = EnvelopeCoreTests.config(trigger: -1, d: 1, gate: 1)
+        b.setStepMask(1, pattern: 0, track: Self.kick)
+        core.publish([a, b])
+        func ev(pattern: Int32, at: Int32) -> GDSPEvent {
+            GDSPEvent(type: Int32(GDSP_EVENT_ENV), track: Int32(Self.kick), offset: at, noteIndex: 0,
+                      velocity: 1, gain: Float(EnvelopeCoreTests.S), pan: 0, panRole: 0, stemB: pattern)
+        }
+        func rises(_ l: [Float]) -> [Int] {
+            l.indices.filter { l[$0] > 0 && ($0 == 0 || l[$0 - 1] == 0) }
+        }
+        let events = [ev(pattern: 3, at: 10), ev(pattern: 99, at: 200), ev(pattern: -4, at: 400)]
+        gdsp_env_process(core.h, events, Int32(events.count), 512)
+        let l0 = Array(UnsafeBufferPointer(start: gdsp_env_levels(core.h, 0)!, count: 512))
+        let l1 = Array(UnsafeBufferPointer(start: gdsp_env_levels(core.h, 1)!, count: 512))
+        #expect(rises(l0) == [200], "pattern 99 clamps to 15")
+        #expect(rises(l1) == [400], "pattern -4 clamps to 0; pattern 3 fires neither")
+    }
+    @Test("tag, mini-lane markers and assign cells show only the given pattern's hits")
+    func filtersShowOnlyGivenPattern() {
+        let engine = SequencerEngine()
+        let pv = engine.patternView
+        pv.clearAll()
+        pv.setStep(track: "kick", step: 0, active: true)
+        var r = pv.patternRhythm(1)
+        r.tracks[Self.kick].steps[4] = true
+        pv.setPatternRhythm(r, at: 1)
+        let env = engine.envelopes[0]
+        TriggerEnvelope.batch([env]) {
+            env.selectedHits = [EnvelopeHit(pattern: 0, track: Self.kick, step: 0),
+                                EnvelopeHit(pattern: 1, track: Self.kick, step: 4)]
+            env.source = .selectedHits
+        }
+        let envs = engine.envelopes
+        func check(selected: Int) {
+            let pending = pv.pending
+            #expect(pending.selectedPattern == selected)
+            let cells = AssignTriggerCells.cells(of: env, in: pending, pattern: selected)
+            let tag = EnvelopeTriggerTag.make(trackIndex: Self.kick, envelopes: envs, pattern: selected,
+                                              isPlayable: { TriggerEnvelope.isPlayable($0, in: pending) },
+                                              describe: { _, _ in "x" })
+            let dots0 = MiniLaneEnvelopeDots.envelopes(track: Self.kick, step: 0, pattern: selected,
+                                                       envelopes: envs, isHit: true)
+            let dots4 = MiniLaneEnvelopeDots.envelopes(track: Self.kick, step: 4, pattern: selected,
+                                                       envelopes: envs, isHit: true)
+            if selected == 0 {
+                #expect(cells == [EnvelopeHit(pattern: 0, track: Self.kick, step: 0)])
+                #expect(dots0 == [0] && dots4.isEmpty)
+            } else {
+                #expect(cells == [EnvelopeHit(pattern: 1, track: Self.kick, step: 4)])
+                #expect(dots0.isEmpty && dots4 == [0])
+            }
+            #expect(tag?.entries.map(\.envelope) == [0])
+            // The tag drops a pattern whose hits are not there.
+            #expect(EnvelopeTriggerTag.make(trackIndex: Self.kick, envelopes: envs, pattern: 5,
+                                            describe: { _, _ in "x" }) == nil)
+        }
+        check(selected: 0)
+        pv.selectPattern(1)
+        check(selected: 1)
+    }
+
+    @Test("custom-hit texts say 'none here' when the hits are in other patterns")
+    func noneInThisPatternText() {
+        let name: (Int) -> String = { _ in "X" }
+        #expect(EnvelopeTriggerText.customHitsSummary(source: .selectedHits, hits: [], displayName: name)
+                == "Custom hits: none picked")
+        #expect(EnvelopeTriggerText.customHitsSummary(source: .selectedHits, hits: [], hasStoredHits: true,
+                                                      displayName: name) == "Custom hits: none in this pattern")
+        #expect(EnvelopeTriggerText.status(source: .selectedHits, hits: [], displayName: name) == "Custom: none")
+        #expect(EnvelopeTriggerText.status(source: .selectedHits, hits: [], hasStoredHits: true,
+                                           displayName: name) == "Custom: none here")
+        let one = [EnvelopeTrackHits(track: 0, count: 1)]
+        #expect(EnvelopeTriggerText.status(source: .selectedHits, hits: one, hasStoredHits: true,
+                                           displayName: name) == "Custom: X")
+    }
 }

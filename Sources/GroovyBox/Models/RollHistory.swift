@@ -1,8 +1,9 @@
 import Foundation
 
-/// Step-back history for randomise / mutate rolls: per track, one stack
-/// for the sound (synth params) and one for the pattern, each holding the
-/// state from before the last `capacity` rolls. In memory only.
+/// Step-back history for randomise / mutate rolls: one stack per track
+/// for the sound (synth params, the kit), and one per pattern and track
+/// for the rhythm (R11), each holding the state from before the last
+/// `capacity` rolls. In memory only.
 /// Main-thread only (UI state); `@unchecked Sendable` so it can live on
 /// `SequencerEngine`, like `ModulationAssignState`.
 @Observable
@@ -10,6 +11,7 @@ final class RollHistory: @unchecked Sendable {
     static let capacity = 16
 
     private var sound: [String: [[String: Double]]] = [:]
+    /// Keyed `"\(pattern):\(track)"`.
     private var pattern: [String: [PatternSnapshot]] = [:]
     private var revisions: [String: Int] = [:]
 
@@ -37,19 +39,25 @@ final class RollHistory: @unchecked Sendable {
         !(sound[track]?.isEmpty ?? true)
     }
 
-    func pushPattern(_ snapshot: PatternSnapshot, track: String) {
-        pattern[track, default: []].append(snapshot)
-        revisions[track, default: 0] += 1
-        trim(&pattern, track)
+    private static func patternKey(_ track: String, _ index: Int) -> String {
+        "\(index):\(track)"
     }
 
-    func popPattern(track: String) -> PatternSnapshot? {
+    /// Push `track`'s rhythm in pattern `index` from before a roll.
+    func pushPattern(_ snapshot: PatternSnapshot, track: String, pattern index: Int) {
+        let key = Self.patternKey(track, index)
+        pattern[key, default: []].append(snapshot)
         revisions[track, default: 0] += 1
-        return pattern[track]?.popLast()
+        trim(&pattern, key)
     }
 
-    func canPopPattern(track: String) -> Bool {
-        !(pattern[track]?.isEmpty ?? true)
+    func popPattern(track: String, pattern index: Int) -> PatternSnapshot? {
+        revisions[track, default: 0] += 1
+        return pattern[Self.patternKey(track, index)]?.popLast()
+    }
+
+    func canPopPattern(track: String, pattern index: Int) -> Bool {
+        !(pattern[Self.patternKey(track, index)]?.isEmpty ?? true)
     }
 
     /// Old params do not fit a new engine; called on engine change and
@@ -64,9 +72,9 @@ final class RollHistory: @unchecked Sendable {
         pattern = [:]
     }
 
-    private func trim<T>(_ stacks: inout [String: [T]], _ track: String) {
-        if let count = stacks[track]?.count, count > Self.capacity {
-            stacks[track]?.removeFirst(count - Self.capacity)
+    private func trim<T>(_ stacks: inout [String: [T]], _ key: String) {
+        if let count = stacks[key]?.count, count > Self.capacity {
+            stacks[key]?.removeFirst(count - Self.capacity)
         }
     }
 }

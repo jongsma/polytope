@@ -16,6 +16,12 @@ import GroovyDSP
 /// carries its groove samples for its own tempo, computed here at publish,
 /// so the callback does not compute them.
 ///
+/// Each publish carries the whole pattern bank (`patterns`, prepared at
+/// publish) and the queue (`queuedPattern`); the callback plays its own
+/// playing pattern (`SequencerPosition.pattern`) from the bank and
+/// switches to the queued one at that pattern's end, so a queue change is
+/// published state, never a delta (R2).
+///
 /// Protection window: no copy of `current.pointee`, nor of any array or
 /// class reference taken from it, may live across the callback's next
 /// `takeNewest()`.
@@ -219,6 +225,118 @@ final class PatternView: @unchecked Sendable {
     /// only (the callback is not running). UI thread only.
     func resetHandoff() {
         handoff.reset(pending)
+    }
+
+    // MARK: - Pattern bank: selection and queue
+
+    /// Called with the new index whenever the selection changes
+    /// (`selectPattern`, `resetPatternBank`). SequencerEngine wires it
+    /// (editor reload, breaks undo coalescing, R12).
+    @ObservationIgnored var onPatternSelected: ((Int) -> Void)?
+
+    /// The pattern the grid and editors show (its rhythm is the working
+    /// copy in `pending.tracks`).
+    var selectedPattern: Int { pending.selectedPattern }
+
+    /// The pattern queued to start at the playing pattern's end, -1 for
+    /// none. May equal the playing pattern (no switch) until the poll
+    /// clears it (R2).
+    var queuedPattern: Int { pending.queuedPattern }
+
+    /// Show pattern `i` (clamped) in the grid: the working copy goes into
+    /// the bank and `i` becomes it. Lets the held steps go and publishes.
+    /// No-op when `i` is already selected. Not an undo step.
+    func selectPattern(_ i: Int) {
+        let target = pending.clampedPatternIndex(i)
+        guard target != pending.selectedPattern else { return }
+        clearHeldSteps()
+        pending.selectPattern(target)
+        publish()
+        onPatternSelected?(target)
+    }
+
+    /// Queue pattern `i` (clamped) to start at the playing pattern's end;
+    /// queuing again replaces it, queuing the playing one cancels the
+    /// switch. The UI calls it only while playing (Stop drops the queue,
+    /// Play starts the selected pattern). Publishes.
+    func queuePattern(_ i: Int) {
+        let target = pending.clampedPatternIndex(i)
+        guard target != pending.queuedPattern else { return }
+        pending.queuedPattern = target
+        publish()
+    }
+
+    /// A load while playing (R13 revised): the callback plays pattern
+    /// `i` (clamped) from its next step boundary, keeping the
+    /// pattern-local clock, as a load did before multiple patterns. Drops
+    /// the queue. Publishes.
+    func playNow(_ i: Int) {
+        pending.queuedPattern = -1
+        pending.playNowPattern = pending.clampedPatternIndex(i)
+        pending.playNowGeneration &+= 1
+        publish()
+    }
+
+    /// Drop the queue (Stop, transport start). Publishes when it changes.
+    func clearQueue() {
+        guard pending.queuedPattern != -1 else { return }
+        pending.queuedPattern = -1
+        publish()
+    }
+
+    /// Drop the queue once its pattern plays (the 30 Hz poll, R2): after
+    /// the switch, or right away when the playing pattern was queued.
+    func clearQueueIfPlaying(_ playing: Int) {
+        guard playing >= 0, pending.queuedPattern == playing else { return }
+        clearQueue()
+    }
+
+    /// True when pattern `i` has any step on (the pad's content dot).
+    func hasContent(pattern i: Int) -> Bool { pending.hasContent(pattern: i) }
+
+    /// Pattern `i`'s rhythm (clamped; the selected one from the working
+    /// copy).
+    func patternRhythm(_ i: Int) -> PatternRhythm { pending.rhythm(at: i) }
+
+    /// Replace pattern `i`'s rhythm with `r` (every track) as one publish:
+    /// whole-pattern paste and clear apply through this, and so will their
+    /// undo. Out-of-range `i` or a row count other than the track count is
+    /// ignored. The held steps go when the selected row they are on
+    /// changed; tracks whose stems-in-any-pattern state changed are passed
+    /// to `onDriftInputsChanged` (R6). Not an undo step by itself.
+    func setPatternRhythm(_ r: PatternRhythm, at i: Int) {
+        guard i >= 0, i < pending.patterns.count, r.tracks.count == pending.tracks.count else { return }
+        let heldRow = heldRowState()
+        notifyingStemChanges {
+            pending.setRhythm(r, at: i)
+            publish()
+        }
+        clearHeldIfRowChanged(from: heldRow)
+    }
+
+    /// New Pattern / Init (R9): select pattern 1 (index 0; it keeps its
+    /// rhythm), empty patterns 2..16 at the default track length, drop the
+    /// queue and the held steps. One publish.
+    func resetPatternBank() {
+        clearHeldSteps()
+        let wasSelected = pending.selectedPattern
+        notifyingStemChanges {
+            pending.resetBank(trackLength: defaultTrackLength)
+            publish()
+        }
+        // Every selection change breaks undo coalescing (R12).
+        if pending.selectedPattern != wasSelected { onPatternSelected?(pending.selectedPattern) }
+    }
+
+    /// Run `body`, then tell `onDriftInputsChanged` about each track whose
+    /// stems-in-any-pattern state (R6) changed.
+    private func notifyingStemChanges(_ body: () -> Void) {
+        let before = pending.multiStemTrackNames
+        batch(body)
+        let after = pending.multiStemTrackNames
+        for track in allTrackNames where before.contains(track) != after.contains(track) {
+            onDriftInputsChanged?(track)
+        }
     }
 
     // MARK: - Read accessors for UI binding
@@ -492,7 +610,7 @@ final class PatternView: @unchecked Sendable {
     /// Engine, params and choke group stay.
     func clearPattern(_ track: String) {
         guard let idx = pending.trackIndex(for: track) else { return }
-        edit(PatternEdit(name: "Clear Pattern", tracks: [track],
+        edit(PatternEdit(name: "Clear Track", tracks: [track],
                          coalesceKey: nil, includesSound: false)) {
             let wasMultiStem = clearRow(trackIndex: idx)
             publish()
@@ -951,10 +1069,15 @@ final class PatternView: @unchecked Sendable {
         }
     }
 
-    /// Clear every track the way Clear Pattern clears one: empty Manual
-    /// rows at the default length, keep running; choke groups stay (R19).
+    /// Init: clear every track the way Clear Track clears one: empty
+    /// Manual rows at the default length, keep running; choke groups stay
+    /// (R19). Resets the pattern bank first (R9: pattern 1 selected, 2..16
+    /// empty), so the whole session is clear; one publish. Not an undo
+    /// step, like New Pattern (`SequencerEngine.clearAll` clears the
+    /// history with it).
     func clearAll() {
-        edit(PatternEdit(name: "Clear", tracks: allTrackNames, coalesceKey: nil, includesSound: false)) {
+        batch {
+            resetPatternBank()
             var changed: [String] = []
             for i in 0..<pending.tracks.count where clearRow(trackIndex: i) {
                 changed.append(pending.tracks[i].name)
@@ -1181,6 +1304,16 @@ final class PatternView: @unchecked Sendable {
     /// Load pattern, BPM, and per-track state from a preset. WARNING: callers must
     /// follow up with engine.setBPM(patternView.bpm) and engine.applyAllTrackFX() to
     /// resync BPM-locked delays and push the restored FX to the audio engine.
+    ///
+    /// The pattern bank (Review I8): the old bank is dropped and pattern 1
+    /// selected *without* storing the old working copy; `tracks` loads into
+    /// pattern 1, then `patterns` 2..16 (nil: 15 empty patterns, R9; a
+    /// longer list is cut to the bank, a shorter one leaves the rest empty;
+    /// `patterns[0]` repeats `tracks` and is not read), then the file's
+    /// selected pattern (clamped)
+    /// is selected. The queue is dropped; `SessionPersistence.applyLoaded`
+    /// makes the loaded pattern play from the next step while playing
+    /// (`playNow`, R13 revised).
     func loadPreset(_ preset: GroovyPreset) {
         heldSteps = nil
         presetName = preset.name
@@ -1192,85 +1325,26 @@ final class PatternView: @unchecked Sendable {
         // A file without per-track lengths: every track plays the file's
         // step count; arrays are stored at `Const.maxSteps` (R1).
         let fileLength = min(max(preset.stepCount, 1), Const.maxSteps)
-        let storage = Const.maxSteps
+        pending.clearBankForLoad(trackLength: defaultTrackLength)
+        // Every track's rhythm starts empty at the file's length, so a
+        // track the file does not carry keeps nothing of the old session.
         for i in 0..<pending.tracks.count {
-            pending.tracks[i].length = fileLength
-            pending.tracks[i].resetAtMaster = false
+            TrackRhythm(empty: fileLength).apply(to: &pending.tracks[i])
             pending.tracks[i].mono = false
-            pending.tracks[i].steps = pending.resized(pending.tracks[i].steps, to: storage, default: false)
-            pending.tracks[i].velocities = pending.resized(
-                pending.tracks[i].velocities, to: storage, default: 1.0)
-            pending.tracks[i].notes = pending.resized(pending.tracks[i].notes, to: storage, default: "C2")
-            pending.tracks[i].manualSteps = pending.resized(
-                pending.tracks[i].manualSteps, to: storage, default: false)
         }
 
         for trackPreset in preset.tracks {
             guard let idx = pending.trackIndex(for: trackPreset.name) else { continue }
-            pending.tracks[idx].steps = trackPreset.steps
-            pending.tracks[idx].velocities = trackPreset.velocities
+            loadedRhythm(TrackRhythmPreset(trackPreset), fileLength: fileLength,
+                         legacyNotes: trackPreset.name == "bass" ? preset.bassNotes : nil,
+                         velocityPad: 1.0)
+                .apply(to: &pending.tracks[idx])
             pending.tracks[idx].gain = trackPreset.gain
-            // Per-track notes: TrackPreset's `notes` if present, else fall
-            // back to the legacy top-level `bassNotes` for the bass track,
-            // else default ("C2", ...).
-            if !trackPreset.notes.isEmpty {
-                pending.tracks[idx].notes = trackPreset.notes
-            } else if trackPreset.name == "bass", let legacy = preset.bassNotes {
-                pending.tracks[idx].notes = legacy
-            }
             pending.tracks[idx].muted = trackPreset.muted
             pending.tracks[idx].soloed = trackPreset.soloed
-            pending.tracks[idx].patternOffset = trackPreset.patternOffset
             pending.tracks[idx].panSpread = trackPreset.panSpread
             pending.tracks[idx].pan = trackPreset.pan
             pending.tracks[idx].timbreDrift = trackPreset.timbreDrift
-            pending.tracks[idx].manualSteps = trackPreset.steps
-            // Files carry arrays of the file's step count (crafted ones
-            // shorter or longer); storage is always `Const.maxSteps`.
-            pending.tracks[idx].steps = pending.resized(
-                pending.tracks[idx].steps, to: storage, default: false)
-            pending.tracks[idx].velocities = pending.resized(
-                pending.tracks[idx].velocities, to: storage, default: 1.0)
-            pending.tracks[idx].notes = pending.resized(
-                pending.tracks[idx].notes, to: storage, default: "C2")
-            pending.tracks[idx].manualSteps = pending.resized(
-                pending.tracks[idx].manualSteps, to: storage, default: false)
-
-            var mode = trackPreset.rhythmMode.toRhythmMode()
-            let length = min(max(trackPreset.length ?? fileLength, 1), Const.maxSteps)
-            pending.tracks[idx].length = length
-            pending.tracks[idx].resetAtMaster = trackPreset.resetAtMaster ?? false
-            // R5: an old file's generator with its own step count that
-            // differs from the file's opens as Manual with the steps it
-            // played (stems, if any, are kept below; plan review 1).
-            let mismatched = trackPreset.length == nil
-                && mode.ownLength != nil && mode.ownLength != fileLength
-            let builtMode = mode
-            if mismatched {
-                mode = .manual
-                pending.tracks[idx].patternOffset = 0
-            }
-            pending.tracks[idx].rhythmMode = mode
-            // Presets save `steps` as displayed (rotation applied). Manual
-            // has no offset of its own any more, so drop a legacy one --
-            // playback is identical and later edits no longer compound it.
-            if case .manual = mode {
-                pending.tracks[idx].patternOffset = 0
-            }
-
-            // Restore stems for multi-stem modes; a Manual row keeps saved
-            // stems (a mismatched old Polyrhythm, plan review 1).
-            if let multiResult = builtMode.multiStemResult(), mismatched || mode.isMultiStem {
-                let offset = trackPreset.patternOffset
-                pending.tracks[idx].stemA = generatedRow(multiResult.stemA, length: length, offset: offset)
-                pending.tracks[idx].stemB = generatedRow(multiResult.stemB, length: length, offset: offset)
-            } else if case .manual = mode, let a = trackPreset.stemA, let b = trackPreset.stemB {
-                pending.tracks[idx].stemA = pending.resized(a, to: storage, default: false)
-                pending.tracks[idx].stemB = pending.resized(b, to: storage, default: false)
-            } else {
-                pending.tracks[idx].stemA = nil
-                pending.tracks[idx].stemB = nil
-            }
 
             // Restore engine
             if let engine = SynthEngines.named(trackPreset.engineName) {
@@ -1299,12 +1373,88 @@ final class PatternView: @unchecked Sendable {
             trackFXUIState[trackPreset.name] = trackPreset.fx ?? TrackFXUIState()
         }
 
+        // The bank: each saved pattern replaces its empty one; a track a
+        // pattern does not carry (and a pattern the file does not carry)
+        // loads empty at the "Default track length" preference
+        // (`defaultTrackLength`), not at the file's `stepCount`. Pattern 1 is `tracks` (R7):
+        // the file's `patterns[0]` repeats it and is not read, so a file
+        // whose `tracks` were edited by hand or by an older build (which
+        // drops `patterns` anyway) opens with those edits.
+        for (i, saved) in (preset.patterns ?? []).prefix(pending.patterns.count).enumerated() where i > 0 {
+            var r = PatternRhythm.empty(trackLength: defaultTrackLength)
+            for row in saved.tracks {
+                guard let t = pending.trackIndex(for: row.name), t < r.tracks.count else { continue }
+                r.tracks[t] = loadedRhythm(row, fileLength: fileLength, legacyNotes: nil,
+                                           velocityPad: Velocity.defaultStored)
+            }
+            pending.setRhythm(r, at: i)
+        }
+        pending.selectPattern(preset.selectedPattern ?? 0)
+
         // Master filter / crush / stutter: a file without `masterFX`
         // (before 2026-10-17) loads the master all off. Stored as is,
         // like the track FX above.
         trackFXUIState[Self.masterFXKey] = preset.masterFX ?? TrackFXUIState()
 
         publish()
+    }
+
+    /// One track's rhythm as a file stores it (`tracks` or a pattern), as
+    /// it loads: arrays sized to `Const.maxSteps` (crafted files may carry
+    /// shorter or longer ones), length clamped (nil: `fileLength`), Manual
+    /// without a rotation, stems regenerated for multi-stem modes, and an
+    /// old generator whose own step count differs from the file's opened as
+    /// Manual (R5). Empty `notes` fall back to `legacyNotes` (the old
+    /// top-level bass notes), else C2. Short velocities are padded with
+    /// `velocityPad`: 1.0 for `tracks` (old files' value), and
+    /// `Velocity.defaultStored` for `patterns`, whose rows are saved with
+    /// trailing defaults trimmed (`TrackRhythmPreset(name:_:trimmed:)`).
+    private func loadedRhythm(_ saved: TrackRhythmPreset, fileLength: Int,
+                              legacyNotes: [String]?, velocityPad: Float) -> TrackRhythm {
+        let storage = Const.maxSteps
+        var row = TrackRhythm(empty: fileLength)
+        row.steps = pending.resized(saved.steps, to: storage, default: false)
+        row.manualSteps = row.steps
+        row.velocities = pending.resized(saved.velocities, to: storage, default: velocityPad)
+        let notes = !saved.notes.isEmpty ? saved.notes : (legacyNotes ?? [])
+        row.notes = pending.resized(notes, to: storage, default: "C2")
+        row.patternOffset = saved.patternOffset
+
+        var mode = saved.rhythmMode.toRhythmMode()
+        let length = min(max(saved.length ?? fileLength, 1), Const.maxSteps)
+        row.length = length
+        row.resetAtMaster = saved.resetAtMaster ?? false
+        // R5: an old file's generator with its own step count that
+        // differs from the file's opens as Manual with the steps it
+        // played (stems, if any, are kept below; plan review 1).
+        let mismatched = saved.length == nil
+            && mode.ownLength != nil && mode.ownLength != fileLength
+        let builtMode = mode
+        if mismatched {
+            mode = .manual
+        }
+        row.rhythmMode = mode
+        // Presets save `steps` as displayed (rotation applied). Manual
+        // has no offset of its own any more, so drop a legacy one --
+        // playback is identical and later edits no longer compound it.
+        if case .manual = mode {
+            row.patternOffset = 0
+        }
+
+        // Restore stems for multi-stem modes; a Manual row keeps saved
+        // stems (a mismatched old Polyrhythm, plan review 1).
+        if let multiResult = builtMode.multiStemResult(), mismatched || mode.isMultiStem {
+            let offset = saved.patternOffset
+            row.stemA = generatedRow(multiResult.stemA, length: length, offset: offset)
+            row.stemB = generatedRow(multiResult.stemB, length: length, offset: offset)
+        } else if case .manual = mode, let a = saved.stemA, let b = saved.stemB {
+            row.stemA = pending.resized(a, to: storage, default: false)
+            row.stemB = pending.resized(b, to: storage, default: false)
+        } else {
+            row.stemA = nil
+            row.stemB = nil
+        }
+        return row
     }
 
     // MARK: - Engine switching

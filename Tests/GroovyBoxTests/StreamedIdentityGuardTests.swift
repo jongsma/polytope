@@ -125,7 +125,8 @@ struct StreamedIdentityGuardTests {
                                   velocity: 1, gain: 1, pan: 0,
                                   panRole: stemB ? 1 : 0, stemB: stemB ? 1 : 0)
                 if c.envSlot != nil {
-                    voices.addEnvTrigger(track: 0, step: 0, offset: hit.offset, velocity: 1, stepSamples: stepSamples)
+                    voices.addEnvTrigger(track: 0, step: 0, offset: hit.offset, velocity: 1, stepSamples: stepSamples,
+                                         pattern: 0)
                 }
             }
             if b >= modStart {

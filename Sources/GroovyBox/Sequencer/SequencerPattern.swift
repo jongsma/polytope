@@ -86,7 +86,32 @@ struct TrackState {
 }
 
 struct SequencerPattern {
-    var tracks: [TrackState]
+    /// The kit plus the selected pattern's rhythm (its working copy, R1).
+    /// The didSet must not read `oldValue`: a simple didSet keeps element
+    /// writes in place, `oldValue` would copy the array on every edit.
+    var tracks: [TrackState] { didSet { bankStale = true } }
+    /// The pattern bank, `Const.patternCount` rhythm-only patterns. On
+    /// `PatternView.pending` `patterns[selectedPattern]` is stale: use
+    /// `rhythm(at:)` / `setRhythm(_:at:)` / `selectPattern(_:)` /
+    /// `syncSelectedRhythm()` (`PatternBank.swift`). In sync in a published
+    /// slot.
+    var patterns: [PatternRhythm]
+    /// The pattern being edited; its rhythm lives in `tracks`.
+    var selectedPattern: Int = 0
+    /// The pattern queued to start at the playing pattern's next wrap, or
+    /// -1 for none (R2).
+    var queuedPattern: Int = -1
+    /// A load while playing (R13 revised): the callback adopts
+    /// `playNowPattern` at the next step boundary whenever
+    /// `playNowGeneration` differs from its own
+    /// (`SequencerPosition.playNowGeneration`), keeping the pattern-local
+    /// clock. `PatternView.playNow` sets both; transport start and exports
+    /// sync the position's generation, so a stale one never fires.
+    var playNowPattern: Int = 0
+    var playNowGeneration: Int = 0
+    /// True after `tracks` changed since the last `preparePublished`, i.e.
+    /// the bank's selected row may be behind `tracks`.
+    var bankStale: Bool = false
     var bpm: Double
     /// Groove offsets as fractions of a step, always `Const.maxSteps`
     /// entries (the style repeated, R6). The callback indexes it by
@@ -103,19 +128,24 @@ struct SequencerPattern {
     /// Mirrors the app-wide `Preferences.chokeSameStep`, pushed in by
     /// `PatternView.setChokeLowerWins`; not saved in presets.
     var chokeLowerWins: Bool = false
-    /// `max(1, masterLength)` as of the last `preparePublished`, i.e.
-    /// at publish. The callback reads only this (plan review 6); on
-    /// `PatternView.pending` it may be stale.
+    /// `max(1, masterLength)` of the selected pattern as of the last
+    /// `preparePublished`, i.e. at publish; on `PatternView.pending` it may
+    /// be stale. The callback reads the playing pattern's
+    /// `patterns[i].publishedMasterLength` instead.
     var publishedMasterLength: Int = Const.steps
 
     /// A pattern whose tracks all have length `trackLength`.
     init(trackLength: Int = Const.steps) {
         self.tracks = Const.tracks.map { TrackState(name: $0, length: trackLength) }
+        self.patterns = (0..<Const.patternCount).map { _ in PatternRhythm.empty(trackLength: trackLength) }
         self.bpm = 120.0
         self.grooveOffsets = []
         self.groove = "Swing 65%"
         setGroove("Swing 65%")
         self.publishedMasterLength = max(1, masterLength)
+        syncSelectedRhythm()
+        patterns[selectedPattern].prepareStored()
+        bankStale = false
     }
 
     /// The longest track's length (at least 1). Index loop, no allocation.
@@ -127,18 +157,28 @@ struct SequencerPattern {
 
     /// Everything the callback reads that is computed at publish: groove
     /// offset sample counts for the current BPM, the master length, and
-    /// every track's `publishedNoteIndices`. `PatternHandoff` (at publish),
+    /// every track's `publishedNoteIndices`; then the bank: the working copy
+    /// is synced into `patterns[selectedPattern]`, and every pattern gets
+    /// its `publishedMasterLength` (rows of non-selected patterns keep the
+    /// note indices resolved when they were stored, and only rows without
+    /// any are resolved here). `PatternHandoff` (at publish),
     /// `ExportSnapshot` and `OfflineRender` call it. Allocates; never on the
     /// audio thread.
     mutating func preparePublished(stepSamples: Int) {
         grooveOffsetSamples = grooveOffsets.map { Int($0 * Double(stepSamples)) }
         publishedMasterLength = max(1, masterLength)
         for t in tracks.indices {
-            let notes = tracks[t].notes
-            tracks[t].publishedNoteIndices = (0..<Const.maxSteps).map { s in
-                s < notes.count ? StreamedEngines.resolveNoteIndex(notes[s]) : StreamedEngines.fallbackNoteIndex
-            }
+            tracks[t].publishedNoteIndices = Self.resolvedNoteIndices(tracks[t].notes)
         }
+        syncSelectedRhythm()
+        for i in patterns.indices {
+            for t in patterns[i].tracks.indices
+            where patterns[i].tracks[t].publishedNoteIndices.count != Const.maxSteps {
+                patterns[i].tracks[t].resolveNoteIndices()
+            }
+            patterns[i].publishedMasterLength = max(1, patterns[i].masterLength)
+        }
+        bankStale = false
     }
 
     /// Fill `grooveOffsets` from the style over `Const.maxSteps` entries.
@@ -226,12 +266,32 @@ struct SequencerPosition {
     /// at the first step's first sample. Synced LFOs and the LFO panel's
     /// bar position derive from it.
     var stepsElapsed: Int = 0
+    /// The playing pattern (index into the bank). Callback state: set at
+    /// transport start (`reset(bpm:pattern:)`) and by the switch in pass 1.
+    var pattern: Int = 0
+    /// `stepsElapsed` at which the playing pattern started; the
+    /// pattern-local step is `stepsElapsed - patternStart` (R4).
+    var patternStart: Int = 0
+    /// The last `SequencerPattern.playNowGeneration` adopted (callback
+    /// state, R13 revised). Synced to the published one at transport start.
+    var playNowGeneration: Int = 0
 
-    mutating func reset(bpm: Double) {
+    /// The pattern-local step count (R4): steps since the playing pattern
+    /// started. The master step, keep-running tracks and the groove index
+    /// derive from it; synced LFOs keep `stepsElapsed`.
+    var localElapsed: Int { stepsElapsed - patternStart }
+
+    /// Transport start: position 0 of `pattern` (the selected one);
+    /// `playNowGeneration` is the published pattern's, so a load made
+    /// before the start never switches the first pass (R13 revised).
+    mutating func reset(bpm: Double, pattern: Int = 0, playNowGeneration: Int = 0) {
         step = 0
         stepsElapsed = 0
         sampleInStep = 0
         stepSamples = Self.stepSamples(bpm: bpm)
+        self.pattern = pattern
+        patternStart = 0
+        self.playNowGeneration = playNowGeneration
     }
 
     /// Samples per sixteenth step at `bpm`, rounded to whole samples.

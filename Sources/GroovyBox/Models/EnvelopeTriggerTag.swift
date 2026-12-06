@@ -62,16 +62,19 @@ struct EnvelopeTriggerTag: Equatable {
     /// `describe(target, enabled)` gives a binding's text (track and
     /// knob); a muted binding (`enabled` false) gets " (off)" appended
     /// here. The track's mute or solo state plays no part.
-    /// A selected hit counts only when `isPlayable` (a hit within the
-    /// track's length, as the TRIGGER menu's "N hits" counts it).
-    static func make(trackIndex: Int, envelopes: [TriggerEnvelope],
+    /// A selected hit counts only when it belongs to pattern `pattern`
+    /// (the selected one) and `isPlayable` (a hit within the track's
+    /// length, as the TRIGGER menu's "N hits" counts it).
+    static func make(trackIndex: Int, envelopes: [TriggerEnvelope], pattern: Int,
                      isPlayable: (EnvelopeHit) -> Bool = { _ in true },
                      describe: (LFOTarget, Bool) -> String) -> EnvelopeTriggerTag? {
         var entries: [Entry] = []
         for (i, env) in envelopes.enumerated()
         where env.trigger == trackIndex
             || (env.source == .selectedHits
-                && env.selectedHits.contains { $0.track == trackIndex && isPlayable($0) }) {
+                && env.selectedHits.contains {
+                    $0.pattern == pattern && $0.track == trackIndex && isPlayable($0)
+                }) {
             let targets = env.bindings.map { b in
                 describe(b.target, b.enabled) + (b.enabled ? "" : " (off)")
             }

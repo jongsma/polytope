@@ -4,7 +4,7 @@ extension ManualPage {
 
     Export turns the pattern into audio files you can use in other apps, or into a MIDI file. Click **Export** in the toolbar or press **Cmd+E**. The Export window opens over the main window.
 
-    An audio export sounds exactly like the pattern does in Polytope, with its effects, LFOs, choke groups, mute and solo. It is made in the background: the pattern keeps playing and you can keep working while it runs.
+    An audio export sounds exactly like the pattern does in Polytope, with its effects, LFOs, choke groups, mute and solo. It renders the selected pattern on its own (see [Patterns](manual:patterns)), whatever is playing or queued. It is made in the background: the pattern keeps playing and you can keep working while it runs.
 
     ## The options
 

@@ -67,7 +67,9 @@ struct SequencerGrid: View {
     /// nil when not picking.
     private func hitPicking(trackIndex: Int) -> Set<Int>? {
         guard let env = engine.modAssign.pickingHits, engine.envelopes.indices.contains(env) else { return nil }
-        return Set(engine.envelopes[env].selectedHits.filter { $0.track == trackIndex }.map(\.step))
+        let p = engine.patternView.pending.selectedPattern
+        return Set(engine.envelopes[env].selectedHits.filter { $0.pattern == p && $0.track == trackIndex }
+            .map(\.step))
     }
 
     /// True when an event from a gesture starting at `startLocation`
@@ -77,8 +79,10 @@ struct SequencerGrid: View {
     }
 
     var body: some View {
-        let currentStep = engine.currentStep
-        let stepsElapsed = engine.currentStepsElapsed
+        // No playhead while the grid shows a pattern other than the
+        // playing one (R10): -1 for both, so no column and no row lights.
+        let currentStep = engine.displayedStep
+        let stepsElapsed = engine.displayedStepsElapsed
         let masterLength = patternView.masterLength
         let paging = engine.paging.clamped(masterLength: masterLength)
         let playheadColumn = paging.column(ofStep: currentStep)

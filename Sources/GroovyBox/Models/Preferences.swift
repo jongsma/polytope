@@ -49,6 +49,8 @@ final class Preferences {
     static let knobDragSensitivityKey = prefix + "knobDragSensitivity"
     static let doubleClickResetEnabledKey = prefix + "doubleClickResetEnabled"
     static let chokeSameStepKey = prefix + "chokeSameStep"
+    static let patternPadClickKey = prefix + "patternPadClick"
+    static let trackPasteKey = prefix + "trackPaste"
     static let lastPresetArtistKey = prefix + "lastPresetArtist"
 
     static let recordingFolderBookmarkKey = prefix + "recordingFolderBookmark"
@@ -209,6 +211,22 @@ final class Preferences {
         didSet { defaults.set(chokeSameStep.rawValue, forKey: Self.chokeSameStepKey) }
     }
 
+    /// "Pattern pad click": what a plain click on a pattern pad does while
+    /// playing. App-wide, not saved in presets; read live by
+    /// `SequencerEngine.padClickMode` (wired in `applyPreferences`).
+    /// Factory default: select and queue.
+    var patternPadClick: PatternPadClick {
+        didSet { defaults.set(patternPadClick.rawValue, forKey: Self.patternPadClickKey) }
+    }
+
+    /// "Track paste": whether Cmd+V on a track pastes its sound into the
+    /// kit as well as its rhythm. App-wide, not saved in presets; read live
+    /// by `SequencerEngine.trackPasteMode`. Factory default: rhythm and
+    /// sound.
+    var trackPaste: TrackPasteMode {
+        didSet { defaults.set(trackPaste.rawValue, forKey: Self.trackPasteKey) }
+    }
+
     /// Artist last typed in the Save as Preset sheet, prefilled next time
     /// when the open pattern has no artist. Empty when none.
     var lastPresetArtist: String {
@@ -360,6 +378,10 @@ final class Preferences {
 
         chokeSameStep = defaults.string(forKey: Self.chokeSameStepKey)
             .flatMap(ChokeSameStep.init(rawValue:)) ?? .bothPlay
+        patternPadClick = defaults.string(forKey: Self.patternPadClickKey)
+            .flatMap(PatternPadClick.init(rawValue:)) ?? .selectAndQueue
+        trackPaste = defaults.string(forKey: Self.trackPasteKey)
+            .flatMap(TrackPasteMode.init(rawValue:)) ?? .rhythmAndSound
 
         lastPresetArtist = defaults.string(forKey: Self.lastPresetArtistKey) ?? ""
 
@@ -412,5 +434,37 @@ extension EnvironmentValues {
     var preferences: Preferences {
         get { self[PreferencesEnvironmentKey.self] }
         set { self[PreferencesEnvironmentKey.self] = newValue }
+    }
+}
+
+/// "Pattern pad click" (multiple patterns): what a plain click on a
+/// pattern pad does while playing. Option-click does the other one; while
+/// stopped any click only selects (`Preferences.patternPadClick`).
+enum PatternPadClick: String, CaseIterable, Sendable {
+    /// Plain click selects and queues; Option-click selects only.
+    case selectAndQueue
+    /// Plain click selects only; Option-click selects and queues.
+    case selectOnly
+
+    var displayName: String {
+        switch self {
+        case .selectAndQueue: return "Select and queue"
+        case .selectOnly: return "Select only"
+        }
+    }
+}
+
+/// "Track paste" (multiple patterns): whether Cmd+V on a track pastes its
+/// sound into the kit as well as its rhythm into the selected pattern
+/// (`Preferences.trackPaste`, read by `SequencerEngine.pasteTrack`).
+enum TrackPasteMode: String, CaseIterable, Sendable {
+    case rhythmAndSound
+    case rhythmOnly
+
+    var displayName: String {
+        switch self {
+        case .rhythmAndSound: return "Rhythm and sound"
+        case .rhythmOnly: return "Rhythm only"
+        }
     }
 }

@@ -94,7 +94,8 @@ struct EnvelopeDetailView: View {
     /// envelope. On custom hits, a summary of the picked hits per track
     /// and a note sit under it; clicking them reopens the picker.
     private var triggerPicker: some View {
-        let hits = envelope.playableHitsPerTrack(in: engine.patternView.pending)
+        let hits = envelope.playableHitsPerTrack(in: engine.patternView.pending,
+                                                 pattern: engine.patternView.pending.selectedPattern)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(EnvelopeTriggerText.rowTitle)
@@ -119,6 +120,7 @@ struct EnvelopeDetailView: View {
                 Spacer()
             }
             if let summary = EnvelopeTriggerText.customHitsSummary(source: envelope.source, hits: hits,
+                                                                   hasStoredHits: !envelope.selectedHits.isEmpty,
                                                                    displayName: displayName) {
                 Button { pickHits() } label: {
                     VStack(alignment: .leading, spacing: 2) {

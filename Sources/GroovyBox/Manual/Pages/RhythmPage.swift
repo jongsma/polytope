@@ -65,7 +65,7 @@ extension ManualPage {
     | Backbeat | Every 8th step from step 5: the snare on 2 and 4 |
     | Clear | No steps |
 
-    FILL Clear only turns the steps off and keeps their velocities; Clear Pattern also sets every velocity back to 100.
+    FILL Clear only turns the steps off and keeps their velocities; Clear Track also sets every velocity back to 100.
 
     ### SHIFT
 

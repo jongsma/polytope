@@ -2,7 +2,7 @@
 #include "DSPCore.h"
 #include <atomic>
 
-extern "C" int32_t gdsp_abi_version(void) { return 13; }
+extern "C" int32_t gdsp_abi_version(void) { return 14; }
 
 extern "C" float gdsp_velocity_gain(float velocity) { return gdsp::velocityGain(velocity); }
 

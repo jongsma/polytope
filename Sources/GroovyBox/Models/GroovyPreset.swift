@@ -168,6 +168,119 @@ struct GroovyPreset: Codable {
     /// Master-bus dynamics and analog stages. nil in files before
     /// 2026-10-28; such a file loads the default master bus.
     var masterBus: MasterBusPreset? = nil
+
+    /// The pattern bank (R7): all `Const.patternCount` patterns' rhythm,
+    /// bank order. nil in files before multiple patterns; such a file opens
+    /// as pattern 1 (`tracks`) with 15 empty patterns (R9). `tracks` keeps
+    /// pattern 1's rhythm with the kit, so an older build opens pattern 1;
+    /// `patterns[0]` repeats it and a load reads pattern 1 from `tracks`.
+    var patterns: [PatternPreset]? = nil
+    /// The pattern shown when the file opens (0-based); nil = pattern 1.
+    var selectedPattern: Int? = nil
+}
+
+/// One pattern of the bank in a file: each track's rhythm.
+struct PatternPreset: Codable, Equatable {
+    var tracks: [TrackRhythmPreset]
+
+    init(tracks: [TrackRhythmPreset]) {
+        self.tracks = tracks
+    }
+
+    /// Tolerant: a missing or wrong-typed `tracks` is an empty pattern, and
+    /// a track that fails to decode is dropped (it loads empty), so one
+    /// bad row never fails the file.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tracks = (try? c.decodeIfPresent([LossyTrackRhythm].self, forKey: .tracks))?
+            .compactMap(\.value) ?? []
+    }
+}
+
+/// Decodes one track rhythm, swallowing its error (as `LossyBinding`).
+fileprivate struct LossyTrackRhythm: Decodable {
+    let value: TrackRhythmPreset?
+    init(from decoder: Decoder) throws {
+        value = try? TrackRhythmPreset(from: decoder)
+    }
+}
+
+/// One track's rhythm in one pattern, with the rhythm fields as
+/// `TrackPreset` writes them (the kit stays in `TrackPreset`). `name` is
+/// the track id. Loaded by `PatternView.loadedRhythm`, the same rules as
+/// `tracks`; `manualSteps` are restored from `steps`, as for `tracks`.
+struct TrackRhythmPreset: Codable, Equatable {
+    var name: String
+    var steps: [Bool]
+    var velocities: [Float]
+    var notes: [String]
+    var patternOffset: Int
+    var rhythmMode: RhythmModeCodable
+    var length: Int?
+    var resetAtMaster: Bool?
+    var stemA: [Bool]?
+    var stemB: [Bool]?
+
+    init(name: String, steps: [Bool], velocities: [Float], notes: [String], patternOffset: Int,
+         rhythmMode: RhythmModeCodable, length: Int?, resetAtMaster: Bool?,
+         stemA: [Bool]? = nil, stemB: [Bool]? = nil) {
+        self.name = name
+        self.steps = steps
+        self.velocities = velocities
+        self.notes = notes
+        self.patternOffset = patternOffset
+        self.rhythmMode = rhythmMode
+        self.length = length
+        self.resetAtMaster = resetAtMaster
+        self.stemA = stemA
+        self.stemB = stemB
+    }
+
+    /// The rhythm fields of a `tracks` entry (pattern 1).
+    init(_ t: TrackPreset) {
+        self.init(name: t.name, steps: t.steps, velocities: t.velocities, notes: t.notes,
+                  patternOffset: t.patternOffset, rhythmMode: t.rhythmMode, length: t.length,
+                  resetAtMaster: t.resetAtMaster, stemA: t.stemA, stemB: t.stemB)
+    }
+
+    /// Pattern row `r` of track `name` as a file stores it. `trimmed`
+    /// (`patterns` only, never `tracks`): trailing default entries are
+    /// dropped from steps (off), velocities (`Velocity.defaultStored`) and
+    /// notes (C2), so an empty row is a few bytes; a load pads them back
+    /// with exactly those values (`PatternView.loadedRhythm`), so the row
+    /// round-trips unchanged.
+    init(name: String, _ r: TrackRhythm, trimmed: Bool = false) {
+        let keepsStems = GroovyPreset.keepsManualStems(r)
+        func trim<T: Equatable>(_ a: [T], _ d: T) -> [T] {
+            guard trimmed else { return a }
+            var n = a.count
+            while n > 0, a[n - 1] == d { n -= 1 }
+            return Array(a.prefix(n))
+        }
+        self.init(name: name, steps: trim(r.steps, false),
+                  velocities: trim(r.velocities, Velocity.defaultStored),
+                  notes: trim(r.notes, "C2"),
+                  patternOffset: r.patternOffset, rhythmMode: RhythmModeCodable(from: r.rhythmMode),
+                  length: r.length, resetAtMaster: r.resetAtMaster,
+                  stemA: keepsStems ? r.stemA : nil, stemB: keepsStems ? r.stemB : nil)
+    }
+
+    /// `name` and `steps` are required; every other field falls back as a
+    /// `TrackPreset` field would (Manual, no rotation, the file's length).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        steps = try c.decode([Bool].self, forKey: .steps)
+        velocities = (try? c.decodeIfPresent([Float].self, forKey: .velocities)) ?? []
+        notes = (try? c.decodeIfPresent([String].self, forKey: .notes)) ?? []
+        patternOffset = (try? c.decodeIfPresent(Int.self, forKey: .patternOffset)) ?? 0
+        rhythmMode = (try? c.decodeIfPresent(RhythmModeCodable.self, forKey: .rhythmMode))
+            ?? RhythmModeCodable(from: .manual)
+        length = try? c.decodeIfPresent(Int.self, forKey: .length)
+        resetAtMaster = try? c.decodeIfPresent(Bool.self, forKey: .resetAtMaster)
+        stemA = try? c.decodeIfPresent([Bool].self, forKey: .stemA)
+        stemB = try? c.decodeIfPresent([Bool].self, forKey: .stemB)
+    }
 }
 
 /// Master-bus chain settings: compressor and limiter (`dynamics`, the
@@ -441,25 +554,31 @@ extension GroovyPreset {
                      envelopes: [EnvelopePersistedConfig]?,
                      masterBus: MasterBusPreset?) -> GroovyPreset {
         let pattern = patternView.pending
+        // R7: `tracks` and `stepCount` carry pattern 1 (index 0) whatever
+        // is selected, so an older build opens pattern 1.
+        let first = pattern.rhythm(at: 0)
         return GroovyPreset(
             bpm: pattern.bpm,
             groove: pattern.groove,
-            stepCount: pattern.masterLength,
+            stepCount: first.masterLength,
             bassNotes: nil,
-            tracks: pattern.tracks.map { track in
-                TrackPreset(
+            tracks: pattern.tracks.indices.map { t in
+                let track = pattern.tracks[t]
+                let rhythm = t < first.tracks.count ? first.tracks[t] : TrackRhythm(track)
+                let row = TrackRhythmPreset(name: track.name, rhythm)
+                return TrackPreset(
                     name: track.name,
-                    steps: track.steps,
-                    velocities: track.velocities,
+                    steps: row.steps,
+                    velocities: row.velocities,
                     gain: track.gain,
                     muted: track.muted,
                     soloed: track.soloed,
-                    notes: track.notes,
-                    patternOffset: track.patternOffset,
+                    notes: row.notes,
+                    patternOffset: row.patternOffset,
                     panSpread: track.panSpread,
                     pan: track.pan,
                     timbreDrift: track.timbreDrift,
-                    rhythmMode: RhythmModeCodable(from: track.rhythmMode),
+                    rhythmMode: row.rhythmMode,
                     synthParams: patternView.params[track.name] ?? [:],
                     engineName: track.engine.name,
                     displayName: track.displayName,
@@ -467,10 +586,10 @@ extension GroovyPreset {
                     fx: patternView.trackFX(track.name),
                     chokeGroup: track.chokeGroup,
                     mono: track.mono ? true : nil,
-                    length: track.length,
-                    resetAtMaster: track.resetAtMaster,
-                    stemA: keepsManualStems(track) ? track.stemA : nil,
-                    stemB: keepsManualStems(track) ? track.stemB : nil
+                    length: row.length,
+                    resetAtMaster: row.resetAtMaster,
+                    stemA: row.stemA,
+                    stemB: row.stemB
                 )
             },
             lfos: lfos,
@@ -480,13 +599,20 @@ extension GroovyPreset {
             filterCurve: 2,
             masterFX: patternView.trackFX(PatternView.masterFXKey),
             // Master volume is a monitor level seeded from Preferences, deliberately not saved.
-            masterBus: masterBus
+            masterBus: masterBus,
+            patterns: pattern.patterns.indices.map { i in
+                let r = pattern.rhythm(at: i)
+                return PatternPreset(tracks: pattern.tracks.indices.compactMap { t in
+                    t < r.tracks.count ? TrackRhythmPreset(name: pattern.tracks[t].name, r.tracks[t], trimmed: true) : nil
+                })
+            },
+            selectedPattern: pattern.selectedPattern
         )
     }
 
-    /// True for a Manual track still carrying stems (plan review 1).
-    private static func keepsManualStems(_ track: TrackState) -> Bool {
-        if case .manual = track.rhythmMode { return track.stemA != nil && track.stemB != nil }
+    /// True for a Manual row still carrying stems (plan review 1).
+    static func keepsManualStems(_ row: TrackRhythm) -> Bool {
+        if case .manual = row.rhythmMode { return row.stemA != nil && row.stemB != nil }
         return false
     }
 

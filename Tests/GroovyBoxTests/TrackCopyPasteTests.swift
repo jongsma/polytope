@@ -200,7 +200,7 @@ struct TrackCopyPasteTests {
             #expect(pv.engineName(for: track) == name)
             #expect(pv.params[track] == params)
             #expect(pv.trackFXUIState[track] == fx)
-            #expect(engine.patternHistory.undoName == "Clear Pattern")
+            #expect(engine.patternHistory.undoName == "Clear Track")
             if multiStem { #expect(drifted == [track], "multi-stem clear republishes") }
 
             engine.undo()

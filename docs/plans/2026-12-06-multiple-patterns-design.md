@@ -1,6 +1,6 @@
 # Multiple patterns (16 per session)
 
-Date: 2026-12-06. Status: design, approved with the user in conversation.
+Date: 2026-12-06. Status: built 2026-12-06 (plan `docs/plans/2026-12-06-multiple-patterns-plan.md`); approved with the user in conversation.
 
 ## Intent
 

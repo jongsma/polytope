@@ -138,7 +138,7 @@ struct NewPatternTests {
         engine.rollPattern(track: "kick", kind: .mutate)
         engine.rollSound(track: "kick", kind: .mutate)
         #expect(engine.patternHistory.canUndo)
-        #expect(engine.rollHistory.canPopPattern(track: "kick"))
+        #expect(engine.rollHistory.canPopPattern(track: "kick", pattern: 0))
         #expect(engine.rollHistory.canPopSound(track: "kick"))
         var preset = dirtyPreset()
         preset.name = nil
@@ -146,7 +146,7 @@ struct NewPatternTests {
         engine.openLoaded(preset, fallbackName: "x", limiterCeiling: nil)
         #expect(!engine.patternHistory.canUndo)
         for t in Const.tracks {
-            #expect(!engine.rollHistory.canPopPattern(track: t))
+            #expect(!engine.rollHistory.canPopPattern(track: t, pattern: 0))
             #expect(!engine.rollHistory.canPopSound(track: t))
         }
         #expect(engine.patternView.presetName == "x")
@@ -341,7 +341,7 @@ struct NewPatternTests {
         #expect(e.patternView.fxBypassedTracks.contains("kick"))
         #expect(e.modAssign.assigning == .lfo(1))
         #expect(e.patternHistory.canUndo)
-        #expect(e.rollHistory.canPopPattern(track: "kick"))
+        #expect(e.rollHistory.canPopPattern(track: "kick", pattern: 0))
         let before = Const.tracks.map { e.rollHistory.patternRevision(track: $0) }
         e.newPattern(preferences: prefs)
         #expect(!e.patternView.masterFXBypassed)
@@ -350,7 +350,7 @@ struct NewPatternTests {
         #expect(!e.patternHistory.canUndo)
         #expect(!e.patternHistory.canRedo)
         for (i, t) in Const.tracks.enumerated() {
-            #expect(!e.rollHistory.canPopPattern(track: t), "\(t)")
+            #expect(!e.rollHistory.canPopPattern(track: t, pattern: 0), "\(t)")
             #expect(!e.rollHistory.canPopSound(track: t), "\(t)")
             #expect(e.rollHistory.patternRevision(track: t) > before[i], "\(t)")
         }

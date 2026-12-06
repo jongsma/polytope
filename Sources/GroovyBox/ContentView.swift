@@ -46,6 +46,12 @@ struct ContentView: View {
 
             if engine.isReady {
                 VStack(spacing: 0) {
+                    // PATTERN pads between the toolbar and the grid.
+                    PatternPadStrip(engine: engine)
+                        .notMappable()
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
                     SequencerGrid(
                         patternView: engine.patternView,
                         engine: engine,
@@ -74,14 +80,18 @@ struct ContentView: View {
                     .focusEffectDisabled()
                     .focused($gridFocused)
                     .defaultFocus($gridFocused, true)
-                    .onKeyPress(.upArrow) {
-                        guard gridOwnsKeys else { return .ignored }
+                    .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
+                        guard gridOwnsKeys,
+                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                        else { return .ignored }
                         selectedTrack = KeyboardNavigation.wrappedTrack(
                             current: selectedTrack, delta: -1, tracks: Const.tracks)
                         return .handled
                     }
-                    .onKeyPress(.downArrow) {
-                        guard gridOwnsKeys else { return .ignored }
+                    .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
+                        guard gridOwnsKeys,
+                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                        else { return .ignored }
                         selectedTrack = KeyboardNavigation.wrappedTrack(
                             current: selectedTrack, delta: 1, tracks: Const.tracks)
                         return .handled
@@ -90,18 +100,24 @@ struct ContentView: View {
                     // Left / Right cross page borders and flip the page,
                     // except during playback with FOLLOW on, where they
                     // wrap inside the page (`GridPaging.moveCursor`).
-                    .onKeyPress(.leftArrow) {
-                        guard gridOwnsKeys else { return .ignored }
+                    .onKeyPress(.leftArrow, phases: [.down, .repeat]) { press in
+                        guard gridOwnsKeys,
+                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                        else { return .ignored }
                         cursorStep = engine.moveCursor(column: cursorStep, delta: -1)
                         return .handled
                     }
-                    .onKeyPress(.rightArrow) {
-                        guard gridOwnsKeys else { return .ignored }
+                    .onKeyPress(.rightArrow, phases: [.down, .repeat]) { press in
+                        guard gridOwnsKeys,
+                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                        else { return .ignored }
                         cursorStep = engine.moveCursor(column: cursorStep, delta: 1)
                         return .handled
                     }
-                    .onKeyPress(.return) {
-                        guard gridOwnsKeys else { return .ignored }
+                    .onKeyPress(.return, phases: [.down, .repeat]) { press in
+                        guard gridOwnsKeys,
+                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                        else { return .ignored }
                         let length = engine.patternView.masterLength
                         let paging = engine.paging.clamped(masterLength: length)
                         let column = paging.clampedColumn(cursorStep, masterLength: length)

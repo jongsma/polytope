@@ -125,12 +125,14 @@ final class SequencerEngine: @unchecked Sendable {
     // Playback position (render callback state).
     @ObservationIgnored private var position = SequencerPosition()
 
-    /// `stepsElapsed` of the step the render callback last played (-1
-    /// before the first), truncated to Int32, stored by the callback and
-    /// read by `pollAudioThread` into `currentStepsElapsed` and
-    /// `currentStep` (plan review 7). Heap-allocated once so the C atomic
-    /// has a stable address.
-    private let renderedElapsed: UnsafeMutablePointer<GDSPAtomic> = {
+    /// The playing pattern and the pattern-local step count of the step
+    /// the render callback last played, packed in one word
+    /// (`RenderedState`, R3; -1 before the first step and while stopped),
+    /// stored by the callback and read by `pollAudioThread` into
+    /// `playingPattern`, `currentStepsElapsed` and `currentStep`, so pads
+    /// and playheads never tear (plan review 7). Heap-allocated once so the
+    /// C atomic has a stable address.
+    private let renderedState: UnsafeMutablePointer<GDSPAtomic> = {
         let p = UnsafeMutablePointer<GDSPAtomic>.allocate(capacity: 1)
         p.initialize(to: GDSPAtomic(v: -1))
         return p
@@ -152,12 +154,16 @@ final class SequencerEngine: @unchecked Sendable {
     var isPlaying = false
     /// The master step the UI highlights (-1 when stopped). Main thread;
     /// derived from `currentStepsElapsed` by the 30 Hz poll
-    /// (`pollAudioThread`) with the pending master length.
+    /// (`pollAudioThread`) with the playing pattern's pending master length.
     var currentStep = -1
-    /// Absolute steps since transport start of the step the callback last
-    /// played (-1 when stopped). Rows derive their own step from it with
-    /// `PatternView.trackStep`. Main thread; set by the poll.
+    /// Steps since the playing pattern started (pattern-local, R4) of the
+    /// step the callback last played (-1 when stopped). Rows derive their
+    /// own step from it with `PatternView.trackStep`. Main thread; set by
+    /// the poll.
     var currentStepsElapsed = -1
+    /// The pattern the callback plays (-1 when stopped). Main thread; set
+    /// by the poll, only when it changes.
+    var playingPattern = -1
     /// Which 16 steps the grid, the PITCH editor and the mini lane show,
     /// and FOLLOW (R14). Session-only UI state; the poll drives Follow.
     var paging = GridPaging()
@@ -195,8 +201,15 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.onDidEdit = { [weak self] in
             self?.finishEdit()
         }
+        patternView.onPatternSelected = { [weak self] index in
+            self?.patternSelected(index)
+        }
         patternView.coalescedBaseMode = { [weak self] track in
-            self?.patternHistory.lastUndo?.tracks[track]?.mode
+            // Only a step taken in the selected pattern (selecting breaks
+            // coalescing, so this is belt and braces).
+            guard let self, let last = self.patternHistory.lastUndo,
+                  last.pattern == self.patternView.selectedPattern else { return nil }
+            return last.tracks[track]?.mode
         }
         meterUiState.onPoll = { [weak self] in
             self?.pollAudioThread()
@@ -209,7 +222,7 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     deinit {
-        renderedElapsed.deallocate()
+        renderedState.deallocate()
     }
 
     /// Set by the first `initBridge()` call. A reopened main window
@@ -231,8 +244,9 @@ final class SequencerEngine: @unchecked Sendable {
         let publisher = attachSetupPublisher()
         let tracks = patternView.pending.tracks
         let params = patternView.params
+        let multiStem = patternView.pending.multiStemTrackNames
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            publisher.publishAll(tracks: tracks, userParams: params)
+            publisher.publishAll(tracks: tracks, userParams: params, multiStem: multiStem)
             DispatchQueue.main.async {
                 self?.isReady = true
             }
@@ -315,9 +329,12 @@ final class SequencerEngine: @unchecked Sendable {
     /// it to drive `renderBlock` without an audio device. UI thread only.
     func prepareTransport(limiterCeiling: Float?) {
         // The first step plays the latest pending pattern, whatever was
-        // published while stopped.
+        // published while stopped: the selected pattern, with no queue
+        // (R13).
+        patternView.clearQueue()
         patternView.resetHandoff()
-        position.reset(bpm: patternView.pending.bpm)
+        position.reset(bpm: patternView.pending.bpm, pattern: patternView.pending.selectedPattern,
+                       playNowGeneration: patternView.pending.playNowGeneration)
         resetSyncedLFOPhases()
         // A fresh sample-and-hold seed per play (0 means never seeded), so
         // every play draws new levels without the system generator on the
@@ -325,7 +342,7 @@ final class SequencerEngine: @unchecked Sendable {
         for lfo in lfos { lfo.reseedSampleHold(UInt64.random(in: 1 ... .max)) }
         position.armForStart() // force immediate step boundary at grid 0
         streaming.reset()
-        gdsp_atomic_store(renderedElapsed, -1)
+        gdsp_atomic_store(renderedState, -1)
         rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
         // The scratch buffers (trackBufL/R, masterL/R) are allocated at
         // GDSP_MAX_FRAMES in init and never resized.
@@ -345,7 +362,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// render thread).
     /// No lock, allocation, free or dispatch: the pattern comes from the
     /// `PatternHandoff` triple buffer, the position goes out through
-    /// `renderedElapsed`.
+    /// `renderedState`.
     func renderBlock(_ bufferList: UnsafeMutablePointer<AudioBufferList>, frameCount: Int) {
         adoptFXControls()
         sequencerRender(
@@ -372,7 +389,8 @@ final class SequencerEngine: @unchecked Sendable {
             lfoMonitor: lfoMonitor
         )
 
-        gdsp_atomic_store(renderedElapsed, Int32(truncatingIfNeeded: position.stepsElapsed))
+        gdsp_atomic_store(renderedState, RenderedState.pack(pattern: position.pattern,
+                                                            local: position.localElapsed))
         // The output buffer is now the final master (soft clip and meters
         // done); the tap copies it, never writes it.
         recordingTap.capture(bufferList, frameCount: frameCount)
@@ -397,14 +415,22 @@ final class SequencerEngine: @unchecked Sendable {
     /// Run by the 30 Hz meter poll (`MeterUiState.onPoll`) while playing:
     /// shows the step the callback last played and lets Follow flip the
     /// page. Edits never wait for it (they publish at once). One source
-    /// (`renderedElapsed`), so the master step and the elapsed count
-    /// cannot tear (plan review 7). Main thread (a test's UI thread).
+    /// (`renderedState`), so the playing pattern, the master step and the
+    /// elapsed count cannot tear (plan review 7, R3). Follow follows only
+    /// while the selected pattern is the playing one (R10). Main thread (a
+    /// test's UI thread).
     func pollAudioThread() {
-        let elapsed = Int(gdsp_atomic_load(renderedElapsed))
-        let step = elapsed >= 0 ? elapsed % max(1, patternView.masterLength) : -1
-        if elapsed != currentStepsElapsed { currentStepsElapsed = elapsed }
+        let state = RenderedState.unpack(gdsp_atomic_load(renderedState))
+        let playing = state?.pattern ?? -1
+        let local = state?.local ?? -1
+        let step = state == nil ? -1
+            : local % max(1, patternView.pending.masterLength(ofPattern: playing))
+        if playing != playingPattern { playingPattern = playing }
+        // The queued pattern now plays, or the playing one was queued (R2).
+        patternView.clearQueueIfPlaying(playing)
+        if local != currentStepsElapsed { currentStepsElapsed = local }
         if step != currentStep { currentStep = step }
-        syncPaging(masterStep: step)
+        syncPaging(masterStep: playing == patternView.pending.selectedPattern ? step : -1)
     }
 
     /// Show page `index` (page buttons).
@@ -419,17 +445,37 @@ final class SequencerEngine: @unchecked Sendable {
         paging.follow.toggle()
         // On: flip to the playing page at once.
         if paging.follow { playheadPage = nil }
-        if isPlaying { syncPaging(masterStep: currentStep) }
+        if isPlaying { syncPaging(masterStep: followStep) }
     }
+
+    /// The master step Follow tracks: the playing step while the selected
+    /// pattern is the playing one, else -1 (R10).
+    private var followStep: Int { displayedStep }
+
+    /// True while the grid shows the pattern that plays, so it may draw
+    /// the playhead (R10): the pads show what plays, the grid only its own
+    /// pattern. False while stopped and before the first step.
+    var showsPlayhead: Bool {
+        playingPattern >= 0 && playingPattern == patternView.selectedPattern
+    }
+
+    /// The master step the grid's playhead marks: `currentStep` while
+    /// `showsPlayhead`, else -1.
+    var displayedStep: Int { showsPlayhead ? currentStep : -1 }
+
+    /// The pattern-local elapsed steps the grid's rows derive their
+    /// playhead from: `currentStepsElapsed` while `showsPlayhead`, else -1.
+    var displayedStepsElapsed: Int { showsPlayhead ? currentStepsElapsed : -1 }
 
     /// Move the grid's keyboard cursor column (R15); flips the page when
     /// it crosses a border, which lets the held steps go (as a page pill
-    /// does). Returns the new column.
+    /// does). Returns the new column. Follow pins the page only while the
+    /// grid shows the playing pattern (`showsPlayhead`).
     func moveCursor(column: Int, delta: Int) -> Int {
         var next = paging
         let column = next.moveCursor(column: column, delta: delta,
                                      masterLength: patternView.masterLength,
-                                     playing: isPlaying)
+                                     playing: isPlaying && showsPlayhead)
         if next.page != paging.page { patternView.clearHeldSteps() }
         if next != paging { paging = next }
         return column
@@ -490,7 +536,10 @@ final class SequencerEngine: @unchecked Sendable {
         audioOutput.stop()
         currentStep = -1
         currentStepsElapsed = -1
-        gdsp_atomic_store(renderedElapsed, -1)
+        playingPattern = -1
+        // Stop drops the queue; Play starts the selected pattern.
+        patternView.clearQueue()
+        gdsp_atomic_store(renderedState, -1)
         syncPaging(masterStep: -1)
         meterState.resetAll()
     }
@@ -572,28 +621,49 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.setGain(track: track, gain: gain)
     }
 
+    /// Init: clear every pattern (R9). Not an undo step, like New
+    /// Pattern: the history goes with the bank, since its entries belong
+    /// to patterns that no longer exist. The envelopes' selected hits in
+    /// patterns 2..16 go with those patterns; pattern 1's stay, as Init
+    /// kept them before multiple patterns (envelopes are kit).
     func clearAll() {
         patternView.clearAll()
+        TriggerEnvelope.batch(envelopes) {
+            for env in envelopes where env.selectedHits.contains(where: { $0.pattern != 0 }) {
+                env.selectedHits = env.hits(inPattern: 0)
+            }
+        }
+        patternHistory.clear()
     }
 
     /// Called when synth params change (from knob UI).
     func updateSynthParams(track: String, params: [String: Double]) {
         patternView.params[track] = params
-        guard let idx = patternView.pending.trackIndex(for: track) else { return }
-        setupPublisher?.invalidate(track: patternView.pending.tracks[idx], userParams: params)
+        invalidateSetup(track: track, userParams: params)
     }
 
     /// Republish `track`'s setup after a drift or multi-stem mode change.
     private func republishSetup(track: String) {
-        guard let idx = patternView.pending.trackIndex(for: track) else { return }
-        setupPublisher?.invalidate(track: patternView.pending.tracks[idx],
-                                   userParams: patternView.params[track] ?? [:])
+        invalidateSetup(track: track, userParams: patternView.params[track] ?? [:])
+    }
+
+    /// Recalibrate and republish `track`'s setup (on the publisher's
+    /// queue) with what every pattern needs (R6): the drifted stem-B params
+    /// when any pattern has stems for it, and the notes it plays in any
+    /// pattern first.
+    private func invalidateSetup(track: String, userParams: [String: Double]) {
+        let pattern = patternView.pending
+        guard let idx = pattern.trackIndex(for: track), let publisher = setupPublisher else { return }
+        publisher.invalidate(track: pattern.tracks[idx], userParams: userParams,
+                             multiStem: pattern.anyPatternMultiStem(track: idx),
+                             playingNotes: StreamedSetupPublisher.playingNotes(pattern.trackRhythms(track: idx)))
     }
 
     /// Recalibrate and republish every track's streamed setup after
     /// loading a preset.
     func republishAll() {
-        setupPublisher?.publishAll(tracks: patternView.pending.tracks, userParams: patternView.params)
+        setupPublisher?.publishAll(tracks: patternView.pending.tracks, userParams: patternView.params,
+                                   multiStem: patternView.pending.multiStemTrackNames)
     }
 
     /// Apply a decoded preset the way File > Open does: load it, fall back
@@ -627,8 +697,9 @@ final class SequencerEngine: @unchecked Sendable {
 
     // MARK: - Unsaved changes
 
-    /// The session as a `.groovy` file would hold it, with `name` and
-    /// `artist` left out (a Save that renames is not a change). Encoded
+    /// The session as a `.groovy` file would hold it, with `name`,
+    /// `artist` (a Save that renames is not a change) and the selected
+    /// pattern (selecting a pad is not a change, R16) left out. Encoded
     /// with sorted keys, so equal states give equal bytes. nil if encoding
     /// fails.
     @MainActor
@@ -636,6 +707,7 @@ final class SequencerEngine: @unchecked Sendable {
         var preset = GroovyPreset.from(patternView: patternView, engine: self)
         preset.name = nil
         preset.artist = nil
+        preset.selectedPattern = nil
         return try? preset.encode()
     }
 
@@ -667,6 +739,9 @@ final class SequencerEngine: @unchecked Sendable {
         if isPlaying { stop() }
         modAssign.cancel()
         patternView.batch {
+            // All 16 patterns cleared, pattern 1 selected (R9): the blank
+            // load below writes pattern 1.
+            patternView.resetPatternBank()
             SessionPersistence.applyLoaded(.blank(preferences: preferences), to: self,
                                            limiterCeiling: preferences.safetyClipCeiling)
         }
@@ -1030,9 +1105,7 @@ final class SequencerEngine: @unchecked Sendable {
     private func engineReplaced(track: String) {
         rollHistory.clearSound(track: track)
         resolveSynthSlots()
-        guard let idx = patternView.pending.trackIndex(for: track) else { return }
-        setupPublisher?.invalidate(track: patternView.pending.tracks[idx],
-                                userParams: patternView.params[track] ?? [:])
+        invalidateSetup(track: track, userParams: patternView.params[track] ?? [:])
     }
 
     /// Resolve every `.synth` binding's `synthSlot` (and the `synthEngine`
@@ -1087,8 +1160,7 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.setTrackFX(track, sound.fx)
         applyTrackFX(index: idx)
         resolveSynthSlots()
-        setupPublisher?.invalidate(track: patternView.pending.tracks[idx],
-                                userParams: patternView.params[track] ?? [:])
+        invalidateSetup(track: track, userParams: patternView.params[track] ?? [:])
         rollHistory.clearSound(track: track)
         return true
     }
@@ -1122,8 +1194,9 @@ final class SequencerEngine: @unchecked Sendable {
         updateSynthParams(track: track, params: params)
     }
 
-    /// Roll the pattern of `track` within its current rhythm mode; the
-    /// pattern length never changes.
+    /// Roll the pattern of `track` in the selected pattern within its
+    /// current rhythm mode; the length never changes. Back history is per
+    /// pattern (R11).
     func rollPattern(track: String, kind: RollKind) {
         var rng = SystemRandomNumberGenerator()
         rollPattern(track: track, kind: kind, using: &rng)
@@ -1133,17 +1206,19 @@ final class SequencerEngine: @unchecked Sendable {
         guard let snapshot = patternView.patternSnapshot(track: track) else { return }
         let rolled = PatternRandomiser.roll(kind, snapshot, stepCount: patternView.length(for: track),
                                             using: &rng)
-        rollHistory.pushPattern(snapshot, track: track)
+        rollHistory.pushPattern(snapshot, track: track, pattern: patternView.selectedPattern)
         patternView.restorePattern(track: track, rolled,
                                    editName: kind == .mutate ? "Mutate" : "Randomise")
     }
 
-    /// Restore the pattern from before the last roll. Snapshots equal to
+    /// Restore `track`'s rhythm in the selected pattern from before that
+    /// pattern's last roll. Snapshots equal to
     /// the current pattern (a roll since undone with Cmd+Z) are skipped;
     /// if only those remain, nothing changes.
     func stepBackPattern(track: String) {
         guard let current = patternView.patternSnapshot(track: track) else { return }
-        while let snapshot = rollHistory.popPattern(track: track) {
+        let index = patternView.selectedPattern
+        while let snapshot = rollHistory.popPattern(track: track, pattern: index) {
             if snapshot == current { continue }
             patternView.restorePattern(track: track, snapshot, exactSteps: true, editName: "Back")
             return
@@ -1179,19 +1254,165 @@ final class SequencerEngine: @unchecked Sendable {
         if inverse(of: entry) == entry { patternHistory.discardLastPush() }
     }
 
+    /// Undo the newest step wherever it was made: its pattern is selected
+    /// first (so the change is visible and the inverse reads that
+    /// pattern), then restored. One publish.
     func undo() {
         guard let entry = patternHistory.popUndo() else { return }
-        patternHistory.pushRedo(inverse(of: entry))
-        apply(entry)
+        patternView.batch {
+            selectPattern(of: entry)
+            patternHistory.pushRedo(inverse(of: entry))
+            apply(entry)
+        }
     }
 
     func redo() {
         guard let entry = patternHistory.popRedo() else { return }
-        patternHistory.pushUndoKeepingRedo(inverse(of: entry))
-        apply(entry)
+        patternView.batch {
+            selectPattern(of: entry)
+            patternHistory.pushUndoKeepingRedo(inverse(of: entry))
+            apply(entry)
+        }
+    }
+
+    /// Select the pattern `entry` belongs to, if any (R12).
+    private func selectPattern(of entry: PatternHistoryEntry) {
+        guard let p = entry.pattern else { return }
+        patternView.selectPattern(p)
     }
 
     var canPaste: Bool { clipboard != nil }
+
+    // MARK: - Patterns: pad clicks, whole-pattern copy / paste / clear
+
+    /// What a plain pad click does while playing ("Pattern pad click").
+    /// `applyPreferences` wires it to the preference; tests inject it.
+    @ObservationIgnored var padClickMode: () -> PatternPadClick = { .selectAndQueue }
+
+    /// Whether track paste carries the sound ("Track paste").
+    /// `applyPreferences` wires it to the preference; tests inject it.
+    @ObservationIgnored var trackPasteMode: () -> TrackPasteMode = { .rhythmAndSound }
+
+    /// The last copied whole pattern, for Paste Pattern.
+    var patternClipboard: PatternClipboard?
+
+    /// True when Paste Pattern has something to paste.
+    var canPastePattern: Bool { patternClipboard != nil }
+
+    /// Select the pattern `delta` pads away, wrapping 16 -> 1 and 1 -> 16
+    /// (Edit > Previous / Next Pattern, Cmd+[ / Cmd+]). Selects only, also
+    /// while playing.
+    func selectAdjacentPattern(_ delta: Int) {
+        patternView.selectPattern(KeyboardNavigation.wrappedIndex(
+            current: patternView.selectedPattern, delta: delta, count: Const.patternCount))
+    }
+
+    /// True when Queue Selected Pattern (Cmd+Return) can act: only while
+    /// playing.
+    var canQueueSelectedPattern: Bool { isPlaying }
+
+    /// Queue the selected pattern to start at the playing pattern's end
+    /// (Edit > Queue Selected Pattern). No-op while stopped.
+    func queueSelectedPattern() {
+        guard canQueueSelectedPattern else { return }
+        patternView.queuePattern(patternView.selectedPattern)
+    }
+
+    /// A click on pattern pad `i`. While playing, "Select and queue" (the
+    /// default) selects and queues on a plain click and only selects with
+    /// Option; "Select only" swaps them. While stopped it only selects
+    /// (Play starts the selected pattern). One publish.
+    func padClick(_ i: Int, option: Bool) {
+        guard isPlaying else {
+            patternView.selectPattern(i)
+            return
+        }
+        let queues = (padClickMode() == .selectAndQueue) != option
+        patternView.batch {
+            patternView.selectPattern(i)
+            if queues { patternView.queuePattern(i) }
+        }
+    }
+
+    /// After the selection moved to `index` (`PatternView.onPatternSelected`):
+    /// the editor's algorithm controls reload from the new working copy,
+    /// and the next edit starts a new undo step (R12).
+    private func patternSelected(_ index: Int) {
+        patternHistory.breakCoalescing()
+        for track in Const.tracks { rollHistory.bumpPatternRevision(track: track) }
+    }
+
+    /// Pattern `i`'s rhythm and the envelopes' selected hits in it, hits
+    /// stored in pattern 0 (what copy takes, and what Task 5's
+    /// whole-pattern undo saves before a paste or clear).
+    func patternContents(_ i: Int) -> PatternClipboard {
+        PatternClipboard(rhythm: patternView.patternRhythm(i),
+                         envelopeHits: envelopes.map { env in
+                             Set(env.hits(inPattern: i).map { $0.inPattern(0) })
+                         })
+    }
+
+    /// Make pattern `i` hold `contents`: its rhythm (one pattern publish)
+    /// and each envelope's selected hits in it (one envelope publish);
+    /// other patterns' hits stay. Paste, clear and their undo apply
+    /// through this; records no undo step. Contents whose rhythm does not
+    /// fit (row count) are refused whole, hits included. Returns whether
+    /// it applied.
+    @discardableResult
+    func applyPatternContents(_ contents: PatternClipboard, to i: Int) -> Bool {
+        guard fits(contents, at: i) else { return false }
+        patternView.setPatternRhythm(contents.rhythm, at: i)
+        TriggerEnvelope.batch(envelopes) {
+            for (e, env) in envelopes.enumerated() {
+                env.replaceHits(inPattern: i, with: e < contents.envelopeHits.count ? contents.envelopeHits[e] : [])
+            }
+        }
+        if i == patternView.selectedPattern {
+            for track in Const.tracks { rollHistory.bumpPatternRevision(track: track) }
+        }
+        return true
+    }
+
+    /// True when `contents` can replace pattern `i`.
+    private func fits(_ contents: PatternClipboard, at i: Int) -> Bool {
+        i >= 0 && i < Const.patternCount
+            && contents.rhythm.tracks.count == patternView.pending.tracks.count
+    }
+
+    /// Replace pattern `i` with `contents` as one undo step named `name`
+    /// (whole-pattern paste and clear). Records nothing when the contents
+    /// do not fit or change nothing.
+    private func replacePattern(_ i: Int, with contents: PatternClipboard, name: String) {
+        guard fits(contents, at: i) else { return }
+        let before = patternContents(i)
+        guard before != contents else { return }
+        lastRecorded = nil
+        patternHistory.push(PatternHistoryEntry(name: name, tracks: [:], sounds: [:], pattern: i,
+                                                wholePattern: WholePatternState(index: i, contents: before)),
+                            key: nil, now: Date())
+        applyPatternContents(contents, to: i)
+    }
+
+    /// Copy pattern `i` (rhythm and envelope hits) to `patternClipboard`.
+    func copyPattern(_ i: Int) {
+        guard i >= 0, i < Const.patternCount else { return }
+        patternClipboard = patternContents(i)
+    }
+
+    /// Replace pattern `i` with `patternClipboard`. No-op without one.
+    func pastePattern(into i: Int) {
+        guard let clip = patternClipboard else { return }
+        replacePattern(i, with: clip, name: "Paste Pattern")
+    }
+
+    /// Clear pattern `i`: every track cleared as Clear Track clears one
+    /// (empty Manual rows at the default length, keep running) and the
+    /// envelope hits in it removed.
+    func clearWholePattern(_ i: Int) {
+        let empty = PatternClipboard(rhythm: .empty(trackLength: patternView.defaultTrackLength),
+                                     envelopeHits: envelopes.map { _ in [] })
+        replacePattern(i, with: empty, name: "Clear Pattern")
+    }
 
     /// Copy `track`'s pattern and sound (a value copy).
     func copyTrack(_ track: String) {
@@ -1202,19 +1423,22 @@ final class SequencerEngine: @unchecked Sendable {
                               params: patternView.params[track] ?? [:]))
     }
 
-    /// Replace `track`'s pattern and sound with the clipboard, as one
-    /// undo step. Mix, FX, name and colour stay.
+    /// Replace `track`'s rhythm in the selected pattern with the
+    /// clipboard's, and with "Track paste" = "Rhythm and sound" (the
+    /// default) its sound in the kit too, as one undo step. Mix, FX, name
+    /// and colour stay.
     func pasteTrack(_ track: String) {
+        let withSound = trackPasteMode() == .rhythmAndSound
         guard let clip = clipboard,
               patternView.pending.trackIndex(for: track) != nil,
-              SynthEngines.named(clip.sound.engineName) != nil else { return }
+              !withSound || SynthEngines.named(clip.sound.engineName) != nil else { return }
         recordEdit(PatternEdit(name: "Paste Track", tracks: [track],
-                               coalesceKey: nil, includesSound: true))
+                               coalesceKey: nil, includesSound: withSound))
         let was = applyingHistory
         applyingHistory = true
         // One publish: the callback gets the new sound and pattern together.
         patternView.batch {
-            applyTrackSound(track: track, clip.sound)
+            if withSound { applyTrackSound(track: track, clip.sound) }
             patternView.applyTrackPattern(track, clip.pattern)
         }
         applyingHistory = was
@@ -1257,13 +1481,21 @@ final class SequencerEngine: @unchecked Sendable {
             monos[track] = patternView.isMono(track)
         }
         return PatternHistoryEntry(name: name, tracks: patterns, sounds: trackSounds,
-                                   chokeGroups: groups, monos: monos)
+                                   chokeGroups: groups, monos: monos,
+                                   pattern: patterns.isEmpty ? nil : patternView.selectedPattern)
     }
 
     /// The current state of what `entry` restores, for the other stack.
+    /// Undo / redo select the entry's pattern before calling this, so the
+    /// inverse reads (and records) the same pattern.
     private func inverse(of entry: PatternHistoryEntry) -> PatternHistoryEntry {
-        currentEntry(name: entry.name, tracks: Array(entry.tracks.keys),
-                     sounds: Array(entry.sounds.keys))
+        if let whole = entry.wholePattern {
+            return PatternHistoryEntry(name: entry.name, tracks: [:], sounds: [:], pattern: whole.index,
+                                       wholePattern: WholePatternState(index: whole.index,
+                                                                       contents: patternContents(whole.index)))
+        }
+        return currentEntry(name: entry.name, tracks: Array(entry.tracks.keys),
+                            sounds: Array(entry.sounds.keys))
     }
 
     /// Restore `entry` as one publish: the callback plays the whole undo
@@ -1272,6 +1504,11 @@ final class SequencerEngine: @unchecked Sendable {
         applyingHistory = true
         defer { applyingHistory = false }
         patternView.batch {
+            // Whole-pattern step: its rhythm and envelope hits (republishes
+            // the envelopes, tells drift about stem changes).
+            if let whole = entry.wholePattern {
+                applyPatternContents(whole.contents, to: whole.index)
+            }
             for (track, state) in entry.tracks {
                 patternView.applyTrackPattern(track, state)
                 rollHistory.bumpPatternRevision(track: track)
@@ -1340,7 +1577,8 @@ final class SequencerEngine: @unchecked Sendable {
     func toggleSelectedHit(envelope: Int, track: Int, step: Int) -> Bool {
         guard envelopes.indices.contains(envelope) else { return false }
         let env = envelopes[envelope]
-        let hit = EnvelopeHit(track: track, step: step)
+        // New hits belong to the selected pattern (R5).
+        let hit = EnvelopeHit(pattern: patternView.pending.selectedPattern, track: track, step: step)
         if env.selectedHits.contains(hit) {
             env.selectedHits.remove(hit)
             return true
@@ -1431,6 +1669,7 @@ extension SequencerEngine {
     func envelopeTriggerTag(trackIndex: Int) -> EnvelopeTriggerTag? {
         let pattern = patternView.pending
         return EnvelopeTriggerTag.make(trackIndex: trackIndex, envelopes: envelopes,
+                                       pattern: pattern.selectedPattern,
                                        isPlayable: { TriggerEnvelope.isPlayable($0, in: pattern) }) { target, _ in
             let i = max(0, min(Const.tracks.count - 1, target.trackIndex))
             let track = patternView.displayName(for: Const.tracks[i])
@@ -1447,3 +1686,28 @@ extension SequencerEngine {
 
 /// Live recording starts and stops the engine's transport.
 extension SequencerEngine: RecordingTransport {}
+
+/// The callback's report to the poll (R3): the playing pattern and its
+/// pattern-local step count in one atomic word, `(pattern << 26) | local`,
+/// -1 before the first step and while stopped. `local` wraps at 2^26
+/// steps (over a month at 300 BPM). Allocation-free (audio thread).
+enum RenderedState {
+    // Literals, not computed statics: no lazy initialiser runs on the
+    // audio thread's first block (-Onone builds).
+    static let localBits = 26
+    static let localMask = 0x3FF_FFFF
+
+    /// The packed word; -1 when `local < 0` (no step played yet).
+    static func pack(pattern: Int, local: Int) -> Int32 {
+        guard local >= 0 else { return -1 }
+        let p = min(max(pattern, 0), Const.patternCount - 1)
+        return Int32(truncatingIfNeeded: (p << localBits) | (local & localMask))
+    }
+
+    /// The pattern and local count of `v`, or nil for a negative word.
+    static func unpack(_ v: Int32) -> (pattern: Int, local: Int)? {
+        guard v >= 0 else { return nil }
+        let w = Int(v)
+        return (w >> localBits, w & localMask)
+    }
+}

@@ -18,11 +18,11 @@ struct MiniLaneEnvelopeDotsTests {
         let hits: Set<Int> = [0, 4, 8, 12]
         var dots: [Int: [Int]] = [:]
         for s in 0..<16 {
-            let d = MiniLaneEnvelopeDots.envelopes(track: kick, step: s, envelopes: envs, isHit: hits.contains(s))
+            let d = MiniLaneEnvelopeDots.envelopes(track: kick, step: s, pattern: 0, envelopes: envs, isHit: hits.contains(s))
             if !d.isEmpty { dots[s] = d }
         }
         #expect(dots == [0: [0], 4: [0, 2]])
-        #expect(MiniLaneEnvelopeDots.envelopes(track: kick, step: 0, envelopes: envs, isHit: false) == [])
+        #expect(MiniLaneEnvelopeDots.envelopes(track: kick, step: 0, pattern: 0, envelopes: envs, isHit: false) == [])
         #expect(MiniLaneEnvelopeDots.tooltip([0, 2]) == "ENV 1, ENV 3")
     }
 }

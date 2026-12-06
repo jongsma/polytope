@@ -113,27 +113,31 @@ private func chokeGroup(of trackIdx: Int, group: Int, offset: Int,
 }
 
 /// Queue the step's trigger(s) for a streamed track: one per active stem
-/// on multi-stem tracks (stem B plays the drifted params), else one.
-/// Reads `pattern.pointee.tracks[trackIdx]` in place (no `TrackState`
-/// copy; protection window).
-private func triggerStreamed(pattern: UnsafeMutablePointer<SequencerPattern>, trackIdx: Int,
-                             step: Int, offset: Int, streaming: StreamingVoices) {
-    // Note indices are precomputed at publish (A7); a pattern that never
-    // went through publish (a by-value test path) resolves the name here.
+/// on multi-stem tracks (stem B plays the drifted params), else one. The
+/// rhythm (stems, velocity, note index) comes from bank row
+/// `pattern.pointee.patterns[bank].tracks[trackIdx]`, the kit (engine,
+/// gain, pan, spread) from `pattern.pointee.tracks[trackIdx]`; both read in
+/// place (no `TrackState` / `TrackRhythm` copy; protection window).
+private func triggerStreamed(pattern: UnsafeMutablePointer<SequencerPattern>, bank: Int,
+                             trackIdx: Int, step: Int, offset: Int,
+                             streaming: StreamingVoices) {
+    // Note indices are resolved when a row is stored and at publish (A7);
+    // a row without them resolves the name here.
     var noteIndex = -1
     if pattern.pointee.tracks[trackIdx].engine.isTonal {
-        if step < pattern.pointee.tracks[trackIdx].publishedNoteIndices.count {
-            noteIndex = pattern.pointee.tracks[trackIdx].publishedNoteIndices[step]
+        if step < pattern.pointee.patterns[bank].tracks[trackIdx].publishedNoteIndices.count {
+            noteIndex = pattern.pointee.patterns[bank].tracks[trackIdx].publishedNoteIndices[step]
         } else {
-            noteIndex = StreamedEngines.resolveNoteIndex(pattern.pointee.tracks[trackIdx].notes[step])
+            noteIndex = StreamedEngines.resolveNoteIndex(
+                pattern.pointee.patterns[bank].tracks[trackIdx].notes[step])
         }
     }
-    let velocity = pattern.pointee.tracks[trackIdx].velocities[step]
+    let velocity = pattern.pointee.patterns[bank].tracks[trackIdx].velocities[step]
     let gain = pattern.pointee.tracks[trackIdx].gain
     // The stem bindings are array references that die with this call,
     // before the next `takeNewest()` (protection window).
-    if let stemA = pattern.pointee.tracks[trackIdx].stemA,
-       let stemB = pattern.pointee.tracks[trackIdx].stemB {
+    if let stemA = pattern.pointee.patterns[bank].tracks[trackIdx].stemA,
+       let stemB = pattern.pointee.patterns[bank].tracks[trackIdx].stemB {
         let spread = pattern.pointee.tracks[trackIdx].panSpread
         if step < stemA.count && stemA[step] {
             streaming.addTrigger(track: trackIdx, offset: offset, noteIndex: noteIndex,
@@ -202,6 +206,10 @@ func sequencerRender(
 /// at a step boundary with `needsSwap` set, `pattern` becomes
 /// `pendingPattern` (copied, with its groove samples computed here, which
 /// allocates). Same output as the live path for the same patterns.
+/// The callback plays the bank, so on entry a `pattern` whose `tracks`
+/// changed since its last `preparePublished` (`bankStale`) is prepared
+/// again here (allocates: test and export path only; the live path only
+/// ever sees prepared publishes).
 ///
 /// `sumMask[t] == false` renders track `t` (FX, choke, meter) but leaves it
 /// out of the master sum; its post-FX audio stays in `trackBufL/R[t]`. nil,
@@ -232,6 +240,9 @@ func sequencerRender(
     lfoMonitor: LFOMonitorState? = nil,
     sumMask: [Bool]? = nil
 ) {
+    if pattern.bankStale {
+        pattern.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm))
+    }
     withUnsafeMutablePointer(to: &pattern) { p in
         var slot = p
         sequencerRenderChunks(
@@ -368,35 +379,64 @@ private func sequencerRenderChunk(
                 position.stepSamples = SequencerPosition.stepSamples(bpm: slot.pointee.bpm)
             }
 
-            // One master clock (R2): the master step and every track's
-            // step derive from `stepsElapsed`, so a length change never
-            // leaves a step past the end.
-            let elapsed = position.stepsElapsed
-            position.step = elapsed % max(1, slot.pointee.publishedMasterLength)
+            // A load while playing (R13 revised): the loaded selected
+            // pattern plays from this boundary; the pattern-local clock
+            // keeps running (no `patternStart` change).
+            let playNowGeneration = slot.pointee.playNowGeneration
+            if playNowGeneration != position.playNowGeneration {
+                position.playNowGeneration = playNowGeneration
+                position.pattern = min(max(slot.pointee.playNowPattern, 0),
+                                       max(0, slot.pointee.patterns.count - 1))
+            }
+
+            // The end-of-pass decision (R14): at the playing pattern's
+            // wrap a queued pattern starts here, from its step 1.
+            if let next = nextPatternAtWrap(slot: slot, position: position) {
+                position.pattern = next
+                position.patternStart = position.stepsElapsed
+            }
+            // The playing pattern's bank row. Indexed through the pointer
+            // every time: a local binding of `patterns` would retain the
+            // array on the audio thread.
+            let bankCount = slot.pointee.patterns.count
+            guard bankCount > 0 else { continue }
+            let p = min(max(position.pattern, 0), bankCount - 1)
+
+            // One master clock (R2), local to the playing pattern (R4): the
+            // master step, every track's step and the groove index derive
+            // from `stepsElapsed - patternStart`, so a length change never
+            // leaves a step past the end and a pattern always starts on
+            // its step 1. Synced LFOs keep the global `stepsElapsed`.
+            let local = position.localElapsed
+            position.step = local % max(1, slot.pointee.patterns[p].publishedMasterLength)
             let triggerFrame = samplesProcessed
             // Groove follows time, not the master step (plan review 2).
-            let grooveIndex = elapsed % Const.maxSteps
+            let grooveIndex = local % Const.maxSteps
             let offsetSamples = grooveIndex < slot.pointee.grooveOffsetSamples.count
                 ? slot.pointee.grooveOffsetSamples[grooveIndex] : 0
 
-            // A master pass starts (A8): the pool restarts its per-hit seed
-            // counters before this step's triggers, through the same
-            // queue, so the previous pass's last hits (even in this block)
-            // keep their seeds. Every pass plays the same noise.
+            // A master pass starts (A8), also at a pattern start: the pool
+            // restarts its per-hit seed counters before this step's
+            // triggers, through the same queue, so the previous pass's last
+            // hits (even in this block) keep their seeds. Every pass plays
+            // the same noise.
             if position.step == 0, let streaming {
                 streaming.addPassStart(offset: triggerFrame + offsetSamples)
             }
 
-            // Track fields are read in place through the slot: no
-            // `TrackState` copy, so nothing taken from a slot outlives the
-            // next `takeNewest()` (protection window).
-            for trackIdx in 0..<slot.pointee.tracks.count {
-                let s = SequencerPattern.trackStep(length: slot.pointee.tracks[trackIdx].length,
-                                                   resetAtMaster: slot.pointee.tracks[trackIdx].resetAtMaster,
-                                                   masterStep: position.step,
-                                                   stepsElapsed: elapsed)
-                if s < 0 || s >= slot.pointee.tracks[trackIdx].steps.count
-                    || !slot.pointee.tracks[trackIdx].steps[s] { continue }
+            // Rhythm fields are read in place from the bank row, kit fields
+            // from the slot's tracks: no `TrackState` / `TrackRhythm` copy,
+            // so nothing taken from a slot outlives the next `takeNewest()`
+            // (protection window).
+            let trackCount = min(slot.pointee.tracks.count, slot.pointee.patterns[p].tracks.count)
+            for trackIdx in 0..<trackCount {
+                let s = SequencerPattern.trackStep(
+                    length: slot.pointee.patterns[p].tracks[trackIdx].length,
+                    resetAtMaster: slot.pointee.patterns[p].tracks[trackIdx].resetAtMaster,
+                    masterStep: position.step,
+                    stepsElapsed: local)
+                if s < 0 || s >= slot.pointee.patterns[p].tracks[trackIdx].steps.count
+                    || !slot.pointee.patterns[p].tracks[trackIdx].steps[s] { continue }
                 let offset = triggerFrame + offsetSamples
 
                 // Envelope trigger (ruling 4): before the audibility check,
@@ -405,8 +445,8 @@ private func sequencerRenderChunk(
                 // stems), whether or not the engine streams.
                 if envMask & (Int32(1) << Int32(trackIdx)) != 0, let streaming {
                     streaming.addEnvTrigger(track: trackIdx, step: s, offset: offset,
-                                            velocity: slot.pointee.tracks[trackIdx].velocities[s],
-                                            stepSamples: position.stepSamples)
+                                            velocity: slot.pointee.patterns[p].tracks[trackIdx].velocities[s],
+                                            stepSamples: position.stepSamples, pattern: p)
                 }
 
                 if !slot.pointee.isAudible(trackIndex: trackIdx) { continue }
@@ -434,7 +474,7 @@ private func sequencerRenderChunk(
                 if slot.pointee.tracks[trackIdx].mono {
                     streaming.addChoke(track: trackIdx, offset: offset, spareSameOffset: false)
                 }
-                triggerStreamed(pattern: slot, trackIdx: trackIdx, step: s,
+                triggerStreamed(pattern: slot, bank: p, trackIdx: trackIdx, step: s,
                                 offset: offset, streaming: streaming)
             }
         }

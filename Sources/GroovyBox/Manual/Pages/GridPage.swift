@@ -2,7 +2,7 @@ extension ManualPage {
     static let grid = ManualPage(id: "grid", part: .using, title: "The step grid", markdown: #"""
     # The step grid
 
-    The grid is where you write patterns. Each of the six rows is a track, and each square is a step: a sixteenth note. A step that is on plays its track's sound; a brighter step plays louder. The thin bar above the grid marks the beats and shows where the playhead is.
+    The grid is where you write patterns. Each of the six rows is a track, and each square is a step: a sixteenth note. A step that is on plays its track's sound; a brighter step plays louder. The thin bar above the grid marks the beats and shows where the playhead is, while the pattern you are looking at is the one playing. The grid shows the selected pattern of the 16; see [Patterns](manual:patterns).
 
     ## Turning steps on and off
 
@@ -67,11 +67,11 @@ extension ManualPage {
 
     ## Copy, paste and clear a track
 
-    The Edit menu acts on the selected track:
+    The Edit menu acts on the selected track of the selected pattern. (With Option, Copy, Paste and Clear Pattern act on a whole pattern instead; see [Patterns](manual:patterns).)
 
-    - **Copy Track** (Cmd+C) copies the track's pattern (steps, velocities, notes, rhythm mode, length and how it loops) and its sound: the engine and its knob settings.
-    - **Paste Track** (Cmd+V) puts both onto the selected track. Its mix, effects, choke group, name and colour stay as they were.
-    - **Clear Pattern** (Cmd+Delete) empties the selected track: every step off, Manual rhythm, the default track length, KEEP RUNNING, velocity 100 on every step and the default note. The sound and the choke group stay.
+    - **Copy Track** (Cmd+C) copies the track's rhythm (steps, velocities, notes, rhythm mode, length and how it loops) and its sound: the engine and its knob settings.
+    - **Paste Track** (Cmd+V) puts both onto the selected track. Its mix, effects, choke group, name and colour stay as they were. The sound lands on the track in every pattern, because the kit is shared. To paste only the rhythm and keep the track's sound, set **Track paste** to Rhythm only in [Preferences](manual:preferences).
+    - **Clear Track** (Cmd+Delete) empties the selected track: every step off, Manual rhythm, the default track length, KEEP RUNNING, velocity 100 on every step and the default note. The sound and the choke group stay.
 
     **Cut** and **Select All** work only while you type in a text field, such as the track name; they do not act on tracks.
 

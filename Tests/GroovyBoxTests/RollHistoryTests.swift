@@ -22,19 +22,19 @@ struct RollHistoryTests {
     func independent() {
         let h = RollHistory()
         h.pushSound(["a": 1], track: "kick")
-        h.pushPattern(snap(3), track: "kick")
+        h.pushPattern(snap(3), track: "kick", pattern: 0)
         #expect(h.canPopSound(track: "snare") == false)
-        #expect(h.canPopPattern(track: "snare") == false)
-        #expect(h.popPattern(track: "kick") == snap(3))
+        #expect(h.canPopPattern(track: "snare", pattern: 0) == false)
+        #expect(h.popPattern(track: "kick", pattern: 0) == snap(3))
         #expect(h.canPopSound(track: "kick"))
     }
 
     @Test("capacity 16 drops the oldest entries")
     func capacity() {
         let h = RollHistory()
-        for i in 0..<20 { h.pushPattern(snap(i), track: "kick") }
+        for i in 0..<20 { h.pushPattern(snap(i), track: "kick", pattern: 0) }
         var popped: [Int] = []
-        while let s = h.popPattern(track: "kick") { popped.append(s.offset) }
+        while let s = h.popPattern(track: "kick", pattern: 0) { popped.append(s.offset) }
         #expect(RollHistory.capacity == 16)
         #expect(popped == Array((4..<20).reversed()))
     }
@@ -43,14 +43,14 @@ struct RollHistoryTests {
     func clearing() {
         let h = RollHistory()
         h.pushSound(["a": 1], track: "kick")
-        h.pushPattern(snap(1), track: "kick")
+        h.pushPattern(snap(1), track: "kick", pattern: 0)
         h.pushSound(["a": 1], track: "snare")
         h.clearSound(track: "kick")
         #expect(h.canPopSound(track: "kick") == false)
-        #expect(h.canPopPattern(track: "kick"))
+        #expect(h.canPopPattern(track: "kick", pattern: 0))
         #expect(h.canPopSound(track: "snare"))
         h.clearAll()
-        #expect(h.canPopPattern(track: "kick") == false)
+        #expect(h.canPopPattern(track: "kick", pattern: 0) == false)
         #expect(h.canPopSound(track: "snare") == false)
     }
 
@@ -58,14 +58,14 @@ struct RollHistoryTests {
     func patternRevision() {
         let h = RollHistory()
         let k0 = h.patternRevision(track: "kick")
-        h.pushPattern(snap(1), track: "kick")
+        h.pushPattern(snap(1), track: "kick", pattern: 0)
         let k1 = h.patternRevision(track: "kick")
         #expect(k1 != k0)
-        _ = h.popPattern(track: "kick")
+        _ = h.popPattern(track: "kick", pattern: 0)
         #expect(h.patternRevision(track: "kick") != k1)
         #expect(h.patternRevision(track: "snare") == h.patternRevision(track: "snare"))
         let s0 = h.patternRevision(track: "snare")
-        h.pushPattern(snap(2), track: "kick")
+        h.pushPattern(snap(2), track: "kick", pattern: 0)
         #expect(h.patternRevision(track: "snare") == s0)
     }
 }

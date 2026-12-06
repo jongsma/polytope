@@ -56,7 +56,16 @@ enum SessionPersistence {
         engine.clearAllFXBypass()
         // Every load (Open, restore, preset, New Pattern) ends hit picking.
         engine.modAssign.endHitPicking()
-        engine.patternView.loadPreset(preset)
+        // One publish for the load and its switch: while playing, the
+        // loaded selected pattern plays from the next step boundary, the
+        // pattern-local clock running on, as a load did before multiple
+        // patterns (R13 revised).
+        engine.patternView.batch {
+            engine.patternView.loadPreset(preset)
+            if engine.isPlaying {
+                engine.patternView.playNow(engine.patternView.selectedPattern)
+            }
+        }
         applyLFOs(from: preset, to: engine)
         applyEnvelopes(from: preset, to: engine)
         // Re-sync BPM-locked delays after preset load.  loadPreset writes

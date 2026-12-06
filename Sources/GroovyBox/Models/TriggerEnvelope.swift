@@ -54,9 +54,11 @@ final class TriggerEnvelope: @unchecked Sendable {
     }
 
     /// The hits that start the envelope while `source` is `.selectedHits`;
-    /// kept when the source changes. Entries off the grid (a track outside
-    /// `Const.tracks`, a step outside `0..<Const.maxSteps`) are dropped. A
-    /// stored step with no hit (or past the track's length) fires nothing.
+    /// kept when the source changes. Each hit belongs to a pattern and
+    /// fires only while that pattern plays (R5). Entries off the grid (a
+    /// pattern outside the bank, a track outside `Const.tracks`, a step
+    /// outside `0..<Const.maxSteps`) are dropped. A stored step with no
+    /// hit (or past the track's length) fires nothing.
     var selectedHits: Set<EnvelopeHit> = [] {
         didSet {
             let valid = selectedHits.filter(Self.isOnGrid)
@@ -76,34 +78,53 @@ final class TriggerEnvelope: @unchecked Sendable {
     }
 
     static func isOnGrid(_ h: EnvelopeHit) -> Bool {
-        (0..<Const.tracks.count).contains(h.track) && (0..<Const.maxSteps).contains(h.step)
+        (0..<Const.patternCount).contains(h.pattern)
+            && (0..<Const.tracks.count).contains(h.track) && (0..<Const.maxSteps).contains(h.step)
     }
 
-    /// Add `(track, step)` to the selection, or remove it when present.
-    func toggleHit(track: Int, step: Int) {
-        let h = EnvelopeHit(track: track, step: step)
-        if selectedHits.contains(h) { selectedHits.remove(h) } else { selectedHits.insert(h) }
+    /// The selected hits of pattern `p` (whole-pattern copy).
+    func hits(inPattern p: Int) -> Set<EnvelopeHit> {
+        selectedHits.filter { $0.pattern == p }
     }
 
-    /// True when the selected `(track, step)` fires in `pattern`: a hit
-    /// within the track's length (the mini step lane dots' predicate).
+    /// Replace pattern `p`'s selected hits with `hits` (moved into pattern
+    /// `p` whatever pattern they carry); other patterns' hits stay. One
+    /// publish (whole-pattern paste and clear).
+    func replaceHits(inPattern p: Int, with hits: Set<EnvelopeHit>) {
+        selectedHits = selectedHits.filter { $0.pattern != p }.union(hits.map { $0.inPattern(p) })
+    }
+
+    /// True when the selected hit fires in its own pattern of `pattern`: a
+    /// hit within the track's length (the mini step lane dots' predicate).
     static func isPlayable(_ h: EnvelopeHit, in pattern: SequencerPattern) -> Bool {
-        guard pattern.tracks.indices.contains(h.track) else { return false }
-        let t = pattern.tracks[h.track]
-        return h.step >= 0 && h.step < t.length && h.step < t.steps.count && t.steps[h.step]
+        guard h.pattern >= 0, h.pattern < pattern.patterns.count else { return false }
+        let steps: [Bool], length: Int
+        if h.pattern == pattern.selectedPattern {
+            guard pattern.tracks.indices.contains(h.track) else { return false }
+            steps = pattern.tracks[h.track].steps
+            length = pattern.tracks[h.track].length
+        } else {
+            let rows = pattern.patterns[h.pattern].tracks
+            guard rows.indices.contains(h.track) else { return false }
+            steps = rows[h.track].steps
+            length = rows[h.track].length
+        }
+        return h.step >= 0 && h.step < length && h.step < steps.count && steps[h.step]
     }
 
-    /// Selected hits that fire in the pattern (plan review 4).
-    func playableHitCount(in patternView: PatternView) -> Int {
-        selectedHits.filter { Self.isPlayable($0, in: patternView.pending) }.count
+    /// Selected hits of pattern `p` that fire in it (plan review 4).
+    func playableHitCount(in patternView: PatternView, pattern p: Int) -> Int {
+        selectedHits.filter { $0.pattern == p && Self.isPlayable($0, in: patternView.pending) }.count
     }
 
-    /// Selected hits that fire in `pattern`, counted per track, tracks in
-    /// grid order, tracks without one left out (0.9.1 addendum: "Custom
-    /// hits: Hihat (1), Open (1)", "Custom: Hihat, Open").
-    func playableHitsPerTrack(in pattern: SequencerPattern) -> [EnvelopeTrackHits] {
+    /// Selected hits of pattern `p` that fire in it, counted per track,
+    /// tracks in grid order, tracks without one left out (0.9.1 addendum:
+    /// "Custom hits: Hihat (1), Open (1)", "Custom: Hihat, Open").
+    func playableHitsPerTrack(in pattern: SequencerPattern, pattern p: Int) -> [EnvelopeTrackHits] {
         var counts: [Int: Int] = [:]
-        for h in selectedHits where Self.isPlayable(h, in: pattern) { counts[h.track, default: 0] += 1 }
+        for h in selectedHits where h.pattern == p && Self.isPlayable(h, in: pattern) {
+            counts[h.track, default: 0] += 1
+        }
         return counts.sorted { $0.key < $1.key }.map { EnvelopeTrackHits(track: $0.key, count: $0.value) }
     }
     /// ATTACK in ms (0...2000).
@@ -194,14 +215,16 @@ final class TriggerEnvelope: @unchecked Sendable {
     /// resolved slot routes to that slot of the engine it was resolved for;
     /// an unresolved one is inactive (dropped); every other kind is an FX
     /// route on its `ModTarget.index`. TRIGGER None is -1. Selected hits
-    /// send trigger -1 and one step mask per track (ruling 11); a track
-    /// source sends zero masks.
+    /// send trigger -1 and one step mask per pattern and track (ruling 11,
+    /// R5); a track source sends zero masks.
     func gdspConfig() -> GDSPEnvConfig {
         var c = GDSPEnvConfig()
         c.trigger = Int32(trigger ?? -1)
         if source == .selectedHits {
-            for h in selectedHits where h.track < Int(GDSP_MAX_TRACKS) && h.step < 64 {
-                c.setStepMask(c.stepMask(track: h.track) | (UInt64(1) << UInt64(h.step)), track: h.track)
+            for h in selectedHits where h.track < Int(GDSP_MAX_TRACKS) && h.step < 64
+                && h.pattern < Int(GDSP_PATTERNS) {
+                c.setStepMask(c.stepMask(pattern: h.pattern, track: h.track) | (UInt64(1) << UInt64(h.step)),
+                              pattern: h.pattern, track: h.track)
             }
         }
         c.attackMs = Float(attackMs)

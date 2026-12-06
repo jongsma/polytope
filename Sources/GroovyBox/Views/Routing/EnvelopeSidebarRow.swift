@@ -17,15 +17,19 @@ enum EnvelopeTriggerText {
 
     /// Sidebar status: "no trigger", the trigger track's display name, or
     /// "Custom: Hihat, Open" (the tracks holding custom hits that fire;
-    /// "Custom: none" without one).
+    /// "Custom: none" without one, "Custom: none here" when the envelope
+    /// has stored hits (`hasStoredHits`) but none fire in the selected
+    /// pattern).
     static func status(source: EnvelopeTriggerSource, hits: [EnvelopeTrackHits],
+                       hasStoredHits: Bool = false,
                        displayName: (Int) -> String) -> String {
         switch source {
         case .none: return "no trigger"
         case .track(let t): return displayName(t)
         case .selectedHits:
             let names = hits.map { displayName($0.track) }
-            return "Custom: " + (names.isEmpty ? "none" : names.joined(separator: ", "))
+            guard !names.isEmpty else { return hasStoredHits ? "Custom: none here" : "Custom: none" }
+            return "Custom: " + names.joined(separator: ", ")
         }
     }
 
@@ -41,12 +45,18 @@ enum EnvelopeTriggerText {
 
     /// The summary under FIRES ON while on custom hits, nil otherwise:
     /// "Custom hits: Hihat (1), Open (1)", hits per track, or
-    /// "Custom hits: none picked".
+    /// "Custom hits: none picked", or "Custom hits: none in this pattern"
+    /// when the envelope has stored hits (`hasStoredHits`) but none fire
+    /// in the selected pattern (hits are per pattern).
     static func customHitsSummary(source: EnvelopeTriggerSource, hits: [EnvelopeTrackHits],
+                                  hasStoredHits: Bool = false,
                                   displayName: (Int) -> String) -> String? {
         guard source == .selectedHits else { return nil }
         let list = hits.map { "\(displayName($0.track)) (\($0.count))" }
-        return "Custom hits: " + (list.isEmpty ? "none picked" : list.joined(separator: ", "))
+        guard !list.isEmpty else {
+            return hasStoredHits ? "Custom hits: none in this pattern" : "Custom hits: none picked"
+        }
+        return "Custom hits: " + list.joined(separator: ", ")
     }
 }
 
@@ -72,7 +82,9 @@ struct EnvelopeSidebarRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(EnvelopeTriggerText.status(source: envelope.source,
-                                            hits: envelope.playableHitsPerTrack(in: patternView.pending)) { t in
+                                            hits: envelope.playableHitsPerTrack(in: patternView.pending,
+                                                                          pattern: patternView.pending.selectedPattern),
+                                            hasStoredHits: !envelope.selectedHits.isEmpty) { t in
                 patternView.displayName(for: Const.tracks[t])
             })
             .font(.mono(.footnote))

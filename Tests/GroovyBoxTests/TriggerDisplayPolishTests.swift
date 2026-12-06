@@ -115,14 +115,14 @@ struct TriggerDisplayPolishTests {
         env.selectedHits = [EnvelopeHit(track: Self.openhat, step: 6), EnvelopeHit(track: Self.hihat, step: 2),
                             EnvelopeHit(track: Self.hihat, step: 9)]
         env.source = .selectedHits
-        let hits = env.playableHitsPerTrack(in: engine.patternView.pending)
+        let hits = env.playableHitsPerTrack(in: engine.patternView.pending, pattern: 0)
         // Hihat step 9 is not a hit, so it does not count.
         #expect(EnvelopeTriggerText.customHitsSummary(source: env.source, hits: hits, displayName: name)
                 == "Custom hits: Hihat (1), Open (1)")
         #expect(EnvelopeTriggerText.menuLabel(source: env.source, displayName: name) == "Custom hits")
         engine.patternView.setStep(track: "hihat", step: 9, active: true)
         #expect(EnvelopeTriggerText.customHitsSummary(source: env.source,
-                                                      hits: env.playableHitsPerTrack(in: engine.patternView.pending),
+                                                      hits: env.playableHitsPerTrack(in: engine.patternView.pending, pattern: 0),
                                                       displayName: name)
                 == "Custom hits: Hihat (2), Open (1)")
         env.selectedHits = []
@@ -160,12 +160,12 @@ struct TriggerDisplayPolishTests {
         env.selectedHits = [EnvelopeHit(track: Self.openhat, step: 6), EnvelopeHit(track: Self.hihat, step: 2)]
         env.source = .selectedHits
         #expect(EnvelopeTriggerText.status(source: env.source,
-                                           hits: env.playableHitsPerTrack(in: engine.patternView.pending),
+                                           hits: env.playableHitsPerTrack(in: engine.patternView.pending, pattern: 0),
                                            displayName: name) == "Custom: Hihat, Open")
         engine.patternView.setStep(track: "hihat", step: 2, active: false)
         engine.patternView.setStep(track: "openhat", step: 6, active: false)
         #expect(EnvelopeTriggerText.status(source: env.source,
-                                           hits: env.playableHitsPerTrack(in: engine.patternView.pending),
+                                           hits: env.playableHitsPerTrack(in: engine.patternView.pending, pattern: 0),
                                            displayName: name) == "Custom: none")
     }
 }

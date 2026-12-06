@@ -151,7 +151,8 @@ typedef struct {
     int32_t panRole;   /* GDSP_PAN_* */
     int32_t stemB;     /* TRIGGER: 1 = use drifted params + gainDrifted.
                           CHOKE: 1 = spare voices triggered in this block
-                          at an offset >= this event's offset */
+                          at an offset >= this event's offset.
+                          ENV (ABI 14): the playing pattern */
 } GDSPEvent;
 
 typedef struct {
@@ -239,8 +240,12 @@ float gdsp_debug_pink_peak(uint32_t seed, int32_t stream, int32_t count);
 enum { GDSP_ENVELOPES = 4, GDSP_ENV_ROUTES = 4, GDSP_ENV_SUBBLOCK = 32 };
 /* ENV event: track = the hit's track; noteIndex = the track's step
    (0...63); offset; velocity 0...1; gain = the step length in samples at
-   the hit (GATE is gateSteps x it). */
+   the hit (GATE is gateSteps x it); stemB (ABI 14) = the playing pattern
+   (0...GDSP_PATTERNS-1, clamped), whose step masks the hit is checked
+   against. */
 enum { GDSP_EVENT_ENV = 2 };
+/* Pattern slots (multiple patterns): selected hits are per pattern. */
+enum { GDSP_PATTERNS = 16 };
 /* PASS event (A8): a master-pattern pass starts (master step 0). Queued
    before that step's triggers; gdsp_render restarts every track's hit
    counter when it reaches it in the event list, so the step's triggers,
@@ -264,9 +269,10 @@ enum { GDSP_ENV_ADD_SYNTH = 1, GDSP_ENV_ADD_FILTER = 2, GDSP_ENV_ADD_FX = 4, GDS
 typedef struct { int32_t dest, track, slot, engine; float amount; } GDSPEnvRoute;
 /* trigger: track index, -1 = None (no new triggers; a running envelope
    finishes). Times in ms; sustain 0...1; curve -1 (slow) ... 1 (fast).
-   stepMask (ABI 13, selected hits): bit s of stepMask[t] fires the
-   envelope on an ENV event of track t at step s (noteIndex), whatever
-   `trigger` is; Swift sends masks only with trigger -1. */
+   stepMask (ABI 13, selected hits; per pattern since ABI 14): bit s of
+   stepMask[p][t] fires the envelope on an ENV event of pattern p (stemB)
+   and track t at step s (noteIndex), whatever `trigger` is; Swift sends
+   masks only with trigger -1. */
 typedef struct {
     int32_t trigger;
     float attackMs, decayMs, sustain, releaseMs;
@@ -274,7 +280,7 @@ typedef struct {
     float curve;
     int32_t routeCount;
     GDSPEnvRoute routes[GDSP_ENV_ROUTES];
-    uint64_t stepMask[GDSP_MAX_TRACKS];
+    uint64_t stepMask[GDSP_PATTERNS][GDSP_MAX_TRACKS];
 } GDSPEnvConfig;
 
 /* Main thread. Seqlock publish of GDSP_ENVELOPES configs; adopted at the

@@ -6,6 +6,10 @@ extension SequencerEngine {
     func applyPreferences(_ preferences: Preferences) {
         masterVolume = preferences.defaultMasterVolume
         patternView.setChokeLowerWins(preferences.chokeSameStep == .lowerWins)
+        // Read live, so a change in the Preferences window applies at the
+        // next pad click or paste. Both run on the main thread.
+        padClickMode = { MainActor.assumeIsolated { preferences.patternPadClick } }
+        trackPasteMode = { MainActor.assumeIsolated { preferences.trackPaste } }
     }
 }
 
@@ -27,6 +31,8 @@ extension PatternView {
             // New and cleared tracks take this length (R20); every track
             // starts at it.
             setDefaultTrackLength(preferences.defaultStepCount)
+            // Pattern 1 selected, 2..16 empty at that length (R9).
+            resetPatternBank()
             for track in pending.tracks.map({ $0.name }) {
                 setLength(defaultTrackLength, for: track)
             }

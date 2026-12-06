@@ -32,6 +32,8 @@ enum ExportTail: String, CaseIterable, Sendable {
 final class ExportSnapshot: @unchecked Sendable {
     /// `PatternView.pending`, with groove samples computed at the live step
     /// length (`SequencerPosition.stepSamples(bpm:)`), as a publish does.
+    /// An export renders the selected pattern and never switches: the
+    /// queue is dropped (`queuedPattern = -1`, R13).
     var pattern: SequencerPattern
     /// Each track's calibrated streamed setup (`streaming.lastSetups`).
     let setups: [GDSPTrackSetup]
@@ -126,6 +128,9 @@ extension SequencerEngine {
     /// bus. UI thread only.
     func makeExportSnapshot(dry: Bool) -> ExportSnapshot {
         var pattern = patternView.pending
+        // The selected pattern plays from the start; a queued switch is
+        // live playback's, never the export's (R13).
+        pattern.queuedPattern = -1
         pattern.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm))
 
         var fx: [FXState] = []

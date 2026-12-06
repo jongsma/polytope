@@ -41,7 +41,7 @@ struct ManualContextHelpTests {
     }
 
     @Test func skeletonHasEverySlot() {
-        let pageIDs = ["about", "getting-started", "grid", "track", "pitch", "rhythm", "sound", "fx",
+        let pageIDs = ["about", "getting-started", "grid", "patterns", "track", "pitch", "rhythm", "sound", "fx",
                        "master-bus", "mixer", "lfo-routing", "export", "presets-sessions",
                        "preferences", "keyboard-shortcuts"]
         #expect(ManualBook.pages.filter { $0.part != .inDepth }.map(\.id) == pageIDs)
