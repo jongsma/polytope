@@ -13,6 +13,9 @@ struct ContentView: View {
     @State private var nameSheet: PresetNameSheet.Request?
     /// Keyboard cursor column (0...15) on the grid's visible page.
     @State private var cursorStep: Int = 0
+    /// How much of the control bar shows in full; changes only when the
+    /// window's width crosses a `ControlBarLayout` threshold.
+    @State private var barMode: ControlBarMode = .full
     /// Hosting window, captured via `WindowAccessor` so LFO assign-mode
     /// can raise it. Held weakly (see `WeakWindowRef`).
     @State private var mainWindow = WeakWindowRef()
@@ -49,12 +52,8 @@ struct ContentView: View {
 
             if engine.isReady {
                 VStack(spacing: 0) {
-                    // PATTERN pads between the toolbar and the grid.
-                    PatternPadStrip(engine: engine)
-                        .notMappable()
-                        .padding(.horizontal, 24)
-                        .padding(.top, 8)
-                        .padding(.bottom, 4)
+                    // The pattern pads are in the toolbar (PatternPadGrid);
+                    // the grid starts right under the bar.
                     // SONG: the song panel sits right of the grid (S14).
                     HStack(alignment: .top, spacing: 0) {
                         SequencerGrid(
@@ -140,12 +139,13 @@ struct ContentView: View {
                         if engine.patternView.songMode {
                             SongPanel(engine: engine, listFocused: $songListFocused)
                                 .notMappable()
-                                .padding(.top, 8)
                                 .padding(.trailing, 24)
                                 .padding(.bottom, 8)
                                 .transition(.move(edge: .trailing))
                         }
                     }
+                    // The grid and the song panel start 8 pt under the bar.
+                    .padding(.top, 8)
                     // Slides with the mode; no animation under Reduce Motion.
                     .animation(reduceMotion ? .none : .easeInOut(duration: 0.25),
                                value: engine.patternView.songMode)
@@ -207,7 +207,8 @@ struct ContentView: View {
                         ),
                         onSave: { savePreset() },
                         onOpen: { openPreset() },
-                        onExport: { showExport = true }
+                        onExport: { showExport = true },
+                        layoutMode: barMode
                     )
                 }
             } else {
@@ -220,6 +221,9 @@ struct ContentView: View {
                 }
             }
         }
+        .onGeometryChange(for: ControlBarMode.self) { proxy in
+            ControlBarLayout.mode(forWidth: proxy.size.width)
+        } action: { barMode = $0 }
         .environment(\.assignFocus, engine.modAssign.isAssigning)
         // The Edit menu's track commands act on this track.
         .focusedSceneValue(\.selectedTrack, selectedTrack)

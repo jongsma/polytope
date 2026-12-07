@@ -6,7 +6,7 @@ extension ManualPage {
 
     ## The PRESETS menu
 
-    The **PRESETS** menu in the toolbar, after Save, loads a whole pattern in one click, with no file dialog. Its label shows the name of the loaded pattern, the same name as the window title, or PRESETS when the pattern has no name.
+    The **PRESETS** menu, the stacked-squares button in the toolbar after Save, loads a whole pattern in one click, with no file dialog. The name of the loaded pattern shows in the window title.
 
     - **Factory** starts with **Init**, which is the same clean slate as File > New Pattern, followed by a few starter patterns made with Polytope's own rhythm generators and default kit. Their names start with "Starter:". Factory presets cannot be changed or deleted.
     - **User** lists the presets you saved with Save as Preset, in alphabetical order, each with its artist after the name.

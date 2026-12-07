@@ -1,6 +1,6 @@
 import Foundation
 
-/// One pad of the PATTERN strip (`PatternPadStrip`) as plain state, so its
+/// One pattern pad of the control bar (`PatternPadGrid`) as plain state, so its
 /// states and VoiceOver label are tested without a view. `index` is
 /// 0-based (the bank index); the pad shows `number` (1...16).
 struct PatternPadModel: Equatable {

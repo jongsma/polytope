@@ -111,3 +111,27 @@ User decisions:
 - Mute clicks on the playing row apply the next time the row starts (the design's "mutes switch only at a row boundary"); say if you want them to apply at the next pass instead.
 - Song stem exports are held in memory (about 3.8 GB for a 30-minute six-stem export). Streaming to disk is a possible follow-up.
 - Benchmark: means flat against 19254da (-4.0% to +4.9%, average +0.8%, noise); both runs passed the cpuMax ceiling this time.
+
+## Batch feedback fixes (2026-12-07)
+- `8106794` style: larger type in the song panel (rows 13 pt, header 10 pt, panel 350 pt wide); `4c68ab4` the UI guidelines follow.
+
+## Control bar (2026-12-07)
+The top bar is a three-zone control bar in the expanded toolbar style: the preset name in its own title row; files (logo, Open, Save, a preset icon menu, Export, status icons) left; Record, Play, a display (PATTERN / SONG, TAP, BPM, groove, in SONG the song clock) and the 16 pattern pads as an 8 x 2 grid in the centre; MOD, Mixer, volume and meter right. The pad strip above the grid is gone. Tests in a real window prove nothing overflows or clips at the 1080 pt minimum, idle and with both status items, and the centre does not shift; the toolbar body does not redraw from the meter, clock or playing pattern. 2539 tests.
+Rulings:
+- Minimum window width stays 1080 (everything fits). If wrong: none.
+- Export and recording status show as a small icon (ring / checkmark) with the message, Cancel and Reveal in a popover; the full forms only from 2320 pt wide. Cancel export is now one click more. If wrong: the full form needs a narrower layout.
+- Volume slider shows at every allowed width (collapse threshold 1020 is below the minimum; the meter-popover form is a safety net). If wrong: none.
+- Display rows 18 pt, PATTERN / SONG and TAP at mini size; the song clock in caption so the longest possible song fits; display 232 pt fixed width. If wrong: small text in the display.
+- In SONG the groove is an icon menu (value in its tooltip). If wrong: one more click.
+- Pads 26 x 19 pt, ring included in the 44 pt block. If wrong: slightly smaller pads than the spike.
+- Fit tests need a window server (skipped headless); widths wider than the screen are skipped with a note.
+- Icon and Text toolbar mode also keeps the centre visible at 1080, so toolbar display modes stay enabled.
+- New gotcha: tall items in the unified toolbar; test windows need `isReleasedWhenClosed = false`.
+Check: hand
+1. Open the app: the title row shows the preset's name; files left, Record / Play / display / pads centred, MOD / Mixer / volume right; nothing in a ">>" menu. Narrow the window to its minimum and widen it.
+2. Display: switch PATTERN / SONG, tap TAP, click BPM and type a tempo (Return / Escape), change the groove; in SONG the clock shows and the groove is an icon menu.
+3. Pads: playing green, queued blinking orange, selected ring (not clipped at the edges), content dots; plain and Option click, right-click Copy / Paste / Clear, Cmd+[ / Cmd+] / Cmd+Return.
+4. Export: the ring icon appears after Export; click it for progress and Cancel; when done the checkmark, click for Reveal in Finder. Record a take and check the saved notice.
+5. View > Customize Toolbar / right-click the bar > Icon and Text: still fits.
+6. Look: is the bar as readable as you hoped, are the pads big enough, does the display feel like an LCD?
+Release note: "The top bar is regrouped like a studio control bar: files on the left, Record, Play, a display with tempo, groove and PATTERN / SONG, and the 16 pattern pads in the middle, windows and volume on the right. The pattern's name moves to the title row."

@@ -94,12 +94,14 @@ struct GroovyBoxApp: App {
 
         WindowGroup(id: "main") {
             ContentView(engine: engine, recorder: recorder)
-                .frame(minWidth: 1080, minHeight: 760)
+                .frame(minWidth: ControlBarLayout.minimumWindowWidth, minHeight: 760)
                 .environment(\.theme, theme)
                 .environment(\.preferences, preferences)
                 .preferredColorScheme(theme.preferredColorScheme)
         }
         .defaultSize(width: 1300, height: 880)
+        // Title row (the pattern's name) above a full control-bar row.
+        .windowToolbarStyle(.expanded)
         .commands {
             PatternCommands(engine: engine)
             FileCommands(engine: engine, recorder: recorder)

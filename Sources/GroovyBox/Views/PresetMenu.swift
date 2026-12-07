@@ -13,7 +13,7 @@ enum PresetMenuText {
     }
 }
 
-/// PRESETS pulldown in the main toolbar, after Save: Init and the factory
+/// Presets pulldown in the main toolbar (an icon button), after Save: Init and the factory
 /// starters, the user presets, Save as Preset, Rename, Delete and Show in
 /// Finder. Choosing an entry loads it (asking first when the pattern has
 /// unsaved changes).
@@ -58,15 +58,9 @@ struct PresetMenu: View {
             Divider()
             Button("Show in Finder") { browser.showInFinder() }
         } label: {
-            Label {
-                Text(PresetMenuText.label(presetName: engine.patternView.presetName))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(width: 140, alignment: .leading)
-            } icon: {
-                Image(systemName: "square.stack.3d.up")
-            }
-            .labelStyle(.titleAndIcon)
+            // Icon only: the loaded preset's name is in the title row. The
+            // system shows "Presets" in the toolbar's text modes.
+            Label("Presets", systemImage: "square.stack.3d.up")
         }
         .accessibilityLabel(PresetMenuText.accessibilityLabel)
         .accessibilityValue(PresetMenuText.label(presetName: engine.patternView.presetName))

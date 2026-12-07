@@ -5,10 +5,25 @@ import SwiftUI
 /// then "Exported to <folder>" with Reveal in Finder. `TransportToolbar`
 /// shows it only while the controller is not idle, so the idle toolbar is
 /// unchanged.
+///
+/// Compact (narrow windows, `ControlBarMode.showsCompactStatus`): a small
+/// progress ring, or a checkmark when finished; a click shows the full
+/// item in a popover.
 struct ExportStatusItem: View {
     let controller: ExportController
+    var compact: Bool = false
+
+    @State private var showsDetails = false
 
     var body: some View {
+        if compact {
+            compactBody
+        } else {
+            full
+        }
+    }
+
+    @ViewBuilder private var full: some View {
         switch controller.phase {
         case .idle:
             EmptyView()
@@ -17,6 +32,42 @@ struct ExportStatusItem: View {
         case .finished:
             finished
         }
+    }
+
+    /// The compact form's symbol: nil while rendering or writing (the
+    /// progress ring shows instead) and when idle.
+    static func compactSymbol(_ phase: ExportController.Phase) -> String? {
+        if case .finished = phase { return "checkmark.circle" }
+        return nil
+    }
+
+    @ViewBuilder private var compactBody: some View {
+        if controller.phase != .idle {
+            Button { showsDetails.toggle() } label: {
+                if let symbol = Self.compactSymbol(controller.phase) {
+                    Image(systemName: symbol)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ProgressView(value: controller.fraction)
+                        .progressViewStyle(.circular)
+                        .controlSize(.small)
+                        .frame(width: 16, height: 16)
+                }
+            }
+            .buttonStyle(.borderless)
+            .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
+                full.padding(10)
+            }
+            .accessibilityLabel(compactAccessibilityLabel)
+            .accessibilityHint("Shows details")
+            .tooltip(controller.label)
+        }
+    }
+
+    private var compactAccessibilityLabel: String {
+        controller.isBusy
+            ? Self.accessibilityLabel(label: controller.label, fraction: controller.fraction)
+            : controller.label
     }
 
     private var progress: some View {
@@ -50,7 +101,12 @@ struct ExportStatusItem: View {
                 .font(.mono(.caption))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .fixedSize()
+                // Bounded: a long folder name must not widen the bar.
+                .truncationMode(.middle)
+                .frame(maxWidth: 220)
+                .fixedSize(horizontal: false, vertical: true)
+                // The full text when the middle is cut.
+                .tooltip(controller.label)
                 .contentShape(Rectangle())
                 .onTapGesture { controller.dismissFinished() }
                 // A tap gesture is no VoiceOver action: name the dismiss.

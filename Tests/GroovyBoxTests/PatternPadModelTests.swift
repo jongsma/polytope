@@ -2,7 +2,7 @@ import Testing
 import SwiftUI
 @testable import GroovyBox
 
-/// The pattern pad strip's per-pad state and labels, the Edit menu's
+/// The pattern pads' per-pad state and labels, the Edit menu's
 /// pattern items and keys, and the grid's playhead gate (multiple
 /// patterns, Task 7).
 @Suite("Pattern pad model")

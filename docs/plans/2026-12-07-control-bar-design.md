@@ -1,6 +1,6 @@
 # Control bar (grouped toolbar with display and pattern pads)
 
-Date: 2026-12-07. Status: design, approved with the user in conversation.
+Date: 2026-12-07. Status: built 2026-12-07, plan `docs/plans/2026-12-07-control-bar-plan.md` (design approved with the user in conversation).
 
 ## Intent
 
@@ -88,3 +88,20 @@ The spike measured only 1400 pt, with no status item showing, so the plan's firs
 - How the groove is reached in SONG mode.
 - The width at which the volume slider collapses, and how volume is reached then.
 - The preset menu's icon and its label in the overflow / text-only toolbar modes.
+
+## Measurements (Task 1, 2026-12-07)
+
+Today's bar (before the regroup), hosted by `ControlBarHarness` in a real window with the expanded toolbar style, Icon Only mode, read back from `NSToolbar` (`ControlBarFitTests.baselineToday`). Widths in pt, x from the window's left edge.
+
+| Width | Status items | Overflowed | Clipped |
+|---|---|---|---|
+| 1080 | none | none | none |
+| 1080 | both (stems rendering + saved-take notice) | 4: the notice, PATTERN / SONG, Record, Play | none |
+| 1400 | none | none | none |
+| 1400 | both | 3: PATTERN / SONG, Record, Play | none |
+
+Item widths (idle): mark 32, Open 36, Save 32, preset menu (name shown) 192, Export 29; MOD 33, Mixer 30, groove (icon only) 37, TAP 30, BPM 109 (39 pt tall, the tallest item), volume + meter 113, PATTERN / SONG 152, Record 31, Play 29. Status items: export progress ("Exporting stems...") 229, saved-take notice with Show in Finder 328-331.
+
+Zones (idle, 1080): left group x 10-357 (347 pt, of which the preset menu is 192); right group x 370-1004 (634 pt); about 76 pt to spare. With both status items the left group grows to 589 and the right group no longer fits: even at 1400 the notice pushes Play, Record and the mode switch into the overflow menu, which is the bug the give-way order fixes.
+
+Harness notes: `visibleItems` drops overflowed items; overflowed items report a zero frame. SwiftUI toolbar items carry UUID identifiers, so the summary prints the item's label when it has one. `clipped` keeps all three checks (in-window bounds, below the toolbar row, squashed below `fittingSize`); `harnessSeesClipping` passes with them.

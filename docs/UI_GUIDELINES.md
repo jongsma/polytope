@@ -473,21 +473,21 @@ A track can be up to 64 steps; the grid, the PITCH editor and the mini lane show
 
 A cell whose absolute step is at or past its track's length is *past the end*. It is drawn as an empty cell under diagonal stripes (`.pastEndStripes`, the same stripe look as "Bypassed look") in neutral `Color.primary`, never in the track colour. It is not editable: no hover, no balloon, no accessibility action, and the brush skips it. The keyboard cursor still shows on it, and Return there does nothing. VoiceOver reads "KICK step 9, past the end". Hidden steps keep their data, so lengthening a track shows them again.
 
-### Pattern pad strip
+### Pattern pads (control bar)
 
-`PatternPadStrip` (`Views/PatternPadStrip.swift`) sits between the window toolbar and the step grid in `ContentView`: one row, the label PATTERN (`.mono(.caption, weight: .bold)`, `.secondary`, hidden from VoiceOver) then 16 pads numbered 1..16 (`PatternPad`, 28 x 22 pt, corner radius 5, spacing 6, number in `.mono(.caption, weight: .semibold)`). The pad state is plain data (`PatternPadModel.pads(playing:queued:selected:content:)`, tested in `PatternPadModelTests`); the strip is its own view so the 30 Hz poll's `playingPattern` is read there, not in `ContentView`'s body.
+`PatternPadGrid` (`Views/PatternPadGrid.swift`) is the last piece of the toolbar's centre group (see "Native toolbar for transport"), right of the display: 16 pads in an 8 x 2 block, 1-8 on top and 9-16 below (`PatternPadGrid.rows()`), no PATTERN label (the block's place and its accessibility container label "Patterns" say what it is). Each `PatternPad` is 26 x 19 pt, corner radius 5, spacing 3, its number in `.mono(.callout, weight: .semibold)`. The block pads itself by the selected ring's outset (`PatternPad.ringOutset`, 1.5 pt), so the ring around an outer pad is inside the block's frame and the toolbar item's: two rows, the gap and the ring make 44 pt (`PatternPadGrid.size`), the bar row's height. The pad state is plain data (`PatternPadModel.pads(playing:queued:selected:content:)`, tested in `PatternPadModelTests`); the block is its own view so the 30 Hz poll's `playingPattern` redraws only the pads, never the toolbar or `ContentView`'s body (`ControlBarLayoutTests.toolbarIgnoresHighRateState`).
 
 | State | Look |
 | --- | --- |
 | Playing | filled `theme.bass` (the transport green), `.black` number |
 | Queued | filled `theme.queued`, `.black` number, blinking: every 0.4 s it drops to the empty fill with a 1.5 pt `theme.queued` outline (`TimelineView(.periodic)`), always at full opacity; under Reduce Motion it stays filled (no blink). A queue equal to the playing pattern shows as not queued |
-| Selected (the grid's pattern) | a 2 pt `Color.primary` ring 3 pt outside the pad, so it reads on any fill; can coincide with playing or queued |
+| Selected (the grid's pattern) | a 1.5 pt `Color.primary` ring just outside the pad (inside the 3 pt gap), so it reads on any fill; can coincide with playing or queued |
 | Has content | a 4 pt dot in the top-right corner (`.black` at 0.7 on a fill, `Color.primary` at 0.7 otherwise) |
 | Empty | empty-cell fill `Color.primary.opacity(0.08)`, number `Color.secondary.opacity(0.6)`, whole pad at 0.6 opacity (full when selected or queued) |
 
 Playing and queued are light fills, so their foreground is hard-coded `.black` (see "Foreground contrast on themed fills"). Playing uses the transport green (`theme.bass`, as the play button); queued uses `theme.queued`, never the user-overridable `theme.accent` (a green or blue accent would match playing or fail contrast).
 
-Clicks go through `SequencerEngine.padClick(_:option:)` with Option read at the click (`NSEvent.modifierFlags`): while playing, "Select and queue" (the default "Pattern pad click" preference) selects and queues on a plain click and only selects with Option; "Select only" swaps them; while stopped any click only selects. The tooltip says which (`PatternPadText.tooltip`). A right-click opens Copy Pattern, Paste Pattern and Clear Pattern for that pad (`PatternCommandTitles`). The strip is `.notMappable()` in assign mode.
+Clicks go through `SequencerEngine.padClick(_:option:)` with Option read at the click (`NSEvent.modifierFlags`): while playing, "Select and queue" (the default "Pattern pad click" preference) selects and queues on a plain click and only selects with Option; "Select only" swaps them; while stopped any click only selects. The tooltip says which (`PatternPadText.tooltip`). A right-click opens Copy Pattern, Paste Pattern and Clear Pattern for that pad (`PatternCommandTitles`). The block is `.notMappable()` in assign mode.
 
 Accessibility: each pad is a `Button` labelled "Pattern 3, queued, selected" (`PatternPadModel.accessibilityLabel`: playing, queued, selected, then "empty" for no step on), with a hint for the plain activate and, while playing, a named action for the Option-click ("Select only" / "Select and queue"; hidden while stopped, where both clicks only select). Keyboard: Edit > Previous Pattern (Cmd+[) and Next Pattern (Cmd+]) select only and wrap 16 -> 1; Queue Selected Pattern (Cmd+Return) works only while playing; Copy Pattern (Option+Cmd+C), Paste Pattern (Option+Cmd+V) and Clear Pattern (Option+Cmd+Delete) act on the selected pattern. They are disabled while the Edit menu forwards (`ForwardingWatch.editMenuForwarding`), so a text field keeps its keys. The grid's key handlers ignore Command-modified keys (`KeyboardNavigation.gridTakesKey`), so Return toggles a step only without Command.
 
@@ -499,7 +499,7 @@ Known limitation: the Mixer's Pan / Spread control is kit (one per track, shared
 
 A side panel is a fixed-width column right of the step grid, inside the main window, that shows only in the mode it belongs to, so the other mode looks exactly as without it. The SONG panel (`Views/SongPanel.swift`) is the reference:
 
-- Fixed width (`SongPanel.width`, 350 pt), not resizable; the grid gives up the width and keeps its paging. It sits in an `HStack(alignment: .top)` with the grid in `ContentView`, padded 8 top / bottom and 24 trailing (the strip's horizontal inset).
+- Fixed width (`SongPanel.width`, 350 pt), not resizable; the grid gives up the width and keeps its paging. It sits in an `HStack(alignment: .top)` with the grid in `ContentView`, padded 8 top / bottom (the grid and the panel start 8 pt under the toolbar) and 24 trailing.
 - It slides in and out with its mode: `.transition(.move(edge: .trailing))` and `.animation(.easeInOut(duration: 0.25), value: mode)`, no animation under Reduce Motion.
 - Chrome: a `RoundedRectangle(cornerRadius: 8)` filled `Color.primary.opacity(0.04)`, 12 pt padding, a title in `.mono(.caption, weight: .bold)` `.secondary` (hidden from VoiceOver, the panel's container label says it). `.notMappable()` in assign mode.
 - Content is tracker style in `GroovyTheme.mono()` / `Font.mono`: a column header in `.mono(.caption, weight: .bold)` `.secondary`, rows in `.mono(.body)` (caption was too small to read, batch test 2026-12-07) with shared fixed column widths so header and rows line up. Row state is plain data (`SongRowModel`, tested in `SongRowModelTests`), the view only draws it.
@@ -510,7 +510,7 @@ A side panel is a fixed-width column right of the step grid, inside the main win
 - Keyboard: the panel is one focus owner (`.focusable`, `.focused`, `.onKeyPress`), with its key map a pure function (`KeyboardNavigation.songListAction`, applied by `KeyboardNavigation.perform`), plain keys only, no Command (menus own those). While it has focus the grid's handlers return `.ignored` (`KeyboardNavigation.gridHandlesKeys(firstResponder:songListFocused:)`).
 - Accessibility: each row is a container labelled with its whole state ("Row 01, pattern 2, 2 times, snare muted, 0:32 to 0:48, playing"), with the `.isSelected` trait and a Select action; each control in it has its own label and value.
 
-The PATTERN / SONG switch is a segmented `Picker` in the toolbar's primary group, before Record and Play (`SongModeSwitch`); in SONG the song clock (`SongClock`, "00:41 / 01:20", `.mono(.body)` `.secondary`) follows it, its own view so the poll redraws only the clock. Edit > Song Mode (Cmd+Shift+K) is the same switch, checkmarked in SONG. In SONG the pattern pads only select (the tooltip says so, no queue hint or action).
+The PATTERN / SONG switch is a segmented `Picker` on the top row of the toolbar's display (`SongModeSwitch`, `.mini`); in SONG the song clock (`SongClock`, "00:41 / 01:20", `.mono(.caption)` `.secondary`) sits on the display's second row, its own view so the poll redraws only the clock. Edit > Song Mode (Cmd+Shift+K) is the same switch, checkmarked in SONG. In SONG the pattern pads only select (the tooltip says so, no queue hint or action).
 
 ## Section and panel layouts
 
@@ -696,7 +696,6 @@ VELOCITY (1-127, 127 detents, double-click resets to 100, the default velocity o
 
 *Still to be captured during v0.7 redesign:*
 
-- Transport bar (toolbar vs in-window).
 - Sequencer grid (fixed pitch, track list on the left).
 - Editor panel (inspector vs sheet vs inline).
 - Mixer panel (global, moves out of editor into the transport area).
@@ -733,7 +732,7 @@ Window-level shortcuts that sit on `Button`s in the primary UI:
 - `Option+Cmd+S` -- File > Save as Preset (also in the PRESETS pulldown, which shows no key equivalent so one item owns the shortcut). Disabled like New Pattern, and also while a text field is edited or a panel is key (`ForwardingWatch.isForwarding`), so it never opens a second name sheet. It brings the main window forward and sets `PresetBrowser.shared.saveRequested`.
 - `Cmd+R` -- File > Record / Stop Recording (`FileCommands`, after Save as Preset). Disabled until the engine is ready and while a text field is edited or a sheet, modal or panel is key (`ForwardingWatch.isForwarding`, `FileCommands.recordEnabled`), so Cmd+R never fires from the track-rename or Settings prefix field. The toolbar Record button carries no shortcut: one menu item owns it.
 - `Cmd+Z`, `Shift+Cmd+Z`, `Cmd+C`, `Cmd+V`, `Cmd+Delete` -- Edit menu (`PatternCommands`): Undo / Redo of pattern edits, Copy Track, Paste Track, Clear Track. They forward to the responder chain (the field's own undo, copy and paste) while a text field is edited or a sheet, modal or panel is key (`ForwardingWatch.editMenuForwarding`, `PatternCommands.forwardsToResponderChain`). A key popover (the track identity popover) forwards only while its name field is edited, so Undo reaches the pattern after a colour swatch click. Space, T, Cmd+R and Save as Preset keep the stricter gate, where a key popover always counts as a panel (`ForwardingWatch.isForwarding`, `PatternCommands.shortcutsForwardToResponderChain`).
-- `Option+Cmd+C`, `Option+Cmd+V`, `Option+Cmd+Delete` -- Edit menu (`PatternCommands`): Copy Pattern, Paste Pattern, Clear Pattern, on the selected pattern. `Cmd+[` / `Cmd+]` -- Previous / Next Pattern (select only, wrapping). `Cmd+Return` -- Queue Selected Pattern (only while playing). All are disabled while the Edit menu forwards (`ForwardingWatch.editMenuForwarding`), so a text field keeps its keys; the grid's key handlers ignore Command-modified keys (`KeyboardNavigation.gridTakesKey`). See "Pattern pad strip".
+- `Option+Cmd+C`, `Option+Cmd+V`, `Option+Cmd+Delete` -- Edit menu (`PatternCommands`): Copy Pattern, Paste Pattern, Clear Pattern, on the selected pattern. `Cmd+[` / `Cmd+]` -- Previous / Next Pattern (select only, wrapping). `Cmd+Return` -- Queue Selected Pattern (only while playing). All are disabled while the Edit menu forwards (`ForwardingWatch.editMenuForwarding`), so a text field keeps its keys; the grid's key handlers ignore Command-modified keys (`KeyboardNavigation.gridTakesKey`). See "Pattern pads (control bar)".
 - `Cmd+Shift+K` -- Edit > Song Mode: switch PATTERN / SONG (checkmarked in SONG), disabled while the Edit menu forwards. See "Side panels (SONG panel)".
 
 #### Destructive confirmations
@@ -889,8 +888,10 @@ Don't pipe it through any DSP path.
 Three meters live outside the standalone Mixer window so users can keep
 glance-state without opening it:
 
-- **Transport bar master meter.** Stereo `MeterView` inside the volume
-  capsule, reading `engine.meterUiState.masterLeft` / `.masterRight`.
+- **Toolbar master meter.** Stereo `MeterView` in `MasterVolumeControl`
+  (right of the volume slider; in the collapsed form, `.compact`, the
+  meter alone is the button that opens the volume popover), read by
+  `MasterOutputMeter` from `engine.meterUiState.masterLeft` / `.masterRight`.
   The clipping cue (red gradient at the top of the meter) doubles as
   the "I'm too loud" warning.
 - **DynamicsPanel COMP gain-reduction column.** 12-LED column at the
@@ -907,76 +908,168 @@ meters and per-track meters in the main grid are not currently shipped.
 
 ## Native toolbar for transport
 
-The window's native macOS toolbar (`.toolbar { TransportToolbar(...) }`
-in `ContentView`) hosts every transport / file / session control:
-Open / Save / the PRESETS pulldown / Export, Mixer, groove menu, tap-tempo, BPM, volume +
-master meter, Record and Play. Use `Button + Label(systemImage:)` with SF
-Symbols where SwiftUI has a native equivalent; reserve custom views
-for controls without one (`BPMControl` for drag-to-edit numeric,
-`TapTempoButton` for the active-tap pulse animation, `MeterView` for
-the peak meter).
+The main window's native macOS toolbar (`.toolbar { TransportToolbar(...) }`
+in `ContentView`, `.windowToolbarStyle(.expanded)` on the window scene) is
+the control bar: every transport, file and session control lives here.
+The expanded style gives the title its own thin row with the traffic
+lights and the controls a full 44 pt row below. Use
+`Button + Label(systemImage:)` with SF Symbols where SwiftUI has a native
+equivalent; reserve custom views for controls without one
+(`ControlBarDisplay`, `BPMControl` for drag-to-edit numeric,
+`MeterView` for the peak meter, `PatternPadGrid`).
+
+```
+ o o o            Starter: Four on the floor
+[mark] Open Save [presets] Export [status] | (rec) [>] [ PATTERN|SONG   TAP ] [1]..[8]  | MOD Mixer vol ==o== [meter]
+                                           |           [ BPM 120   Straight ] [9]..[16] |
+```
+
+**Title row.** The window title is the loaded preset's name
+(`PatternView.windowTitle`, "Polytope" when none), so the bar never
+needs to show it.
+
+**Three zones**, one placement each:
+
+- **Left, files** (`.navigation`): `PolytopeMark` (26 pt), Open, Save,
+  the preset menu, Export, then the transient status items. The status
+  items sit here, not right of the centre, so the centre never shifts
+  when one appears.
+- **Centre, playing** (`.principal`, one `ToolbarItem` holding an
+  `HStack`, so the system keeps it together and centred; it never
+  collapses): Record, Play, the display, the pads.
+- **Right, windows and output** (`.primaryAction`): MOD, Mixer,
+  `MasterVolumeControl` (speaker, slider, meter).
 
 **High-rate state gets its own small view.** Never read state that
-changes many times a second (the 30 Hz meters, the playhead) in the
-body of the toolbar or other always-visible chrome: every read
-re-evaluates that whole body, and a text field inside it drops keys and
-loses focus (the 0.9.2 BPM field freeze). Wrap the read in a view that
-takes the observable object and reads it in its own body, as
-`MasterOutputMeter` does for `MeterUiState` and `SequencerGrid` does for
-`currentStep`. Pin it with an observation-tracking test
-(`BPMControlTests`).
+changes many times a second (the 30 Hz meters, the playhead, the song
+clock, the playing pattern) in the body of the toolbar or other
+always-visible chrome: every read re-evaluates that whole body, and a
+text field inside it drops keys and loses focus (the 0.9.2 BPM field
+freeze). Wrap the read in a view that takes the observable object and
+reads it in its own body, as `MasterOutputMeter` does for
+`MeterUiState`, `SongClock` for the song position, `PatternPadGrid` for
+the playing pattern and `SequencerGrid` for `currentStep`. Pin it with
+an observation-tracking test (`BPMControlTests`,
+`ControlBarLayoutTests`: the toolbar, the display and each display row).
+
+**The display** (`ControlBarDisplay`) is a rounded, darker panel in the
+centre group: `RoundedRectangle(cornerRadius: 6)` filled
+`Color.primary.opacity(0.07)` with a 1 pt `Color.primary.opacity(0.12)`
+border, 6 pt horizontal / 3 pt vertical padding, two 18 pt rows (two rows
+and the padding fit the 44 pt bar row). Row 1: the PATTERN / SONG switch
+(`SongModeSwitch`) and TAP (`TapTempoButton(size: .mini)`), both
+`.mini`. Row 2: BPM (`BPMControl(style: .display)`: "BPM" in
+`.mono(.caption)`, the number in `.mono(.body, weight: .semibold)`, no
+glass) and the groove menu showing its value in `.mono(.caption)`
+(`GrooveMenu`); in SONG the song clock (`SongClock`, `.mono(.caption)`)
+takes the groove's room and the groove becomes a `music.note` icon menu
+(its value in the tooltip and the accessibility value). The display has
+a fixed width (`ControlBarDisplay.width`, 232 pt), sized for its widest
+row with the longest clock a song can show ("3251:16 / 3276:52"), so
+switching mode, editing the BPM or the clock ticking never shifts the
+centred group (`ControlBarLayoutTests.displayRowsFit`,
+`bpmFieldFitsRow`).
 
 **Inline numeric fields** (`BPMControl`) keep their state in a value
 model (`BPMEdit`): open on the current value with `@FocusState`, commit
 on Return, Tab and focus loss, cancel on Escape (also `.onKeyPress(.escape)`
 returning `.handled`), clamp, and make commit and cancel no-ops once
-closed. The number and the field share one fixed width.
+closed. The number and the field share one fixed width. In the display
+the open field is plain (no bezel) on a light fill, so it keeps the
+18 pt row. Space (Play) and T (TAP) have no modifier, so they are off
+while a text field is edited (`TransportToolbar.playShortcut` /
+`tapShortcut`, gated by `ForwardingWatch.isForwarding`); the buttons stay
+clickable.
 
 The Play button is tinted via `.tint(theme.bass)` (or
 `theme.destructive` when playing) to preserve the bass-green colour
 identity inside the system-styled toolbar. Do not re-introduce custom
-chrome (liquid-glass pills, fixed-size circles, etc.) on toolbar items
--- the whole point of moving here is to let the OS render its own
-chrome.
+chrome (liquid-glass pills, fixed-size circles, a hidden title bar) on
+the toolbar -- the point is to let the OS render its own chrome; the
+display's panel is the one drawn surface, and it sits inside one item.
 
 When adding a new persistent global control, default to a `ToolbarItem`
-inside `TransportToolbar` rather than a new in-body row.
+inside `TransportToolbar` rather than a new in-body row, and check it
+with the fit suite (below).
 
-The PRESETS pulldown (`PresetMenu`) sits in the `.navigation` group
-after Save and before Export: a native `Menu` whose label is
-`Label { Text } icon: { square.stack.3d.up }` with `.titleAndIcon`, the
-text cut to one line with a tail ellipsis in a fixed 140 pt frame, so a
-long preset name never widens the toolbar. The text is the loaded
-pattern's name (as the window title) or "PRESETS". User entries show the
-artist after the name in the secondary style. It is the only toolbar
-item for presets: no tags, search or browser window.
+The preset menu (`PresetMenu`) sits after Save: an icon-only native
+`Menu` (`Label("Presets", systemImage: "square.stack.3d.up")`; the
+system shows "Presets" in the text toolbar modes), accessibility label
+"Pattern presets", accessibility value the loaded preset's name
+(`PresetMenuText.label`), tooltip `PresetMenuText.tooltip`. User entries
+show the artist after the name in the secondary style. It is the only
+toolbar item for presets: no tags, search or browser window.
 
-The Record button (`RecordButton`, `Views/RecordButton.swift`) sits in
-the `.primaryAction` group directly left of Play. Idle it is
+The Record button (`RecordButton`, `Views/RecordButton.swift`) is the
+centre group's first control, directly left of Play. Idle it is
 `record.circle`; while a take records it is `record.circle.fill` plus
-the elapsed time (`m:ss`, `h:mm:ss` from one hour) in `.mono(.body)`,
-tinted `theme.destructive`, redrawn by a 0.25 s `TimelineView` (the
-elapsed time is not observed). It has no keyboard shortcut (Cmd+R is
-the File-menu item). The recording status item (`RecordingStatusItem`)
-appears immediately left of Record only while `LiveRecorder.phase` is
-`.notice`: the message in `.mono(.caption)` secondary (a click dismisses
-it) and a small bordered "Show in Finder" when the take has a file. It
-clears itself after 4 s (a plain "Saved ...") or 8 s (fallback, stopped
-or error notices). Play / Stop calls `recorder.playToggle()`, so Stop
-also ends a take.
+the elapsed time (`m:ss`, `h:mm:ss` from one hour) in `.mono(.body)` in
+a fixed width that fits "0:00:00", tinted `theme.destructive`, redrawn by
+a 0.25 s `TimelineView` (the elapsed time is not observed). It has no
+keyboard shortcut (Cmd+R is the File-menu item). Play / Stop calls
+`recorder.playToggle()`, so Stop also ends a take.
 
-The export status item (`ExportStatusItem`) appears only while an audio
-export is active, right after the Export button in the `.navigation`
-group; when idle it is not in the toolbar at all, so the idle toolbar is
-unchanged. While rendering or writing it shows a linear progress bar
-(90 pt), the label in `.mono(.caption)` secondary ("Exporting mix...",
-"Exporting stems...", "Writing...") and a borderless
-`xmark.circle.fill` Cancel, disabled while writing with its tooltip
-outside `.disabled`. When the export finishes it shows "Exported to
-<folder>" and a small bordered Reveal in Finder button for 4 s (a click
-on the message clears it). The Export button, and so Cmd+E, is disabled
-while an export runs. Keep this item compact: transient status belongs
-here, not in a new row or a floating panel.
+**Status items.** The export status item (`ExportStatusItem`) and the
+recording notice (`RecordingStatusItem`) share one `.navigation` item
+after Export, present only while an export is active or a take's notice
+shows (`LiveRecorder.phase` is `.notice`), so the idle bar is unchanged.
+Full form: export progress is a 90 pt linear bar, the label in
+`.mono(.caption)` secondary ("Exporting mix...", "Exporting stems...",
+"Writing...") and a borderless `xmark.circle.fill` Cancel (disabled while
+writing, its tooltip outside `.disabled`); a finished export shows
+"Exported to <folder>" (at most 220 pt, middle truncation) and a small
+bordered Reveal in Finder for 4 s. The notice is the message in
+`.mono(.caption)` secondary (at most 260 pt; a click dismisses it) and a
+small bordered "Show in Finder" when the take has a file; it clears
+itself after 4 s (a plain "Saved ...") or 8 s (fallback, stopped or error
+notices). Compact form (`compact: true`): a 16 pt circular progress
+ring, or `checkmark.circle` (finished export, saved take) /
+`exclamationmark.triangle` (a notice without a file); a click opens a
+popover with the full content and its buttons. The compact form's
+accessibility label is the full message, hint "Shows details". The
+Export button, and so Cmd+E, is disabled while an export runs. Keep
+transient status here, not in a new row or a floating panel.
+
+**Narrow windows.** The bar gives way in a fixed order, by
+`ControlBarMode`, which `ContentView` computes from its width with
+`.onGeometryChange` (`ControlBarLayout.mode(forWidth:)`, a pure function
+of the width, so the toolbar re-evaluates only when a threshold is
+crossed):
+
+| Mode | From width | Status items | Volume |
+| --- | --- | --- | --- |
+| `.full` | `fullStatusMinWidth` (2320 pt) | full | slider |
+| `.compactStatus` | `volumeSliderMinWidth` (1020 pt) | compact | slider |
+| `.compact` | below that | compact | meter only |
+
+The status items shrink first. Below that, the volume slider would fold
+into the meter, a safety net that the current thresholds never reach (`MasterVolumeControl(collapsed: true)`: the meter is a borderless
+button whose popover holds the 80 pt slider and the percent; it keeps the
+label "Master volume", the percent as its value and a +/- 5 % adjustable
+action, and the Mixer's master fader still sets the volume). The centre
+group never collapses. The window's minimum width is
+`ControlBarLayout.minimumWindowWidth` (1080 pt): every control shows
+there, none in the ">>" overflow menu. Since 1020 is below it, the
+slider shows at every allowed width: `.compact` is a safety net only,
+and in practice the status items are compact on any normal screen. The
+thresholds are the smallest multiples of 20 at which the fuller mode
+fits with both status items at their widest; recalibrate them with the
+fit suite when the bar's contents change.
+
+**The fit harness.** `ControlBarHarness` (tests) hosts the real
+`TransportToolbar` in an `NSWindow` with the expanded style at a given
+width, spins the run loop until the toolbar's item frames settle, and
+reads `NSToolbar.items` / `visibleItems` back: an item missing from
+`visibleItems` went into the overflow menu; an item is clipped when it
+leaves the window, reaches below the bar row into the content, or is
+narrower or shorter than its `fittingSize`. `ControlBarFitTests` checks
+the bar at the minimum width (idle, both status items, a finished export
+and the notice, recording, SONG, a 200-character preset name), each mode
+from its threshold, Icon and Text mode (the centre must stay in the bar)
+and that status items never shift the centre. It needs a window server
+(skipped without one) and skips a width wider than the main screen's
+visible frame with a printed note. Toolbar display modes: the guarantee
+is for Icon Only (the default); Icon and Text keeps the centre in the bar.
 
 ---
 

@@ -58,30 +58,48 @@ struct BPMEdit: Equatable {
 }
 
 struct BPMControl: View {
+    /// `.standalone`: its own glass pill. `.display`: plain text sized for a
+    /// row of the control bar's display (`ControlBarDisplay`). The edit
+    /// model, focus handling, fixed number width and drag are the same.
+    enum Style {
+        case standalone, display
+
+        /// The number and the field share this width, so opening the field
+        /// does not resize the item (a relayout under the glass background,
+        /// or a shift of the centred display row).
+        var numberWidth: CGFloat { self == .standalone ? 48 : 34 }
+        var labelFont: Font { self == .standalone ? .mono(.headline) : .mono(.caption) }
+        var numberFont: Font {
+            self == .standalone ? .mono(.title3, weight: .semibold) : .mono(.body, weight: .semibold)
+        }
+    }
+
     @Binding var bpm: Double
-    @State private var edit = BPMEdit()
+    var style: Style = .standalone
+    @State private var edit: BPMEdit
     @State private var dragStartBPM: Double?
     @FocusState private var fieldFocused: Bool
 
-    /// The number and the field share this width, so opening the field does
-    /// not resize the toolbar item (a relayout under the glass background).
-    private let numberWidth: CGFloat = 48
-
     @Environment(\.theme) private var theme
 
+    /// `edit` seeds the edit state; tests pass an open one to measure the
+    /// field.
+    init(bpm: Binding<Double>, style: Style = .standalone, edit: BPMEdit = BPMEdit()) {
+        _bpm = bpm
+        self.style = style
+        _edit = State(initialValue: edit)
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: style == .standalone ? 8 : 5) {
             Text("BPM")
-                .font(.mono(.headline))
+                .font(style.labelFont)
                 .foregroundStyle(.secondary)
 
             number
-                .frame(width: numberWidth, alignment: .trailing)
+                .frame(width: style.numberWidth, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .liquidGlassBackground()
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .modifier(BPMChrome(style: style))
         // Tab and clicking away move focus off the field: confirm.
         .onChange(of: fieldFocused) { _, focused in
             if !focused { commit() }
@@ -103,9 +121,10 @@ struct BPMControl: View {
     private var number: some View {
         if edit.isEditing {
             TextField("", text: Binding(get: { edit.text }, set: { edit.type($0) }))
-                .font(.mono(.title3, weight: .semibold))
+                .font(style.numberFont)
                 .foregroundStyle(theme.hihat)
                 .multilineTextAlignment(.trailing)
+                .modifier(BPMFieldChrome(style: style))
                 .focused($fieldFocused)
                 .onSubmit { commit() }
                 .onExitCommand { edit.cancel() }
@@ -125,7 +144,7 @@ struct BPMControl: View {
                 }
         } else {
             Text("\(Int(bpm))")
-                .font(.mono(.title3, weight: .semibold))
+                .font(style.numberFont)
                 .foregroundStyle(theme.hihat)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .contentShape(Rectangle())
@@ -145,5 +164,41 @@ struct BPMControl: View {
 
     private func commit() {
         if let value = edit.commit() { bpm = value }
+    }
+}
+
+/// The standalone BPM pill's glass; the display style has none (the
+/// display's panel is its background).
+private struct BPMChrome: ViewModifier {
+    let style: BPMControl.Style
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .standalone:
+            content
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .liquidGlassBackground()
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        case .display:
+            content
+        }
+    }
+}
+
+/// In the display a bordered field would be taller than the display's
+/// 18 pt row; a plain field on a light fill keeps the row height.
+private struct BPMFieldChrome: ViewModifier {
+    let style: BPMControl.Style
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .standalone:
+            content
+        case .display:
+            content
+                .textFieldStyle(.plain)
+                .background(RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.12)))
+        }
     }
 }

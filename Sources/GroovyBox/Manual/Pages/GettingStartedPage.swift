@@ -8,7 +8,7 @@ extension ManualPage {
 
     The window has three parts:
 
-    - **The toolbar** at the top: files, export, modulation, the Mixer, groove, tempo, volume, record and play.
+    - **The toolbar** at the top, under the window title: files on the left; record, play, tempo and the pattern pads in the middle; modulation, the Mixer and the volume on the right.
     - **The step grid**: one row per track, sixteen steps wide. See [The step grid](manual:grid).
     - **The editor**: opens under the grid when you click a track name. It holds every setting of the selected track.
 
@@ -16,19 +16,30 @@ extension ManualPage {
 
     ## The toolbar
 
-    From left to right:
+    The window title, above the toolbar, shows the name of the loaded pattern. The toolbar has three groups.
+
+    On the left, your files:
 
     - **Open** (Cmd+O) loads a saved pattern. **Save** (Cmd+S) saves the current one; the file's name becomes the pattern's name in the window title. See [Presets and sessions](manual:presets-sessions).
-    - **PRESETS** opens the preset menu: Init, the factory starters and your own presets, Save as Preset, Rename, Delete and Show in Finder. Once you load a preset it shows that preset's name. See [Presets and sessions](manual:presets-sessions).
-    - **Export** (Cmd+E) writes the pattern to audio or MIDI files. An audio export runs in the background, with its progress in the toolbar, so you can keep playing. See [Export](manual:export).
-    - **MOD** opens the LFO Routing window, where LFOs move knobs over time (Cmd+Shift+L). See [LFO routing](manual:lfo-routing).
-    - **Mixer** opens the Mixer window, with a level, pan, mute and solo per track (Cmd+Shift+M). See [The Mixer](manual:mixer).
-    - **Groove style** (the menu with a note symbol, showing the current groove) sets the feel for all tracks: Straight, Swing 55%, Swing 65% or Shuffle. The swing styles delay every second sixteenth note a little, Shuffle the most.
-    - **TAP** sets the tempo from your tapping: click it (or press T) on each beat. Two taps are enough; it averages your last few taps, and a pause of two seconds starts a new count.
-    - **BPM** shows the tempo, from 40 to 300. Drag it up or down to change it, or click the number, type a value and press Return or Tab, or click elsewhere (Escape cancels). A value outside 40-300 is set to the nearest limit.
-    - **Master volume and output meter**: the slider sets the overall volume; the two bars beside it show the left and right output level, with a short peak hold.
+    - **Presets** (the stacked squares) opens the preset menu: Init, the factory starters and your own presets, Save as Preset, Rename, Delete and Show in Finder. See [Presets and sessions](manual:presets-sessions).
+    - **Export** (Cmd+E) writes the pattern to audio or MIDI files. An audio export runs in the background, with its progress right after the Export button, so you can keep playing. See [Export](manual:export).
+
+    In the middle, playing:
+
     - **Record** (Cmd+R) records what you hear to a file, knob moves and all; press it again to stop. Takes save themselves to Music > Polytope > Recordings. See [Export](manual:export).
     - **Play / Stop** (Space) starts and stops the pattern.
+    - **The display**, a darker panel with two rows. On top: the **PATTERN / SONG** switch (see [Song mode](manual:song)) and **TAP**, which sets the tempo from your tapping: click it (or press T) on each beat. Two taps are enough; it averages your last few taps, and a pause of two seconds starts a new count. Below: **BPM** and the groove.
+    - **BPM** shows the tempo, from 40 to 300. Drag it up or down to change it, or click the number, type a value and press Return or Tab, or click elsewhere (Escape cancels). A value outside 40-300 is set to the nearest limit.
+    - **The groove** (it shows the current groove, such as Straight) sets the feel for all tracks: Straight, Swing 55%, Swing 65% or Shuffle. The swing styles delay every second sixteenth note a little, Shuffle the most. In SONG the song clock takes its place on the display and the groove becomes a small note symbol; it still works the same.
+    - **The pattern pads**, 1 to 8 on top and 9 to 16 below, pick the pattern. See [Patterns](manual:patterns).
+
+    On the right:
+
+    - **MOD** opens the LFO Routing window, where LFOs move knobs over time (Cmd+Shift+L). See [LFO routing](manual:lfo-routing).
+    - **Mixer** opens the Mixer window, with a level, pan, mute and solo per track (Cmd+Shift+M). See [The Mixer](manual:mixer).
+    - **Master volume and output meter**: the slider sets the overall volume; the two bars beside it show the left and right output level, with a short peak hold.
+
+    Export and recording status show as a small icon right after Export: a ring while an export runs, a checkmark when it is done. Click it to see the message, Cancel the export or Reveal it in Finder. In a very wide window the full message shows in the toolbar instead.
 
     ## The six tracks
 

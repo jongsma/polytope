@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The toolbar's Record button, directly left of Play: `record.circle`
@@ -14,6 +15,12 @@ struct RecordButton: View {
 
     @Environment(\.theme) private var theme
 
+    /// The elapsed text's fixed width: "0:00:00" in the mono body font.
+    static let elapsedWidth: CGFloat = {
+        let font = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        return ceil(("0:00:00" as NSString).size(withAttributes: [.font: font]).width) + 2
+    }()
+
     static func accessibilityLabel(isRecording: Bool, elapsed: Double) -> String {
         isRecording ? "Stop recording, " + LiveRecorder.elapsedText(elapsed) : "Record"
     }
@@ -28,6 +35,9 @@ struct RecordButton: View {
                         Text(LiveRecorder.elapsedText(recorder.elapsedSeconds))
                             .font(.mono(.body))
                             .monospacedDigit()
+                            // Wide enough for "0:00:00": a starting take or
+                            // the first hour never widens the bar.
+                            .frame(width: Self.elapsedWidth, alignment: .leading)
                     }
                     .foregroundStyle(theme.destructive)
                     .accessibilityElement(children: .ignore)
@@ -47,12 +57,42 @@ struct RecordButton: View {
 
 /// The saved-take notice left of Record, shown only while the recorder's
 /// phase is `.notice`: the message (a click dismisses it) and Show in
-/// Finder when there is a file.
+/// Finder when there is a file. Compact (narrow windows): a checkmark,
+/// or a warning when no file was saved; a click shows the notice in a
+/// popover.
 struct RecordingStatusItem: View {
     let recorder: LiveRecorder
+    var compact: Bool = false
+
+    @State private var showsDetails = false
+
+    /// The compact form's symbol: a checkmark for a saved take, a warning
+    /// for a notice without a file.
+    static func compactSymbol(_ notice: LiveRecorder.TakeNotice) -> String {
+        notice.fileURL != nil ? "checkmark.circle" : "exclamationmark.triangle"
+    }
 
     var body: some View {
         if case .notice(let notice) = recorder.phase {
+            if compact {
+                Button { showsDetails.toggle() } label: {
+                    Image(systemName: Self.compactSymbol(notice))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .popover(isPresented: $showsDetails, arrowEdge: .bottom) {
+                    full(notice).padding(10)
+                }
+                .accessibilityLabel(notice.message)
+                .accessibilityHint("Shows details")
+                .tooltip(notice.message)
+            } else {
+                full(notice)
+            }
+        }
+    }
+
+    private func full(_ notice: LiveRecorder.TakeNotice) -> some View {
             HStack(spacing: 6) {
                 Text(notice.message)
                     .font(.mono(.caption))
@@ -75,6 +115,5 @@ struct RecordingStatusItem: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(notice.message)
-        }
     }
 }

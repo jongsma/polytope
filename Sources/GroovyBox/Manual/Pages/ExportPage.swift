@@ -79,15 +79,16 @@ extension ManualPage {
 
     ## Exporting in the background
 
-    Click **Export**, then choose where to save. The Export window closes and the export runs in the background. Its progress shows in the toolbar, right after the Export button:
+    Click **Export**, then choose where to save. The Export window closes and the export runs in the background. Its progress shows as a small icon in the toolbar, right after the Export button: a ring that fills while the export runs. Click the icon to see the message:
 
-    - A progress bar with "Exporting mix..." or "Exporting stems...".
-    - A cancel button (an X): click it to stop the export. Nothing is written.
-    - When the sound is ready, the label changes to "Writing..." while the files are saved. This last part cannot be cancelled, and the X is greyed out.
+    - "Exporting mix..." or "Exporting stems...", with a **Cancel** button: click it to stop the export. Nothing is written.
+    - When the sound is ready, the message changes to "Writing..." while the files are saved. This last part cannot be cancelled, and Cancel is greyed out.
 
     The export takes the pattern as it is when you click Export. Changes you make while it runs are not in the file. Only one audio export runs at a time; the toolbar's Export button is greyed out until it is done.
 
-    When the files are written, the toolbar shows "Exported to" and the folder's name, with a **Reveal in Finder** button that selects the file, or the stems folder, in the Finder. The message goes away by itself after a few seconds, or when you click it.
+    When the files are written, the icon turns into a checkmark. Click it to see "Exported to" and the folder's name, with a **Reveal in Finder** button that selects the file, or the stems folder, in the Finder. The checkmark goes away by itself after a few seconds.
+
+    In a very wide window the full message and its buttons show in the toolbar itself instead of the icon.
 
     ### If an export fails
 
@@ -99,7 +100,7 @@ extension ManualPage {
 
     ## Recording a jam
 
-    Export writes the pattern as it is. To keep a performance instead, with your knob moves, mutes and preset changes, record it. The **Record** button sits in the toolbar just left of Play; **Cmd+R**, or **File > Record**, does the same.
+    Export writes the pattern as it is. To keep a performance instead, with your knob moves, mutes and preset changes, record it. The **Record** button sits in the middle of the toolbar, just left of Play; **Cmd+R**, or **File > Record**, does the same.
 
     A take records the master output exactly as you hear it: after the master bus and its limiter, at the master volume. Recording does not change the sound.
 
@@ -115,7 +116,7 @@ extension ManualPage {
 
     Takes are saved automatically while they record, so there is no dialog. They go to the **Recordings** folder, Music > Polytope > Recordings, which Polytope creates the first time. A take is named after your name prefix, the loaded preset and the date and time it started, such as "Polytope Night Drive 2026-11-04 21.30.15.wav". If that name is taken, " 2", " 3" and so on is added. You can choose another folder, the name parts and WAV or AIFF on the Recording tab of [Preferences](manual:preferences). Takes are always 24-bit, 44.1 kHz stereo.
 
-    When a take ends, the toolbar shows "Saved" and the file's name, with a **Show in Finder** button that selects the file in the Finder. The message goes away by itself after a few seconds, or when you click it. If the folder you chose is gone, the take goes to the Recordings folder in Music and the message says so.
+    When a take ends, a small checkmark shows in the toolbar, right after the Export button (a warning sign when something went wrong). Click it to see "Saved" and the file's name, with a **Show in Finder** button that selects the file in the Finder. The checkmark goes away by itself after a few seconds. If the folder you chose is gone, the take goes to the Recordings folder in Music and the message says so. In a very wide window the full message shows in the toolbar itself instead of the icon.
 
     ### If a take stops by itself
 

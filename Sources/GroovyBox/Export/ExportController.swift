@@ -94,6 +94,16 @@ final class ExportController {
         settings = .defaults(preferences)
     }
 
+    /// Tests only: puts the controller in `phase` without running an
+    /// export (no poll, no clear timer), so a view test can show the
+    /// toolbar's status item in any state.
+    func setPhaseForTesting(_ phase: Phase, fraction: Double = 0,
+                            output: OfflineRender.Output = .mix) {
+        self.phase = phase
+        self.fraction = fraction
+        self.output = output
+    }
+
     /// Why `start(engine:request:)` would refuse to start.
     enum StartRefusal: Equatable {
         /// Another export runs.

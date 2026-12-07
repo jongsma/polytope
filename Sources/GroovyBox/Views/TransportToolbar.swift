@@ -6,8 +6,9 @@ import SwiftUI
 /// of the v0.7 "drop custom chrome" direction.
 ///
 /// Native chrome where SwiftUI has equivalents (Button + SF Symbols,
-/// Slider, Menu); custom views remain for BPMControl, TapTempoButton,
-/// and MeterView, which have no good native equivalents.
+/// Slider, Menu); custom views remain for the display (`ControlBarDisplay`:
+/// BPMControl, TapTempoButton, the groove and the song clock) and
+/// MeterView, which have no good native equivalents.
 struct TransportToolbar: ToolbarContent {
     @Bindable var patternView: PatternView
     @Bindable var engine: SequencerEngine
@@ -19,6 +20,11 @@ struct TransportToolbar: ToolbarContent {
     var onSave: (() -> Void)?
     var onOpen: (() -> Void)?
     var onExport: (() -> Void)?
+    /// How much of the bar shows in full at the window's width
+    /// (`ControlBarLayout.mode(forWidth:)`, set by `ContentView`).
+    var layoutMode: ControlBarMode = .full
+    /// The export whose status the bar shows; tests pass their own.
+    var exportController: ExportController = .shared
 
     @Environment(\.theme) private var theme
     @Environment(\.openWindow) private var openWindow
@@ -38,9 +44,12 @@ struct TransportToolbar: ToolbarContent {
     var body: some ToolbarContent {
         // Changes only when focus moves into or out of a field.
         let isForwarding = ForwardingWatch.shared.isForwarding
+
+        // Left, files: the mark, Open, Save, the presets, Export, then the
+        // transient status items. They sit here (not right of the centre)
+        // so the centre group never shifts when one appears.
         ToolbarItemGroup(placement: .navigation) {
-            // Mark only: the window title already carries "Polytope" from
-            // CFBundleName, so the wordmark would say it twice.
+            // Mark only: the title row already carries the pattern's name.
             PolytopeMark(size: 26)
                 .padding(.trailing, 6)
 
@@ -63,17 +72,56 @@ struct TransportToolbar: ToolbarContent {
             }
             .keyboardShortcut("e", modifiers: .command)
             // One export at a time; disabling the button disables Cmd+E.
-            .disabled(ExportController.shared.isBusy)
+            .disabled(exportController.isBusy)
             // Outside `.disabled`, so it still explains a greyed-out Export.
             .tooltip("Export pattern (⌘E)")
 
-            // Only while an export runs or has just finished, so the idle
-            // toolbar is unchanged.
-            if ExportController.shared.phase != .idle {
-                ExportStatusItem(controller: .shared)
+            // Only while an export runs or has just finished, or a take's
+            // notice shows, so the idle toolbar is unchanged. One item for
+            // both, so the pair takes no toolbar gap between them.
+            let showsExport = exportController.phase != .idle
+            let showsNotice: Bool = { if case .notice = recorder.phase { true } else { false } }()
+            if showsExport || showsNotice {
+                HStack(spacing: 6) {
+                    if showsExport {
+                        ExportStatusItem(controller: exportController,
+                                         compact: layoutMode.showsCompactStatus)
+                    }
+                    if showsNotice {
+                        RecordingStatusItem(recorder: recorder,
+                                            compact: layoutMode.showsCompactStatus)
+                    }
+                }
             }
         }
 
+        // Centre, playing: Record, Play, the display and the pads. One
+        // item, so the system keeps it together and centred; it never
+        // collapses.
+        ToolbarItem(placement: .principal) {
+            HStack(spacing: 10) {
+                RecordButton(recorder: recorder, isReady: engine.isReady, canPlay: engine.canPlay)
+
+                Button(action: onPlayToggle) {
+                    Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                }
+                .tint(isPlaying ? theme.destructive : theme.bass)
+                .keyboardShortcut(Self.playShortcut(isForwarding: isForwarding))
+                // SONG mode with an empty song: Play (and Space) is off.
+                .disabled(!isPlaying && !engine.canPlay)
+                .accessibilityLabel(isPlaying ? "Stop" : "Play")
+                .tooltip(isPlaying ? "Stop (Space)" : "Play (Space)")
+
+                // PATTERN / SONG, TAP, BPM, the groove and the song clock.
+                ControlBarDisplay(patternView: patternView, engine: engine,
+                                  tapShortcut: Self.tapShortcut(isForwarding: isForwarding))
+
+                // The 16 pattern pads, 8 x 2, beside the display.
+                PatternPadGrid(engine: engine)
+            }
+        }
+
+        // Right, windows and output: MOD, Mixer, master volume and meter.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { openWindow(id: "routing") } label: {
                 Text("MOD")
@@ -90,71 +138,11 @@ struct TransportToolbar: ToolbarContent {
             .accessibilityLabel("Open mixer")
             .tooltip("Open mixer window")
 
-            Menu {
-                ForEach(Array(Const.grooveStyles.keys.sorted()), id: \.self) { groove in
-                    Button(groove) { patternView.setGroove(groove) }
-                        .tooltip(groove)
-                }
-            } label: {
-                Label(patternView.groove, systemImage: "music.note")
-            }
-            .tooltip("Groove style")
-
-            // RESYNC-CRITICAL: both bindings must route through engine.setBPM,
-            // not patternView.bpm directly.  setBPM writes patternView.bpm AND
-            // calls resyncBPMLockedDelays so every track's BPM-locked delay echo
-            // timing follows the new tempo.  Bypassing setBPM silently breaks delay
-            // sync on all tracks that are not currently visible in the FX panel.
-            TapTempoButton(bpm: Binding(
-                get: { patternView.bpm },
-                set: { engine.setBPM($0) }
-            ), shortcut: Self.tapShortcut(isForwarding: isForwarding))
-
-            BPMControl(bpm: Binding(
-                get: { patternView.bpm },
-                set: { engine.setBPM($0) }
-            ))
-
-            HStack(spacing: 6) {
-                Image(systemName: "speaker.fill")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Slider(value: $masterVolume, in: 0...1)
-                    .frame(width: 80)
-                    .accessibilityLabel("Master volume")
-                    .accessibilityValue("\(Int(masterVolume * 100))%")
-                // Its own view: reading the meter here would rebuild the
-                // whole toolbar 30 times a second while audio plays.
-                MasterOutputMeter(meterUiState: engine.meterUiState)
-                    .frame(width: 8, height: 18)
-            }
-            .tooltip("Master volume and output meter")
-
-            if case .notice = recorder.phase {
-                RecordingStatusItem(recorder: recorder)
-            }
-
-            // PATTERN / SONG next to Play; in SONG the song clock.
-            SongModeSwitch(patternView: patternView)
-            if patternView.songMode {
-                SongClock(engine: engine)
-            }
-
-            RecordButton(recorder: recorder, isReady: engine.isReady, canPlay: engine.canPlay)
-
-            Button(action: onPlayToggle) {
-                Image(systemName: isPlaying ? "stop.fill" : "play.fill")
-            }
-            .tint(isPlaying ? theme.destructive : theme.bass)
-            .keyboardShortcut(Self.playShortcut(isForwarding: isForwarding))
-            // SONG mode with an empty song: Play (and Space) is off.
-            .disabled(!isPlaying && !engine.canPlay)
-            .accessibilityLabel(isPlaying ? "Stop" : "Play")
-            .tooltip(isPlaying ? "Stop (Space)" : "Play (Space)")
+            MasterVolumeControl(volume: $masterVolume, meterUiState: engine.meterUiState,
+                                collapsed: !layoutMode.showsVolumeSlider)
         }
     }
 }
-
 
 /// The toolbar's master output meter. Reads `MeterUiState` in its own body,
 /// so the 30 Hz meter poll redraws only this view, never the rest of the
@@ -170,50 +158,5 @@ struct MasterOutputMeter: View {
             rightCurrentDb: meterUiState.masterRight.currentDb,
             rightPeakHoldDb: meterUiState.masterRight.peakHoldDb
         ))
-    }
-}
-
-/// The toolbar's PATTERN / SONG switch (Edit > Song Mode, Cmd+Shift+K).
-/// A switch while playing takes effect at the playing pattern's pass end;
-/// it is not an undo step.
-struct SongModeSwitch: View {
-    let patternView: PatternView
-
-    var body: some View {
-        Picker("Mode", selection: Binding(get: { patternView.songMode },
-                                          set: { patternView.setSongMode($0) })) {
-            Text("PATTERN").tag(false)
-            Text("SONG").tag(true)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .accessibilityLabel("Play mode")
-        .tooltip("Play the selected pattern or the song (Cmd+Shift+K)")
-    }
-}
-
-/// The SONG clock, "00:41 / 01:20": the song position while the song
-/// plays, else where Play starts (the selected row). Its own view, so the
-/// poll's `songElapsedSamples` redraws only this, not the toolbar.
-struct SongClock: View {
-    let engine: SequencerEngine
-
-    var body: some View {
-        let pv = engine.patternView
-        let pending = pv.pending
-        let stepSamples = SequencerPosition.stepSamples(bpm: pending.bpm)
-        let elapsed = SongRowModel.clockElapsed(playingElapsed: engine.songElapsedSamples,
-                                                song: pending.song, selected: pv.selectedSongRow,
-                                                masterLength: { pending.songMasterLength(ofPattern: $0) },
-                                                stepSamples: stepSamples)
-        let total = pending.songTotalSamples
-        Text(SongRowModel.clock(elapsedSamples: elapsed, totalSamples: total))
-            .font(.mono(.body))
-            .monospacedDigit()
-            .foregroundStyle(.secondary)
-            .fixedSize()
-            .accessibilityLabel("Song time \(SongTiming.mmss(samples: elapsed)) of \(SongTiming.mmss(samples: total))")
-            .tooltip("Song time: elapsed / total")
     }
 }

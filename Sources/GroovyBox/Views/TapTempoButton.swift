@@ -8,6 +8,8 @@ struct TapTempoButton: View {
     @Binding var bpm: Double
     /// T, or nil while a text field is edited (`TransportToolbar.tapShortcut`).
     var shortcut: KeyboardShortcut? = KeyboardShortcut("t", modifiers: [])
+    /// `.mini` in the control bar's display, whose rows are 18 pt.
+    var size: ControlSize = .small
     @State private var tracker = TapTempoTracker()
 
     var body: some View {
@@ -15,7 +17,7 @@ struct TapTempoButton: View {
             registerTap()
         }
         .buttonStyle(.bordered)
-        .controlSize(.small)
+        .controlSize(size)
         .tooltip("Tap tempo (T) -- click on each beat to set BPM from your tapping")
         .accessibilityLabel("Tap tempo")
         .keyboardShortcut(shortcut)

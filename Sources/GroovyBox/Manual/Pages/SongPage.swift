@@ -6,10 +6,10 @@ extension ManualPage {
 
     ## PATTERN and SONG
 
-    The **PATTERN / SONG** switch in the toolbar, before Record and Play, chooses what Play plays. You can also switch with **Cmd+Shift+K** (Edit > Song Mode, checkmarked in SONG).
+    The **PATTERN / SONG** switch, on the top row of the display in the middle of the toolbar, chooses what Play plays. You can also switch with **Cmd+Shift+K** (Edit > Song Mode, checkmarked in SONG).
 
     - **PATTERN** is Polytope as it always was. The song panel is hidden and nothing about patterns changes.
-    - **SONG** slides the song panel in from the right of the step grid, and Play plays the song. The toolbar shows the song clock, such as 00:41 / 01:20.
+    - **SONG** slides the song panel in from the right of the step grid, and Play plays the song. The display shows the song clock, such as 00:41 / 01:20, next to BPM; the groove becomes a small note symbol beside it, and still works.
 
     Switching while the music plays takes effect at the end of the current pattern pass. From PATTERN to SONG the song starts at the selected row. From SONG to PATTERN the pattern that is playing keeps looping.
 

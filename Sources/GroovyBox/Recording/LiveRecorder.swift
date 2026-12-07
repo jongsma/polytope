@@ -191,6 +191,13 @@ final class LiveRecorder {
         if case .notice = phase { phase = .idle }
     }
 
+    /// Tests only: puts the recorder in `phase` without a take (no tap,
+    /// no writer, no notice timer), so a view test can show the toolbar's
+    /// Record button or notice in any state.
+    func setPhaseForTesting(_ phase: Phase) {
+        self.phase = phase
+    }
+
     /// `m:ss`, or `h:mm:ss` from one hour.
     nonisolated static func elapsedText(_ seconds: Double) -> String {
         let total = max(0, Int(seconds))

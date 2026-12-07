@@ -2,7 +2,7 @@ extension ManualPage {
     static let patterns = ManualPage(id: "patterns", part: .using, title: "Patterns", markdown: #"""
     # Patterns
 
-    A session holds **16 patterns**. Each pattern is a rhythm you can switch to while the music plays, so one session can carry an intro, a verse, a fill and a break. The pads above the step grid pick between them.
+    A session holds **16 patterns**. Each pattern is a rhythm you can switch to while the music plays, so one session can carry an intro, a verse, a fill and a break. The pattern pads in the middle of the toolbar pick between them.
 
     ## What a pattern holds
 
@@ -19,7 +19,7 @@ extension ManualPage {
 
     ## The pads
 
-    A strip labelled **PATTERN** sits between the toolbar and the grid, with 16 pads numbered 1 to 16.
+    The 16 pads sit in the middle of the toolbar, right of the tempo display, in two rows: 1 to 8 on top and 9 to 16 below.
 
     - **Green** is the pattern that is playing.
     - **Orange and blinking** is the pattern queued to play next. With Reduce Motion on, it stays a steady orange.
