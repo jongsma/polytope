@@ -9,12 +9,12 @@ import SwiftUI
 /// `KeyboardNavigation.songListAction`): while it has focus the grid's
 /// keys stand aside (`KeyboardNavigation.gridHandlesKeys`).
 struct SongPanel: View {
-    static let width: CGFloat = 300
+    static let width: CGFloat = 350
     /// Column widths, shared by the header and the rows.
-    static let numberWidth: CGFloat = 20
-    static let patternWidth: CGFloat = 22
-    static let repeatsWidth: CGFloat = 28
-    static let muteLetterWidth: CGFloat = 11
+    static let numberWidth: CGFloat = 22
+    static let patternWidth: CGFloat = 24
+    static let repeatsWidth: CGFloat = 34
+    static let muteLetterWidth: CGFloat = 14
     static let columnSpacing: CGFloat = 8
 
     let engine: SequencerEngine
@@ -68,7 +68,7 @@ struct SongPanel: View {
                          : "Loop is off: the song stops after its last row (L)")
                 Spacer(minLength: 8)
                 Text("total \(total)")
-                    .font(.mono(.caption))
+                    .font(.mono(.body))
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("Song length \(total)")
             }
@@ -107,7 +107,7 @@ struct SongPanel: View {
             Text("TIME")
             Spacer(minLength: 0)
         }
-        .font(.mono(.caption2, weight: .bold))
+        .font(.mono(.caption, weight: .bold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
         .accessibilityHidden(true)
@@ -284,7 +284,7 @@ struct SongRowView: View {
                 .accessibilityHidden(true)
             Spacer(minLength: 0)
         }
-        .font(.mono(.caption))
+        .font(.mono(.body))
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 4)
