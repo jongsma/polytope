@@ -41,7 +41,10 @@ struct SongRowModel: Equatable {
             let name = t < trackNames.count ? trackNames[t].trimmingCharacters(in: .whitespaces) : ""
             return name.isEmpty ? Const.trackLabels[Const.tracks[t]] ?? Const.tracks[t] : name
         }
-        let letters: [Character] = names.map { Character($0.prefix(1).uppercased()) }
+        // The first character, uppercased; `uppercased()` can return more than
+        // one character ("ß" -> "SS"), and `Character(_:)` traps on that, so
+        // a track name from a file could crash the panel. Take the first.
+        let letters: [Character] = names.map { $0.prefix(1).uppercased().first ?? "?" }
         var start = 0
         return song.rows.enumerated().map { index, row in
             let duration = SongTiming.rowDurationSamples(row, stepSamples: stepSamples,

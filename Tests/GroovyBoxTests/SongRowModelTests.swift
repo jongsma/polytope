@@ -22,6 +22,15 @@ struct SongRowModelTests {
                           playingRow: playing, selected: selected, trackNames: names)
     }
 
+    @Test("MUTE letters never trap on names that uppercase to several characters")
+    func muteLettersFromAnyName() {
+        let names = ["\u{00DF}ass", "\u{FB00}x", "\u{0149}o", "\u{1F941}drum", "e\u{0301}cho", "snare"]
+        let r = SongRowModel.rows(song: Self.song, masterLength: Self.masterLength,
+                                  stepSamples: Self.stepSamples, playingRow: -1, selected: nil,
+                                  trackNames: names)
+        #expect(r.first?.mutes.map(\.letter) == ["S", "F", "\u{02BC}", "\u{1F941}", "E\u{0301}", "S"])
+    }
+
     @Test("Numbers in hex, patterns 1-based, repeats and times per row")
     func columns() {
         let r = Self.rows()
