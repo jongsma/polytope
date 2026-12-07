@@ -155,6 +155,12 @@ final class LiveRecorder {
             transport.start()
             return
         }
+        stopTransport()
+    }
+
+    /// Stop as the Stop button does: the transport, then the take. Play /
+    /// Stop and the song end (`SequencerEngine.onSongEnd`) run it.
+    func stopTransport() {
         transport.stop()
         // No callback runs after `stop`: the take ends at the frames
         // captured so far; a quick Play's frames are dropped.

@@ -1,5 +1,6 @@
 import Testing
 import AppKit
+import SwiftUI
 @testable import GroovyBox
 
 @Suite("Keyboard Navigation Tests")
@@ -125,5 +126,135 @@ struct KeyboardNavigationTests {
         #expect(engine.moveCursor(column: 15, delta: 1) == 0)
         #expect(engine.moveCursor(column: 0, delta: -1) == 15)
         #expect(engine.paging.page == 0)
+    }
+
+    // MARK: - Song list keys (S11)
+
+    static func action(_ key: KeyEquivalent, _ chars: String = "",
+                       _ mods: EventModifiers = []) -> SongListAction? {
+        KeyboardNavigation.songListAction(key: key, characters: chars, modifiers: mods)
+    }
+
+    @Test("Song list: arrows select, Option+arrows move, Left / Right change the pattern")
+    func songListArrows() {
+        #expect(Self.action(.upArrow) == .select(-1))
+        #expect(Self.action(.downArrow) == .select(1))
+        #expect(Self.action(.upArrow, "", .option) == .move(-1))
+        #expect(Self.action(.downArrow, "", .option) == .move(1))
+        #expect(Self.action(.leftArrow) == .pattern(-1))
+        #expect(Self.action(.rightArrow) == .pattern(1))
+    }
+
+    @Test("Song list: - and = (or +) change repeats, 1-6 toggle mutes, Return / D / Delete edit rows")
+    func songListKeys() {
+        #expect(Self.action("-", "-") == .repeats(-1))
+        #expect(Self.action("=", "=") == .repeats(1))
+        #expect(Self.action("+", "+", .shift) == .repeats(1))
+        for n in 1...6 {
+            #expect(Self.action(KeyEquivalent(Character("\(n)")), "\(n)") == .toggleMute(n - 1))
+        }
+        #expect(Self.action("7", "7") == nil)
+        #expect(Self.action("0", "0") == nil)
+        #expect(Self.action(.return) == .insert)
+        #expect(Self.action("d", "d") == .duplicate)
+        #expect(Self.action("D", "D", .shift) == .duplicate)
+        #expect(Self.action(.delete) == .delete)
+        #expect(Self.action(.deleteForward) == .delete)
+        #expect(Self.action("x", "x") == nil)
+        #expect(Self.action("l", "l") == .toggleLoop)
+        #expect(Self.action("L", "L", .shift) == .toggleLoop)
+        #expect(Self.action("l", "l", .command) == nil)
+        #expect(Self.action("1", "12") == nil)
+    }
+
+    @Test("Song list leaves Command keys to the menus and Option to the arrows")
+    func songListModifiers() {
+        #expect(Self.action(.return, "", .command) == nil)
+        #expect(Self.action(.upArrow, "", .command) == nil)
+        #expect(Self.action("d", "d", .command) == nil)
+        #expect(Self.action(.delete, "", .command) == nil)
+        #expect(Self.action("1", "1", .option) == nil)
+        #expect(Self.action(.leftArrow, "", .option) == nil)
+        #expect(Self.action("d", "d", .control) == nil)
+    }
+
+    @Test("The grid ignores its keys while the song list has focus")
+    @MainActor
+    func gridYieldsToSongList() {
+        #expect(!KeyboardNavigation.gridHandlesKeys(firstResponder: NSView(), songListFocused: true))
+        #expect(KeyboardNavigation.gridHandlesKeys(firstResponder: NSView(), songListFocused: false))
+        #expect(!KeyboardNavigation.gridHandlesKeys(firstResponder: NSTextView(), songListFocused: false))
+    }
+
+    @Test("Song list actions drive the song edit API")
+    @MainActor
+    func songListPerform() {
+        let pv = SequencerEngine().patternView
+        pv.setSongMode(true)
+        KeyboardNavigation.perform(.insert, on: pv)
+        KeyboardNavigation.perform(.insert, on: pv)
+        #expect(pv.pending.song.rows.count == 2)
+        let ids = pv.pending.song.rows.map(\.id)
+        #expect(pv.selectedSongRow == ids[1])
+
+        // Up / Down select, clamped at the ends.
+        KeyboardNavigation.perform(.select(-1), on: pv)
+        #expect(pv.selectedSongRow == ids[0])
+        KeyboardNavigation.perform(.select(-1), on: pv)
+        #expect(pv.selectedSongRow == ids[0])
+        KeyboardNavigation.perform(.select(1), on: pv)
+        KeyboardNavigation.perform(.select(1), on: pv)
+        #expect(pv.selectedSongRow == ids[1])
+
+        // Pattern and repeats, clamped.
+        KeyboardNavigation.perform(.pattern(1), on: pv)
+        #expect(pv.pending.song.rows[1].pattern == pv.pending.song.rows[0].pattern + 1)
+        for _ in 0..<20 { KeyboardNavigation.perform(.pattern(1), on: pv) }
+        #expect(pv.pending.song.rows[1].pattern == Const.patternCount - 1)
+        KeyboardNavigation.perform(.repeats(-1), on: pv)
+        #expect(pv.pending.song.rows[1].repeats == 1)
+        KeyboardNavigation.perform(.repeats(1), on: pv)
+        KeyboardNavigation.perform(.repeats(1), on: pv)
+        #expect(pv.pending.song.rows[1].repeats == 3)
+
+        // Mutes.
+        KeyboardNavigation.perform(.toggleMute(1), on: pv)
+        #expect(pv.pending.song.rows[1].muteMask == 1 << 1)
+
+        // Move up, duplicate, delete.
+        KeyboardNavigation.perform(.move(-1), on: pv)
+        #expect(pv.pending.song.rows.map(\.id) == [ids[1], ids[0]])
+        #expect(pv.selectedSongRow == ids[1])
+        KeyboardNavigation.perform(.duplicate, on: pv)
+        #expect(pv.pending.song.rows.count == 3)
+        #expect(pv.pending.song.rows[1].muteMask == 1 << 1)
+        KeyboardNavigation.perform(.delete, on: pv)
+        #expect(pv.pending.song.rows.count == 2)
+
+        // LOOP.
+        KeyboardNavigation.perform(.toggleLoop, on: pv)
+        #expect(pv.pending.song.loop)
+        KeyboardNavigation.perform(.toggleLoop, on: pv)
+        #expect(!pv.pending.song.loop)
+    }
+
+    @Test("Up / Down with no row selected pick the last / first row")
+    @MainActor
+    func songListSelectFromNone() {
+        let pv = SequencerEngine().patternView
+        pv.insertSongRow()
+        pv.insertSongRow()
+        let ids = pv.pending.song.rows.map(\.id)
+        pv.selectSongRow(nil)
+        KeyboardNavigation.perform(.select(1), on: pv)
+        #expect(pv.selectedSongRow == ids[0])
+        pv.selectSongRow(nil)
+        KeyboardNavigation.perform(.select(-1), on: pv)
+        #expect(pv.selectedSongRow == ids[1])
+        // Edits needing a row do nothing without one.
+        pv.selectSongRow(nil)
+        KeyboardNavigation.perform(.pattern(1), on: pv)
+        KeyboardNavigation.perform(.toggleMute(0), on: pv)
+        #expect(pv.pending.song.rows.allSatisfy { $0.pattern == 0 && $0.muteMask == 0 })
     }
 }

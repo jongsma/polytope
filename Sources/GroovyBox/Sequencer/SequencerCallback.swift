@@ -47,6 +47,21 @@ func computeMixRamps(pattern: SequencerPattern, table: ModOffsetTable, ramps: in
     }
 }
 
+/// The mix ramps a block ending where `table` was taken leaves for the
+/// next one (Play from a song row, S6): every track active, ending on
+/// its modulated gain / pan / spread (the knob gain and no pan delta for
+/// an unmodulated track, which `computeMixRamps` then lets go to the
+/// inactive path at once). UI thread, quiescent.
+func primedMixRamps(pattern: SequencerPattern, table: ModOffsetTable, count: Int) -> [TrackMixRamp] {
+    var ramps = [TrackMixRamp](repeating: TrackMixRamp(), count: count)
+    computeMixRamps(pattern: pattern, table: table, ramps: &ramps)
+    for t in 0..<min(pattern.tracks.count, count) where !ramps[t].active {
+        let g = pattern.tracks[t].gain
+        ramps[t] = TrackMixRamp(active: true, gain0: g, gain1: g)
+    }
+    return ramps
+}
+
 // MARK: - LFO pass
 
 /// Tick every LFO (phase advances even when disabled so toggling on
@@ -377,24 +392,43 @@ private func sequencerRenderChunk(
             if let next = swapAtBoundary() {
                 slot = next
                 position.stepSamples = SequencerPosition.stepSamples(bpm: slot.pointee.bpm)
+                // The playing row keeps its identity under edits (S2):
+                // re-find it by id; when it is gone, the stale index names
+                // the row that took its place.
+                if position.songActive {
+                    let found = songRowIndex(slot: slot, id: position.songRowID)
+                    if found >= 0 { position.songRowIndex = found }
+                }
             }
 
             // A load while playing (R13 revised): the loaded selected
             // pattern plays from this boundary; the pattern-local clock
-            // keeps running (no `patternStart` change).
+            // keeps running (no `patternStart` change). A load in SONG
+            // mode with rows enters the song at its start row (S8); a load
+            // in PATTERN mode leaves a playing song at once, the loaded
+            // pattern from its step 1 (S18).
             let playNowGeneration = slot.pointee.playNowGeneration
             if playNowGeneration != position.playNowGeneration {
                 position.playNowGeneration = playNowGeneration
-                position.pattern = min(max(slot.pointee.playNowPattern, 0),
-                                       max(0, slot.pointee.patterns.count - 1))
+                if slot.pointee.songMode && !slot.pointee.song.rows.isEmpty {
+                    let start = songRowIndex(slot: slot, id: slot.pointee.songStartRowID)
+                    position.enterSong(slot: slot, atRow: max(0, start))
+                } else {
+                    position.pattern = min(max(slot.pointee.playNowPattern, 0),
+                                           max(0, slot.pointee.patterns.count - 1))
+                    if position.songActive {
+                        position.songActive = false
+                        position.songEnded = false
+                        position.rowMuteMask = 0
+                        position.patternStart = position.stepsElapsed
+                    }
+                }
             }
 
-            // The end-of-pass decision (R14): at the playing pattern's
-            // wrap a queued pattern starts here, from its step 1.
-            if let next = nextPatternAtWrap(slot: slot, position: position) {
-                position.pattern = next
-                position.patternStart = position.stepsElapsed
-            }
+            // The end-of-pass decision (R14, song mode): at the playing
+            // pattern's wrap a queued pattern, the next pass or row of the
+            // song, or a mode switch starts here.
+            advanceAtWrap(slot: slot, position: &position)
             // The playing pattern's bank row. Indexed through the pointer
             // every time: a local binding of `patterns` would retain the
             // array on the audio thread.
@@ -414,6 +448,10 @@ private func sequencerRenderChunk(
             let grooveIndex = local % Const.maxSteps
             let offsetSamples = grooveIndex < slot.pointee.grooveOffsetSamples.count
                 ? slot.pointee.grooveOffsetSamples[grooveIndex] : 0
+
+            // After the song's last row nothing triggers, not even the
+            // PASS event; the clock runs on and tails ring until Stop (S7).
+            if position.songEnded { continue }
 
             // A master pass starts (A8), also at a pattern start: the pool
             // restarts its per-hit seed counters before this step's
@@ -449,7 +487,10 @@ private func sequencerRenderChunk(
                                             stepSamples: position.stepSamples, pattern: p)
                 }
 
-                if !slot.pointee.isAudible(trackIndex: trackIdx) { continue }
+                // Mixer mute / solo, then the playing song row's mutes
+                // (0 outside a song): new hits stop, tails ring on.
+                if !slot.pointee.isAudible(trackIndex: trackIdx)
+                    || position.rowMuteMask & (1 << trackIdx) != 0 { continue }
 
                 // Every voice lives in the C++ pool. A track whose engine
                 // does not stream has no setup and plays nothing.

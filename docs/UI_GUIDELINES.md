@@ -495,6 +495,23 @@ The grid draws no playhead while the selected pattern is not the playing one (R1
 
 Known limitation: the Mixer's Pan / Spread control is kit (one per track, shared by all patterns), but whether it shows Pan or Spread follows the selected pattern's stems: a track with two stems (Polyrhythm, Phase) in the selected pattern shows Spread, even while another pattern without stems plays, and the other way round.
 
+### Side panels (SONG panel)
+
+A side panel is a fixed-width column right of the step grid, inside the main window, that shows only in the mode it belongs to, so the other mode looks exactly as without it. The SONG panel (`Views/SongPanel.swift`) is the reference:
+
+- Fixed width (`SongPanel.width`, 300 pt), not resizable; the grid gives up the width and keeps its paging. It sits in an `HStack(alignment: .top)` with the grid in `ContentView`, padded 8 top / bottom and 24 trailing (the strip's horizontal inset).
+- It slides in and out with its mode: `.transition(.move(edge: .trailing))` and `.animation(.easeInOut(duration: 0.25), value: mode)`, no animation under Reduce Motion.
+- Chrome: a `RoundedRectangle(cornerRadius: 8)` filled `Color.primary.opacity(0.04)`, 12 pt padding, a title in `.mono(.caption, weight: .bold)` `.secondary` (hidden from VoiceOver, the panel's container label says it). `.notMappable()` in assign mode.
+- Content is tracker style in `GroovyTheme.mono()` / `Font.mono`: a column header in `.mono(.caption2, weight: .bold)` `.secondary`, rows in `.mono(.caption)` with shared fixed column widths so header and rows line up. Row state is plain data (`SongRowModel`, tested in `SongRowModelTests`), the view only draws it.
+- Row states: playing is tinted `theme.bass` at 0.3 (the transport green, as the playing pad; a tint, not a fill, so the row text and the MUTE colours stay readable); selected carries a 1.5 pt ring, `theme.accent` while the panel has keyboard focus and `Color.primary` at 0.5 otherwise (the focus cue; the panel disables the system focus ring like the grid does). The playing row and the selected row are scrolled into view (`ScrollViewReader`; animated 0.2 s, instant under Reduce Motion).
+- Per-row values are borderless menus (`.menuStyle(.button)`, `.buttonStyle(.plain)`, `.menuIndicator(.hidden)`) showing the value as text; on/off letters (MUTE) are plain buttons: on in `theme.destructive` bold (red is mute), off in `Color.secondary.opacity(0.6)`.
+- Below the list: icon buttons (`.borderless`, SF Symbols, each with an accessibility label and a tooltip naming its key), then a small selector pill (LOOP, the FOLLOW pill recipe at caption size) and a `.secondary` summary (`total mm:ss`).
+- Empty state: a one-line `.secondary` hint and a button that adds the first item ("No rows yet. Add a row to start the song." / Add Row).
+- Keyboard: the panel is one focus owner (`.focusable`, `.focused`, `.onKeyPress`), with its key map a pure function (`KeyboardNavigation.songListAction`, applied by `KeyboardNavigation.perform`), plain keys only, no Command (menus own those). While it has focus the grid's handlers return `.ignored` (`KeyboardNavigation.gridHandlesKeys(firstResponder:songListFocused:)`).
+- Accessibility: each row is a container labelled with its whole state ("Row 01, pattern 2, 2 times, snare muted, 0:32 to 0:48, playing"), with the `.isSelected` trait and a Select action; each control in it has its own label and value.
+
+The PATTERN / SONG switch is a segmented `Picker` in the toolbar's primary group, before Record and Play (`SongModeSwitch`); in SONG the song clock (`SongClock`, "00:41 / 01:20", `.mono(.body)` `.secondary`) follows it, its own view so the poll redraws only the clock. Edit > Song Mode (Cmd+Shift+K) is the same switch, checkmarked in SONG. In SONG the pattern pads only select (the tooltip says so, no queue hint or action).
+
 ## Section and panel layouts
 
 ### Section row (reference pattern)
@@ -717,6 +734,7 @@ Window-level shortcuts that sit on `Button`s in the primary UI:
 - `Cmd+R` -- File > Record / Stop Recording (`FileCommands`, after Save as Preset). Disabled until the engine is ready and while a text field is edited or a sheet, modal or panel is key (`ForwardingWatch.isForwarding`, `FileCommands.recordEnabled`), so Cmd+R never fires from the track-rename or Settings prefix field. The toolbar Record button carries no shortcut: one menu item owns it.
 - `Cmd+Z`, `Shift+Cmd+Z`, `Cmd+C`, `Cmd+V`, `Cmd+Delete` -- Edit menu (`PatternCommands`): Undo / Redo of pattern edits, Copy Track, Paste Track, Clear Track. They forward to the responder chain (the field's own undo, copy and paste) while a text field is edited or a sheet, modal or panel is key (`ForwardingWatch.editMenuForwarding`, `PatternCommands.forwardsToResponderChain`). A key popover (the track identity popover) forwards only while its name field is edited, so Undo reaches the pattern after a colour swatch click. Space, T, Cmd+R and Save as Preset keep the stricter gate, where a key popover always counts as a panel (`ForwardingWatch.isForwarding`, `PatternCommands.shortcutsForwardToResponderChain`).
 - `Option+Cmd+C`, `Option+Cmd+V`, `Option+Cmd+Delete` -- Edit menu (`PatternCommands`): Copy Pattern, Paste Pattern, Clear Pattern, on the selected pattern. `Cmd+[` / `Cmd+]` -- Previous / Next Pattern (select only, wrapping). `Cmd+Return` -- Queue Selected Pattern (only while playing). All are disabled while the Edit menu forwards (`ForwardingWatch.editMenuForwarding`), so a text field keeps its keys; the grid's key handlers ignore Command-modified keys (`KeyboardNavigation.gridTakesKey`). See "Pattern pad strip".
+- `Cmd+Shift+K` -- Edit > Song Mode: switch PATTERN / SONG (checkmarked in SONG), disabled while the Edit menu forwards. See "Side panels (SONG panel)".
 
 #### Destructive confirmations
 
@@ -727,6 +745,14 @@ Grid-scoped shortcuts that live on `ContentView` via `.onKeyPress` with `@FocusS
 - `Up` / `Down` -- cycle selected track (wraps).
 - `Left` / `Right` -- move step cursor within the selected track's row (wraps).
 - `Return` -- mirror mouse-click at the cursor cell: toggle for `manual` rhythm mode, toggle phase source for `phase` mode, no-op for algorithmic modes.
+
+Song-list shortcuts, on the SONG panel via `.onKeyPress` while it has focus (no Command; the grid stands aside):
+
+- `Up` / `Down` -- select the row above or below (clamped; with none selected Down picks the first, Up the last). `Option+Up` / `Option+Down` -- move the selected row.
+- `Left` / `Right` -- the selected row's pattern -1 / +1 (01-16). `-` / `=` (or `+`) -- its repeats -1 / +1 (1-64).
+- `1`-`6` -- toggle the mute of track 1-6 in the selected row.
+- `Return` -- insert a row after the selected one (appends with none). `D` -- duplicate it. `Delete` -- delete it.
+- `L` -- switch the song's LOOP.
 
 Window-level shortcut that cascades through overlays:
 

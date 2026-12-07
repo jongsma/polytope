@@ -134,13 +134,21 @@ struct TransportToolbar: ToolbarContent {
                 RecordingStatusItem(recorder: recorder)
             }
 
-            RecordButton(recorder: recorder, isReady: engine.isReady)
+            // PATTERN / SONG next to Play; in SONG the song clock.
+            SongModeSwitch(patternView: patternView)
+            if patternView.songMode {
+                SongClock(engine: engine)
+            }
+
+            RecordButton(recorder: recorder, isReady: engine.isReady, canPlay: engine.canPlay)
 
             Button(action: onPlayToggle) {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
             }
             .tint(isPlaying ? theme.destructive : theme.bass)
             .keyboardShortcut(Self.playShortcut(isForwarding: isForwarding))
+            // SONG mode with an empty song: Play (and Space) is off.
+            .disabled(!isPlaying && !engine.canPlay)
             .accessibilityLabel(isPlaying ? "Stop" : "Play")
             .tooltip(isPlaying ? "Stop (Space)" : "Play (Space)")
         }
@@ -162,5 +170,50 @@ struct MasterOutputMeter: View {
             rightCurrentDb: meterUiState.masterRight.currentDb,
             rightPeakHoldDb: meterUiState.masterRight.peakHoldDb
         ))
+    }
+}
+
+/// The toolbar's PATTERN / SONG switch (Edit > Song Mode, Cmd+Shift+K).
+/// A switch while playing takes effect at the playing pattern's pass end;
+/// it is not an undo step.
+struct SongModeSwitch: View {
+    let patternView: PatternView
+
+    var body: some View {
+        Picker("Mode", selection: Binding(get: { patternView.songMode },
+                                          set: { patternView.setSongMode($0) })) {
+            Text("PATTERN").tag(false)
+            Text("SONG").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityLabel("Play mode")
+        .tooltip("Play the selected pattern or the song (Cmd+Shift+K)")
+    }
+}
+
+/// The SONG clock, "00:41 / 01:20": the song position while the song
+/// plays, else where Play starts (the selected row). Its own view, so the
+/// poll's `songElapsedSamples` redraws only this, not the toolbar.
+struct SongClock: View {
+    let engine: SequencerEngine
+
+    var body: some View {
+        let pv = engine.patternView
+        let pending = pv.pending
+        let stepSamples = SequencerPosition.stepSamples(bpm: pending.bpm)
+        let elapsed = SongRowModel.clockElapsed(playingElapsed: engine.songElapsedSamples,
+                                                song: pending.song, selected: pv.selectedSongRow,
+                                                masterLength: { pending.songMasterLength(ofPattern: $0) },
+                                                stepSamples: stepSamples)
+        let total = pending.songTotalSamples
+        Text(SongRowModel.clock(elapsedSamples: elapsed, totalSamples: total))
+            .font(.mono(.body))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .accessibilityLabel("Song time \(SongTiming.mmss(samples: elapsed)) of \(SongTiming.mmss(samples: total))")
+            .tooltip("Song time: elapsed / total")
     }
 }

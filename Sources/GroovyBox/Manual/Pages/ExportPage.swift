@@ -4,12 +4,13 @@ extension ManualPage {
 
     Export turns the pattern into audio files you can use in other apps, or into a MIDI file. Click **Export** in the toolbar or press **Cmd+E**. The Export window opens over the main window.
 
-    An audio export sounds exactly like the pattern does in Polytope, with its effects, LFOs, choke groups, mute and solo. It renders the selected pattern on its own (see [Patterns](manual:patterns)), whatever is playing or queued. It is made in the background: the pattern keeps playing and you can keep working while it runs.
+    An audio export sounds exactly like the pattern does in Polytope, with its effects, LFOs, choke groups, mute and solo. It renders the selected pattern on its own (see [Patterns](manual:patterns)), whatever is playing or queued, or the whole song when you pick Song under SOURCE (see below). It is made in the background: the pattern keeps playing and you can keep working while it runs.
 
     ## The options
 
     | Option | Choices | What it sets |
     | --- | --- | --- |
+    | SOURCE | Pattern, Song | What is rendered (shown when the song has rows) |
     | TRACKS | Any of the six tracks | Which tracks go into the export |
     | FORMAT | WAV 16-bit, WAV 24-bit, AIFF 16-bit, AIFF 24-bit, MIDI | The file type |
     | LENGTH | Longest track, Full cycle | How long one pass is |
@@ -19,6 +20,15 @@ extension ManualPage {
     | TAIL | LOOP, RING OUT | What happens at the end of the file |
 
     The window remembers your choices until you quit. It starts from the defaults on the Export tab of [Preferences](manual:preferences); the TAIL you pick last is kept for the next launch too.
+
+    ## SOURCE
+
+    The SOURCE choice appears when the song has rows (see [Song mode](manual:song)).
+
+    - **Pattern**: the selected pattern on its own, as described on this page.
+    - **Song**: the whole song, from row 00 whatever row is selected, with every repeat and each row's track mutes. It is chosen for you in SONG mode.
+
+    A song export always uses TAIL **RING OUT**: it starts from silence and rings out after the last row. LOOP is not offered, and your TAIL choice for patterns is kept. LENGTH and REPEAT do not apply to a song. A song export is not available when the song is longer than 30 minutes; the window shows a note and Song cannot be picked. A **MIDI** song export writes every repeat as notes and leaves out the notes of tracks muted in a row. Like a pattern MIDI export, it ignores the mixer's mute and solo.
 
     ## TRACKS
 

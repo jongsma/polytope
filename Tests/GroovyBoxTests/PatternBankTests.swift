@@ -144,7 +144,23 @@ struct PatternBankTests {
         #expect(p.anyPatternMultiStem(track: 1))
     }
 
-    @Test func nextPatternAtWrap() {
+    /// `advanceAtWrap` in PATTERN mode: the queue rule of R14. Returns the
+    /// pattern switched to (nil for none), checking that a switch starts
+    /// the new pattern here and that no switch leaves the position alone.
+    static func nextPatternAtWrap(slot: UnsafeMutablePointer<SequencerPattern>,
+                                  position: SequencerPosition) -> Int? {
+        var pos = position
+        GroovyBox.advanceAtWrap(slot: slot, position: &pos)
+        #expect(!pos.songActive)
+        guard pos.pattern != position.pattern else {
+            #expect(pos.patternStart == position.patternStart)
+            return nil
+        }
+        #expect(pos.patternStart == pos.stepsElapsed)
+        return pos.pattern
+    }
+
+    @Test func advanceAtWrapPatternMode() {
         var p = SequencerPattern()   // master length 16
         p.preparePublished(stepSamples: 5512)
         let slot = UnsafeMutablePointer<SequencerPattern>.allocate(capacity: 1)
@@ -157,34 +173,34 @@ struct PatternBankTests {
 
         // No queue: never switches.
         pos.stepsElapsed = 16
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
 
         slot.pointee.queuedPattern = 3
         // Wrap at local 16 and 32.
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == 3)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == 3)
         pos.stepsElapsed = 32
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == 3)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == 3)
         // Local 0 (pattern just started) and mid-pass: no switch.
         pos.stepsElapsed = 0
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
         pos.stepsElapsed = 5
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
         // Local counts from patternStart.
         pos.patternStart = 5
         pos.stepsElapsed = 21
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == 3)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == 3)
         pos.stepsElapsed = 16
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
 
         // Queued == playing: no switch.
         pos.stepsElapsed = 21
         slot.pointee.queuedPattern = 0
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
         // Out of range: no switch.
         slot.pointee.queuedPattern = Const.patternCount
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
         slot.pointee.queuedPattern = -1
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
 
         // The playing pattern's own master length decides the wrap.
         var r = slot.pointee.rhythm(at: 2)
@@ -195,8 +211,8 @@ struct PatternBankTests {
         pos.pattern = 2
         pos.patternStart = 0
         pos.stepsElapsed = 12
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == 4)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == 4)
         pos.stepsElapsed = 16
-        #expect(GroovyBox.nextPatternAtWrap(slot: slot, position: pos) == nil)
+        #expect(Self.nextPatternAtWrap(slot: slot, position: pos) == nil)
     }
 }

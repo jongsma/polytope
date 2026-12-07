@@ -331,6 +331,95 @@ struct AudioThreadSafetyTests {
         #expect(engine.playingPattern == 2)
     }
 
+    @Test("song row changes, a loop to row 00 and the song end neither allocate nor free")
+    func noAllocationsAcrossSongRowChangesAndEnd() {
+        let rig = EngineRig { pv in
+            pv.bpm = 180
+            pv.setStep(track: Self.kick, step: 0, active: true)
+        }
+        let engine = rig.engine
+        let pv = engine.patternView
+        let snare = Const.tracks.firstIndex(of: "snare")!
+        let hat = Const.tracks.firstIndex(of: "hihat")!
+        for (i, t) in [(1, snare), (2, hat)] {
+            var r = pv.patternRhythm(i)
+            for k in r.tracks.indices { r.tracks[k].length = 4 + i }
+            r.tracks[t].steps[0] = true
+            r.tracks[t].steps[2] = true
+            pv.setPatternRhythm(r, at: i)
+        }
+        let S = rig.stepSamples
+        let rows = [SongRow(id: 1, pattern: 1, repeats: 2, muteMask: 0),
+                    SongRow(id: 2, pattern: 2, repeats: 1, muteMask: 1 << snare),
+                    SongRow(id: 3, pattern: 1, repeats: 1, muteMask: 1 << hat)]
+        let total = 2 * 5 + 6 + 5
+        for loop in [true, false] {
+            pv.setSongForTesting(Song(rows: rows, loop: loop), mode: true)
+            engine.prepareTransport(limiterCeiling: nil)
+            rig.render(samples: 256)              // first block outside the count
+            engine.streaming.enableTriggerTap(capacity: 512)
+            gdsp_malloc_counter_begin()
+            rig.render(samples: (total + 8) * S)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "loop \(loop): the song allocated or freed \(n) times")
+            let tracks = Set(engine.streaming.drainTriggerTap().map { Int($0.track) })
+            #expect(tracks.contains(snare) && tracks.contains(hat))
+            #expect(engine.positionForTesting.songEnded == !loop)
+        }
+    }
+
+    @Test("a start mid-song (synced LFOs primed, filters primed) neither allocates nor frees, first block included")
+    func noAllocationsStartingMidSong() {
+        let rig = EngineRig { pv in
+            pv.bpm = 180
+            pv.setStep(track: Self.kick, step: 0, active: true)
+            for t in Const.tracks {
+                var ui = pv.trackFX(t)
+                ui.filterOn = true
+                ui.filterFreq = 900
+                pv.setTrackFX(t, ui)
+            }
+        }
+        let engine = rig.engine
+        let pv = engine.patternView
+        engine.applyAllTrackFX()
+        let snare = Const.tracks.firstIndex(of: "snare")!
+        var r = pv.patternRhythm(1)
+        r.tracks[snare].steps[0] = true
+        r.tracks[snare].steps[3] = true
+        pv.setPatternRhythm(r, at: 1)
+        let shapes: [LFOShape] = [.sampleHold, .square, .sine, .saw]
+        for (i, lfo) in engine.lfos.enumerated() {
+            lfo.batch {
+                lfo.enabled = true
+                lfo.shape = shapes[i]
+                lfo.rateMode = .sync
+                lfo.division = .quarter
+                lfo.phaseOffset = 0.25 * Double(i)
+                lfo.bindings = [
+                    LFOBinding(target: LFOTarget(trackIndex: i, kind: .filterFreq), amount: 0.5),
+                    LFOBinding(target: LFOTarget(trackIndex: (i + 1) % Const.tracks.count, kind: .gain), amount: 0.3),
+                    LFOBinding(target: LFOTarget(trackIndex: (i + 2) % Const.tracks.count, kind: .pan), amount: 0.3),
+                ]
+            }
+        }
+        let rows = [SongRow(id: 1, pattern: 0, repeats: 2, muteMask: 0),
+                    SongRow(id: 2, pattern: 1, repeats: 3, muteMask: 0),
+                    SongRow(id: 3, pattern: 0, repeats: 1, muteMask: 0)]
+        pv.setSongForTesting(Song(rows: rows, loop: true), mode: true)
+        pv.selectSongRow(2)
+        engine.prepareTransport(limiterCeiling: nil)
+        #expect(engine.positionForTesting.gridSteps(afterFrames: 0) == 32)
+        let S = rig.stepSamples
+        engine.streaming.enableTriggerTap(capacity: 512)
+        gdsp_malloc_counter_begin()
+        rig.render(samples: 4 * 16 * S, frames: 512)
+        let n = gdsp_malloc_counter_end()
+        #expect(n == 0, "the mid-song start allocated or freed \(n) times")
+        let tracks = Set(engine.streaming.drainTriggerTap().map { Int($0.track) })
+        #expect(tracks.contains(snare) && tracks.contains(0))
+    }
+
     // MARK: - Choke group
 
     @Test("a closed-hat trigger fades a ringing open hat in the default group")

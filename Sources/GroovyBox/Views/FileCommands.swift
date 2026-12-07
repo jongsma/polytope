@@ -58,8 +58,12 @@ struct FileCommands: Commands {
     /// Record (Cmd+R) is enabled once the engine is ready and while no
     /// text field is edited and no sheet, modal or panel is key
     /// (`isForwarding`), so Cmd+R never fires from a field.
-    static func recordEnabled(isReady: Bool, isForwarding: Bool) -> Bool {
-        isReady && !isForwarding
+    /// Record needs a ready engine and no text field in edit; it cannot
+    /// start a take while Play is off (an empty song in SONG mode), but
+    /// it can always end one.
+    static func recordEnabled(isReady: Bool, isForwarding: Bool,
+                              canPlay: Bool = true, isRecording: Bool = false) -> Bool {
+        isReady && !isForwarding && (canPlay || isRecording)
     }
 
     static func recordTitle(isRecording: Bool) -> String {
@@ -82,7 +86,8 @@ struct FileCommands: Commands {
             Divider()
             Button(Self.recordTitle(isRecording: recorder.isRecording)) { recorder.toggleRecord() }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(!Self.recordEnabled(isReady: engine.isReady, isForwarding: watch.isForwarding))
+                .disabled(!Self.recordEnabled(isReady: engine.isReady, isForwarding: watch.isForwarding,
+                                               canPlay: engine.canPlay, isRecording: recorder.isRecording))
         }
     }
 

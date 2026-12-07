@@ -52,7 +52,7 @@ struct GroovyBoxApp: App {
             presetName: { engine.patternView.presetName },
             settings: { Preferences.shared.takeSettings(defaultFolder: RecordingFolder.defaultFolder()) })
         _recorder = State(initialValue: recorder)
-        engine.isRecordingTake = { [weak recorder] in recorder?.isRecording ?? false }
+        MainActor.assumeIsolated { engine.attachRecorder(recorder) }
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification,

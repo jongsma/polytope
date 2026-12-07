@@ -17,6 +17,8 @@ struct ContentView: View {
     /// can raise it. Held weakly (see `WeakWindowRef`).
     @State private var mainWindow = WeakWindowRef()
     @FocusState private var gridFocused: Bool
+    /// The SONG panel's row list has the keys (S11).
+    @FocusState private var songListFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.theme) private var theme
     @Environment(\.openWindow) private var openWindow
@@ -27,7 +29,8 @@ struct ContentView: View {
     /// hit-picking overlay or assign mode is up (they edit no steps).
     private var gridOwnsKeys: Bool {
         !engine.modAssign.isPickingHits && !engine.modAssign.isAssigning
-            && KeyboardNavigation.gridHandlesKeys(firstResponder: NSApp.keyWindow?.firstResponder)
+            && KeyboardNavigation.gridHandlesKeys(firstResponder: NSApp.keyWindow?.firstResponder,
+                                                  songListFocused: songListFocused)
     }
 
     /// Bring the main window in front (assign mode and hit picking start
@@ -52,78 +55,103 @@ struct ContentView: View {
                         .padding(.horizontal, 24)
                         .padding(.top, 8)
                         .padding(.bottom, 4)
-                    SequencerGrid(
-                        patternView: engine.patternView,
-                        engine: engine,
-                        selectedTrack: selectedTrack,
-                        onSelectTrack: { track in
-                            selectedTrack = track
-                            showEditor = true
-                        },
-                        cursorStep: cursorStep,
-                        cursorVisible: gridFocused,
-                        onCellClick: { track, step in
-                            selectedTrack = track
-                            cursorStep = step
-                        },
-                        // Shift-click (or VoiceOver "Hold for velocity")
-                        // opens the editor; EditorPanel turns to TRACK.
-                        onHoldSteps: { track in
-                            selectedTrack = track
-                            showEditor = true
+                    // SONG: the song panel sits right of the grid (S14).
+                    HStack(alignment: .top, spacing: 0) {
+                        SequencerGrid(
+                            patternView: engine.patternView,
+                            engine: engine,
+                            selectedTrack: selectedTrack,
+                            // A grid click takes the keys back from the
+                            // song panel (cells are buttons; a click does
+                            // not move SwiftUI focus by itself).
+                            onSelectTrack: { track in
+                                selectedTrack = track
+                                gridFocused = true
+                                showEditor = true
+                            },
+                            cursorStep: cursorStep,
+                            cursorVisible: gridFocused,
+                            onCellClick: { track, step in
+                                selectedTrack = track
+                                cursorStep = step
+                                gridFocused = true
+                            },
+                            // Shift-click (or VoiceOver "Hold for velocity")
+                            // opens the editor; EditorPanel turns to TRACK.
+                            onHoldSteps: { track in
+                                selectedTrack = track
+                                gridFocused = true
+                                showEditor = true
+                            }
+                        )
+                        // Envelope assign mode: the grid dims itself, all but
+                        // the envelope's trigger cells (0.9.1 addendum 3).
+                        .notMappable(exempt: engine.modAssign.isAssigningEnvelope)
+                        .focusable(true)
+                        .focusEffectDisabled()
+                        .focused($gridFocused)
+                        .defaultFocus($gridFocused, true)
+                        .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
+                            guard gridOwnsKeys,
+                                  KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                            else { return .ignored }
+                            selectedTrack = KeyboardNavigation.wrappedTrack(
+                                current: selectedTrack, delta: -1, tracks: Const.tracks)
+                            return .handled
                         }
-                    )
-                    // Envelope assign mode: the grid dims itself, all but
-                    // the envelope's trigger cells (0.9.1 addendum 3).
-                    .notMappable(exempt: engine.modAssign.isAssigningEnvelope)
-                    .focusable(true)
-                    .focusEffectDisabled()
-                    .focused($gridFocused)
-                    .defaultFocus($gridFocused, true)
-                    .onKeyPress(.upArrow, phases: [.down, .repeat]) { press in
-                        guard gridOwnsKeys,
-                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
-                        else { return .ignored }
-                        selectedTrack = KeyboardNavigation.wrappedTrack(
-                            current: selectedTrack, delta: -1, tracks: Const.tracks)
-                        return .handled
+                        .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
+                            guard gridOwnsKeys,
+                                  KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                            else { return .ignored }
+                            selectedTrack = KeyboardNavigation.wrappedTrack(
+                                current: selectedTrack, delta: 1, tracks: Const.tracks)
+                            return .handled
+                        }
+                        // The cursor is a column on the visible page (R15):
+                        // Left / Right cross page borders and flip the page,
+                        // except during playback with FOLLOW on, where they
+                        // wrap inside the page (`GridPaging.moveCursor`).
+                        .onKeyPress(.leftArrow, phases: [.down, .repeat]) { press in
+                            guard gridOwnsKeys,
+                                  KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                            else { return .ignored }
+                            cursorStep = engine.moveCursor(column: cursorStep, delta: -1)
+                            return .handled
+                        }
+                        .onKeyPress(.rightArrow, phases: [.down, .repeat]) { press in
+                            guard gridOwnsKeys,
+                                  KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                            else { return .ignored }
+                            cursorStep = engine.moveCursor(column: cursorStep, delta: 1)
+                            return .handled
+                        }
+                        .onKeyPress(.return, phases: [.down, .repeat]) { press in
+                            guard gridOwnsKeys,
+                                  KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
+                            else { return .ignored }
+                            let length = engine.patternView.masterLength
+                            let paging = engine.paging.clamped(masterLength: length)
+                            let column = paging.clampedColumn(cursorStep, masterLength: length)
+                            engine.patternView.toggleCell(
+                                track: selectedTrack, step: paging.absoluteStep(column: column))
+                            return .handled
+                        }
+
+                        if engine.patternView.songMode {
+                            SongPanel(engine: engine, listFocused: $songListFocused)
+                                .notMappable()
+                                .padding(.top, 8)
+                                .padding(.trailing, 24)
+                                .padding(.bottom, 8)
+                                .transition(.move(edge: .trailing))
+                        }
                     }
-                    .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
-                        guard gridOwnsKeys,
-                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
-                        else { return .ignored }
-                        selectedTrack = KeyboardNavigation.wrappedTrack(
-                            current: selectedTrack, delta: 1, tracks: Const.tracks)
-                        return .handled
-                    }
-                    // The cursor is a column on the visible page (R15):
-                    // Left / Right cross page borders and flip the page,
-                    // except during playback with FOLLOW on, where they
-                    // wrap inside the page (`GridPaging.moveCursor`).
-                    .onKeyPress(.leftArrow, phases: [.down, .repeat]) { press in
-                        guard gridOwnsKeys,
-                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
-                        else { return .ignored }
-                        cursorStep = engine.moveCursor(column: cursorStep, delta: -1)
-                        return .handled
-                    }
-                    .onKeyPress(.rightArrow, phases: [.down, .repeat]) { press in
-                        guard gridOwnsKeys,
-                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
-                        else { return .ignored }
-                        cursorStep = engine.moveCursor(column: cursorStep, delta: 1)
-                        return .handled
-                    }
-                    .onKeyPress(.return, phases: [.down, .repeat]) { press in
-                        guard gridOwnsKeys,
-                              KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
-                        else { return .ignored }
-                        let length = engine.patternView.masterLength
-                        let paging = engine.paging.clamped(masterLength: length)
-                        let column = paging.clampedColumn(cursorStep, masterLength: length)
-                        engine.patternView.toggleCell(
-                            track: selectedTrack, step: paging.absoluteStep(column: column))
-                        return .handled
+                    // Slides with the mode; no animation under Reduce Motion.
+                    .animation(reduceMotion ? .none : .easeInOut(duration: 0.25),
+                               value: engine.patternView.songMode)
+                    // Leaving SONG removes the panel: the grid takes the keys.
+                    .onChange(of: engine.patternView.songMode) { _, on in
+                        if !on { gridFocused = true }
                     }
 
                     if showEditor {

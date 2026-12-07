@@ -133,6 +133,14 @@ struct SequencerPattern {
     /// be stale. The callback reads the playing pattern's
     /// `patterns[i].publishedMasterLength` instead.
     var publishedMasterLength: Int = Const.steps
+    /// The session's song (plain value: it is copied into the audio-thread
+    /// triple-buffer slots as full state).
+    var song: Song = .empty
+    /// SONG mode (rows play) rather than PATTERN mode.
+    var songMode: Bool = false
+    /// Id of the selected song row, published so a pattern -> song switch
+    /// while playing knows where to start; -1 when none.
+    var songStartRowID: Int = -1
 
     /// A pattern whose tracks all have length `trackLength`.
     init(trackLength: Int = Const.steps) {
@@ -276,6 +284,26 @@ struct SequencerPosition {
     /// state, R13 revised). Synced to the published one at transport start.
     var playNowGeneration: Int = 0
 
+    // Song position (callback state; all cleared by `reset`).
+    /// True while a song plays (SONG mode, entered at Play or at a wrap).
+    var songActive: Bool = false
+    /// Id of the playing row (`SongRow.id`), -1 when none.
+    var songRowID: Int = -1
+    /// Where the playing row was last found (S2): the row that takes its
+    /// place when it is deleted.
+    var songRowIndex: Int = 0
+    /// Passes of the playing row completed so far.
+    var songPass: Int = 0
+    /// `stepsElapsed` at which the playing row started.
+    var songRowStart: Int = 0
+    /// The playing row's mutes (bit t = track t), latched at the row start.
+    var rowMuteMask: Int = 0
+    /// True after the last row's last pass (no LOOP): nothing triggers.
+    var songEnded: Bool = false
+
+    /// Steps since the playing row started.
+    var rowSteps: Int { stepsElapsed - songRowStart }
+
     /// The pattern-local step count (R4): steps since the playing pattern
     /// started. The master step, keep-running tracks and the groove index
     /// derive from it; synced LFOs keep `stepsElapsed`.
@@ -292,6 +320,40 @@ struct SequencerPosition {
         self.pattern = pattern
         patternStart = 0
         self.playNowGeneration = playNowGeneration
+        songActive = false
+        songRowID = -1
+        songRowIndex = 0
+        songPass = 0
+        songRowStart = 0
+        rowMuteMask = 0
+        songEnded = false
+    }
+
+    /// Start song row `index` of `slot`'s song here (at `stepsElapsed`):
+    /// its pattern from its step 1, pass 0, its mutes latched. An index
+    /// past the end goes to row 0 with LOOP, else ends the song. Reads the
+    /// slot in place; allocation-free (audio thread, and transport start).
+    mutating func enterSong(slot: UnsafeMutablePointer<SequencerPattern>, atRow index: Int) {
+        let count = slot.pointee.song.rows.count
+        var i = max(0, index)
+        if i >= count {
+            guard slot.pointee.song.loop, count > 0 else {
+                songActive = true
+                songEnded = true
+                return
+            }
+            i = 0
+        }
+        songRowIndex = i
+        songRowID = slot.pointee.song.rows[i].id
+        pattern = min(max(slot.pointee.song.rows[i].pattern, 0),
+                      max(0, slot.pointee.patterns.count - 1))
+        patternStart = stepsElapsed
+        songRowStart = stepsElapsed
+        songPass = 0
+        rowMuteMask = slot.pointee.song.rows[i].muteMask
+        songActive = true
+        songEnded = false
     }
 
     /// Samples per sixteenth step at `bpm`, rounded to whole samples.
@@ -307,6 +369,17 @@ struct SequencerPosition {
         step = -1
         stepsElapsed = -1
         sampleInStep = stepSamples
+    }
+
+    /// `armForStart()` for a start at step `s` (a song row's position):
+    /// the first boundary is step `s`, the pattern and the row start
+    /// there, and `gridSteps` is `s` at the first sample. Call after
+    /// `reset` and `enterSong`.
+    mutating func armForStart(atStep s: Int) {
+        armForStart()
+        stepsElapsed = s - 1
+        patternStart = s
+        songRowStart = s
     }
 
     /// Fractional sixteenth steps since transport start after `frames`

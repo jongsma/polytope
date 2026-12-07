@@ -35,11 +35,28 @@ extension ManualPage {
     | Option+Cmd+Delete | Clear Pattern: empty the whole selected pattern |
     | Cmd+[ | Select the previous pattern (wraps around) |
     | Cmd+] | Select the next pattern (wraps around) |
-    | Cmd+Return | Queue the selected pattern (while playing) |
+    | Cmd+Return | Queue the selected pattern (while playing; does nothing in SONG mode) |
+    | Cmd+Shift+K | Song Mode: switch between PATTERN and SONG |
     | Cmd+X | Cut (text fields only) |
     | Cmd+A | Select All (text fields only) |
 
     See [The step grid](manual:grid) for what copy, paste and clear keep, and [Patterns](manual:patterns) for the pattern pads.
+
+    ## Song panel
+
+    These work while the song panel has the keys: click a row first. See [Song mode](manual:song).
+
+    | Keys | Action |
+    | --- | --- |
+    | Up / Down | Select the row above or below |
+    | Option+Up / Option+Down | Move the selected row |
+    | Left / Right | The row's pattern, one down or up |
+    | - and = (or +) | The row's repeats, one down or up |
+    | 1 to 6 | Mute or unmute that track in the row |
+    | Return | Insert a row after the selected one |
+    | D | Duplicate the row |
+    | Delete or Forward Delete | Delete the row |
+    | L | Switch LOOP |
 
     ## Transport
 

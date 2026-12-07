@@ -277,6 +277,225 @@ final class PatternView: @unchecked Sendable {
         publish()
     }
 
+    /// Replace the song, the mode and the selected row as one publish,
+    /// with no undo step. `startRowID` nil keeps the selection (kept valid
+    /// against the new rows), -1 clears it. Raises `nextSongRowID` past the
+    /// song's ids, as every restore does. Tests only: a seam for states the
+    /// edit API cannot reach in one publish (a whole multi-row song with
+    /// chosen ids, an insert and a delete published together).
+    func setSongForTesting(_ song: Song, mode: Bool, startRowID: Int? = nil) {
+        let old = pending.song
+        pending.song = song
+        pending.songMode = mode
+        raiseSongRowCounter()
+        if let startRowID {
+            selectedSongRow = startRowID >= 0 ? startRowID : nil
+        } else {
+            keepSelectedSongRowValid(previous: old)
+        }
+        pending.songStartRowID = selectedSongRow ?? -1
+        publish()
+    }
+
+    // MARK: - Song mode
+
+    /// True in SONG mode (Play starts the song), false in PATTERN mode.
+    var songMode: Bool { pending.songMode }
+
+    /// Switch PATTERN / SONG. Publishes (a switch while playing takes
+    /// effect at the playing pattern's pass end); not an undo step. Drops
+    /// the queue in the same publish, so a pattern queued before the
+    /// switch never fires after a later switch back.
+    func setSongMode(_ on: Bool) {
+        guard pending.songMode != on else { return }
+        pending.songMode = on
+        pending.queuedPattern = -1
+        publish()
+    }
+
+    /// The selected song row's id (UI state), nil for none. Play in SONG
+    /// mode starts at it (row 00 when nil); it is published as
+    /// `songStartRowID`. Kept valid when rows are deleted: the row that
+    /// took its place, else the last row, else nil.
+    private(set) var selectedSongRow: Int?
+
+    /// Select row `id` (nil clears) and publish it as `songStartRowID`.
+    /// An id not in the song clears the selection. Not an undo step.
+    func selectSongRow(_ id: Int?) {
+        let valid = id.flatMap { pending.song.index(ofID: $0) != nil ? $0 : nil }
+        if selectedSongRow != valid { selectedSongRow = valid }
+        let start = valid ?? -1
+        guard pending.songStartRowID != start else { return }
+        pending.songStartRowID = start
+        publish()
+    }
+
+    /// After the rows changed from `previous`: a selected row that is gone
+    /// becomes the row now at its index, else the last row, else nil.
+    /// Does not publish (callers publish the song with it).
+    func keepSelectedSongRowValid(previous: Song) {
+        guard let id = selectedSongRow, pending.song.index(ofID: id) == nil else { return }
+        let rows = pending.song.rows
+        if rows.isEmpty {
+            selectedSongRow = nil
+        } else {
+            let at = previous.index(ofID: id) ?? rows.count - 1
+            selectedSongRow = rows[min(max(at, 0), rows.count - 1)].id
+        }
+        pending.songStartRowID = selectedSongRow ?? -1
+    }
+
+    // MARK: - Song editing
+
+    /// The id the next inserted or duplicated row gets. A session counter,
+    /// not part of `Song` (S1, plan review I3): it only grows, and every
+    /// restore (undo, redo, load) raises it past the song's ids, so an
+    /// undone insert's id is never handed out again.
+    @ObservationIgnored private(set) var nextSongRowID = 0
+
+    /// `nextSongRowID` = max(itself, the song's largest id + 1).
+    func raiseSongRowCounter() {
+        nextSongRowID = max(nextSongRowID, pending.song.maxRowID + 1)
+    }
+
+    private func takeSongRowID() -> Int {
+        raiseSongRowCounter()
+        defer { nextSongRowID += 1 }
+        return nextSongRowID
+    }
+
+    /// Select row `id` without publishing (the song edit publishes it).
+    private func setSelectedSongRowUnpublished(_ id: Int?) {
+        if selectedSongRow != id { selectedSongRow = id }
+        pending.songStartRowID = id ?? -1
+    }
+
+    /// Run one song edit as one undo step and one publish. `body` changes
+    /// the song in place and returns the row id to select afterwards
+    /// (nil keeps the selection, kept valid against the new rows).
+    private func editSong(_ name: String, coalesceKey: String? = nil, _ body: (inout Song) -> Int?) {
+        edit(PatternEdit(name: name, tracks: [], coalesceKey: coalesceKey,
+                         includesSound: false, includesSong: true)) {
+            let old = pending.song
+            let select = body(&pending.song)
+            if let select {
+                setSelectedSongRowUnpublished(select)
+            } else {
+                keepSelectedSongRowValid(previous: old)
+            }
+            publish()
+        }
+    }
+
+    /// The selected row's index, nil when none is selected.
+    private var selectedSongRowIndex: Int? {
+        selectedSongRow.flatMap { pending.song.index(ofID: $0) }
+    }
+
+    /// Insert a row after the selected one (no selection appends), with
+    /// the selected row's pattern (no selection: the selected pattern),
+    /// repeats 1 and no mutes, and select it (S12). Refused at
+    /// `Const.songMaxRows` rows (no step, no publish).
+    func insertSongRow() {
+        guard pending.song.rows.count < Const.songMaxRows else { return }
+        let at = selectedSongRowIndex
+        let pattern = at.map { pending.song.rows[$0].pattern } ?? pending.selectedPattern
+        let id = takeSongRowID()
+        editSong("Insert Row") { song in
+            song.insert(after: at, pattern: pattern, id: id) != nil ? id : nil
+        }
+    }
+
+    /// Copy the selected row right after it under a new id and select the
+    /// copy. No-op without a selection or at `Const.songMaxRows` rows.
+    func duplicateSongRow() {
+        guard let at = selectedSongRowIndex, pending.song.rows.count < Const.songMaxRows else { return }
+        let id = takeSongRowID()
+        editSong("Duplicate Row") { song in
+            song.duplicate(at: at, id: id) != nil ? id : nil
+        }
+    }
+
+    /// Delete the selected row; the row that took its place is selected
+    /// (past the end: the last row; none left: nothing). No-op without a
+    /// selection.
+    func deleteSongRow() {
+        guard let at = selectedSongRowIndex else { return }
+        editSong("Delete Row") { song in
+            song.delete(at: at)
+            return nil
+        }
+    }
+
+    /// Move the selected row `delta` places (clamped to the song); it
+    /// stays selected. No-op without a selection; a move that changes
+    /// nothing leaves no undo step.
+    func moveSongRow(by delta: Int) {
+        guard let at = selectedSongRowIndex, delta != 0 else { return }
+        editSong("Move Row") { song in
+            song.move(from: at, to: at + delta)
+            return nil
+        }
+    }
+
+    /// Set row `id`'s pattern (clamped to 0..15).
+    func setSongRowPattern(_ pattern: Int, id: Int) {
+        guard let at = pending.song.index(ofID: id) else { return }
+        editSong("Change Row Pattern") { song in
+            song.setPattern(pattern, at: at)
+            return nil
+        }
+    }
+
+    /// Set row `id`'s repeats (clamped to 1..64); a drag on one row's
+    /// repeats coalesces into one undo step.
+    func setSongRowRepeats(_ repeats: Int, id: Int) {
+        guard let at = pending.song.index(ofID: id) else { return }
+        editSong("Change Repeats", coalesceKey: "song-repeats-\(id)") { song in
+            song.setRepeats(repeats, at: at)
+            return nil
+        }
+    }
+
+    /// Toggle the mute of track `track` (an index into `Const.tracks`) in
+    /// row `id`.
+    func toggleSongRowMute(track: Int, id: Int) {
+        guard let at = pending.song.index(ofID: id), Const.tracks.indices.contains(track) else { return }
+        editSong("Mute in Row") { song in
+            song.toggleMute(track: track, at: at)
+            return nil
+        }
+    }
+
+    /// Switch the song's LOOP.
+    func setSongLoop(_ on: Bool) {
+        editSong("Song Loop") { song in
+            song.loop = on
+            return nil
+        }
+    }
+
+    /// Put `song` back (undo / redo; a load): ids included, the row
+    /// counter raised past them, the selection kept valid. Records no
+    /// undo step. Publishes.
+    func restoreSong(_ song: Song) {
+        let old = pending.song
+        pending.song = song
+        raiseSongRowCounter()
+        keepSelectedSongRowValid(previous: old)
+        pending.songStartRowID = selectedSongRow ?? -1
+        publish()
+    }
+
+    /// New Pattern / Init (S15): no rows, LOOP off, PATTERN mode, no row
+    /// selected. The row counter keeps growing. Publishes.
+    func clearSong() {
+        pending.song = .empty
+        pending.songMode = false
+        setSelectedSongRowUnpublished(nil)
+        publish()
+    }
+
     /// Drop the queue (Stop, transport start). Publishes when it changes.
     func clearQueue() {
         guard pending.queuedPattern != -1 else { return }
@@ -316,12 +535,14 @@ final class PatternView: @unchecked Sendable {
 
     /// New Pattern / Init (R9): select pattern 1 (index 0; it keeps its
     /// rhythm), empty patterns 2..16 at the default track length, drop the
-    /// queue and the held steps. One publish.
+    /// queue and the held steps; clear the song and select PATTERN (S15).
+    /// One publish.
     func resetPatternBank() {
         clearHeldSteps()
         let wasSelected = pending.selectedPattern
         notifyingStemChanges {
             pending.resetBank(trackLength: defaultTrackLength)
+            clearSong()
             publish()
         }
         // Every selection change breaks undo coalescing (R12).
@@ -1390,6 +1611,7 @@ final class PatternView: @unchecked Sendable {
             pending.setRhythm(r, at: i)
         }
         pending.selectPattern(preset.selectedPattern ?? 0)
+        loadSong(preset)
 
         // Master filter / crush / stutter: a file without `masterFX`
         // (before 2026-10-17) loads the master all off. Stored as is,
@@ -1397,6 +1619,19 @@ final class PatternView: @unchecked Sendable {
         trackFXUIState[Self.masterFXKey] = preset.masterFX ?? TrackFXUIState()
 
         publish()
+    }
+
+    /// The file's song (S10): rows clamped (at most `Const.songMaxRows`),
+    /// fresh ids from the session counter, row 00 selected (none when
+    /// empty), the mode from the file. A file without a song loads an
+    /// empty one in PATTERN mode. The caller publishes.
+    private func loadSong(_ preset: GroovyPreset) {
+        let saved = preset.song
+        let rows = (saved?.rows ?? []).prefix(Const.songMaxRows).map { $0.row(id: takeSongRowID()) }
+        pending.song = Song(rows: rows, loop: saved?.loop ?? false)
+        pending.songMode = preset.songMode ?? false
+        raiseSongRowCounter()
+        setSelectedSongRowUnpublished(rows.first?.id)
     }
 
     /// One track's rhythm as a file stores it (`tracks` or a pattern), as

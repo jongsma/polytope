@@ -57,3 +57,57 @@ User decisions:
 - Add the release-note line above to the next ReleaseNotes.swift entry (none was in draft).
 - Whether the "Clear Pattern" -> "Clear Track" rename and the Patterns section on the Tracks tab are where you want them.
 - Benchmark: means flat (-12% to +2.6%, noise); the `cpuMax < 0.25` ceiling tripped on 3 Waveguide switching cases on the head and 9 on the base, so it is the known flaky max, not this item.
+
+### Song mode -- done
+A session now has one song: a tracker-style list of up to 128 rows (hex 00-7F), each a pattern, a repeat count (x1-x64) and per-track mutes, with each row's start and end time and the total. A PATTERN / SONG switch next to Play (also Edit > Song Mode, Cmd+Shift+K) slides the Song panel in to the right of the grid; Play in SONG starts at the selected row, the song stops after its last row or loops with LOOP, and Export can render the whole song (RING OUT, mix or stems, up to 30 minutes) or write it as MIDI.
+Rulings (plan S1-S19, then the build):
+- S1 rows have session ids from a counter outside `Song`, never reused (undo / load raise it). If wrong: none outside the session.
+- S2 the callback re-finds the playing row by id at every adopted publish and every wrap; a deleted playing row finishes its pass, then the row now at its index plays. If wrong: an insert above plus a delete of the playing row within one step continue one row off.
+- S3 repeats are compared live at each pass end (lowering below the passes played ends the row at this pass end). If wrong: one rule.
+- S4 a pattern change on the playing row takes effect at its next pass end; row mutes switch only at a row start, so a mute click on the playing row is heard the next time the row starts (manual says so). If wrong: users may expect it at once.
+- S5 switching mode while playing never moves the clock (synced LFOs continuous). If wrong: elapsed after a live switch counts from the row start.
+- S6 Play from a row past 00 primes synced LFOs (phase, S&H draws), mix ramps and track filters to that song position; free LFOs and delay / reverb / envelope routes start from rest. If wrong: one block can differ there.
+- S7 at the song end the callback goes silent and the 30 Hz poll runs Stop (tails ring up to ~33 ms). If wrong: none.
+- S8 / S18 a load while playing in SONG enters the loaded song at row 00; a PATTERN load leaves a playing song at once; an ended song stays ended until Stop. If wrong: a less musical entry point.
+- S9 song position via one packed heap atomic read by the poll. If wrong: one poll of display tearing.
+- S10 saved as `song` (rows: 0-based pattern, repeats, mutes by track name; loop) and `songMode`; version 1; the mode is not part of "unsaved changes", the song is. If wrong: a mode switch does not mark the session edited.
+- S11 keys in the focused Song panel: Up / Down, Option+Up / Down move, Left / Right pattern, - / = repeats, 1-6 mutes, Return insert, D duplicate, Delete / Forward Delete, L LOOP; Cmd+Shift+K mode. If wrong: key remaps.
+- S12 / T4-1 a new row copies the selected row's pattern (else the selected pattern), x1, no mutes; refused at 128 rows. If wrong: none.
+- S13 / T6-1..3 the export sheet gets a SOURCE row (Pattern / Song), shown when the song has rows, Song preselected in SONG mode; Song hides LENGTH / REPEAT and shows RING OUT without touching the saved TAIL; past 30 minutes Song is disabled with a note. If wrong: one control.
+- S14 the panel is a fixed 300 pt. If wrong: a resize handle later.
+- S15 / T4-6 New Pattern and Init clear the song and select PATTERN. If wrong: none.
+- S16 no DRAFT release-notes entry; the line is below.
+- S17 / T6-5 a song export is recorded in memory (reserved once, moved to the writer): about 0.64 GB for a 30-minute mix, about 3.8 GB for six stems. If wrong: very long stem exports need several GB; streaming is a follow-up (user decision below).
+- S19 render-comparison tests at 180 BPM; export-vs-playback within 1e-4 (the existing convention).
+- T2-R1 / R2 / R5 song end and empty-song edge rules (an emptied song ends at its next wrap; a PATTERN load after the end is not stuck silent).
+- T3-R1 Play from row 02 equals reaching row 02 from row 00 bit for bit for tracks with the filter off; with the filter on it matches to about 1e-5 (-110 dBFS), because the filter's -120 dBFS dither stream is not reproducible even between two plays from row 00. A self-oscillating filter is not matched mid-song. If wrong: inaudible.
+- T3-R2..R7 priming details (zero-frame LFO table, every LFO through the primer, unmodulated tracks as active ramps, envelope-moved filters armed, Play and Space disabled for an empty song).
+- Song end ends a recording take as the Stop button does; Record is greyed out when Play is (empty song). If wrong: none.
+- T4-2..T4-7 edit details (mute by track index, refused edits record nothing, each Move Row its own undo step, undo of Delete Row does not reselect the restored row, ids never reused).
+- T5 an empty song with LOOP off saves as no `song` key; a file in SONG mode with no rows opens in SONG with Play greyed out.
+- T6-4 song MIDI ignores mixer mute / solo (as pattern MIDI) and leaves out row-muted notes; T6-6 an empty or over-cap song renders nothing (the sheet never offers it).
+- T7-1 MUTE letters are each track's name initial (K S H O C B by default; renamed tracks follow, two may share a letter); T7-3 Up / Down clamp, no wrap; T7-5 the whole panel takes keyboard focus, and a grid click gives it back; T7-6 the toolbar clock shows where Play would start while stopped; T7-7 Edit > Song Mode is greyed while a text field has the keys; T7-8 colours (playing row green tint, muted letter red, LOOP like FOLLOW); T7-9 repeats are a x1-x64 menu.
+- Switching to SONG drops a queued pattern (it would otherwise fire on the way back to PATTERN).
+- CLAUDE.md's pipeline paragraph updated (`advanceAtWrap`, song state); new gotcha: test callbacks larger than the rig's buffers.
+Check: hand
+1. Click SONG (or Cmd+Shift+K): the Song panel slides in at the right; PATTERN slides it out and the window looks as before. Check the grid still fits at the narrowest window.
+2. Add rows (Add Row, Return), set patterns and repeats from the menus and with Left / Right and - / =; check row numbers 00, 01, ..., the TIME column and the total, and that the toolbar shows elapsed / total.
+3. Make a song of a 16-, a 12- and a 16-step pattern (x2 / x1 / x3) and listen that every row change is on the beat.
+4. Mute a track in one row (click its letter or press 1-6): it stops only in that row, and a long sound from the row before rings on.
+5. Select row 02 and press Play: it starts there with the time showing that row's start; with a synced LFO on a gain or filter it should sound as when row 02 is reached from row 00.
+6. Let the song end: transport stops. Turn LOOP on (or press L): it continues at row 00.
+7. While it plays, insert / delete / move rows above the playing row and delete the playing row: the highlight follows and nothing jumps; change repeats of the playing row.
+8. Undo / redo song edits (Cmd+Z / Cmd+Shift+Z), also while playing.
+9. In SONG, pad clicks only select (no orange queue), Cmd+Return does nothing; editing a pattern the song plays is heard.
+10. Record in SONG: the take starts with the song and ends when the song ends. With no rows, Play and Record are greyed out.
+11. Export: SOURCE Pattern / Song; Song shows RING OUT only and no LENGTH / REPEAT; the file starts at row 00 whatever row is selected; check the disabled Song segment greys out for a song over 30 minutes (and the note). Export MIDI of the song: repeats written out, muted notes missing.
+12. Save, quit, reopen: the song, LOOP and the mode are back. File > New Pattern clears the song.
+13. Keys in the Song panel: Backspace and Forward Delete delete a row, Option+Up / Down move it, D duplicates; then click the grid and check arrows / Return work on the grid again; Space plays while the panel has focus; Tab to an inner button and press Return (it should not insert a row unexpectedly).
+14. VoiceOver on a row reads e.g. "Row 01, pattern 2, 2 times, snare muted, 0:16 to 0:24, playing".
+Release note (0.9.x What's New): "Song mode: chain patterns into a song in a tracker-style list (pattern, repeats, mutes per row, with times), play it from any row, loop it, and export it as one file or as MIDI."
+User decisions:
+- Add the release-note line above to the next ReleaseNotes.swift entry (none was in draft).
+- "Bit-identical from any row" holds exactly for tracks with the filter off; filtered tracks match to about -110 dB (filter dither), and free-running LFOs (and delay / reverb / envelope modulation) are not matched when starting mid-song. OK as is?
+- Mute clicks on the playing row apply the next time the row starts (the design's "mutes switch only at a row boundary"); say if you want them to apply at the next pass instead.
+- Song stem exports are held in memory (about 3.8 GB for a 30-minute six-stem export). Streaming to disk is a possible follow-up.
+- Benchmark: means flat against 19254da (-4.0% to +4.9%, average +0.8%, noise); both runs passed the cpuMax ceiling this time.

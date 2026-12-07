@@ -177,6 +177,95 @@ struct GroovyPreset: Codable {
     var patterns: [PatternPreset]? = nil
     /// The pattern shown when the file opens (0-based); nil = pattern 1.
     var selectedPattern: Int? = nil
+    /// The song (S10). nil in files before song mode (and when the song is
+    /// empty with LOOP off): such a file opens with an empty song.
+    var song: SongPreset? = nil
+    /// True when the file was saved in SONG mode; nil = PATTERN mode.
+    /// Like `selectedPattern` it is not part of the unsaved-changes check.
+    var songMode: Bool? = nil
+}
+
+/// The song in a file: rows in order, plus LOOP. Row ids are not saved.
+struct SongPreset: Codable, Equatable {
+    var rows: [SongRowPreset]
+    var loop: Bool
+
+    init(rows: [SongRowPreset], loop: Bool) {
+        self.rows = rows
+        self.loop = loop
+    }
+
+    /// Tolerant: a missing field takes its default, and a row that fails
+    /// to decode is dropped, so one bad row never fails the file.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rows = (try? c.decodeIfPresent([LossySongRow].self, forKey: .rows))?
+            .compactMap(\.value) ?? []
+        loop = (try? c.decodeIfPresent(Bool.self, forKey: .loop)) ?? false
+    }
+
+    init(_ song: Song) {
+        rows = song.rows.map(SongRowPreset.init)
+        loop = song.loop
+    }
+}
+
+/// One song row in a file: `pattern` 0-based like `selectedPattern`,
+/// `mutes` the muted tracks' names (so a future track order change cannot
+/// move them).
+struct SongRowPreset: Codable, Equatable {
+    var pattern: Int
+    var repeats: Int
+    var mutes: [String]
+
+    init(pattern: Int, repeats: Int, mutes: [String]) {
+        self.pattern = pattern
+        self.repeats = repeats
+        self.mutes = mutes
+    }
+
+    init(_ row: SongRow) {
+        pattern = row.pattern
+        repeats = row.repeats
+        mutes = Const.tracks.indices.filter { row.muteMask & (1 << $0) != 0 }.map { Const.tracks[$0] }
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pattern = (try? c.decodeIfPresent(Int.self, forKey: .pattern)) ?? 0
+        repeats = (try? c.decodeIfPresent(Int.self, forKey: .repeats)) ?? 1
+        // Element by element: a mistyped name drops only itself.
+        mutes = (try? c.decodeIfPresent([LossyString].self, forKey: .mutes))?
+            .compactMap(\.value) ?? []
+    }
+
+    /// The row as it loads: clamped, unknown mute names ignored.
+    func row(id: Int) -> SongRow {
+        var mask = 0
+        for name in mutes {
+            if let t = Const.tracks.firstIndex(of: name) { mask |= 1 << t }
+        }
+        return SongRow(id: id,
+                       pattern: min(max(pattern, 0), Const.patternCount - 1),
+                       repeats: min(max(repeats, 1), Const.songMaxRepeats),
+                       muteMask: mask)
+    }
+}
+
+/// Decodes one string, swallowing its error (as `LossyBinding`).
+fileprivate struct LossyString: Decodable {
+    let value: String?
+    init(from decoder: Decoder) throws {
+        value = try? String(from: decoder)
+    }
+}
+
+/// Decodes one song row, swallowing its error (as `LossyBinding`).
+fileprivate struct LossySongRow: Decodable {
+    let value: SongRowPreset?
+    init(from decoder: Decoder) throws {
+        value = try? SongRowPreset(from: decoder)
+    }
 }
 
 /// One pattern of the bank in a file: each track's rhythm.
@@ -606,7 +695,9 @@ extension GroovyPreset {
                     t < r.tracks.count ? TrackRhythmPreset(name: pattern.tracks[t].name, r.tracks[t], trimmed: true) : nil
                 })
             },
-            selectedPattern: pattern.selectedPattern
+            selectedPattern: pattern.selectedPattern,
+            song: pattern.song.rows.isEmpty && !pattern.song.loop ? nil : SongPreset(pattern.song),
+            songMode: pattern.songMode ? true : nil
         )
     }
 

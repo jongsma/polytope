@@ -33,7 +33,9 @@ final class ExportSnapshot: @unchecked Sendable {
     /// `PatternView.pending`, with groove samples computed at the live step
     /// length (`SequencerPosition.stepSamples(bpm:)`), as a publish does.
     /// An export renders the selected pattern and never switches: the
-    /// queue is dropped (`queuedPattern = -1`, R13).
+    /// queue is dropped (`queuedPattern = -1`, R13). It carries the song
+    /// (rows, LOOP, mode) and the whole bank, so a song export
+    /// (`OfflineRender.renderSong`) renders from the same copy.
     var pattern: SequencerPattern
     /// Each track's calibrated streamed setup (`streaming.lastSetups`).
     let setups: [GDSPTrackSetup]
@@ -129,7 +131,9 @@ extension SequencerEngine {
     func makeExportSnapshot(dry: Bool) -> ExportSnapshot {
         var pattern = patternView.pending
         // The selected pattern plays from the start; a queued switch is
-        // live playback's, never the export's (R13).
+        // live playback's, never the export's (R13). The song comes along
+        // with the copy (a song export renders it from row 00), and the
+        // LFO copies keep the play's sample-and-hold seed.
         pattern.queuedPattern = -1
         pattern.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm))
 

@@ -20,6 +20,9 @@ struct PatternHistoryEntry: Equatable {
     /// A whole-pattern copy / paste / clear's before state; nil for
     /// track edits.
     var wholePattern: WholePatternState? = nil
+    /// A song edit's before state (rows with their ids, LOOP); nil when
+    /// the entry is not a song edit. Undo / redo restore it whole.
+    var song: Song? = nil
 }
 
 /// One pattern's rhythm and the envelopes' selected hits in it (hits
@@ -46,6 +49,8 @@ struct PatternEdit {
     var tracks: [String]
     var coalesceKey: String?
     var includesSound: Bool
+    /// True for song edits: the entry saves the whole song.
+    var includesSong: Bool = false
 }
 
 /// Undo/redo stacks for pattern edits. Each entry is the state from before

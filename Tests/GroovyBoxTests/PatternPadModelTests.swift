@@ -83,6 +83,14 @@ struct PatternPadModelTests {
                 == "Pattern 16: click to select, Option-click to select and queue")
     }
 
+    /// In SONG a pad click only selects, whatever the preference.
+    @Test func tooltipInSongModeOnlySelects() {
+        #expect(PatternPadText.tooltip(number: 3, click: .selectAndQueue, songMode: true)
+                == "Pattern 3: click to select (the song picks what plays)")
+        #expect(PatternPadText.tooltip(number: 3, click: .selectOnly, songMode: true)
+                == "Pattern 3: click to select (the song picks what plays)")
+    }
+
     @Test func queuedTokenDiffersFromPlayingInEveryTheme() {
         for variant in ThemeVariant.allCases {
             let base = variant.makeTheme()

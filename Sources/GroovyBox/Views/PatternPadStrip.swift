@@ -4,7 +4,10 @@ import SwiftUI
 /// Hover text for a pattern pad, kept here so it is tested.
 enum PatternPadText {
     /// The pad's tooltip for the "Pattern pad click" preference.
-    static func tooltip(number: Int, click: PatternPadClick) -> String {
+    /// In SONG a click only selects, whatever the preference: the song
+    /// picks what plays.
+    static func tooltip(number: Int, click: PatternPadClick, songMode: Bool = false) -> String {
+        if songMode { return "Pattern \(number): click to select (the song picks what plays)" }
         switch click {
         case .selectAndQueue:
             return "Pattern \(number): click to select and queue, Option-click to select only"
@@ -42,10 +45,13 @@ struct PatternPadStrip: View {
                 .accessibilityHidden(true)
             HStack(spacing: PatternPad.spacing) {
                 ForEach(pads, id: \.index) { pad in
+                    // In SONG a click only selects (padClick), so the
+                    // pad reads as stopped: no queue hint, no second action.
                     PatternPad(model: pad,
                                tooltip: PatternPadText.tooltip(number: pad.number,
-                                                               click: preferences.patternPadClick),
-                               isPlayingTransport: engine.isPlaying,
+                                                               click: preferences.patternPadClick,
+                                                               songMode: pv.songMode),
+                               isPlayingTransport: engine.isPlaying && !pv.songMode,
                                click: preferences.patternPadClick,
                                onClick: { option in engine.padClick(pad.index, option: option) })
                         .contextMenu {

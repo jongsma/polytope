@@ -138,6 +138,17 @@ final class SequencerEngine: @unchecked Sendable {
         return p
     }()
 
+    /// The song position (`SongState`, S9): -1 while no song plays, else
+    /// the playing row's index, the steps since it started and the song
+    /// end flag, packed in one word. Stored by the callback after every
+    /// block, read by `pollAudioThread`. Heap-allocated once (stable
+    /// address for the C atomic).
+    private let songState: UnsafeMutablePointer<GDSPAtomic> = {
+        let p = UnsafeMutablePointer<GDSPAtomic>.allocate(capacity: 1)
+        p.initialize(to: GDSPAtomic(v: -1))
+        return p
+    }()
+
     // Publishes each track's calibrated streamed setup into `streaming`.
     private(set) var setupPublisher: StreamedSetupPublisher?
 
@@ -186,6 +197,18 @@ final class SequencerEngine: @unchecked Sendable {
 
     var isReady = false
 
+    /// The playing song row's index (-1 when no song plays). Main thread;
+    /// set by the poll, only when it changes.
+    var playingSongRow = -1
+    /// Samples since the song start of the step last played (-1 when no
+    /// song plays). Main thread; set by the poll, only when it changes.
+    var songElapsedSamples = -1
+    /// False in SONG mode with no rows: Play (button and Space) is off.
+    var canPlay: Bool { !patternView.songMode || !patternView.pending.song.rows.isEmpty }
+    /// The sample-and-hold seed of each play, one draw per LFO at
+    /// transport start; tests fix it.
+    @ObservationIgnored var sampleHoldSeedSource: () -> UInt64 = { UInt64.random(in: 1 ... .max) }
+
     init() {
         self.patternView = PatternView()
         self.meterUiState = MeterUiState(meterState: meterState)
@@ -223,6 +246,7 @@ final class SequencerEngine: @unchecked Sendable {
 
     deinit {
         renderedState.deallocate()
+        songState.deallocate()
     }
 
     /// Set by the first `initBridge()` call. A reopened main window
@@ -339,14 +363,60 @@ final class SequencerEngine: @unchecked Sendable {
         // A fresh sample-and-hold seed per play (0 means never seeded), so
         // every play draws new levels without the system generator on the
         // audio thread; an export replays this seed from bar 1.
-        for lfo in lfos { lfo.reseedSampleHold(UInt64.random(in: 1 ... .max)) }
-        position.armForStart() // force immediate step boundary at grid 0
+        for lfo in lfos { lfo.reseedSampleHold(sampleHoldSeedSource()) }
+        if patternView.songMode && !patternView.pending.song.rows.isEmpty {
+            placeSongStart()
+        } else {
+            position.armForStart() // force immediate step boundary at grid 0
+        }
         streaming.reset()
         gdsp_atomic_store(renderedState, -1)
+        gdsp_atomic_store(songState, -1)
         rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
         // The scratch buffers (trackBufL/R, masterL/R) are allocated at
         // GDSP_MAX_FRAMES in init and never resized.
         settleFXSends()
+    }
+
+    /// Play in SONG mode (after `position.reset`, the synced phase reset
+    /// and the S&H reseed of `prepareTransport`): the song starts at the
+    /// selected row (`songStartRowID`; row 00 when none or gone) with the
+    /// clock at that row's song position `s` in steps, in the order
+    /// enterSong, armForStart(atStep:), then, for `s > 0`, the synced LFOs
+    /// (`primeSyncedStart`) and the modulation a play from row 00 carries
+    /// into the block at `s` (S6): the LFO offsets of a block ending at
+    /// `s`, taken on `exportCopy()` copies, give every track's mix ramp
+    /// and track filter prime. From row 00 (`s == 0`) the start is the
+    /// PATTERN start (`armForStart()`) plus enterSong. Callback stopped
+    /// (quiescent); UI thread.
+    private func placeSongStart() {
+        let slot = patternView.handoff.current
+        let song = slot.pointee.song
+        let row = max(0, song.index(ofID: slot.pointee.songStartRowID) ?? 0)
+        let steps = SongTiming.rowStartSteps(song: song, upTo: row,
+                                             masterLength: { slot.pointee.songMasterLength(ofPattern: $0) })
+        position.enterSong(slot: slot, atRow: row)
+        position.armForStart(atStep: steps)
+        guard steps > 0 else { return }
+
+        let grid = Double(steps)
+        for lfo in lfos { lfo.primeSyncedStart(gridSteps: grid, seed: lfo.sampleHoldSeed) }
+
+        // The offsets of a block ending at `s`, on copies primed there (a
+        // zero-frame tick: synced copies do not move, the real LFOs are
+        // untouched).
+        let copies = lfos.map { $0.exportCopy() }
+        for (copy, lfo) in zip(copies, lfos) {
+            copy.primeSyncedStart(gridSteps: grid, seed: lfo.sampleHoldSeed)
+        }
+        let table = ModOffsetTable(trackCount: Const.tracks.count)
+        accumulateLFOs(lfos: copies, table: table, frameCount: 0, bpm: slot.pointee.bpm, gridSteps: grid)
+        mixRamps = primedMixRamps(pattern: slot.pointee, table: table, count: mixRamps.count)
+        // The filters prime on the current FX controls (adopted here, as
+        // the first block would).
+        adoptFXControls()
+        filterBank.primeTracks(trackFX: trackFX, modulation: table,
+                               armed: OfflineRender.envelopeFilterTracks(streaming.lastEnvelopes))
     }
 
     /// Snap every delay and reverb send onto its target, so a bypass set
@@ -391,6 +461,10 @@ final class SequencerEngine: @unchecked Sendable {
 
         gdsp_atomic_store(renderedState, RenderedState.pack(pattern: position.pattern,
                                                             local: position.localElapsed))
+        gdsp_atomic_store(songState, position.songActive
+                          ? SongState.pack(row: position.songRowIndex, rowSteps: position.rowSteps,
+                                           ended: position.songEnded)
+                          : -1)
         // The output buffer is now the final master (soft clip and meters
         // done); the tap copies it, never writes it.
         recordingTap.capture(bufferList, frameCount: frameCount)
@@ -420,6 +494,30 @@ final class SequencerEngine: @unchecked Sendable {
     /// while the selected pattern is the playing one (R10). Main thread (a
     /// test's UI thread).
     func pollAudioThread() {
+        // The song position (S9); after the song end, Stop (S7).
+        let song = SongState.unpack(gdsp_atomic_load(songState))
+        if song?.ended == true {
+            if let onSongEnd {
+                MainActor.assumeIsolated { onSongEnd() }
+            } else {
+                stop()
+            }
+            return
+        }
+        let songRow = song?.row ?? -1
+        var elapsed = -1
+        if let song {
+            let pending = patternView.pending
+            let stepSamples = SequencerPosition.stepSamples(bpm: pending.bpm)
+            // The callback's row index, clamped to the rows as edited now.
+            let row = min(song.row, pending.song.rows.count)
+            elapsed = SongTiming.rowStartSamples(song: pending.song, upTo: row, stepSamples: stepSamples,
+                                                 masterLength: { pending.songMasterLength(ofPattern: $0) })
+                + song.rowSteps * stepSamples
+        }
+        if songRow != playingSongRow { playingSongRow = songRow }
+        if elapsed != songElapsedSamples { songElapsedSamples = elapsed }
+
         let state = RenderedState.unpack(gdsp_atomic_load(renderedState))
         let playing = state?.pattern ?? -1
         let local = state?.local ?? -1
@@ -501,13 +599,20 @@ final class SequencerEngine: @unchecked Sendable {
     /// The mix ramps of the last block rendered. Tests only.
     var mixRampsForTesting: [TrackMixRamp] { mixRamps }
 
+    /// The callback's position (song fields included). Render thread only.
+    var positionForTesting: SequencerPosition { position }
+
+    /// The song state word the callback last stored (`SongState`; -1
+    /// when no song plays). Tests only.
+    var songStateForTesting: Int32 { gdsp_atomic_load(songState) }
+
     /// The pattern the render callback plays now. Render thread only.
     var renderedPatternForTesting: SequencerPattern {
         patternView.handoff.current.pointee
     }
 
     func start() {
-        guard isReady, !isPlaying else { return }
+        guard isReady, !isPlaying, canPlay else { return }
 
         // Read the saved safety-clip ceiling from Preferences (main-thread only
         // access -- start() is always called from the UI thread).  Pass it to
@@ -537,9 +642,12 @@ final class SequencerEngine: @unchecked Sendable {
         currentStep = -1
         currentStepsElapsed = -1
         playingPattern = -1
+        playingSongRow = -1
+        songElapsedSamples = -1
         // Stop drops the queue; Play starts the selected pattern.
         patternView.clearQueue()
         gdsp_atomic_store(renderedState, -1)
+        gdsp_atomic_store(songState, -1)
         syncPaging(masterStep: -1)
         meterState.resetAll()
     }
@@ -564,6 +672,22 @@ final class SequencerEngine: @unchecked Sendable {
     /// (`LiveRecorder.isRecording`; set by the app). New Pattern / Init
     /// asks it, not the tap, so a take whose start is still queued counts.
     @ObservationIgnored var isRecordingTake: @MainActor () -> Bool = { false }
+
+    /// The song end (S7), run by the poll: Stop as the Stop button does
+    /// (the app routes it through the recorder, so a take ends too, see
+    /// `attachRecorder`); nil stops the transport only.
+    @ObservationIgnored var onSongEnd: (@MainActor () -> Void)?
+
+    /// Wire the live recorder to this engine (the app at launch): whether
+    /// a take records, and the song end stopping the take with the
+    /// transport.
+    @MainActor
+    func attachRecorder(_ recorder: LiveRecorder) {
+        isRecordingTake = { [weak recorder] in recorder?.isRecording ?? false }
+        onSongEnd = { [weak self, weak recorder] in
+            if let recorder { recorder.stopTransport() } else { self?.stop() }
+        }
+    }
 
     func togglePlayback() {
         isPlaying ? stop() : start()
@@ -708,6 +832,7 @@ final class SequencerEngine: @unchecked Sendable {
         preset.name = nil
         preset.artist = nil
         preset.selectedPattern = nil
+        preset.songMode = nil
         return try? preset.encode()
     }
 
@@ -1240,7 +1365,7 @@ final class SequencerEngine: @unchecked Sendable {
             return
         }
         let entry = currentEntry(name: e.name, tracks: e.tracks,
-                                 sounds: e.includesSound ? e.tracks : [])
+                                 sounds: e.includesSound ? e.tracks : [], song: e.includesSong)
         patternHistory.push(entry, key: e.coalesceKey, now: now)
         lastRecorded = entry
     }
@@ -1308,11 +1433,11 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// True when Queue Selected Pattern (Cmd+Return) can act: only while
-    /// playing.
-    var canQueueSelectedPattern: Bool { isPlaying }
+    /// playing, and never in SONG mode (the song picks the patterns).
+    var canQueueSelectedPattern: Bool { isPlaying && !patternView.songMode }
 
     /// Queue the selected pattern to start at the playing pattern's end
-    /// (Edit > Queue Selected Pattern). No-op while stopped.
+    /// (Edit > Queue Selected Pattern). No-op while stopped or in SONG.
     func queueSelectedPattern() {
         guard canQueueSelectedPattern else { return }
         patternView.queuePattern(patternView.selectedPattern)
@@ -1321,9 +1446,11 @@ final class SequencerEngine: @unchecked Sendable {
     /// A click on pattern pad `i`. While playing, "Select and queue" (the
     /// default) selects and queues on a plain click and only selects with
     /// Option; "Select only" swaps them. While stopped it only selects
-    /// (Play starts the selected pattern). One publish.
+    /// (Play starts the selected pattern), and in SONG mode it only
+    /// selects whatever the preference (the song picks the patterns). One
+    /// publish.
     func padClick(_ i: Int, option: Bool) {
-        guard isPlaying else {
+        guard isPlaying, !patternView.songMode else {
             patternView.selectPattern(i)
             return
         }
@@ -1463,8 +1590,10 @@ final class SequencerEngine: @unchecked Sendable {
 
     /// Every history entry records the edited tracks' choke groups and
     /// MONO switches, so any future path that changes one must record an
-    /// undo step.
-    private func currentEntry(name: String, tracks: [String], sounds: [String]) -> PatternHistoryEntry {
+    /// undo step. `song` saves the whole song (song edits), so an entry
+    /// equals its inverse exactly when the song did not change.
+    private func currentEntry(name: String, tracks: [String], sounds: [String],
+                              song: Bool = false) -> PatternHistoryEntry {
         var patterns: [String: TrackPatternState] = [:]
         for track in tracks {
             patterns[track] = patternView.trackPattern(track)
@@ -1482,7 +1611,8 @@ final class SequencerEngine: @unchecked Sendable {
         }
         return PatternHistoryEntry(name: name, tracks: patterns, sounds: trackSounds,
                                    chokeGroups: groups, monos: monos,
-                                   pattern: patterns.isEmpty ? nil : patternView.selectedPattern)
+                                   pattern: patterns.isEmpty ? nil : patternView.selectedPattern,
+                                   song: song ? patternView.pending.song : nil)
     }
 
     /// The current state of what `entry` restores, for the other stack.
@@ -1495,7 +1625,7 @@ final class SequencerEngine: @unchecked Sendable {
                                                                        contents: patternContents(whole.index)))
         }
         return currentEntry(name: entry.name, tracks: Array(entry.tracks.keys),
-                            sounds: Array(entry.sounds.keys))
+                            sounds: Array(entry.sounds.keys), song: entry.song != nil)
     }
 
     /// Restore `entry` as one publish: the callback plays the whole undo
@@ -1521,6 +1651,10 @@ final class SequencerEngine: @unchecked Sendable {
             }
             for (track, on) in entry.monos {
                 patternView.applyMono(on, for: track)
+            }
+            // A song step: the song with its ids; the selection stays valid.
+            if let song = entry.song {
+                patternView.restoreSong(song)
             }
         }
     }

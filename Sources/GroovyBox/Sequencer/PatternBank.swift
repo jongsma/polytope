@@ -275,20 +275,87 @@ extension SequencerPattern {
     }
 }
 
-/// The end-of-pass decision (R14): the queued pattern when the playing
-/// pattern (`position.pattern`) has just reached its wrap, i.e. the
-/// pattern-local step `stepsElapsed - patternStart` is a positive multiple
-/// of its `publishedMasterLength`, and the queue names another valid
-/// pattern; nil otherwise. Reads the slot in place; allocation-free
-/// (audio thread). Song mode replaces it.
-func nextPatternAtWrap(slot: UnsafeMutablePointer<SequencerPattern>,
-                       position: SequencerPosition) -> Int? {
-    let queued = slot.pointee.queuedPattern
+/// Index of the song row with id `id` in `slot`'s song, -1 when gone. A
+/// linear scan of at most `Const.songMaxRows` rows, read in place through
+/// the slot pointer (no local copy of `rows`); allocation-free.
+func songRowIndex(slot: UnsafeMutablePointer<SequencerPattern>, id: Int) -> Int {
+    let count = slot.pointee.song.rows.count
+    var i = 0
+    while i < count {
+        if slot.pointee.song.rows[i].id == id { return i }
+        i += 1
+    }
+    return -1
+}
+
+/// The end-of-pass decision (R14 and song mode). Acts only when the
+/// playing pattern (`position.pattern`) has just reached its wrap, i.e.
+/// the pattern-local step `stepsElapsed - patternStart` is a positive
+/// multiple of its `publishedMasterLength`, and never after the song end
+/// (S18):
+/// 1. a song plays but the slot is in PATTERN mode: leave the song (the
+///    pattern keeps looping, row mutes end), then the PATTERN rule;
+/// 2. no song plays and the slot is in SONG mode with rows: the song
+///    starts at the row of `songStartRowID` (row 0 when gone);
+/// 3. a song plays: the next pass of the playing row (re-found by id, S2;
+///    repeats compared live, S3; a changed row pattern starts from its
+///    step 1, S4), else the next row, row 0 with LOOP, or the song end;
+///    an empty song ends;
+/// 4. PATTERN mode: a queued pattern that names another valid pattern
+///    starts here, from its step 1.
+/// Reads the slot in place; allocation-free (audio thread).
+func advanceAtWrap(slot: UnsafeMutablePointer<SequencerPattern>,
+                   position: inout SequencerPosition) {
+    if position.songEnded { return }
     let playing = position.pattern
-    guard queued >= 0, queued < Const.patternCount, queued != playing,
-          playing >= 0, playing < slot.pointee.patterns.count else { return nil }
-    let local = position.stepsElapsed - position.patternStart
-    guard local > 0 else { return nil }
-    let length = max(1, slot.pointee.patterns[playing].publishedMasterLength)
-    return local % length == 0 ? queued : nil
+    guard playing >= 0, playing < slot.pointee.patterns.count else { return }
+    let local = position.localElapsed
+    guard local > 0,
+          local % max(1, slot.pointee.patterns[playing].publishedMasterLength) == 0 else { return }
+
+    let songMode = slot.pointee.songMode
+    if position.songActive && !songMode {
+        position.songActive = false
+        position.rowMuteMask = 0
+    } else if !position.songActive && songMode && !slot.pointee.song.rows.isEmpty {
+        let start = songRowIndex(slot: slot, id: slot.pointee.songStartRowID)
+        position.enterSong(slot: slot, atRow: max(0, start))
+        return
+    } else if position.songActive {
+        advanceSongRow(slot: slot, position: &position)
+        return
+    }
+
+    let queued = slot.pointee.queuedPattern
+    guard queued >= 0, queued < Const.patternCount, queued != playing else { return }
+    position.pattern = queued
+    position.patternStart = position.stepsElapsed
+}
+
+/// Rule 3 of `advanceAtWrap`: a pass of the playing row has just ended.
+private func advanceSongRow(slot: UnsafeMutablePointer<SequencerPattern>,
+                            position: inout SequencerPosition) {
+    let count = slot.pointee.song.rows.count
+    guard count > 0 else {
+        position.songEnded = true
+        return
+    }
+    let found = songRowIndex(slot: slot, id: position.songRowID)
+    position.songPass += 1
+    var next = position.songRowIndex
+    if found >= 0 {
+        position.songRowIndex = found
+        if position.songPass < slot.pointee.song.rows[found].repeats {
+            let p = min(max(slot.pointee.song.rows[found].pattern, 0),
+                        max(0, slot.pointee.patterns.count - 1))
+            if p != position.pattern {
+                position.pattern = p
+                position.patternStart = position.stepsElapsed
+            }
+            return
+        }
+        next = found + 1
+    }
+    // `enterSong` loops to row 0 or ends the song past the last row.
+    position.enterSong(slot: slot, atRow: next)
 }

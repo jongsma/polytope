@@ -15,11 +15,33 @@ enum ExportLengthChoice: String, CaseIterable {
     }
 }
 
+/// What an export renders (S13): the selected pattern (LENGTH, REPEAT,
+/// TAIL apply) or the song from row 00 (always RING OUT).
+enum ExportSource: String, CaseIterable, Sendable {
+    case pattern, song
+
+    var displayName: String {
+        switch self {
+        case .pattern: return "Pattern"
+        case .song: return "Song"
+        }
+    }
+}
+
 /// Export length in steps, shared by audio and MIDI (R9-R12). REPEAT
 /// multiplies the chosen length into one continuous run.
 enum ExportLength {
     /// Full cycle times REPEAT may not exceed this much audio (R11).
     static let fullCycleCapSeconds = 600
+    /// A song export may not be longer than this (before its RING OUT
+    /// tail); the song itself may be.
+    static let songCapSeconds = 1800
+
+    /// True when a song of `totalSamples` (`SongTiming.totalSamples`) is
+    /// within `songCapSeconds`.
+    static func songAvailable(totalSamples: Int) -> Bool {
+        totalSamples <= songCapSeconds * Const.sampleRate
+    }
     /// The groove's repeat period in steps: the smallest `p` dividing the
     /// offset table's length (64, the 16-step style repeated) such that the
     /// offsets repeat every `p`. Straight (all equal) gives 1, a 16th swing

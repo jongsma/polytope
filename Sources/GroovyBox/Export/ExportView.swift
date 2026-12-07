@@ -14,6 +14,8 @@ struct ExportView: View {
     @State private var failedExport: ExportOutcome?
     /// Another window's export started while the save panel was up.
     @State private var refusal: ExportController.StartRefusal?
+    /// SOURCE (S13): Song preselected in SONG mode (`initialSource`).
+    @State private var source: ExportSource
 
     init(patternView: PatternView,
          engine: SequencerEngine,
@@ -23,6 +25,7 @@ struct ExportView: View {
         self.engine = engine
         self.controller = controller
         self._isPresented = isPresented
+        self._source = State(initialValue: Self.initialSource(patternView.pending))
     }
 
     private var selectedTracks: Set<Int> {
@@ -54,7 +57,7 @@ struct ExportView: View {
     /// FX, or any dry export (BYPASS FX ignores TAIL and its Sound / level /
     /// pan LFOs still jump at the seam). Never for MIDI.
     private var lfoFitNotes: [String] {
-        guard format != "MIDI", bypassFX || tail == .loop else { return [] }
+        guard format != "MIDI", effectiveSource == .pattern, bypassFX || tail == .loop else { return [] }
         return ExportLFOFit.notes(lfos: engine.lfos, exportSteps: exportSteps * repetitions)
     }
 
@@ -75,6 +78,41 @@ struct ExportView: View {
     }
 
     static let fullCycleCapNote = "Full cycle is over 10 minutes at this tempo"
+
+    // MARK: SOURCE (S13)
+
+    /// Song is offered when the song has rows.
+    static func songOffered(_ p: SequencerPattern) -> Bool { !p.song.rows.isEmpty }
+
+    /// Song can be picked: offered and within `ExportLength.songCapSeconds`.
+    static func songEnabled(_ p: SequencerPattern) -> Bool {
+        songOffered(p) && ExportLength.songAvailable(totalSamples: p.songTotalSamples)
+    }
+
+    /// Why Song is disabled, nil while it is not.
+    static func songCapNote(_ p: SequencerPattern) -> String? {
+        guard songOffered(p), !songEnabled(p) else { return nil }
+        return "Song export is limited to 30 minutes (this song is "
+            + "\(SongTiming.mmss(samples: p.songTotalSamples)))"
+    }
+
+    /// The sheet's starting SOURCE: Song in SONG mode when it can be
+    /// picked, else Pattern.
+    static func initialSource(_ p: SequencerPattern) -> ExportSource {
+        p.songMode && songEnabled(p) ? .song : .pattern
+    }
+
+    /// The SOURCE an export uses: Song only while it can be picked.
+    private var effectiveSource: ExportSource {
+        source == .song && Self.songEnabled(patternView.pending) ? .song : .pattern
+    }
+
+    /// TAIL as shown: RING OUT for a song (LOOP is not offered), the
+    /// session's choice for a pattern (a song never overwrites it).
+    private var tailBinding: Binding<ExportTail> {
+        Binding(get: { effectiveSource == .song ? .ringOut : controller.settings.tail },
+                set: { if effectiveSource == .pattern { controller.settings.tail = $0 } })
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -131,6 +169,38 @@ struct ExportView: View {
                 }
             }
 
+            // Source: Pattern or Song (S13), only when the song has rows;
+            // Song is disabled past the 30-minute cap, with a note below.
+            if Self.songOffered(patternView.pending) {
+                let songOK = Self.songEnabled(patternView.pending)
+                HStack(spacing: 12) {
+                    Text("SOURCE")
+                        .font(.mono(.footnote, weight: .bold))
+                        .foregroundStyle(Color.secondary.opacity(0.6))
+                    Picker("", selection: $source) {
+                        ForEach(ExportSource.allCases, id: \.self) { choice in
+                            Text(choice.displayName)
+                                .tag(choice)
+                                .disabled(choice == .song && !songOK)
+                                .selectionDisabled(choice == .song && !songOK)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 180)
+                    .accessibilityLabel("Export source")
+                    Spacer()
+                }
+                // Back to Pattern when Song goes over the cap, or is picked
+                // while over it.
+                .onChange(of: songOK) {
+                    source = effectiveSource
+                }
+                .onChange(of: source) {
+                    if source != effectiveSource { source = effectiveSource }
+                }
+            }
+
             // Settings row
             HStack(spacing: 20) {
                 // Format
@@ -145,34 +215,37 @@ struct ExportView: View {
                 }
 
                 // Length: Longest track or Full cycle (R12: Full cycle is
-                // disabled past the 10-minute cap, with a note below).
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("LENGTH")
-                        .font(.mono(.footnote, weight: .bold))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                    Picker("", selection: $controller.settings.lengthChoice) {
-                        ForEach(ExportLengthChoice.allCases, id: \.self) { choice in
-                            Text("\(choice.displayName) (\(ExportLength.steps(choice, patternView.pending)) steps)")
-                                .tag(choice)
-                                .disabled(choice == .fullCycle && !fullCycleAvailable)
-                                .selectionDisabled(choice == .fullCycle && !fullCycleAvailable)
+                // disabled past the 10-minute cap, with a note below). A
+                // song has neither LENGTH nor REPEAT.
+                if effectiveSource == .pattern {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("LENGTH")
+                            .font(.mono(.footnote, weight: .bold))
+                            .foregroundStyle(Color.secondary.opacity(0.6))
+                        Picker("", selection: $controller.settings.lengthChoice) {
+                            ForEach(ExportLengthChoice.allCases, id: \.self) { choice in
+                                Text("\(choice.displayName) (\(ExportLength.steps(choice, patternView.pending)) steps)")
+                                    .tag(choice)
+                                    .disabled(choice == .fullCycle && !fullCycleAvailable)
+                                    .selectionDisabled(choice == .fullCycle && !fullCycleAvailable)
+                            }
                         }
+                        .frame(width: 170)
                     }
-                    .frame(width: 170)
-                }
-                .onChange(of: fullCycleAvailable) {
-                    lengthChoice = effectiveLength
-                }
+                    .onChange(of: fullCycleAvailable) {
+                        lengthChoice = effectiveLength
+                    }
 
-                // Repetitions
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("REPEAT")
-                        .font(.mono(.footnote, weight: .bold))
-                        .foregroundStyle(Color.secondary.opacity(0.6))
-                    Picker("", selection: $controller.settings.repetitions) {
-                        ForEach(1...16, id: \.self) { Text("\($0)x").tag($0) }
+                    // Repetitions
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("REPEAT")
+                            .font(.mono(.footnote, weight: .bold))
+                            .foregroundStyle(Color.secondary.opacity(0.6))
+                        Picker("", selection: $controller.settings.repetitions) {
+                            ForEach(1...16, id: \.self) { Text("\($0)x").tag($0) }
+                        }
+                        .frame(width: 70)
                     }
-                    .frame(width: 70)
                 }
 
                 // Export mode
@@ -202,8 +275,9 @@ struct ExportView: View {
                         Text("TAIL")
                             .font(.mono(.footnote, weight: .bold))
                             .foregroundStyle(Color.secondary.opacity(0.6))
-                        Picker("", selection: $controller.settings.tail) {
-                            ForEach(ExportTail.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                        Picker("", selection: tailBinding) {
+                            ForEach(effectiveSource == .song ? [.ringOut] : ExportTail.allCases,
+                                    id: \.self) { Text($0.displayName).tag($0) }
                         }
                         .frame(width: 110)
                         .disabled(bypassFX)
@@ -216,8 +290,15 @@ struct ExportView: View {
                 }
             }
 
-            if !fullCycleAvailable {
+            if effectiveSource == .pattern && !fullCycleAvailable {
                 Text("\(Self.fullCycleCapNote) (\(ExportLength.fullCycleSteps(patternView.pending)) steps)")
+                    .font(.mono(.footnote))
+                    .foregroundStyle(Color.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let note = Self.songCapNote(patternView.pending) {
+                Text(note)
                     .font(.mono(.footnote))
                     .foregroundStyle(Color.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -296,13 +377,15 @@ struct ExportView: View {
         }
     }
 
-    /// The background export for these choices, to `destination`.
+    /// The background export for these choices, to `destination`. A song
+    /// is always RING OUT.
     static func audioRequest(_ settings: ExportSettings, indices: [Int],
-                             length: ExportLengthChoice,
+                             length: ExportLengthChoice, source: ExportSource = .pattern,
                              destination: ExportRequest.Destination) -> ExportRequest {
         ExportRequest(trackIndices: indices, length: length, repetitions: settings.repetitions,
-                      tail: settings.tail, dry: settings.bypassFX,
-                      format: audioFormat(for: settings.format), destination: destination)
+                      tail: source == .song ? .ringOut : settings.tail, dry: settings.bypassFX,
+                      format: audioFormat(for: settings.format), destination: destination,
+                      source: source)
     }
 
     /// Ask where to write, then hand the export to the controller, which
@@ -336,7 +419,8 @@ struct ExportView: View {
         }
 
         let request = Self.audioRequest(controller.settings, indices: indices,
-                                        length: effectiveLength, destination: destination)
+                                        length: effectiveLength, source: effectiveSource,
+                                        destination: destination)
         if let refused = Self.startAudio(controller, engine: engine, request: request) {
             refusal = refused
         } else {
@@ -381,14 +465,16 @@ struct ExportView: View {
                 pattern: patternView.pending,
                 trackIndices: indices,
                 steps: steps,
-                repetitions: repetitions
+                repetitions: repetitions,
+                source: effectiveSource
             )
         } else {
             data = MIDIExporter.exportMix(
                 pattern: patternView.pending,
                 trackIndices: indices,
                 steps: steps,
-                repetitions: repetitions
+                repetitions: repetitions,
+                source: effectiveSource
             )
         }
 

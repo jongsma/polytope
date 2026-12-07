@@ -1,6 +1,6 @@
 # Song mode (tracker-style song list)
 
-Date: 2026-12-06. Status: design, approved with the user in conversation.
+Date: 2026-12-06. Status: built 2026-12-07, plan `docs/plans/2026-12-07-song-mode-plan.md`.
 
 ## Intent
 

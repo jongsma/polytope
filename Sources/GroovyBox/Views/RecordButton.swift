@@ -8,6 +8,9 @@ struct RecordButton: View {
     let recorder: LiveRecorder
     /// Disabled until the engine is ready, like Play.
     let isReady: Bool
+    /// False while Play is off (an empty song in SONG mode): no new take,
+    /// but a running one can still be ended.
+    var canPlay: Bool = true
 
     @Environment(\.theme) private var theme
 
@@ -37,7 +40,7 @@ struct RecordButton: View {
             }
         }
         .tint(recorder.isRecording ? theme.destructive : nil)
-        .disabled(!isReady)
+        .disabled(!isReady || (!canPlay && !recorder.isRecording))
         .tooltip(recorder.isRecording ? "Stop recording (⌘R)" : "Record the master output (⌘R)")
     }
 }

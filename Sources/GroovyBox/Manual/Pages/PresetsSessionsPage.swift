@@ -46,10 +46,11 @@ extension ManualPage {
     - Its name and, if it has one, the artist.
     - The tempo and the groove style.
     - All 16 patterns (see [Patterns](manual:patterns)) and which one is selected. For each track in each pattern: its steps, velocities and notes, its length, KEEP RUNNING or RESET AT MASTER, and its rhythm mode with the generator's settings. For each track, once for all patterns: its choke group, its engine and knobs, its effects, its level, pan, pan spread and timbre drift, mute and solo, and its name and colour.
+    - The song (see [Song mode](manual:song)): its rows, with each row's pattern, repeats and track mutes, its LOOP setting, and whether PATTERN or SONG is on.
     - The four LFOs and the four trigger envelopes, with their settings and bindings.
     - The master filter, crush and stutter, the dynamics and the analog stages.
 
-    A file saved before patterns existed opens as pattern 1, with the other 15 patterns empty, and sounds the same as before.
+    A file saved before patterns existed opens as pattern 1, with the other 15 patterns empty, and sounds the same as before. A file saved before song mode opens with an empty song, in PATTERN mode.
 
     It does not keep the master volume, BYPASS, the undo history, the Export window's choices or your Preferences.
 
@@ -59,7 +60,7 @@ extension ManualPage {
 
     ## New Pattern
 
-    **File > New Pattern** (**Cmd+N**) starts again from a blank pattern. Polytope first asks "Start a new pattern?", because this clears all 16 patterns (and selects pattern 1), the sounds, effects, LFOs, envelopes, mixer and master bus. **Cancel** is the default, so Return and Escape both keep your work; click **New Pattern** to go ahead. **Init** in the PRESETS menu gives the same blank pattern, but asks only when the pattern changed since it was loaded or saved.
+    **File > New Pattern** (**Cmd+N**) starts again from a blank pattern. Polytope first asks "Start a new pattern?", because this clears all 16 patterns and the song (and selects pattern 1), the sounds, effects, LFOs, envelopes, mixer and master bus. **Cancel** is the default, so Return and Escape both keep your work; click **New Pattern** to go ahead. **Init** in the PRESETS menu gives the same blank pattern, but asks only when the pattern changed since it was loaded or saved.
 
     The new pattern stops playback and starts from the defaults on the Session and Tracks tabs of [Preferences](manual:preferences), whatever the startup setting says. Your Preferences, the master volume and the copied track stay as they were. The undo history is cleared.
 

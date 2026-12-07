@@ -74,6 +74,7 @@ enum PatternCommandTitles {
     static let previousPattern = "Previous Pattern"
     static let nextPattern = "Next Pattern"
     static let queueSelectedPattern = "Queue Selected Pattern"
+    static let songMode = "Song Mode"
 }
 
 /// Edit menu: Undo / Redo for pattern edits, Copy Track / Paste Track /
@@ -173,6 +174,7 @@ struct PatternCommands: Commands {
         let track = selectedTrack
         // The hit-picking overlay edits no steps: pattern edits wait.
         let picking = engine.modAssign.isPickingHits
+        let songMode = engine.patternView.songMode
 
         CommandGroup(replacing: .undoRedo) {
             Button(forwarding ? "Undo" : history.undoName.map { "Undo \($0)" } ?? "Undo") {
@@ -261,6 +263,15 @@ struct PatternCommands: Commands {
             }
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(forwarding || !engine.canQueueSelectedPattern)
+
+            // PATTERN / SONG (S11), checkmarked in SONG; the toolbar
+            // switch does the same. Not an undo step.
+            Divider()
+            Toggle(PatternCommandTitles.songMode, isOn: Binding(
+                get: { songMode },
+                set: { on in unlessForwarding { engine.patternView.setSongMode(on) } }))
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .disabled(forwarding)
         }
     }
 

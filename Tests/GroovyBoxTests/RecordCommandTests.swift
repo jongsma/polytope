@@ -13,6 +13,13 @@ struct RecordCommandTests {
         #expect(!FileCommands.recordEnabled(isReady: false, isForwarding: true))
     }
 
+    @Test("Record cannot start a take while Play is off (empty song), but can end one")
+    func recordNeedsPlay() {
+        #expect(!FileCommands.recordEnabled(isReady: true, isForwarding: false, canPlay: false, isRecording: false))
+        #expect(FileCommands.recordEnabled(isReady: true, isForwarding: false, canPlay: false, isRecording: true))
+        #expect(FileCommands.recordEnabled(isReady: true, isForwarding: false, canPlay: true, isRecording: false))
+    }
+
     @Test("the menu item's title follows the take")
     func recordTitle() {
         #expect(FileCommands.recordTitle(isRecording: false) == "Record")

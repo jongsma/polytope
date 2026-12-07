@@ -268,6 +268,39 @@ struct LiveRecorderTests {
         #expect(recorder.outcomes.last?.frames == 512)
     }
 
+    /// S7: the song end stops the transport as Stop does, through the
+    /// app's wiring (`attachRecorder`), so a take ends with it: the tap is
+    /// released and the next Play does not splice into the same take.
+    @Test("the song end ends a take that records")
+    func songEndEndsTake() throws {
+        let folder = try Self.tempFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let rig = PatternSwitchTests.rig { pv in pv.setStep(track: "kick", step: 0, active: true) }
+        let engine = rig.engine, pv = engine.patternView
+        engine.audioOutputForTesting = NullAudioOutput()
+        engine.isReady = true
+        pv.setSongForTesting(Song(rows: [SongRow(id: 1, pattern: 0, repeats: 1, muteMask: 0)], loop: false),
+                             mode: true)
+        let recorder = Self.recorder(tap: engine.recordingTap, transport: engine, folder: folder)
+        engine.attachRecorder(recorder)
+        recorder.toggleRecord()                 // starts the song too
+        recorder.waitForWriter()
+        #expect(engine.isPlaying && recorder.isRecording)
+        rig.render(samples: 16 * rig.stepSamples + 512, frames: 512)
+        engine.pollAudioThread()
+        #expect(!engine.isPlaying)
+        #expect(!recorder.isRecording, "the song end ended the take")
+        recorder.waitForWriter()
+        #expect(recorder.outcomes.last?.end == .user)
+        #expect(!engine.recordingTap.isRequested)
+        let takes = recorder.outcomes.count
+        engine.start()                          // Play again: no take
+        rig.render(frames: 512)
+        recorder.waitForWriter()
+        #expect(!recorder.isRecording && recorder.outcomes.count == takes)
+        engine.stop()
+    }
+
     @Test("Stop ends playback and the take; a quick Play adds nothing")
     func stopEndsBoth() throws {
         let folder = try Self.tempFolder()
@@ -485,7 +518,7 @@ struct LiveRecorderTests {
         engine.start()
         #expect(engine.isPlaying && output.isRunning)
         let recorder = Self.recorder(tap: engine.recordingTap, transport: engine, folder: folder)
-        engine.isRecordingTake = { [weak recorder] in recorder?.isRecording ?? false }
+        engine.attachRecorder(recorder)
         recorder.toggleRecord()
         recorder.waitForWriter()
         for _ in 0..<4 { rig.render(frames: 256) }

@@ -51,6 +51,10 @@ extension ManualPage {
 
     Select the pattern you want to prepare with Option-click and edit it while the other one plays. Edits to a queued pattern are in place when it starts. Edit the playing pattern instead and you hear the change on the next step, as always.
 
+    ## Pads in SONG mode
+
+    With the toolbar switch on **SONG** (see [Song mode](manual:song)), the song picks what plays. The pads light the pattern the song is playing, a click only selects a pattern for editing, also while playing, and nothing is queued. Cmd+Return does nothing.
+
     ## Copy, paste and clear a pattern
 
     Right-click a pad for **Copy Pattern**, **Paste Pattern** and **Clear Pattern**. The Edit menu has the same three for the selected pattern:

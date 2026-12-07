@@ -7,6 +7,9 @@ enum Const {
     /// Pattern slots in the bank (pads 1..16).
     static let patternCount = 16
     static let sampleRate = 44100
+    /// Song mode: most rows in a song, and most passes one row repeats.
+    static let songMaxRows = 128
+    static let songMaxRepeats = 64
 
     static let trackLabels: [String: String] = [
         "kick": "KICK", "snare": "SNARE", "hihat": "HIHAT",

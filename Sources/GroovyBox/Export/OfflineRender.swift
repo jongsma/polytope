@@ -156,15 +156,7 @@ enum OfflineRender {
     /// channel (no LFO path) keeps the snapshot's prime.
     static func primeTrackFilters(_ snapshot: ExportSnapshot, modulation: ModOffsetTable,
                                   armed: Set<Int> = []) {
-        for t in snapshot.trackFX.indices where t < Int(GDSP_MAX_TRACKS) {
-            if armed.contains(t) {
-                snapshot.filterBank.armPrime(channel: t)
-                continue
-            }
-            let row = modulation.modulation(track: t)
-            snapshot.filterBank.prime(channel: t, params: FXProcessor.filterParams(
-                state: snapshot.trackFX[t], modulation: row.hasAnyOffset ? row : nil))
-        }
+        snapshot.filterBank.primeTracks(trackFX: snapshot.trackFX, modulation: modulation, armed: armed)
     }
 
     /// `render(steps:)` for the export sheet's LENGTH choice:
@@ -261,6 +253,68 @@ enum OfflineRender {
         return pass.buffers()
     }
 
+    /// The song export (S13): the snapshot's song from row 00, as Play in
+    /// SONG mode from row 00 plays it. The pattern is the snapshot's with
+    /// `songMode` on, `song.loop` off and the queue dropped; the position
+    /// is `reset`, `enterSong(atRow: 0)`, `armForStart(atStep: 0)`, as
+    /// `SequencerEngine.placeSongStart` does. Length `N =
+    /// SongTiming.totalSamples`. Always RING OUT (the ring-out loop above,
+    /// with its block-0 filter prime): the callback itself goes silent at
+    /// the song end, so no silent pattern is swapped in. Dry (BYPASS FX)
+    /// records `N`. Progress budget: RING OUT `N + ringOutCapSeconds`, dry
+    /// `N`. The recordings are reserved at their largest size up front, so
+    /// they never grow by copying, and are moved out to the caller with no
+    /// copy (S17). An empty song (or no track) renders nothing: an empty
+    /// mix, or empty stems; so does a song past the 30-minute cap
+    /// (`ExportLength.songAvailable`), which the sheet never offers, so
+    /// no caller can reserve or render past it. Mix: one buffer "mix";
+    /// stems: one per selected track, as `render`. The snapshot is
+    /// consumed (single use).
+    static func renderSong(_ snapshot: ExportSnapshot, trackIndices: [Int], output: Output,
+                           progress: ExportProgress?) -> [StereoBuffer]? {
+        if progress?.isCancelled == true { return nil }
+        let tracks = trackIndices.filter { $0 >= 0 && $0 < snapshot.pattern.tracks.count }
+        var pattern = snapshot.pattern
+        pattern.queuedPattern = -1
+        pattern.songMode = true
+        pattern.song.loop = false
+        let stepSamples = SequencerPosition.stepSamples(bpm: pattern.bpm)
+        pattern.preparePublished(stepSamples: stepSamples)
+        let length = pattern.songTotalSamples
+
+        guard !tracks.isEmpty, length > 0, !pattern.song.rows.isEmpty,
+              ExportLength.songAvailable(totalSamples: length) else {
+            progress?.report(rendered: 1, of: 1)
+            switch output {
+            case .mix: return [StereoBuffer(left: [], right: [], name: "mix")]
+            case .stems:
+                return tracks.map { StereoBuffer(left: [], right: [], name: snapshot.pattern.tracks[$0].name) }
+            }
+        }
+
+        let pass = Pass(snapshot: snapshot, pattern: pattern, tracks: tracks, output: output,
+                        stepSamples: stepSamples, progress: progress, song: true)
+        if snapshot.dry {
+            pass.total = length
+            pass.reserveRecordings(length)
+            pass.renderDry(length: length)
+        } else {
+            pass.total = length + OfflineRender.ringOutCapSeconds * Const.sampleRate
+            // The ring-out loop records whole blocks up to the cap.
+            pass.reserveRecordings(pass.total + OfflineRender.blockSize)
+            let frames = OfflineRender.blockSize
+            let modulation = blockZeroModulation(
+                lfos: snapshot.lfos, bpm: pattern.bpm,
+                gridSteps: pass.position.gridSteps(afterFrames: frames), frames: frames)
+            primeTrackFilters(snapshot, modulation: modulation,
+                              armed: envelopeFilterTracks(snapshot.envelopes))
+            pass.renderRingOut(length: length, silentTail: false)
+        }
+        if pass.cancelled { return nil }
+        pass.reportProgress(pass.total)
+        return pass.takeBuffers()
+    }
+
     /// One export's render state: the snapshot's DSP plus fresh voices,
     /// modulation table, mix ramps, throwaway monitors and scratch buffers.
     private final class Pass {
@@ -311,8 +365,9 @@ enum OfflineRender {
         /// warm-up budget its progress starts from.
         var recordStart: (rendered: Int, budget: Int)?
 
+        /// `song`: start the pattern's song at row 00 (`renderSong`).
         init(snapshot: ExportSnapshot, pattern: SequencerPattern, tracks: [Int], output: Output,
-             stepSamples: Int, progress: ExportProgress?) {
+             stepSamples: Int, progress: ExportProgress?, song: Bool = false) {
             self.progress = progress
             self.snapshot = snapshot
             self.pattern = pattern
@@ -364,10 +419,16 @@ enum OfflineRender {
                 streaming.publishEnvelopes(snapshot.envelopes)
             }
             // As `SequencerEngine.prepareTransport`: the first block hits
-            // the step-0 boundary at its first sample.
+            // the step-0 boundary at its first sample. A song enters row
+            // 00 there, as `placeSongStart` does from row 00.
             position.reset(bpm: pattern.bpm, pattern: pattern.selectedPattern,
                            playNowGeneration: pattern.playNowGeneration)
-            position.armForStart()
+            if song {
+                withUnsafeMutablePointer(to: &playing) { position.enterSong(slot: $0, atRow: 0) }
+                position.armForStart(atStep: 0)
+            } else {
+                position.armForStart()
+            }
         }
 
         deinit {
@@ -479,13 +540,15 @@ enum OfflineRender {
             return d
         }
 
-        func renderRingOut(length: Int) {
+        /// `silentTail`: swap in the silent pattern at the boundary at
+        /// `length` (a song goes silent at its end by itself).
+        func renderRingOut(length: Int, silentTail: Bool = true) {
             let cap = length + OfflineRender.ringOutCapSeconds * Const.sampleRate
             while true {
                 if shouldStop() { return }
                 let n = OfflineRender.blockSize
                 // The block that reaches N plays the boundary at N: no new hits from there.
-                if rendered < length && rendered + n >= length { swapToSilentAtNextBoundary() }
+                if silentTail && rendered < length && rendered + n >= length { swapToSilentAtNextBoundary() }
                 block(frames: n)
                 record(count: n, trackLoud: true)
                 reportProgress(rendered)
@@ -501,6 +564,32 @@ enum OfflineRender {
         /// The RING OUT file length before the cap (see `OfflineRender`).
         func ringOutEnd(length: Int) -> Int {
             lastLoud < 0 ? length : max(length, lastLoud + 1 + hold)
+        }
+
+        /// Reserve every recording for `frames`, so appending never
+        /// reallocates (and copies) a long recording.
+        func reserveRecordings(_ frames: Int) {
+            for i in recordedL.indices {
+                recordedL[i].reserveCapacity(frames)
+                recordedR[i].reserveCapacity(frames)
+            }
+        }
+
+        /// `buffers()`, moving the recordings out: the pass keeps no
+        /// reference, so the caller holds the only one and nothing is
+        /// copied (S17).
+        func takeBuffers() -> [StereoBuffer] {
+            var l: [[Float]] = [], r: [[Float]] = []
+            swap(&l, &recordedL)
+            swap(&r, &recordedR)
+            switch output {
+            case .mix:
+                return [StereoBuffer(left: l[0], right: r[0], name: "mix")]
+            case .stems:
+                return tracks.indices.map {
+                    StereoBuffer(left: l[$0], right: r[$0], name: pattern.tracks[tracks[$0]].name)
+                }
+            }
         }
 
         func buffers() -> [StereoBuffer] {

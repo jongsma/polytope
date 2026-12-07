@@ -414,6 +414,38 @@ final class LFO: @unchecked Sendable {
         }
     }
 
+    /// A synced LFO's state for a play that starts at grid position
+    /// `gridSteps` (Play from a song row, S6): what ticking from grid 0 in
+    /// blocks shorter than one cycle leaves at that position. `phase =
+    /// frac(c)` and `lastGridCycles = c` with `c = gridSteps x
+    /// cyclesPerBeat / 4`; the sample-and-hold generator reseeded with the
+    /// play's `seed`, its first draw made (the draw `tick` makes when it
+    /// adopts a new seed) and, for the S&H shape, `floor(c +
+    /// frac(phaseOffset))` further draws (one per output-phase wrap up to
+    /// `c`); `appliedSampleHoldSeed = seed`, so `tick` does not redraw.
+    /// Seed 0 restores the starting held value instead (as
+    /// `rewindSampleHold`). Call after `reseedSampleHold(seed)`, with the
+    /// callback stopped (quiescent; UI thread). Free LFOs are left alone.
+    func primeSyncedStart(gridSteps: Double, seed: UInt64) {
+        guard rateMode == .sync else { return }
+        let c = gridSteps * division.cyclesPerBeat / 4.0
+        phase = c - c.rounded(.down)
+        lastGridCycles = c
+        appliedSampleHoldSeed = seed
+        sampleHoldRng = SplitMix64(seed: seed)
+        guard seed != 0 else {
+            sampleHoldValue = startHeldValue
+            return
+        }
+        sampleHoldValue = Self.sampleHoldDraw(&sampleHoldRng)
+        guard shape == .sampleHold else { return }
+        let offset = phaseOffset - phaseOffset.rounded(.down)
+        let wraps = Int((c + offset).rounded(.down))
+        for _ in 0..<max(0, wraps) {
+            sampleHoldValue = Self.sampleHoldDraw(&sampleHoldRng)
+        }
+    }
+
     /// Publish the current fields to the audio thread (deferred to the
     /// end of the outermost `batch`). UI thread; allocates.
     func publishConfig() {

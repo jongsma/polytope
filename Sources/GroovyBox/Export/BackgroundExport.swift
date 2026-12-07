@@ -18,6 +18,9 @@ struct ExportRequest: Sendable, Equatable {
     var dry: Bool
     var format: AudioExportFormat
     var destination: Destination
+    /// Pattern or song (S13). A song renders from row 00 with RING OUT;
+    /// `length`, `repetitions` and `tail` are then not read.
+    var source: ExportSource = .pattern
 
     var output: OfflineRender.Output {
         switch destination {
@@ -50,15 +53,12 @@ enum BackgroundExport {
     /// handed over: the caller must not touch it again. The render is the
     /// same `OfflineRender.render` as a synchronous export, so the files are
     /// the same. `progress.beginWriting()` is the commit point: a cancel
-    /// before it ends the export with nothing written.
+    /// before it ends the export with nothing written. A song source
+    /// renders `OfflineRender.renderSong`.
     static func run(_ snapshot: ExportSnapshot, _ request: ExportRequest,
                     progress: ExportProgress) async -> ExportResult {
         await Task.detached(priority: .utility) { () -> ExportResult in
-            guard let buffers = OfflineRender.render(
-                snapshot, trackIndices: request.trackIndices, length: request.length,
-                repetitions: request.repetitions, tail: request.tail, output: request.output,
-                progress: progress)
-            else { return .cancelled }
+            guard let buffers = render(snapshot, request, progress: progress) else { return .cancelled }
             guard progress.beginWriting() else { return .cancelled }
             switch request.destination {
             case .mix(let url):
@@ -71,5 +71,21 @@ enum BackgroundExport {
                 return .finished(ExportWriter.writeStems(buffers, into: folder, format: request.format))
             }
         }.value
+    }
+
+    /// The render `run` writes: the pattern (LENGTH, REPEAT, TAIL) or the
+    /// song. Nil when cancelled.
+    static func render(_ snapshot: ExportSnapshot, _ request: ExportRequest,
+                       progress: ExportProgress?) -> [StereoBuffer]? {
+        switch request.source {
+        case .pattern:
+            return OfflineRender.render(
+                snapshot, trackIndices: request.trackIndices, length: request.length,
+                repetitions: request.repetitions, tail: request.tail, output: request.output,
+                progress: progress)
+        case .song:
+            return OfflineRender.renderSong(snapshot, trackIndices: request.trackIndices,
+                                            output: request.output, progress: progress)
+        }
     }
 }

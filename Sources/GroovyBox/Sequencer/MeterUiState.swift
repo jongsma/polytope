@@ -17,6 +17,9 @@ final class MeterUiState: @unchecked Sendable {
 
     private let meterState: MeterState
     private var pollTimer: Timer?
+    /// Counts `stop()` calls: a poll that stops the transport (the song
+    /// end, S7) skips the meter update after it, so the meters stay reset.
+    @ObservationIgnored private var stopCount = 0
 
     /// Run first on every poll tick (main thread, 30 Hz while playing).
     /// `SequencerEngine` hangs its playhead read here (`pollAudioThread`:
@@ -57,6 +60,7 @@ final class MeterUiState: @unchecked Sendable {
     }
 
     func stop() {
+        stopCount &+= 1
         pollTimer?.invalidate()
         pollTimer = nil
     }
@@ -68,7 +72,10 @@ final class MeterUiState: @unchecked Sendable {
     }
 
     private func tick(dt: Float) {
+        let stops = stopCount
         onPoll?()
+        // The poll stopped the transport: no update after the reset.
+        guard stopCount == stops else { return }
         for t in 0..<6 {
             let linear = meterState.readPeak(index: t)
             update(&trackMeters[t], newLinear: linear, dt: dt)

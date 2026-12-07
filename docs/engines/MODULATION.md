@@ -419,6 +419,19 @@ in the block (`EnvBank::nextCut`), so a sub-block starts on each trigger.
 
 LFO and envelope offsets on the same target add.
 
+**Song start.** Play in SONG mode from a row past row 00
+(`SequencerEngine.placeSongStart`, callback stopped) places the clock at the
+row's song position, `s` steps, and primes modulation to what a play from
+row 00 would carry there. Synced LFOs are primed by
+`LFO.primeSyncedStart(gridSteps: s)`: phase `frac(c)` with `c = s x
+cyclesPerBeat / 4`, and the S&H generator reseeded with the play's seed and
+drawn `1 + floor(c + frac(phaseOffset))` times (the S&H shape; other shapes
+draw once). The mix ramps and track filters are primed to the modulated
+values of a block ending at `s` (taken on `exportCopy()` copies). Free LFOs
+are untouched: they run on from where they are. A track with the filter on
+matches a play from row 00 to about 1e-5 (the filter's -120 dBFS dither),
+not bit for bit. Delay, reverb and envelope routes start from rest.
+
 ---
 
 ## Persistence and New Pattern

@@ -69,3 +69,24 @@ final class FilterBank: @unchecked Sendable {
         for c in 0..<Self.channelCount { reset(channel: c) }
     }
 }
+
+extension FilterBank {
+    /// Re-primes every track channel to the targets of `trackFX` under
+    /// `modulation` (nil for a row with no offset, as the callback passes
+    /// it), so the next block starts on the modulated cutoff with no ramp.
+    /// A channel in `armed` (an envelope moves its filter) is armed
+    /// instead: it primes itself to the targets of the first sub-block it
+    /// processes, envelopes included. The master channel (no LFO path) is
+    /// left alone. Setup only (RING OUT export, Play from a song row).
+    func primeTracks(trackFX: [FXState], modulation: ModOffsetTable, armed: Set<Int> = []) {
+        for t in trackFX.indices where t < Int(GDSP_MAX_TRACKS) {
+            if armed.contains(t) {
+                armPrime(channel: t)
+                continue
+            }
+            let row = modulation.modulation(track: t)
+            prime(channel: t, params: FXProcessor.filterParams(
+                state: trackFX[t], modulation: row.hasAnyOffset ? row : nil))
+        }
+    }
+}

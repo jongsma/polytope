@@ -102,7 +102,7 @@ struct ManualLocation: Equatable, Sendable {
 enum ManualBook {
     static let pages: [ManualPage] = [
         .about,
-        .gettingStarted, .grid, .patterns, .track, .pitch, .rhythm, .sound, .fx, .masterBus, .mixer,
+        .gettingStarted, .grid, .patterns, .song, .track, .pitch, .rhythm, .sound, .fx, .masterBus, .mixer,
         .lfoRouting, .export, .presetsSessions, .preferences, .keyboardShortcuts,
         .depthDrums, .depthPhysical, .depthOscillators, .depthRhythm,
         .depthFilters, .depthModulation, .depthDelays, .depthReverbs, .depthMasterBus,
