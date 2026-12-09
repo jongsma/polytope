@@ -1,6 +1,6 @@
 # Effects to C++ (track FX and master bus)
 
-Date: 2026-12-09. Status: design, approved with the user in conversation (incl. the builder-check calls).
+Date: 2026-12-09. Status: design, approved with the user in conversation (incl. the builder-check calls); item 1 built 2026-12-09.
 
 ## Intent
 

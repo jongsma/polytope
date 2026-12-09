@@ -39,21 +39,24 @@ final class ExportSnapshot: @unchecked Sendable {
     var pattern: SequencerPattern
     /// Each track's calibrated streamed setup (`streaming.lastSetups`).
     let setups: [GDSPTrackSetup]
-    /// Per-track filter / crush / stutter from the UI state, lane bypass
-    /// applied (`FXState.bypassed()`).
-    var trackFX: [FXState]
+    /// A fresh track-FX chain: per-track and master filter / crush /
+    /// stutter from the UI state, lane and master bypass applied
+    /// (`FXState.bypassed()`), adopted; its filter channels primed.
+    /// `referenceMode` copied from the engine (tests).
+    let fxChain: TrackFXChain
+    /// The track lanes' adopted controls.
+    var trackFX: [FXControls] { fxChain.trackControls }
     /// Fresh delays: type and params from the UI state, send open unless
     /// the lane is bypassed, gate settled.
     var trackDelays: [DelayProcessor]
     /// Fresh reverbs, configured as the delays.
     var trackReverbs: [ReverbProcessor]
-    /// The master's filter / crush / stutter from the UI state, master
-    /// bypass applied.
-    var masterFX: FXState
+    /// The master lane's adopted controls.
+    var masterFX: FXControls { fxChain.controls(lane: TrackFXChain.masterLane) }
     /// A fresh master bus with the live chain's effects, params and bypass.
     let masterBusChain: MasterBusChain
-    /// A fresh filter bank, primed to `trackFX` / `masterFX`.
-    let filterBank: FilterBank
+    /// The chain's filter bank, primed to `trackFX` / `masterFX`.
+    var filterBank: FilterBank { fxChain.filterBank }
     /// Copies of the live LFOs: config plus the running phase and
     /// sample-and-hold value; synced ones reset as at Play.
     let lfos: [LFO]
@@ -66,17 +69,15 @@ final class ExportSnapshot: @unchecked Sendable {
     let dry: Bool
 
     init(pattern: SequencerPattern, setups: [GDSPTrackSetup],
-         trackFX: [FXState], trackDelays: [DelayProcessor], trackReverbs: [ReverbProcessor],
-         masterFX: FXState, masterBusChain: MasterBusChain, filterBank: FilterBank,
+         fxChain: TrackFXChain, trackDelays: [DelayProcessor], trackReverbs: [ReverbProcessor],
+         masterBusChain: MasterBusChain,
          lfos: [LFO], envelopes: [GDSPEnvConfig] = [], dry: Bool) {
         self.pattern = pattern
         self.setups = setups
-        self.trackFX = trackFX
+        self.fxChain = fxChain
         self.trackDelays = trackDelays
         self.trackReverbs = trackReverbs
-        self.masterFX = masterFX
         self.masterBusChain = masterBusChain
-        self.filterBank = filterBank
         self.lfos = lfos
         self.envelopes = envelopes
         self.dry = dry
@@ -137,18 +138,18 @@ extension SequencerEngine {
         pattern.queuedPattern = -1
         pattern.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm))
 
-        var fx: [FXState] = []
+        var fx: [FXControls] = []
         var delays: [DelayProcessor] = []
         var reverbs: [ReverbProcessor] = []
         for index in Const.tracks.indices {
             let delay = DelayProcessor()
             let reverb = ReverbProcessor()
             if dry {
-                fx.append(FXState())
+                fx.append(.defaults)
             } else {
                 let ui = patternView.trackFX(Const.tracks[index])
                 let open = !isLaneBypassed(index: index)
-                fx.append(gatedTrackFX(index: index, ui.toFXState()))
+                fx.append(gatedTrackFX(index: index, ui.fxControls))
                 delay.configure(type: Int(ui.delayType), params: ui.delayParams(bpm: patternView.bpm),
                                 sendOpen: open)
                 reverb.configure(type: Int(ui.reverbType), params: ui.reverbParams, sendOpen: open)
@@ -165,8 +166,8 @@ extension SequencerEngine {
         }
 
         let master = dry
-            ? FXState()
-            : gatedMasterFX(patternView.trackFX(PatternView.masterFXKey).toFXState())
+            ? FXControls.defaults
+            : gatedMasterFX(patternView.trackFX(PatternView.masterFXKey).fxControls)
 
         let chain: MasterBusChain
         if dry {
@@ -179,22 +180,27 @@ extension SequencerEngine {
             chain.adoptPending()
         }
 
-        let bank = FilterBank(sampleRate: Const.sampleRate)
+        // A fresh chain of its own: an export never touches the live
+        // lanes' crush hold or stutter capture. Nothing renders it yet, so
+        // adopting here is quiescent.
+        let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
+        for i in fx.indices { fxChain.adopt(lane: i, fx[i]) }
+        fxChain.adopt(lane: TrackFXChain.masterLane, master)
+        let bank = fxChain.filterBank
         for i in fx.indices {
-            bank.prime(channel: i, params: FXProcessor.filterParams(state: fx[i], modulation: nil))
+            bank.prime(channel: i, params: FXProcessor.filterParams(controls: fx[i], modulation: nil))
         }
         bank.prime(channel: FilterBank.masterChannel,
-                   params: FXProcessor.filterParams(state: master, modulation: nil))
+                   params: FXProcessor.filterParams(controls: master, modulation: nil))
+        fxChain.referenceMode = fxReferenceForTesting
 
         return ExportSnapshot(
             pattern: pattern,
             setups: streaming.lastSetups,
-            trackFX: fx,
+            fxChain: fxChain,
             trackDelays: delays,
             trackReverbs: reverbs,
-            masterFX: master,
             masterBusChain: chain,
-            filterBank: bank,
             lfos: lfos.map { $0.exportCopy() },
             envelopes: streaming.lastEnvelopes,
             dry: dry

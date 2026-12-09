@@ -10,12 +10,26 @@ final class FilterBank: @unchecked Sendable {
 
     /// The `GDSPFilterBank *` (opaque in Swift).
     let handle: OpaquePointer
+    /// The object that owns `handle` for a borrowed bank (kept alive for
+    /// as long as this bank); nil when this bank owns it.
+    private let owner: AnyObject?
 
     init(sampleRate: Int) {
         handle = gdsp_filter_create(Int32(sampleRate))
+        owner = nil
     }
 
-    deinit { gdsp_filter_destroy(handle) }
+    /// A bank owned by someone else (the C++ track-FX chain's,
+    /// `gdsp_fx_filter_bank`): no destroy here; `owner` is retained so the
+    /// handle stays valid while this bank lives.
+    init(borrowing handle: OpaquePointer, owner: AnyObject) {
+        self.handle = handle
+        self.owner = owner
+    }
+
+    deinit {
+        if owner == nil { gdsp_filter_destroy(handle) }
+    }
 
     /// Filters `count` samples of `left` / `right` in place.
     func process(channel: Int, left: inout [Float], right: inout [Float], count: Int,
@@ -71,22 +85,22 @@ final class FilterBank: @unchecked Sendable {
 }
 
 extension FilterBank {
-    /// Re-primes every track channel to the targets of `trackFX` under
+    /// Re-primes every track channel to the targets of `controls` under
     /// `modulation` (nil for a row with no offset, as the callback passes
     /// it), so the next block starts on the modulated cutoff with no ramp.
     /// A channel in `armed` (an envelope moves its filter) is armed
     /// instead: it primes itself to the targets of the first sub-block it
     /// processes, envelopes included. The master channel (no LFO path) is
     /// left alone. Setup only (RING OUT export, Play from a song row).
-    func primeTracks(trackFX: [FXState], modulation: ModOffsetTable, armed: Set<Int> = []) {
-        for t in trackFX.indices where t < Int(GDSP_MAX_TRACKS) {
+    func primeTracks(controls: [FXControls], modulation: ModOffsetTable, armed: Set<Int> = []) {
+        for t in controls.indices where t < Int(GDSP_MAX_TRACKS) {
             if armed.contains(t) {
                 armPrime(channel: t)
                 continue
             }
             let row = modulation.modulation(track: t)
             prime(channel: t, params: FXProcessor.filterParams(
-                state: trackFX[t], modulation: row.hasAnyOffset ? row : nil))
+                controls: controls[t], modulation: row.hasAnyOffset ? row : nil))
         }
     }
 }

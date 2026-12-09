@@ -31,15 +31,14 @@ struct AudioThreadSafetyTests {
         var sumMask: [Bool]?
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
         let publisher = StreamedSetupPublisher()
-        var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
+        let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
+        var filterBank: FilterBank { fxChain.filterBank }
         let lfos: [LFO] = (0..<4).map { _ in LFO() }
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
         var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
         var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
-        var masterFX = FXState()
-        let filterBank = FilterBank(sampleRate: Const.sampleRate)
         let masterBusChain: MasterBusChain
         var trackBufL: [[Float]]
         var trackBufR: [[Float]]
@@ -117,10 +116,9 @@ struct AudioThreadSafetyTests {
                 position: &position, pattern: &pattern,
                 pendingPattern: pendingPattern ?? pattern, needsSwap: &needsSwap,
                 streaming: streaming,
-                trackFX: &trackFX, lfos: lfos, modTable: modTable,
+                fxChain: fxChain, lfos: lfos, modTable: modTable,
                 mixRamps: &mixRamps, modMonitor: modMonitor,
                 trackDelays: trackDelays, trackReverbs: trackReverbs,
-                masterFX: &masterFX, filterBank: filterBank,
                 masterBusChain: masterBusChain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
@@ -128,6 +126,10 @@ struct AudioThreadSafetyTests {
                 sumMask: sumMask
             )
         }
+
+        /// Quiescent: lane `lane` (a track, or `TrackFXChain.masterLane`)
+        /// adopts `s`'s controls.
+        func setFX(_ lane: Int, _ s: FXState) { fxChain.adopt(lane: lane, s.controls) }
 
         /// Render `samples` samples in 256-frame callbacks.
         func render(samples: Int) {
@@ -2005,5 +2007,107 @@ struct AudioThreadSafetyTests {
         #expect(differing == 0, "\(differing) samples differ with recording on")
         #expect(peak > 0.01, "the render is silent (peak \(peak))")
         #expect(recording.engine.recordingTap.capturedFrames == 40 * 256)
+    }
+
+    // MARK: - C++ track FX (FX to C++ item 1)
+
+    /// Guard-pattern rig with crush and stutter on every lane, the
+    /// envelopes of `TrackFXPipelineIdentityTests.everywhere` and its
+    /// LFOs (crushRate, crushBits, stutterLen).
+    @MainActor
+    static func crushStutterRig() -> EngineRig {
+        typealias P = TrackFXPipelineIdentityTests
+        let rig = OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
+            P.everywhere(fx: true)(e)
+            for (i, lfo) in P.everywhereLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
+        }
+        return rig
+    }
+
+    @Test("crush and stutter on every lane with LFOs and envelopes: 300 callbacks without allocating")
+    @MainActor
+    func crushStutterEverywhereNoAlloc() {
+        let rig = Self.crushStutterRig()
+        var peak: Float = 0
+        for block in 0..<300 {
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 512)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            for i in 0..<512 { peak = max(peak, abs(rig.left[i])) }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        let lanes = (0..<TrackFXChain.laneCount).map { rig.engine.fxChain.cppProbe(lane: $0) }
+        #expect(lanes.allSatisfy { $0.crushOn && $0.stutterOn })
+    }
+
+    @Test("crush, stutter and bypass edits between every block do not allocate or free")
+    @MainActor
+    func fxEditsBetweenBlocksNoAlloc() {
+        let rig = Self.crushStutterRig()
+        let engine = rig.engine
+        rig.render(samples: rig.stepSamples)
+        for block in 0..<96 {
+            // UI side, outside the counted region.
+            let track = Const.tracks[block % Const.tracks.count]
+            OfflineRenderTests.editFX(engine, track) {
+                $0.crushRate = Double([1, 4, 44][block % 3])
+                $0.crushBits = Double(1 + block % 16)
+                $0.stutterOn = block % 5 != 0
+                $0.stutterLen = Double(1 + block % 16)
+            }
+            engine.applyTrackFX(index: block % Const.tracks.count)
+            OfflineRenderTests.editFX(engine, PatternView.masterFXKey) {
+                $0.crushBits = Double(4 + block % 8)
+                $0.stutterLen = Double(1 + block % 4)
+            }
+            engine.applyAllTrackFX()
+            engine.toggleFXBypass(block % 3 == 0 ? .master : .track(Const.tracks[(block + 1) % Const.tracks.count]))
+
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            #expect((0..<256).allSatisfy { rig.left[$0].isFinite && rig.right[$0].isFinite }, "block \(block)")
+        }
+    }
+
+    @Test("the first blocks after clearFXTails with crush and stutter everywhere allocate nothing")
+    @MainActor
+    func clearFXTailsFirstBlockNoAlloc() {
+        let rig = Self.crushStutterRig()
+        rig.render(samples: 3 * rig.stepSamples)
+        // Quiescent: no render runs between these calls (as at New Pattern).
+        rig.engine.clearFXTails()
+        for block in 0..<4 {
+            gdsp_malloc_counter_begin()
+            rig.render(frames: 256)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+        }
+    }
+
+    @Test("an export stem block loop with crush and stutter everywhere does not allocate or free")
+    @MainActor
+    func stemExportNoAlloc() {
+        let rig = Self.crushStutterRig()
+        let snap = rig.engine.makeExportSnapshot(dry: false)
+        let pattern = snap.pattern
+        let pass = OfflineRender.Pass(snapshot: snap, pattern: pattern, tracks: Array(Const.tracks.indices),
+                                      output: .stems,
+                                      stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm),
+                                      progress: nil)
+        // Uncounted warm-up: the by-value path prepares a stale bank once.
+        pass.block(frames: OfflineRender.blockSize)
+        var peak: Float = 0
+        for block in 0..<200 {
+            gdsp_malloc_counter_begin()
+            pass.block(frames: OfflineRender.blockSize)
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0, "block \(block): \(n) allocations or frees")
+            for i in 0..<OfflineRender.blockSize { peak = max(peak, abs(pass.trackBufL[1][i])) }
+        }
+        #expect(peak > 0.01, "the snare stem is silent")
+        #expect(snap.fxChain.cppProbe(lane: 1).crushOn)
     }
 }

@@ -156,7 +156,8 @@ enum OfflineRender {
     /// channel (no LFO path) keeps the snapshot's prime.
     static func primeTrackFilters(_ snapshot: ExportSnapshot, modulation: ModOffsetTable,
                                   armed: Set<Int> = []) {
-        snapshot.filterBank.primeTracks(trackFX: snapshot.trackFX, modulation: modulation, armed: armed)
+        snapshot.filterBank.primeTracks(controls: snapshot.fxChain.trackControls, modulation: modulation,
+                                        armed: armed)
     }
 
     /// `render(steps:)` for the export sheet's LENGTH choice:
@@ -317,7 +318,9 @@ enum OfflineRender {
 
     /// One export's render state: the snapshot's DSP plus fresh voices,
     /// modulation table, mix ramps, throwaway monitors and scratch buffers.
-    private final class Pass {
+    /// Internal (not private) only so the allocation tests can count its
+    /// `block(frames:)` (`AudioThreadSafetyTests.stemExportNoAlloc`).
+    final class Pass {
         let snapshot: ExportSnapshot
         let pattern: SequencerPattern
         let silent: SequencerPattern
@@ -648,15 +651,13 @@ enum OfflineRender {
                 pendingPattern: pendingPattern,
                 needsSwap: &needsSwap,
                 streaming: streaming,
-                trackFX: &snapshot.trackFX,
+                fxChain: snapshot.fxChain,
                 lfos: snapshot.lfos,
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: snapshot.trackDelays,
                 trackReverbs: snapshot.trackReverbs,
-                masterFX: &snapshot.masterFX,
-                filterBank: snapshot.filterBank,
                 masterBusChain: snapshot.masterBusChain,
                 trackBufL: &trackBufL,
                 trackBufR: &trackBufR,

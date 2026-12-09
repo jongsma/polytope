@@ -28,8 +28,8 @@ struct EditorPanel: View {
     @Binding var selectedTrack: String
     let onParamsChanged: (String, [String: Double]) -> Void
     var onEngineChanged: ((String, any SynthEngine) -> Void)?
-    var onFXChanged: ((Int, FXState) -> Void)?
-    var onMasterFXChanged: ((FXState) -> Void)?
+    var onFXChanged: ((Int, FXControls) -> Void)?
+    var onMasterFXChanged: ((FXControls) -> Void)?
     var onDynamicsChanged: (([String: Double]) -> Void)?
     var onDelayChanged: ((Int, Int, [String: Double]) -> Void)?
     var onReverbChanged: ((Int, Int, [String: Double]) -> Void)?

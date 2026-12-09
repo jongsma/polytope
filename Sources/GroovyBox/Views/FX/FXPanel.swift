@@ -4,8 +4,8 @@ struct FXPanel: View {
     let track: String
     let trackIndex: Int
     @Bindable var patternView: PatternView
-    let onFXChanged: (Int, FXState) -> Void
-    let onMasterFXChanged: (FXState) -> Void
+    let onFXChanged: (Int, FXControls) -> Void
+    let onMasterFXChanged: (FXControls) -> Void
     let onDynamicsChanged: ([String: Double]) -> Void
     let onDelayChanged: (Int, Int, [String: Double]) -> Void
     let onReverbChanged: (Int, Int, [String: Double]) -> Void
@@ -263,12 +263,12 @@ struct FXPanel: View {
     }
 
     private func pushState() {
-        onFXChanged(trackIndex, patternView.trackFX(track).toFXState())
+        onFXChanged(trackIndex, patternView.trackFX(track).fxControls)
     }
 
     private func pushMasterState() {
         // setMasterFX gates on the bypass flag; no view-level guard.
-        onMasterFXChanged(patternView.trackFX(PatternView.masterFXKey).toFXState())
+        onMasterFXChanged(patternView.trackFX(PatternView.masterFXKey).fxControls)
     }
 }
 

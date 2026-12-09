@@ -220,7 +220,7 @@ final class ModulationAssignState: @unchecked Sendable {
             return
         }
         engine.patternView.setTrackFX(name, fx)
-        engine.setTrackFX(index: target.trackIndex, state: fx.toFXState())
+        engine.setTrackFX(index: target.trackIndex, controls: fx.fxControls)
     }
 }
 

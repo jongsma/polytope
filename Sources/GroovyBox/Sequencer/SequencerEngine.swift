@@ -12,7 +12,13 @@ final class SequencerEngine: @unchecked Sendable {
     // an observed property's `_modify` would run the observation registrar
     // (a lock) and instantiate a key path (allocates on first use) on the
     // audio thread. No view observes these.
-    @ObservationIgnored private var trackFX: [FXState] = (0..<Const.tracks.count).map { _ in FXState() }
+    /// The C++ track-FX chain (FILTER -> CRUSH -> STUTTER per track lane
+    /// and the master lane); owns the filter bank. Never reassigned. The
+    /// C++ chain is destroyed with its last reference, so it lives exactly
+    /// as long as the engine, which outlives the source node (`stop` is
+    /// synchronous; the render closure holds the engine weakly), so the
+    /// callback never releases it.
+    @ObservationIgnored let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
     /// Pre-allocated per-track LFO offset table. The render callback
     /// zeroes it at the top of each block, then enabled LFO bindings add
     /// their offsets into it. See `ModOffsetTable`.
@@ -23,16 +29,20 @@ final class SequencerEngine: @unchecked Sendable {
     // `inout` pass raced the UI's reads under Thread Sanitizer.
     @ObservationIgnored private let trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
     @ObservationIgnored private let trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
-    @ObservationIgnored private var masterFX = FXState()
     /// UI -> audio hand-off of each track's filter / crush / stutter
-    /// controls (one per `Const.tracks`), adopted into `trackFX` at the top
-    /// of `renderBlock`. Writer: `setTrackFX` (UI thread).
-    private let trackFXControls: [TripleBuffer<FXControls>] =
-        (0..<Const.tracks.count).map { _ in TripleBuffer(FXState().controls) }
-    /// The master's controls hand-off, adopted into `masterFX` like
-    /// `trackFXControls`. Writer: `setMasterFX`.
-    private let masterFXControls = TripleBuffer(FXState().controls)
-    let filterBank = FilterBank(sampleRate: Const.sampleRate)
+    /// controls (one per `Const.tracks`, as the plain C struct), adopted
+    /// into the chain's track lanes at the top of `renderBlock`. Writer:
+    /// `setTrackFX` (UI thread).
+    private let trackFXControls: [TripleBuffer<GDSPFXControls>] =
+        (0..<Const.tracks.count).map { _ in TripleBuffer(FXControls.defaults.gdsp) }
+    /// The master's controls hand-off, adopted into the chain's master
+    /// lane like `trackFXControls`. Writer: `setMasterFX`.
+    private let masterFXControls = TripleBuffer(FXControls.defaults.gdsp)
+    /// The chain's filter bank (borrowed from `fxChain`).
+    var filterBank: FilterBank { fxChain.filterBank }
+    /// `setFXReferenceForTesting`: the chain renders the Swift reference
+    /// FX, and export snapshots made from this engine do too.
+    @ObservationIgnored private(set) var fxReferenceForTesting = false
     /// Never reassigned (`rebuildMasterChain` installs new effects through
     /// its hand-off), so a `let`, not observed: the callback reads it
     /// without the registrar.
@@ -285,6 +295,9 @@ final class SequencerEngine: @unchecked Sendable {
         _ = DelayDivision.all.count
         _ = ModTarget.implemented.count
         _ = FXModulation.zero
+        // The track-FX chain's lane constants (lazy statics).
+        _ = TrackFXChain.laneCount
+        _ = TrackFXChain.masterLane
         // FDN / Diffusion first read these in process() (their inits do
         // not), and a size change (now every block under SIZE modulation)
         // re-reads them there.
@@ -415,7 +428,7 @@ final class SequencerEngine: @unchecked Sendable {
         // The filters prime on the current FX controls (adopted here, as
         // the first block would).
         adoptFXControls()
-        filterBank.primeTracks(trackFX: trackFX, modulation: table,
+        filterBank.primeTracks(controls: fxChain.trackControls, modulation: table,
                                armed: OfflineRender.envelopeFilterTracks(streaming.lastEnvelopes))
     }
 
@@ -441,15 +454,13 @@ final class SequencerEngine: @unchecked Sendable {
             position: &position,
             patterns: patternView.handoff,
             streaming: streaming,
-            trackFX: &trackFX,
+            fxChain: fxChain,
             lfos: lfos,
             modTable: modTable,
             mixRamps: &mixRamps,
             modMonitor: modMonitor,
             trackDelays: trackDelays,
             trackReverbs: trackReverbs,
-            masterFX: &masterFX,
-            filterBank: filterBank,
             masterBusChain: masterBusChain,
             trackBufL: &trackBufL,
             trackBufR: &trackBufR,
@@ -471,18 +482,18 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Adopt the newest published track and master FX controls into the
-    /// audio-owned `trackFX` / `masterFX`. Reader side of the hand-offs:
-    /// the render thread, or quiescent. `FXControls` is plain values, so
-    /// the copy holds nothing across the next `acquire()`.
+    /// chain's lanes. Reader side of the hand-offs: the render thread, or
+    /// quiescent. The chain copies the plain struct out of the slot, so
+    /// nothing is held across the next `acquire()`.
     private func adoptFXControls() {
         for t in 0..<trackFXControls.count {
             let buffer = trackFXControls[t]
             if buffer.acquire() {
-                trackFX[t].applyControls(buffer.current.pointee)
+                fxChain.adopt(lane: t, buffer.current)
             }
         }
         if masterFXControls.acquire() {
-            masterFX.applyControls(masterFXControls.current.pointee)
+            fxChain.adopt(lane: TrackFXChain.masterLane, masterFXControls.current)
         }
     }
 
@@ -903,7 +914,7 @@ final class SequencerEngine: @unchecked Sendable {
         switch scope {
         case .master:
             patternView.masterFXBypassed = bypassed
-            setMasterFX(state: patternView.trackFX(PatternView.masterFXKey).toFXState())
+            setMasterFX(controls: patternView.trackFX(PatternView.masterFXKey).fxControls)
         case .track(let id):
             guard let index = Const.tracks.firstIndex(of: id) else { return }
             if bypassed {
@@ -941,24 +952,29 @@ final class SequencerEngine: @unchecked Sendable {
         return patternView.isFXBypassed(.track(Const.tracks[index]))
     }
 
-    /// Store a track's filter / crush / stutter state for the audio path.
-    /// While the lane is bypassed, the three are stored off with every
-    /// setting kept (`FXState.bypassed()`).
-    func setTrackFX(index: Int, state input: FXState) {
+    /// Store a track's filter / crush / stutter controls for the audio
+    /// path. While the lane is bypassed, the three are stored off with
+    /// every setting kept (`FXControls.bypassed()`).
+    func setTrackFX(index: Int, controls input: FXControls) {
         guard index >= 0 && index < trackFXControls.count else { return }
-        trackFXControls[index].publish(gatedTrackFX(index: index, input).controls)
+        trackFXControls[index].publish(gatedTrackFX(index: index, input).gdsp)
+    }
+
+    /// `setTrackFX(index:controls:)` with `input.controls`.
+    func setTrackFX(index: Int, state input: FXState) {
+        setTrackFX(index: index, controls: input.controls)
     }
 
     /// `input` as the audio path stores it for track `index`: switched off
-    /// with every setting kept (`FXState.bypassed()`) while the lane is
+    /// with every setting kept (`FXControls.bypassed()`) while the lane is
     /// bypassed. Shared by `setTrackFX` and the export snapshot.
-    func gatedTrackFX(index: Int, _ input: FXState) -> FXState {
+    func gatedTrackFX(index: Int, _ input: FXControls) -> FXControls {
         isLaneBypassed(index: index) ? input.bypassed() : input
     }
 
     /// `input` as the audio path stores it for the master (see
     /// `gatedTrackFX`).
-    func gatedMasterFX(_ input: FXState) -> FXState {
+    func gatedMasterFX(_ input: FXControls) -> FXControls {
         patternView.masterFXBypassed ? input.bypassed() : input
     }
 
@@ -969,7 +985,7 @@ final class SequencerEngine: @unchecked Sendable {
     func applyTrackFX(index: Int) {
         guard index >= 0 && index < Const.tracks.count else { return }
         let ui = patternView.trackFX(Const.tracks[index])
-        setTrackFX(index: index, state: ui.toFXState())
+        setTrackFX(index: index, controls: ui.fxControls)
         setTrackDelay(index: index, type: Int(ui.delayType), params: ui.delayParams(bpm: patternView.bpm))
         setTrackReverb(index: index, type: Int(ui.reverbType), params: ui.reverbParams)
     }
@@ -981,7 +997,7 @@ final class SequencerEngine: @unchecked Sendable {
             applyTrackFX(index: index)
         }
         // `setMasterFX` gates it: a load never makes a bypassed master audible.
-        setMasterFX(state: patternView.trackFX(PatternView.masterFXKey).toFXState())
+        setMasterFX(controls: patternView.trackFX(PatternView.masterFXKey).fxControls)
     }
 
     /// Set a track's delay type and params. The type and params always
@@ -1009,35 +1025,44 @@ final class SequencerEngine: @unchecked Sendable {
     /// UI's view: what the next block plays). UI thread. Only accessible
     /// via `@testable import`.
     var testTrackFXStates: [FXState] {
-        trackFX.indices.map { i in
-            var s = trackFX[i]
-            s.applyControls(trackFXControls[i].latest)
+        trackFXControls.map { buffer in
+            var s = FXState()
+            s.applyControls(FXControls(buffer.latest))
             return s
         }
     }
 
-    /// Internal test accessor: `trackFX` as the render callback sees it
-    /// (adopted controls only), as plain values: no stutter buffer is
-    /// shared with the audio state, so holding it across a render never
-    /// makes the render thread copy. Read only while no render runs.
-    var testTrackFXStatesAudio: [FXAudioSnapshot] { trackFX.map(FXAudioSnapshot.init) }
+    /// Internal test accessor: each track lane as the render callback sees
+    /// it (adopted controls, crush and stutter positions; `fxChain.probe`),
+    /// as plain values. Read only while no render runs.
+    var testTrackFXStatesAudio: [FXAudioSnapshot] {
+        trackFXControls.indices.map { fxChain.probe(lane: $0) }
+    }
 
     /// Internal test accessor: the latest published FX controls per track
     /// and for the master (the writer's view). UI thread.
     var testFXControlsLatest: (tracks: [FXControls], master: FXControls) {
-        (trackFXControls.map(\.latest), masterFXControls.latest)
+        (trackFXControls.map { FXControls($0.latest) }, FXControls(masterFXControls.latest))
     }
 
-    /// Internal test accessor: `masterFX` as the render callback sees it
+    /// Internal test accessor: the master lane as the render callback sees it
     /// (see `testTrackFXStatesAudio`).
-    var testMasterFXStateAudio: FXAudioSnapshot { FXAudioSnapshot(masterFX) }
+    var testMasterFXStateAudio: FXAudioSnapshot { fxChain.probe(lane: TrackFXChain.masterLane) }
 
     /// Internal test accessor: the master FX state the audio path reads,
     /// with the latest published controls applied (see `testTrackFXStates`).
     var testMasterFXState: FXState {
-        var s = masterFX
-        s.applyControls(masterFXControls.latest)
+        var s = FXState()
+        s.applyControls(FXControls(masterFXControls.latest))
         return s
+    }
+
+    /// Tests only, quiescent (no render running): with `on`, the chain
+    /// renders the Swift reference FX (`TrackFXChain.referenceMode`), and
+    /// export snapshots made from this engine copy the flag.
+    func setFXReferenceForTesting(_ on: Bool) {
+        fxReferenceForTesting = on
+        fxChain.referenceMode = on
     }
 
     /// Internal test accessor: the per-track reverb processors.
@@ -1051,11 +1076,16 @@ final class SequencerEngine: @unchecked Sendable {
                                       sendOpen: !isLaneBypassed(index: index))
     }
 
-    /// Store the master's filter / crush / stutter state for the audio
+    /// Store the master's filter / crush / stutter controls for the audio
     /// path. While the master is bypassed, the three are stored off with
-    /// every setting kept (`FXState.bypassed()`).
+    /// every setting kept (`FXControls.bypassed()`).
+    func setMasterFX(controls input: FXControls) {
+        masterFXControls.publish(gatedMasterFX(input).gdsp)
+    }
+
+    /// `setMasterFX(controls:)` with `input.controls`.
     func setMasterFX(state input: FXState) {
-        masterFXControls.publish(gatedMasterFX(input).controls)
+        setMasterFX(controls: input.controls)
     }
 
     func setDynamicsParams(_ params: [String: Double]) {
@@ -1732,14 +1762,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// running (stopped, as New Pattern does): this writes state the
     /// callback reads.
     func clearFXTails() {
-        for i in 0..<trackFX.count {
-            trackFX[i].stutterCaptureCount = 0
-            trackFX[i].stutterPos = 0
-            trackFX[i].stutterCaptured = false
-        }
-        masterFX.stutterCaptureCount = 0
-        masterFX.stutterPos = 0
-        masterFX.stutterCaptured = false
+        fxChain.clearTails()
         for i in 0..<trackDelays.count { trackDelays[i].reset() }
         for i in 0..<trackReverbs.count { trackReverbs[i].reset() }
     }

@@ -598,12 +598,13 @@ DIODE k, RES, every drive constant, the ladder headroom), no fade runs after
 Trigger envelopes (modulation slice G) move the four filter targets (FREQ, RES, DRIVE,
 BASS) inside the block, in C++.
 
-- **Entry point.** Track channels always call `gdsp_filter_process_env`
-  (`FilterBank.processEnv`) with the block's params (LFO applied), the four knob
-  positions `norm[4]` (`ParamCurve.normalise(base) + LFO offset`, unclamped;
-  `FXProcessor.filterNorms`) and the voice pool's handle. While no envelope routed to
+- **Entry point.** Track lanes of the C++ track-FX chain (`gdsp_fx_process_lane`)
+  always call `gdsp_filter_process_env` with the block's params (LFO applied), the
+  four knob positions `norm[4]` (`ParamCurve.normalise(base) + LFO offset`,
+  unclamped; both from `gdsp_fx_filter_targets`, the port of
+  `FXProcessor.filterParams` / `filterNorms`) and the voice pool's handle. While no envelope routed to
   the track's filter is non-zero this block (`gdsp_env_routes_filter`), it runs one
-  call, exactly as `gdsp_filter_process`. The master channel calls
+  call, exactly as `gdsp_filter_process`. The master lane calls
   `gdsp_filter_process`.
 - **Sub-blocks.** Otherwise the block runs in sub-blocks of at most 32 samples
   (`GDSP_ENV_SUBBLOCK`), also cut at every envelope trigger in the block. Each routed

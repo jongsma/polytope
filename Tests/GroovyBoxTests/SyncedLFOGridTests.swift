@@ -21,15 +21,13 @@ struct SyncedLFOGridTests {
         var pending = SequencerPattern()
         var needsSwap = false
         let streaming = StreamingVoices(sampleRate: Const.sampleRate)
-        var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
+        let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         let lfos: [LFO]
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
         var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
         var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
-        var masterFX = FXState()
-        let filterBank = FilterBank(sampleRate: Const.sampleRate)
         let masterBusChain = MasterBusChain()
         var trackBufL: [[Float]]
         var trackBufR: [[Float]]
@@ -83,11 +81,11 @@ struct SyncedLFOGridTests {
                 position: &position, pattern: &pattern,
                 pendingPattern: pending, needsSwap: &needsSwap,
                 streaming: streaming,
-                trackFX: &trackFX,
+                fxChain: fxChain,
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: trackDelays, trackReverbs: trackReverbs,
-                masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
+                masterBusChain: masterBusChain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
                 meterState: meterState,

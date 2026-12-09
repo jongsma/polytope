@@ -99,9 +99,22 @@ struct TrackFXUIState: Equatable {
 // MARK: - Audio-thread state conversion
 
 extension TrackFXUIState {
-    /// Build the audio-thread `FXState` for filter / crusher / stutter from
-    /// the current UI snapshot. Used by both `FXPanel` and `ChannelStrip` to
-    /// push bypass changes without duplicating the conversion.
+    /// The filter / crusher / stutter controls of the current UI snapshot:
+    /// what every publish path hands the audio thread. Equals
+    /// `toFXState().controls` without building an `FXState` (whose stutter
+    /// buffers allocate).
+    var fxControls: FXControls {
+        FXControls(
+            filterOn: filterOn, filterType: Int(filterType), filterFreq: Float(filterFreq),
+            filterRes: Float(filterRes), filterDrive: Float(filterDrive), filterModel: Int(filterModel),
+            filterSlope: Int(filterSlope), filterBass: Float(filterBass), filterVoice: Int(filterVoice),
+            crushOn: crushOn, crushRate: Int(crushRate), crushBits: Int(crushBits),
+            stutterOn: stutterOn, stutterLen: Int(stutterLen))
+    }
+
+    /// Build a whole `FXState` (filter / crusher / stutter, with its
+    /// stutter buffers) from the current UI snapshot, for the Swift
+    /// reference path and tests. Publishing needs only `fxControls`.
     func toFXState() -> FXState {
         var s = FXState()
         s.filterOn = filterOn
@@ -221,7 +234,7 @@ extension TrackFXUIState {
 // MARK: - Push-group equality
 
 /// FXPanel pushes three independent payloads to the engine
-/// (filter/crush/stutter via `toFXState()`, delay via `delayParams`,
+/// (filter/crush/stutter via `fxControls`, delay via `delayParams`,
 /// reverb via `reverbParams`). These groups let a single
 /// `onChange(of:)` on the whole struct decide which pushes to fire.
 /// Every stored field MUST appear in exactly one group --

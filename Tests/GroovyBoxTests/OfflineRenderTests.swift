@@ -710,7 +710,7 @@ struct OfflineRenderTests {
             gridSteps: position.gridSteps(afterFrames: OfflineRender.blockSize), frames: OfflineRender.blockSize)
         let k = index(kick)
         let row = table.modulation(track: k)
-        let m0 = FXProcessor.filterParams(state: snap.trackFX[k], modulation: row.hasAnyOffset ? row : nil).cutoffHz
+        let m0 = FXProcessor.filterParams(controls: snap.trackFX[k], modulation: row.hasAnyOffset ? row : nil).cutoffHz
         return (m0, table)
     }
 
@@ -730,7 +730,7 @@ struct OfflineRenderTests {
         let still = primingSnapshot(lfos: []) { engine in
             Self.editFX(engine, kick) { $0.filterFreq = Double(m0) }
         }
-        let stillParams = FXProcessor.filterParams(state: still.trackFX[k], modulation: nil)
+        let stillParams = FXProcessor.filterParams(controls: still.trackFX[k], modulation: nil)
         #expect(stillParams.cutoffHz.bitPattern == m0.bitPattern, "static FREQ is m0")
         // Plan review 8: both runs prime the same Float. The probe reads
         // exp(logHz), which is not bit-exact against m0 itself, so the static

@@ -138,6 +138,15 @@ final class ModOffsetTable: @unchecked Sendable {
                                      trackCount: trackCount, mask: Int32(GDSP_ENV_ADD_FX))
     }
 
+    /// Start of `track`'s FX row (`ModTarget.count` doubles, indexed by
+    /// `ModTarget.index`), for the C++ track-FX chain; nil for an invalid
+    /// track. Valid while this table is alive.
+    @inline(__always)
+    func fxRow(track: Int) -> UnsafePointer<Double>? {
+        guard track >= 0, track < trackCount else { return nil }
+        return UnsafePointer(storage + track * stride)
+    }
+
     /// Read-only view of one track's FX row; `.zero` for an invalid track.
     @inline(__always)
     func modulation(track: Int) -> FXModulation {

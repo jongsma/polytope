@@ -166,10 +166,10 @@ struct ContentView: View {
                                 engine.setEngine(track: track, engine: newEngine)
                             },
                             onFXChanged: { index, state in
-                                engine.setTrackFX(index: index, state: state)
+                                engine.setTrackFX(index: index, controls: state)
                             },
                             onMasterFXChanged: { state in
-                                engine.setMasterFX(state: state)
+                                engine.setMasterFX(controls: state)
                             },
                             onDynamicsChanged: { params in
                                 engine.setDynamicsParams(params)

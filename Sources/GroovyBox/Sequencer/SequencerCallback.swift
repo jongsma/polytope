@@ -187,15 +187,13 @@ func sequencerRender(
     position: inout SequencerPosition,
     patterns: PatternHandoff,
     streaming: StreamingVoices?,
-    trackFX: inout [FXState],
+    fxChain: TrackFXChain,
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
     trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
-    masterFX: inout FXState,
-    filterBank: FilterBank,
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
     trackBufR: inout [[Float]],
@@ -209,9 +207,9 @@ func sequencerRender(
         buffer: buffer, frameCount: frameCount, position: &position, slot: &slot,
         swapAtBoundary: { patterns.takeNewest() },
         streaming: streaming,
-        trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
+        fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
         modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
-        masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
+        masterBusChain: masterBusChain,
         trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
         meterState: meterState, lfoMonitor: lfoMonitor, sumMask: nil)
 }
@@ -237,15 +235,13 @@ func sequencerRender(
     pendingPattern: SequencerPattern,
     needsSwap: inout Bool,
     streaming: StreamingVoices?,
-    trackFX: inout [FXState],
+    fxChain: TrackFXChain,
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
     trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
-    masterFX: inout FXState,
-    filterBank: FilterBank,
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
     trackBufR: inout [[Float]],
@@ -271,9 +267,9 @@ func sequencerRender(
                 return p
             },
             streaming: streaming,
-            trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
+            fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
             modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
-            masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
+            masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
     }
@@ -293,15 +289,13 @@ private func sequencerRenderChunks(
     slot: inout UnsafeMutablePointer<SequencerPattern>,
     swapAtBoundary: () -> UnsafeMutablePointer<SequencerPattern>?,
     streaming: StreamingVoices?,
-    trackFX: inout [FXState],
+    fxChain: TrackFXChain,
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
     trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
-    masterFX: inout FXState,
-    filterBank: FilterBank,
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
     trackBufR: inout [[Float]],
@@ -330,9 +324,9 @@ private func sequencerRenderChunks(
             leftPtr: leftPtr + done, rightPtr: rightPtr + done, frameCount: n,
             position: &position, slot: &slot, swapAtBoundary: swapAtBoundary,
             streaming: streaming,
-            trackFX: &trackFX, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
+            fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
             modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
-            masterFX: &masterFX, filterBank: filterBank, masterBusChain: masterBusChain,
+            masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
         done += n
@@ -348,15 +342,13 @@ private func sequencerRenderChunk(
     slot: inout UnsafeMutablePointer<SequencerPattern>,
     swapAtBoundary: () -> UnsafeMutablePointer<SequencerPattern>?,
     streaming: StreamingVoices?,
-    trackFX: inout [FXState],
+    fxChain: TrackFXChain,
     lfos: [LFO],                          // class instances; mutate via reference, no inout needed
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
     trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
-    masterFX: inout FXState,
-    filterBank: FilterBank,
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
     trackBufR: inout [[Float]],
@@ -591,16 +583,12 @@ private func sequencerRenderChunk(
         vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
     }
 
-    for t in 0..<min(slot.pointee.tracks.count, trackFX.count) {
+    for t in 0..<min(slot.pointee.tracks.count, Int(GDSP_MAX_TRACKS)) {
         let trackMod = modTable.modulation(track: t)
-        FXProcessor.process(
-            left: &trackBufL[t], right: &trackBufR[t],
-            count: frameCount, state: &trackFX[t],
-            stepSamples: position.stepSamples,
-            filter: filterBank, channel: t,
-            modulation: trackMod.hasAnyOffset ? trackMod : nil,
-            envelopes: streaming, track: t
-        )
+        // FILTER -> CRUSH -> STUTTER in the C++ track-FX lane.
+        fxChain.process(lane: t, left: &trackBufL[t], right: &trackBufR[t],
+                        count: frameCount, stepSamples: position.stepSamples,
+                        modulation: modTable.fxRow(track: t), voices: streaming)
 
         if t < trackDelays.count {
             trackDelays[t].applyModulation(trackMod)
@@ -644,9 +632,9 @@ private func sequencerRenderChunk(
     }
 
     // -- Pass 4: Master FX + dynamics --
-    FXProcessor.process(left: &masterL, right: &masterR, count: frameCount,
-                        state: &masterFX, stepSamples: position.stepSamples,
-                        filter: filterBank, channel: FilterBank.masterChannel)
+    fxChain.process(lane: TrackFXChain.masterLane, left: &masterL, right: &masterR,
+                    count: frameCount, stepSamples: position.stepSamples,
+                    modulation: nil, voices: nil)
 
     masterBusChain.process(left: &masterL, right: &masterR,
                            frameCount: frameCount, sampleRate: Const.sampleRate)

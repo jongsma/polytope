@@ -518,6 +518,92 @@ void gdsp_rec_discard(GDSPRecorder *r) GDSP_NONBLOCKING;
 /* Frames accepted into the ring since create. Tests. */
 int64_t gdsp_rec_captured_frames(const GDSPRecorder *r) GDSP_NONBLOCKING;
 
+/* ---- Track FX chain (ABI 15, FX to C++ item 1) ----
+   One object holds GDSP_FX_LANES lanes: the tracks, then the master at
+   GDSP_FX_MASTER_LANE. Each lane runs FILTER -> CRUSH -> STUTTER in place,
+   a port of the Swift FXProcessor (the reference the fidelity tests
+   compare against). The chain owns the filter bank (gdsp_fx_filter_bank
+   lends it; one filter channel per lane). */
+enum { GDSP_FX_LANES = GDSP_MAX_TRACKS + 1, GDSP_FX_MASTER_LANE = GDSP_MAX_TRACKS };
+/* ModTarget indices of the FX targets this chain reads (pinned by a Swift
+   test; the filter ones are GDSP_MODTARGET_FILTER_* above). */
+enum { GDSP_MODTARGET_CRUSH_RATE = 2, GDSP_MODTARGET_CRUSH_BITS = 3,
+       GDSP_MODTARGET_STUTTER_LEN = 4, GDSP_MODTARGET_COUNT = 49 };
+/* A lane's UI-owned controls; field order and meaning mirror the Swift
+   FXControls (Sequencer/FXState.swift), Bools as 0 / 1. */
+typedef struct {
+    int32_t filterOn, filterType; float filterFreq, filterRes, filterDrive;
+    int32_t filterModel, filterSlope; float filterBass; int32_t filterVoice;
+    int32_t crushOn, crushRate, crushBits;
+    int32_t stutterOn, stutterLen;
+} GDSPFXControls;
+/* One block of one lane. */
+typedef struct {
+    int32_t frames;
+    int32_t stepSamples;
+    const double *modRow;   /* GDSP_MODTARGET_COUNT offsets (a ModOffsetTable row) or NULL */
+    GDSPHandle *voices;     /* envelopes on a track lane's filter, or NULL */
+} GDSPFXBlock;
+/* Tests: a lane's adopted controls and its crush / stutter positions. */
+typedef struct {
+    GDSPFXControls controls;
+    int32_t stutterCaptured, stutterCaptureCount, stutterPos, crushCounter;
+} GDSPFXLaneProbe;
+typedef struct GDSPTrackFX GDSPTrackFX;
+
+/* Setup only. Stutter storage: 4 s per side at the sample rate (clamped
+   to 96 kHz), allocated and touched here. */
+GDSPTrackFX *gdsp_fx_create(int32_t sampleRate);
+void gdsp_fx_destroy(GDSPTrackFX *fx);
+/* The chain's filter bank (owned by the chain; valid until destroy). */
+GDSPFilterBank *gdsp_fx_filter_bank(GDSPTrackFX *fx);
+/* Stutter buffer frames per side. */
+int32_t gdsp_fx_stutter_capacity(const GDSPTrackFX *fx);
+/* Audio thread (or quiescent): Swift FXState.applyControls. A LEN change
+   restarts the stutter capture. Bad lane or NULL: no-op. */
+void gdsp_fx_adopt_controls(GDSPTrackFX *fx, int32_t lane, const GDSPFXControls *c) GDSP_NONBLOCKING;
+/* Audio thread. FILTER -> CRUSH -> STUTTER in place on `frames` samples
+   (any count; left and right must not alias). A track lane with `voices`
+   takes the filter's envelope entry point; the master lane never does. */
+void gdsp_fx_process_lane(GDSPTrackFX *fx, int32_t lane, float *left, float *right,
+                          const GDSPFXBlock *block) GDSP_NONBLOCKING;
+/* Setup only: every lane's stutter restarts its capture; crush untouched. */
+void gdsp_fx_clear_tails(GDSPTrackFX *fx);
+/* Tests (quiescent). */
+void gdsp_fx_probe(const GDSPTrackFX *fx, int32_t lane, GDSPFXLaneProbe *out);
+
+/* Knob law of an FX ModTarget: range, ParamCurve curve (0 = exponential)
+   and stepped flag. 1, or 0 for a target this table lacks. */
+int32_t gdsp_fx_knob(int32_t target, double *lo, double *hi, double *curve, int32_t *stepped);
+/* ModTarget.modulated: base moved by offset in knob space, clamped, rounded
+   if stepped; base unchanged for a zero offset or an unknown target. */
+double gdsp_fx_modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING;
+/* FXProcessor.filterParams + filterNorms for one block (modRow may be NULL). */
+void gdsp_fx_filter_targets(const GDSPFXControls *c, const double *modRow,
+                            GDSPFilterParams *params, float *norm4) GDSP_NONBLOCKING;
+
+
+/* ---- Send gate (ABI 15, FX to C++ item 1) ----
+   A port of the Swift FXSendGate: a 5 ms ramped input send in front of a
+   delay or reverb, out = E(g * x) + (1 - g) * x. Item 2 embeds it in each
+   lane; until then this standalone API is for the fidelity tests. */
+typedef struct GDSPSendGate GDSPSendGate;
+/* Setup only. `capacity` (frames per call) is clamped to GDSP_MAX_FRAMES,
+   the fixed scratch. Starts open and settled. */
+GDSPSendGate *gdsp_sendgate_create(int32_t capacity, int32_t sampleRate);
+void gdsp_sendgate_destroy(GDSPSendGate *g);
+/* Any thread: 1 open, 0 closed (one atomic word). */
+void gdsp_sendgate_set_target(GDSPSendGate *g, float target) GDSP_NONBLOCKING;
+/* The gain at the end of the last block. */
+float gdsp_sendgate_current(const GDSPSendGate *g) GDSP_NONBLOCKING;
+/* Audio thread, before the effect: 0 (buffers untouched) when open and
+   settled or `frames` is outside 1...capacity; else gates the input in
+   place, returns 1, and gdsp_sendgate_end must follow after the effect. */
+int32_t gdsp_sendgate_begin(GDSPSendGate *g, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
+/* Audio thread, after the effect: adds back (1 - g) * dry. */
+void gdsp_sendgate_end(GDSPSendGate *g, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
+/* Quiescent (or the audio thread): snaps the gain onto the target. */
+void gdsp_sendgate_settle(GDSPSendGate *g) GDSP_NONBLOCKING;
 #if defined(__cplusplus)
 }
 #endif

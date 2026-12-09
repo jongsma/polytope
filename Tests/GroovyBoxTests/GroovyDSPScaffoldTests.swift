@@ -6,7 +6,7 @@ import GroovyDSP
 struct GroovyDSPScaffoldTests {
     @Test("C++ core links and answers")
     func links() {
-        #expect(gdsp_abi_version() == 14)
+        #expect(gdsp_abi_version() == 15)
     }
 
     @Test("allocation counter sees an allocation (positive control)")

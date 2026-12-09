@@ -27,7 +27,7 @@ struct StreamingBenchmarkTests {
                       "Waveguide all ladders top", "Waveguide ladders switching top",
                       "Waveguide all filters steady", "Waveguide all ladders steady", "Waveguide all screams steady",
                       "Waveguide sends", "Waveguide sends switching", "Waveguide PerBand sends",
-                      "Waveguide PITCH sends", "Waveguide envelopes"])
+                      "Waveguide PITCH sends", "Waveguide envelopes", "Waveguide crush stutter"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         let result = try Self.measure(name: name)
@@ -105,7 +105,13 @@ struct StreamingBenchmarkTests {
         // tracks, A 0, D 120 ms, GATE 2. Every step hits, so every envelope
         // stays non-zero and the routed voices and filters always run in
         // sub-blocks.
+        // "Waveguide crush stutter": every track crushes (RATE 4, BITS 8),
+        // tracks 0-2 stutter (LEN 2), the master crushes (BITS 10) and
+        // stutters (LEN 4), and one LFO (2 Hz sine, amount 0.3) moves
+        // track 0's crush RATE and track 1's stutter LEN (FX to C++ item 1
+        // baseline).
         let envelopes = name == "Waveguide envelopes"
+        let crushStutter = name == "Waveguide crush stutter"
         let pitchSends = name == "Waveguide PITCH sends"
         let sendsSwitching = name == "Waveguide sends switching"
         let perBandSends = name == "Waveguide PerBand sends"
@@ -189,7 +195,13 @@ struct StreamingBenchmarkTests {
         var needsSwap = false
         var trackFX = (0..<tc).map { _ in FXState() }
         var masterFX = FXState()
-        let filterBank = FilterBank(sampleRate: Const.sampleRate)
+        let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
+        /// The lanes adopt the controls set below (quiescent: before or
+        /// between blocks, as `renderBlock` adopts at its top).
+        func adoptFX() {
+            for t in 0..<tc { fxChain.adopt(lane: t, trackFX[t].controls) }
+            fxChain.adopt(lane: TrackFXChain.masterLane, masterFX.controls)
+        }
         var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
@@ -218,6 +230,22 @@ struct StreamingBenchmarkTests {
             if allLadders { masterFX.filterModel = 1; masterFX.filterSlope = 1 }
             if allScreams { masterFX.filterModel = 2; masterFX.filterVoice = 1; masterFX.filterSlope = 1 }
         }
+        if crushStutter {
+            for t in 0..<tc {
+                trackFX[t].crushOn = true
+                trackFX[t].crushRate = 4
+                trackFX[t].crushBits = 8
+                if t < 3 {
+                    trackFX[t].stutterOn = true
+                    trackFX[t].stutterLen = 2
+                }
+            }
+            masterFX.crushOn = true
+            masterFX.crushBits = 10
+            masterFX.stutterOn = true
+            masterFX.stutterLen = 4
+        }
+        adoptFX()
         var fx = TrackFXUIState()
         fx.reverbType = 1
         fx.rvMix = 0.3
@@ -262,6 +290,15 @@ struct StreamingBenchmarkTests {
                 l.bindings = [LFOBinding(target: LFOTarget(trackIndex: t, kind: .filterFreq), amount: 0.5)]
                 return l
             }
+        }
+        if crushStutter {
+            let l = LFO()
+            l.enabled = true
+            l.shape = .sine
+            l.rateHz = 2
+            l.bindings = [LFOBinding(target: LFOTarget(trackIndex: 0, kind: .crushRate), amount: 0.3),
+                          LFOBinding(target: LFOTarget(trackIndex: 1, kind: .stutterLen), amount: 0.3)]
+            allLFOs.append(l)
         }
         if envelopes {
             let tuneKey = try #require(keys.first { $0.hasSuffix("_tune") })
@@ -326,6 +363,7 @@ struct StreamingBenchmarkTests {
                 masterFX.filterModel = step == 0 ? 1 : 2
                 masterFX.filterVoice = step == 2 ? 1 : 0
             }
+            if switching || screamSwitching { adoptFX() }
             if sendsSwitching && block % 4 == 0 {
                 let open = (block / 4) % 2 == 1
                 for t in 0..<tc { trackDelays[t].setSendOpen(open); trackReverbs[t].setSendOpen(open) }
@@ -337,11 +375,11 @@ struct StreamingBenchmarkTests {
                 position: &position, pattern: &pattern,
                 pendingPattern: pattern, needsSwap: &needsSwap,
                 streaming: streaming,
-                trackFX: &trackFX,
+                fxChain: fxChain,
                 lfos: allLFOs, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
                 trackDelays: trackDelays, trackReverbs: trackReverbs,
-                masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
+                masterBusChain: chain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
                 meterState: meterState)

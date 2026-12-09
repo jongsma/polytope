@@ -54,9 +54,11 @@ struct FXState {
 }
 
 /// The UI-owned filter / crush / stutter controls of an `FXState`: what
-/// the UI thread hands to the audio thread (`SequencerEngine`'s per-track
-/// and master `TripleBuffer<FXControls>`, adopted at the top of
-/// `renderBlock`). Plain values only (no arrays or classes), so a copy is
+/// the UI thread hands to the audio thread, as their C struct (`gdsp`,
+/// `GDSPFXControls`) through `SequencerEngine`'s per-track and master
+/// `TripleBuffer<GDSPFXControls>`, adopted by the C++ chain
+/// (`TrackFXChain.adopt`, `gdsp_fx_adopt_controls`) at the top of
+/// `renderBlock`. Plain values only (no arrays or classes), so a copy is
 /// free and holds nothing the writer could release.
 struct FXControls: Equatable, Sendable {
     var filterOn: Bool
@@ -89,9 +91,10 @@ extension FXState {
     /// Copy the controls `c`, leaving the audio-thread state (crush hold,
     /// stutter buffers) alone. Resets the stutter capture when the length
     /// changes so the new division takes effect: clear the capture count
-    /// only; never reassign the buffer arrays. On the live path this runs
-    /// on the audio thread (adoption in `SequencerEngine.renderBlock`): no
-    /// allocation.
+    /// only; never reassign the buffer arrays. The live path adopts in C++
+    /// (`gdsp_fx_adopt_controls`, mirroring this); this runs on the audio
+    /// thread only in `TrackFXChain.referenceMode` (tests), and must not
+    /// allocate there.
     mutating func applyControls(_ c: FXControls) {
         filterOn = c.filterOn
         filterType = c.filterType
@@ -115,6 +118,46 @@ extension FXState {
     }
 }
 
+extension FXControls {
+    /// The controls of a fresh `FXState()`, without allocating its
+    /// stutter buffers.
+    static let defaults = FXState().controls
+
+    /// These controls with filter, crush and stutter switched off and every
+    /// setting kept (see `FXState.bypassed()`).
+    func bypassed() -> FXControls {
+        var c = self
+        c.filterOn = false
+        c.crushOn = false
+        c.stutterOn = false
+        return c
+    }
+
+    /// From the C struct the C++ chain adopts (Bools as 0 / 1).
+    init(_ c: GDSPFXControls) {
+        self.init(
+            filterOn: c.filterOn != 0, filterType: Int(c.filterType), filterFreq: c.filterFreq,
+            filterRes: c.filterRes, filterDrive: c.filterDrive, filterModel: Int(c.filterModel),
+            filterSlope: Int(c.filterSlope), filterBass: c.filterBass, filterVoice: Int(c.filterVoice),
+            crushOn: c.crushOn != 0, crushRate: Int(c.crushRate), crushBits: Int(c.crushBits),
+            stutterOn: c.stutterOn != 0, stutterLen: Int(c.stutterLen))
+    }
+
+    /// The C struct (`GDSPFXControls`): Bools as 0 / 1, every `Int` through
+    /// `Int32(clamping:)`, so a corrupt preset's out-of-range value clamps
+    /// instead of trapping at publish.
+    var gdsp: GDSPFXControls {
+        GDSPFXControls(
+            filterOn: filterOn ? 1 : 0, filterType: Int32(clamping: filterType),
+            filterFreq: filterFreq, filterRes: filterRes, filterDrive: filterDrive,
+            filterModel: Int32(clamping: filterModel), filterSlope: Int32(clamping: filterSlope),
+            filterBass: filterBass, filterVoice: Int32(clamping: filterVoice),
+            crushOn: crushOn ? 1 : 0, crushRate: Int32(clamping: crushRate),
+            crushBits: Int32(clamping: crushBits),
+            stutterOn: stutterOn ? 1 : 0, stutterLen: Int32(clamping: stutterLen))
+    }
+}
+
 /// Plain-value snapshot of an audio-owned `FXState` for tests: the
 /// adopted controls plus the stutter and crush positions, without the
 /// stutter buffers. Control fields read through (`snapshot.filterFreq`).
@@ -127,11 +170,18 @@ struct FXAudioSnapshot: Equatable, Sendable {
     let crushCounter: Int
 
     init(_ s: FXState) {
-        controls = s.controls
-        stutterCaptured = s.stutterCaptured
-        stutterCaptureCount = s.stutterCaptureCount
-        stutterPos = s.stutterPos
-        crushCounter = s.crushCounter
+        self.init(controls: s.controls, stutterCaptured: s.stutterCaptured,
+                  stutterCaptureCount: s.stutterCaptureCount, stutterPos: s.stutterPos,
+                  crushCounter: s.crushCounter)
+    }
+
+    init(controls: FXControls, stutterCaptured: Bool, stutterCaptureCount: Int,
+         stutterPos: Int, crushCounter: Int) {
+        self.controls = controls
+        self.stutterCaptured = stutterCaptured
+        self.stutterCaptureCount = stutterCaptureCount
+        self.stutterPos = stutterPos
+        self.crushCounter = crushCounter
     }
 
     subscript<T>(dynamicMember keyPath: KeyPath<FXControls, T>) -> T {
@@ -247,17 +297,22 @@ enum FXProcessor {
 
     /// The filter bank targets for one block: base knobs plus LFO offsets.
     static func filterParams(state: FXState, modulation: FXModulation?) -> GDSPFilterParams {
+        filterParams(controls: state.controls, modulation: modulation)
+    }
+
+    /// `filterParams(state:modulation:)` from the controls alone.
+    static func filterParams(controls c: FXControls, modulation: FXModulation?) -> GDSPFilterParams {
         let m = modulation ?? .zero
         return GDSPFilterParams(
-            on: state.filterOn ? 1 : 0,
-            model: Int32(state.filterModel),
-            type: Int32(state.filterType),
-            cutoffHz: Float(ModTarget.filterFreq.modulated(Double(state.filterFreq), by: m[.filterFreq])),
-            res: Float(ModTarget.filterRes.modulated(Double(state.filterRes), by: m[.filterRes])),
-            drive: Float(ModTarget.filterDrive.modulated(Double(state.filterDrive), by: m[.filterDrive])),
-            slope: Int32(state.filterSlope),
-            bass: Float(ModTarget.filterBass.modulated(Double(state.filterBass), by: m[.filterBass])),
-            voice: Int32(state.filterVoice))
+            on: c.filterOn ? 1 : 0,
+            model: Int32(clamping: c.filterModel),
+            type: Int32(clamping: c.filterType),
+            cutoffHz: Float(ModTarget.filterFreq.modulated(Double(c.filterFreq), by: m[.filterFreq])),
+            res: Float(ModTarget.filterRes.modulated(Double(c.filterRes), by: m[.filterRes])),
+            drive: Float(ModTarget.filterDrive.modulated(Double(c.filterDrive), by: m[.filterDrive])),
+            slope: Int32(clamping: c.filterSlope),
+            bass: Float(ModTarget.filterBass.modulated(Double(c.filterBass), by: m[.filterBass])),
+            voice: Int32(clamping: c.filterVoice))
     }
 
     /// The four filter knobs (FREQ, RES, DRIVE, BASS) as knob positions

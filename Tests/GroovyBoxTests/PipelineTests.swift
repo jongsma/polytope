@@ -51,9 +51,7 @@ struct PipelineTests {
         position.reset(bpm: 120)
         position.armForStart()
         var needsSwap = false
-        var trackFX = (0..<Const.tracks.count).map { _ in FXState() }
-        var masterFX = FXState()
-        let filterBank = FilterBank(sampleRate: Const.sampleRate)
+        let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         let tc = Const.tracks.count
         let frameCount = 1024
         var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
@@ -75,14 +73,14 @@ struct PipelineTests {
                 position: &position, pattern: &pattern,
                 pendingPattern: pattern, needsSwap: &needsSwap,
                 streaming: streaming,
-                trackFX: &trackFX,
+                fxChain: fxChain,
                 lfos: lfos,
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: ModulationMonitorState(),
                 trackDelays: trackDelays,
                 trackReverbs: trackReverbs,
-                masterFX: &masterFX, filterBank: filterBank, masterBusChain: MasterBusChain(),
+                masterBusChain: MasterBusChain(),
                 trackBufL: &trackBufL,
                 trackBufR: &trackBufR,
                 masterL: &masterBufL, masterR: &masterBufR,
@@ -176,9 +174,7 @@ struct PipelineTests {
             position.reset(bpm: 120)
             position.armForStart()
             var needsSwap = false
-            var trackFX = (0..<tc).map { _ in FXState() }
-            var masterFX = FXState()
-            let filterBank = FilterBank(sampleRate: Const.sampleRate)
+            let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
             var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
             var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
             var masterBufL = [Float](repeating: 0, count: frameCount)
@@ -199,14 +195,14 @@ struct PipelineTests {
                         position: &position, pattern: &pattern,
                         pendingPattern: pattern, needsSwap: &needsSwap,
                         streaming: streaming,
-                        trackFX: &trackFX,
+                        fxChain: fxChain,
                         lfos: lfos,
                         modTable: modTable,
                         mixRamps: &mixRamps,
                         modMonitor: modMonitor,
                         trackDelays: trackDelays,
                         trackReverbs: trackReverbs,
-                        masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
+                        masterBusChain: chain,
                         trackBufL: &trackBufL,
                         trackBufR: &trackBufR,
                         masterL: &masterBufL, masterR: &masterBufR,
@@ -285,9 +281,7 @@ struct PipelineTests {
         position.reset(bpm: 120)
         position.armForStart()
         var needsSwap = false
-        var trackFX = (0..<tc).map { _ in FXState() }
-        var masterFX = FXState()
-        let filterBank = FilterBank(sampleRate: Const.sampleRate)
+        let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
@@ -324,14 +318,14 @@ struct PipelineTests {
                     position: &position, pattern: &pattern,
                     pendingPattern: pattern, needsSwap: &needsSwap,
                     streaming: streaming,
-                    trackFX: &trackFX,
+                    fxChain: fxChain,
                     lfos: lfos,
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
                     trackDelays: trackDelays,
                     trackReverbs: trackReverbs,
-                    masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
+                    masterBusChain: chain,
                     trackBufL: &trackBufL,
                     trackBufR: &trackBufR,
                     masterL: &masterBufL, masterR: &masterBufR,
@@ -441,9 +435,7 @@ struct PipelineTests {
         // As SequencerEngine.start(): bake the groove into sample offsets.
         pattern.preparePublished(stepSamples: position.stepSamples)
         var needsSwap = false
-        var trackFX = (0..<tc).map { _ in FXState() }
-        var masterFX = FXState()
-        let filterBank = FilterBank(sampleRate: Const.sampleRate)
+        let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
@@ -464,14 +456,14 @@ struct PipelineTests {
                     position: &position, pattern: &pattern,
                     pendingPattern: pattern, needsSwap: &needsSwap,
                     streaming: streaming,
-                    trackFX: &trackFX,
+                    fxChain: fxChain,
                     lfos: lfos,
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
                     trackDelays: trackDelays,
                     trackReverbs: trackReverbs,
-                    masterFX: &masterFX, filterBank: filterBank, masterBusChain: chain,
+                    masterBusChain: chain,
                     trackBufL: &trackBufL,
                     trackBufR: &trackBufR,
                     masterL: &masterBufL, masterR: &masterBufR,

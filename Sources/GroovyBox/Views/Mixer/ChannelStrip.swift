@@ -189,7 +189,7 @@ struct ChannelStrip: View {
         st[keyPath: key].toggle()
         patternView.setTrackFX(trackId, st)
         guard let idx = patternView.pending.trackIndex(for: trackId) else { return }
-        engine.setTrackFX(index: idx, state: st.toFXState())
+        engine.setTrackFX(index: idx, controls: st.fxControls)
     }
 
     private func toggleDelayBypass() {

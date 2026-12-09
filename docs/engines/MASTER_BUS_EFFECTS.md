@@ -41,9 +41,10 @@ settings; smoothers whose clean value is their target snap to the target.
 The master bus runs after the six tracks are summed (pass 4 of the render
 callback, `SequencerCallback.swift`):
 
-1. Master **FILTER**, **CRUSH** and **STUTTER** (`FXProcessor` on
-   `FilterBank.masterChannel`; the same effects a track has, see
-   `FILTERS.md`).
+1. Master **FILTER**, **CRUSH** and **STUTTER**, in C++ on the track-FX
+   chain's master lane (`TrackFXChain`, `TrackFXChain.masterLane`,
+   `gdsp_fx_process_lane`; the same effects a track has, see `FILTERS.md`
+   and `TRACK_FX.md`).
 2. `MasterBusChain`, in a fixed order:
    **Compressor -> Tape -> Transformer -> Valve -> Console Bus -> Limiter**.
    Dynamics tame transients before the colour stages; the limiter is always

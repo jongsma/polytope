@@ -1,20 +1,29 @@
 # Track FX -- As-Built Reference
 
-> **As-built sync: 2026-11-07.** Describes the per-track FX chain (FILTER,
+> **As-built sync: 2026-12-09.** Describes the per-track FX chain (FILTER,
 > CRUSH, STUTTER, DELAY, REVERB), the master FILTER / CRUSH / STUTTER, FX
 > BYPASS, modulation and persistence as the code stands. CRUSH and STUTTER
 > are documented in full here; FILTER, DELAY and REVERB have their own
 > references and get a short summary.
 
-The per-track FX live in three places:
+The per-track FX live in these places:
 
-- `Sources/GroovyBox/Sequencer/FXState.swift` -- `FXState` (filter, crush and
-  stutter controls plus the audio-owned crush hold and stutter buffers),
-  `FXControls` (the UI-owned part handed to the audio thread) and
-  `FXProcessor` (crush, stutter and the call into the filter bank).
+- `Sources/GroovyDSP/TrackFX.h/.cpp` -- the C++ track-FX chain
+  (`GDSPTrackFX`): one lane per track plus the master
+  (`GDSP_FX_MASTER_LANE`), each running FILTER -> CRUSH -> STUTTER in place
+  (`gdsp_fx_process_lane`), the crush and stutter state, the filter bank
+  (one channel per lane) and the FX knob table pinned to `ModTarget`.
+- `Sources/GroovyBox/Sequencer/TrackFXChain.swift` -- `TrackFXChain`, the
+  Swift owner of the C++ chain (adopt, process, clear tails, test probes).
+- `Sources/GroovyBox/Sequencer/FXState.swift` -- `FXControls` (the UI-owned
+  controls, converted to the C struct `GDSPFXControls` by `.gdsp`), and the
+  Swift reference `FXState` / `FXProcessor` (crush, stutter, filter call),
+  kept for the fidelity tests until FX to C++ item 4
+  (`TrackFXChain.referenceMode` renders through them).
 - `Sources/GroovyBox/DSP/DelayEffect.swift` / `ReverbEffect.swift` --
   `DelayProcessor` and `ReverbProcessor`, one per track, each wrapping the
-  selected effect and an `FXSendGate`.
+  selected effect and an `FXSendGate` (still Swift; a C++ port of the gate,
+  `Sources/GroovyDSP/SendGate.h/.cpp`, exists and is wired in item 2).
 - `Sources/GroovyBox/Sequencer/TrackFXUIState.swift` -- the UI and preset
   state of every FX knob of one track (and of the master).
 
@@ -27,16 +36,16 @@ and `ReverbSection.swift`.
 ## Order and routing
 
 The render callback (`Sequencer/SequencerCallback.swift`) runs four passes
-per block. Track FX are pass 3 (`SequencerCallback.swift:493-551`). For each
+per block. Track FX are pass 3 (`renderBlock`, "Pass 3"). For each
 track, in `Const.tracks` order:
 
 ```
 streamed voices (gain + pan applied in the C++ voice pool, pass 2)
-  -> FILTER   (C++ filter bank, channel t)      FXProcessor.process
-  -> CRUSH    (Swift, per sample)               FXProcessor.applyCrush
-  -> STUTTER  (Swift, per sample)               FXProcessor.applyStutter
-  -> DELAY    (DelayProcessor: send gate + effect)
-  -> REVERB   (ReverbProcessor: send gate + effect)
+  -> FILTER   \
+  -> CRUSH     > C++ track FX lane t (gdsp_fx_process_lane, TrackFXChain.process)
+  -> STUTTER  /
+  -> DELAY    (Swift DelayProcessor: send gate + effect)
+  -> REVERB   (Swift ReverbProcessor: send gate + effect)
   -> track peak meter (post-FX)
   -> summed into the master bus
 ```
@@ -50,19 +59,19 @@ streamed voices (gain + pan applied in the C++ voice pool, pass 2)
   running, so delay and reverb tails ring out.
 - Offline export (`Export/OfflineRender.swift`) runs the same pipeline; a
   stem export keeps a track's post-FX audio in its buffer and leaves it out
-  of the master sum (`sumMask`, `SequencerCallback.swift:537`).
+  of the master sum (`sumMask`).
 
-Pass 4 (`SequencerCallback.swift:553-576`) then runs the master FILTER,
-CRUSH and STUTTER on the summed bus (`FXProcessor.process` with
-`FilterBank.masterChannel`), then `MasterBusChain`, then the `tanh` soft clip
+Pass 4 then runs the master FILTER, CRUSH and STUTTER on the summed bus
+(the chain's master lane, `TrackFXChain.masterLane`), then `MasterBusChain`, then the `tanh` soft clip
 at 0.98. See [Master FX](#master-fx).
 
 ---
 
 ## CRUSH -- Bit Crusher
 
-`FXProcessor.applyCrush` (`FXState.swift:172`). Pure Swift, per sample, no
-anti-aliasing: the aliasing is the sound.
+Runs in C++ (`crush` in `GroovyDSP/TrackFX.cpp`), per sample, no
+anti-aliasing: the aliasing is the sound. `FXProcessor.applyCrush` is the
+Swift reference it is proven bit-identical against (`TrackFXFidelityTests`).
 
 | Param | Key | Range | Default | Notes |
 |---|---|---|---|---|
@@ -70,8 +79,9 @@ anti-aliasing: the aliasing is the sound.
 | RATE | `crushRate` | 1-44, whole | 1 | Hold length in samples |
 | BITS | `crushBits` | 1-16, whole | 16 | Quantiser resolution |
 
-Ranges come from `ModTarget.knob` (`Models/ModTarget.swift:232-233`), which
-the knob, the LFO halo and the audio path share.
+Ranges come from `ModTarget.knob` (`Models/ModTarget.swift`), which the
+knob, the LFO halo and the Swift reference share; the C++ knob table
+(`gdsp_fx_knob`) mirrors it and a test pins the two together.
 
 **Rate reduction (sample and hold).** A counter (`crushCounter`) advances
 every sample; when it reaches RATE it resets and the stage latches the
@@ -92,13 +102,14 @@ There is no dither and no clipping in the stage.
 - Switching on or off is a hard switch, with no crossfade.
 - LFO and envelope routes on RATE or BITS move the knob in its normalised
   space once per block; both are stepped targets, so the result is rounded
-  and floored at 1 (`FXState.swift:303-311`).
+  and floored at 1 (`ModTarget.modulated`, mirrored by `gdsp_fx_modulated`).
 
 ---
 
 ## STUTTER -- Step-Length Loop Repeat
 
-`FXProcessor.applyStutter` (`FXState.swift:194`). Pure Swift, per sample.
+Runs in C++ (`stutter` in `GroovyDSP/TrackFX.cpp`), per sample;
+`FXProcessor.applyStutter` is the Swift reference.
 
 | Param | Key | Range | Default | Notes |
 |---|---|---|---|---|
@@ -108,11 +119,12 @@ There is no dither and no clipping in the stage.
 LEN is the only knob. The loop length is
 `LEN * stepSamples` samples, where `stepSamples` is the sequencer's
 sixteenth-step length (so the loop tracks BPM), capped at the buffer
-capacity `Const.maxStutterSamples` = 176 400 samples (4 s at 44.1 kHz: a
+capacity of 4 s at the sample rate (176 400 samples at 44.1 kHz,
+`gdsp_fx_stutter_capacity`, `Const.maxStutterSamples` in the reference: a
 16-step loop at 60 BPM fits exactly; slower tempos are cut to 4 s).
 
 **Capture and loop cycle.** Each track (and the master) has two
-pre-allocated buffers of `maxStutterSamples` floats. The stage alternates
+pre-allocated buffers (allocated and touched in `gdsp_fx_create`). The stage alternates
 two phases of one loop length each:
 
 1. **Capture.** The live input is copied into the buffer and passes through
@@ -129,13 +141,13 @@ through within about two loop lengths instead of latching forever.
 
 - The cycle is not aligned to the step grid: it starts from whichever
   sample the stage first processes after the capture was reset.
-- Changing LEN resets the capture (`FXState.applyControls`,
-  `FXState.swift:108-112`); only the counters are cleared, the buffers are
+- Changing LEN resets the capture (`gdsp_fx_adopt_controls`, as
+  `FXState.applyControls`); only the counters are cleared, the buffers are
   never reassigned, so the audio thread never reallocates.
 - Switching STUTTER off freezes the cycle where it is (the stage returns
   early); switching it back on resumes from that point. Starting the
-  transport does not reset it; New Pattern does (`clearFXTails`,
-  `SequencerEngine.swift:1349`).
+  transport does not reset it; New Pattern does (`clearFXTails`, which calls
+  `gdsp_fx_clear_tails`).
 - An LFO or envelope route on LEN changes the loop length once per block
   (stepped, rounded, at least 1) without resetting the capture, so a
   modulated LEN shortens or stretches the current phase.
@@ -188,15 +200,15 @@ The FX panel's BYPASS button acts on the current view (`FXPanel.bypassScope`):
 - **MASTER view:** bypasses the master FILTER, CRUSH and STUTTER only. The
   dynamics and analog stages keep their own per-stage bypass.
 
-`SequencerEngine.setFXBypassed` (`SequencerEngine.swift:694`) records the
+`SequencerEngine.setFXBypassed` records the
 lane in `PatternView.fxBypassedTracks` or `masterFXBypassed` and re-pushes
 the lane. Bypass never writes `TrackFXUIState`, so un-bypass restores every
 setting exactly, and every push path goes through the same gate
 (`isLaneBypassed`): FX panel knobs, Mixer pills, LFO-assign auto-enable, BPM
 re-sync and loads cannot make a bypassed lane audible.
 
-- **FILTER, CRUSH, STUTTER:** the setter publishes `FXState.bypassed()`
-  (`FXState.swift:41`): the three switched off, every other setting kept
+- **FILTER, CRUSH, STUTTER:** the setter publishes `FXState.bypassed()`:
+  the three switched off, every other setting kept
   (filter model, slope, bass and voice included, so a LADDER or SCREAM
   filter does not engine-fade on un-bypass). The filter fades out over its
   usual on / off crossfade; crush and stutter switch off at once.
@@ -233,15 +245,15 @@ the dynamics panel and the TAPE, XFORM, VALVE and BUS analog sections.
 
 How this relates to [MASTER_BUS_EFFECTS.md](MASTER_BUS_EFFECTS.md): the master
 FILTER, CRUSH and STUTTER are not part of `MasterBusChain`. They run first in
-pass 4, on the summed bus, through the same `FXProcessor` code as a track
-(filter on `FilterBank.masterChannel`), and their output feeds the chain
+pass 4, on the summed bus, through the same C++ lane code as a track (the
+chain's master lane, filter channel `FilterBank.masterChannel`), and their output feeds the chain
 (Compressor -> Tape -> Transformer -> Valve -> Console Bus -> Limiter), then
 the soft clip. MASTER_BUS_EFFECTS.md covers only the chain. A master STUTTER
 therefore loops the whole pre-chain mix, and the compressor and limiter
 always see its output.
 
-- The master stages take no modulation: pass 4 calls `FXProcessor.process`
-  without a modulation row or envelopes, and the MASTER view hides the LFO
+- The master stages take no modulation: pass 4 calls the master lane
+  without a modulation row or envelopes (and the lane ignores one if given), and the MASTER view hides the LFO
   halos. Entering LFO-assign mode switches the panel to the TRACK view.
 - Master BYPASS gates only these three stages (`gatedMasterFX`).
 
@@ -256,24 +268,25 @@ in the knob's normalised space and clamped to the knob range
 (`ModTarget.modulated`); stepped targets (RATE, BITS, LEN, delay divisions,
 Pitch-Shift SHIFT, Granular PITCH) are rounded.
 
-- **Rate.** The LFOs are evaluated once per block (`accumulateLFOs`,
-  `SequencerCallback.swift:62`) into a `ModOffsetTable` row per track.
-  Trigger envelopes add their block peak for the FX targets
-  (`ModOffsetTable.addEnvelopeFX`). The Swift FX -- CRUSH, STUTTER, DELAY and
-  REVERB -- read that row once per block (`FXModulation`, passed to
-  `FXProcessor.process` and to each processor's `applyModulation`), so their
-  modulation is block rate. Delay-line lengths (`lineLength` targets such as
+- **Rate.** The LFOs are evaluated once per block (`accumulateLFOs`) into a
+  `ModOffsetTable` row per track. Trigger envelopes add their block peak for
+  the FX targets (`ModOffsetTable.addEnvelopeFX`). CRUSH and STUTTER (in the
+  C++ lane, which takes the row as `GDSPFXBlock.modRow`) and DELAY and
+  REVERB (Swift, `FXModulation` passed to each processor's
+  `applyModulation`) read that row once per block, so their modulation is
+  block rate. Delay-line lengths (`lineLength` targets such as
   delay TIME) glide inside the effect, so a block-rate step does not click.
 - **The filter is the exception.** Its four knobs go to the C++ bank as
   per-block targets that it ramps per sample, and envelope routes on the
-  filter are followed per sub-block in C++ (`FilterBank.processEnv`), not
+  filter are followed per sub-block in C++ (the lane's envelope entry point,
+  as `FilterBank.processEnv`), not
   through the block-rate row.
 - Binding a knob of a switched-off FILTER, CRUSH or STUTTER section in
   assign mode switches that section on (`ModulationAssignState`); a delay or
   reverb type is never switched on by a binding. During assign mode the
   knobs of a switched-off section are shown dimmed so they can be bound.
-- With no offset on a track (`hasAnyOffset` false), `FXProcessor.process`
-  gets no modulation and the Swift stages read their knobs directly.
+- With no offset on a track the stages read their knobs unchanged (a zero
+  offset leaves a knob as is, `gdsp_fx_modulated`).
 
 ---
 
@@ -283,14 +296,13 @@ The UI never writes audio-thread FX state directly.
 
 - **Filter, crush, stutter.** `FXPanel` watches the shown track's
   `TrackFXUIState` and, when a field of the filter / crush / stutter group
-  changes (`fxGroupEquals`), calls `SequencerEngine.setTrackFX`
-  (`SequencerEngine.swift:740`), which publishes an `FXControls` value
-  (plain values only) into that track's `TripleBuffer<FXControls>`; the
-  master has its own (`setMasterFX`, line 850). At the top of every
-  `renderBlock`, `adoptFXControls` (`SequencerEngine.swift:381`) acquires
-  the newest publish per track and copies it into the audio-owned `FXState`
-  with `applyControls`, which leaves the crush hold and stutter buffers
-  alone. `TripleBuffer` (`Sequencer/TripleBuffer.swift`) is a single-writer,
+  changes (`fxGroupEquals`), calls `SequencerEngine.setTrackFX`, which
+  publishes the controls as a plain C struct (`GDSPFXControls`, Int fields
+  clamped) into that track's `TripleBuffer<GDSPFXControls>`; the master has
+  its own (`setMasterFX`). At the top of every `renderBlock`,
+  `adoptFXControls` acquires the newest publish per lane and hands it to the
+  C++ lane (`gdsp_fx_adopt_controls`), which leaves the crush hold and
+  stutter buffers alone. `TripleBuffer` (`Sequencer/TripleBuffer.swift`) is a single-writer,
   single-reader triple buffer over one heap `GDSPAtomic`: neither side waits,
   the reader always takes the newest value, and nothing is allocated, locked
   or freed on the audio thread.
@@ -339,18 +351,23 @@ Not saved:
 
 | File | Role |
 |---|---|
-| `Sequencer/FXState.swift` | `FXState`, `FXControls`, `FXProcessor` (crush, stutter, filter call) |
+| `GroovyDSP/TrackFX.h/.cpp` | C++ track-FX chain: lanes, crush, stutter, knob table |
+| `Sequencer/TrackFXChain.swift` | Swift owner of the C++ chain, reference mode |
+| `Sequencer/FXState.swift` | `FXControls` (+ `.gdsp`); Swift reference `FXState`, `FXProcessor` |
 | `Sequencer/SequencerCallback.swift` | Pass 3 (track FX) and pass 4 (master FX) |
 | `Sequencer/SequencerEngine.swift` | Hand-offs, `adoptFXControls`, bypass gate, `clearFXTails` |
 | `Sequencer/TrackFXUIState.swift` | UI and preset state, defaults, decoding clamp |
 | `Sequencer/TripleBuffer.swift` | Lock-free UI -> audio hand-off |
 | `Sequencer/FilterBank.swift`, `GroovyDSP/Filter.cpp` | Filter bank |
 | `DSP/DelayEffect.swift`, `DSP/ReverbEffect.swift` | `DelayProcessor`, `ReverbProcessor` |
-| `DSP/FXSendGate.swift` | Bypass send gate |
+| `DSP/FXSendGate.swift` | Bypass send gate (live) |
+| `GroovyDSP/SendGate.h/.cpp` | C++ port of the send gate (wired in item 2) |
 | `Models/ModTarget.swift` | Knob ranges, modulation targets |
 | `Views/FX/FXPanel.swift`, `Views/FX/TrackFXSections.swift` | FX panel, FILTER / CRUSH / STUTTER sections |
 | `Views/BypassedLook.swift` | Bypass stripes and balloon |
 
-CRUSH, STUTTER, DELAY and REVERB are the last per-sample Swift DSP in the
-render callback; moving them to C++ (with `FXSendGate`) is an open TODO
-item.
+CRUSH and STUTTER moved to C++ in FX to C++ item 1 (2026-12-09), with the
+filter, in one lane per track. DELAY and REVERB are the last per-sample
+Swift DSP in the render callback and follow in items 2-4; the C++ send gate
+they will use exists (`gdsp_sendgate_*`, proven against `FXSendGate`) and is
+wired in item 2.
