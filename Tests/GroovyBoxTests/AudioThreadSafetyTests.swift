@@ -38,10 +38,8 @@ struct AudioThreadSafetyTests {
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
         var trackDelays: [TrackDelay] { fxChain.delays }
-        var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
         let masterBusChain: MasterBusChain
-        var trackBufL: [[Float]]
-        var trackBufR: [[Float]]
+        let trackBuffers: TrackBuffers
         var masterL = [Float](repeating: 0, count: scratchFrames)
         var masterR = [Float](repeating: 0, count: scratchFrames)
         let meterState = MeterState()
@@ -56,15 +54,16 @@ struct AudioThreadSafetyTests {
         let ablRaw: UnsafeMutableRawPointer
         let abl: UnsafeMutablePointer<AudioBufferList>
 
-        init(pattern initial: SequencerPattern, capacity: Int = 8192) {
+        /// `trackCapacity`: the track buffers' frames (the scratch size
+        /// unless a test shrinks them).
+        init(pattern initial: SequencerPattern, capacity: Int = 8192, trackCapacity: Int = scratchFrames) {
             SequencerEngine.warmAudioThreadGlobals()
             let engine = SequencerEngine()
             engine.rebuildMasterChain()
             masterBusChain = engine.masterBusChain
             pattern = initial
             let tc = Const.tracks.count
-            trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: Self.scratchFrames) }
-            trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: Self.scratchFrames) }
+            trackBuffers = TrackBuffers(tracks: tc, capacity: trackCapacity)
 
             self.capacity = capacity
             let total = capacity + 2 * Self.guardFrames
@@ -118,9 +117,8 @@ struct AudioThreadSafetyTests {
                 streaming: streaming,
                 fxChain: fxChain, lfos: lfos, modTable: modTable,
                 mixRamps: &mixRamps, modMonitor: modMonitor,
-                trackReverbs: trackReverbs,
                 masterBusChain: masterBusChain,
-                trackBufL: &trackBufL, trackBufR: &trackBufR,
+                trackBuffers: trackBuffers,
                 masterL: &masterL, masterR: &masterR,
                 meterState: meterState, lfoMonitor: lfoMonitor,
                 sumMask: sumMask
@@ -1111,7 +1109,7 @@ struct AudioThreadSafetyTests {
         rig.render(samples: rig.stepSamples)
         let delay = engine.testDelayProcessors[Self.kickIndex]
         let reverb = engine.testReverbProcessors[Self.kickIndex]
-        #expect(delay.adoptedUnitForTesting == nil && reverb.adoptedEffectForTesting == nil)
+        #expect(delay.adoptedUnitForTesting == nil && reverb.adoptedUnitForTesting == nil)
 
         // The first change is 0 -> 1; then every delay and reverb type; then off.
         let swaps: [(delay: Int, reverb: Int)] = [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (5, 6), (0, 0)]
@@ -1121,13 +1119,13 @@ struct AudioThreadSafetyTests {
                 ui.reverbType = Double(swap.reverb)
             }
             let wantDelay = delay.latestUnitForTesting.map(ObjectIdentifier.init)
-            let wantReverb = reverb.latestEffectForTesting.map(ObjectIdentifier.init)
+            let wantReverb = reverb.latestUnitForTesting.map(ObjectIdentifier.init)
             if round > 0 && swaps[round - 1].delay != swap.delay {
                 #expect(delay.adoptedUnitForTesting.map(ObjectIdentifier.init) != wantDelay,
                         "round \(round): the delay swapped before a render")
             }
             if round > 0 && swaps[round - 1].reverb != swap.reverb {
-                #expect(reverb.adoptedEffectForTesting.map(ObjectIdentifier.init) != wantReverb,
+                #expect(reverb.adoptedUnitForTesting.map(ObjectIdentifier.init) != wantReverb,
                         "round \(round): the reverb swapped before a render")
             }
             for block in 0..<8 {
@@ -1138,7 +1136,7 @@ struct AudioThreadSafetyTests {
                 #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "round \(round) block \(block)")
             }
             #expect(delay.adoptedUnitForTesting.map(ObjectIdentifier.init) == wantDelay, "round \(round)")
-            #expect(reverb.adoptedEffectForTesting.map(ObjectIdentifier.init) == wantReverb, "round \(round)")
+            #expect(reverb.adoptedUnitForTesting.map(ObjectIdentifier.init) == wantReverb, "round \(round)")
             #expect((wantDelay == nil) == (swap.delay == 0) && (wantReverb == nil) == (swap.reverb == 0))
         }
     }
@@ -2108,7 +2106,7 @@ struct AudioThreadSafetyTests {
             pass.block(frames: OfflineRender.blockSize)
             let n = gdsp_malloc_counter_end()
             #expect(n == 0, "block \(block): \(n) allocations or frees")
-            for i in 0..<OfflineRender.blockSize { peak = max(peak, abs(pass.trackBufL[1][i])) }
+            for i in 0..<OfflineRender.blockSize { peak = max(peak, abs(pass.trackBuffers.left(1)[i])) }
         }
         #expect(peak > 0.01, "the snare stem is silent")
         #expect(snap.fxChain.cppProbe(lane: 1).crushOn)
@@ -2242,11 +2240,164 @@ struct AudioThreadSafetyTests {
             let news = gdsp_alloc_counter_end()
             let n = gdsp_malloc_counter_end()
             #expect(n == 0 && news == 0, "block \(block): \(n) allocations or frees, \(news) operator new")
-            for i in 0..<OfflineRender.blockSize { peak = max(peak, abs(pass.trackBufL[1][i])) }
+            for i in 0..<OfflineRender.blockSize { peak = max(peak, abs(pass.trackBuffers.left(1)[i])) }
         }
         #expect(peak > 0.01, "the snare stem is silent")
         for lane in TrackFXPipelineIdentityTests.delayLanes {
             #expect(snap.fxChain.delayProbe(lane: lane).processedFrames > 0, "lane \(lane)")
         }
+    }
+
+    // MARK: - C++ reverbs and pass 3 (FX to C++ item 3, Task 12)
+
+    /// Guard-pattern rig with `TrackFXPipelineIdentityTests.reverbs()` (a
+    /// reverb of each type on the six tracks, the delay kit, crush and
+    /// stutter on two lanes, envelopes on `dlFeedback` and `rvDecay`) and
+    /// the delay and reverb LFOs. Nothing is rendered before it is returned.
+    @MainActor
+    static func reverbRig() -> EngineRig {
+        typealias P = TrackFXPipelineIdentityTests
+        return OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
+            P.reverbs()(e)
+            for (i, lfo) in P.delayAndReverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
+        }
+    }
+
+    @MainActor
+    static func expectReverbsRan(_ chain: TrackFXChain, _ label: String) {
+        for lane in TrackFXPipelineIdentityTests.reverbLanes {
+            #expect(chain.reverbProbe(lane: lane).processedFrames > 0, "\(label) lane \(lane): the C++ reverb never ran")
+        }
+    }
+
+    @Test("every reverb type with delays, LFOs and envelopes: 300 callbacks without allocating, the first included")
+    @MainActor
+    func reverbsEverywhereNoAlloc() {
+        let rig = Self.reverbRig()
+        let peak = Self.countedBlocks(rig, 300, "reverbs everywhere")
+        #expect(peak > 0.01, "the render is silent")
+        Self.expectReverbsRan(rig.engine.fxChain, "reverbs everywhere")
+    }
+
+    @Test("a reverb type publish between every block through 0...6 and back, and three params publishes between two blocks, neither allocate nor free")
+    @MainActor
+    func reverbTypeFlurryNoAlloc() {
+        let rig = Self.reverbRig()
+        let engine = rig.engine
+        let lanes = TrackFXPipelineIdentityTests.reverbLanes
+        let cycle = [0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1]
+        weak var firstUnit: ReverbUnit?
+        var published = 0
+        let peak = Self.countedBlocks(rig, 3 * cycle.count, "reverb type flurry") { block in
+            for (k, lane) in lanes.enumerated() {
+                OfflineRenderTests.editFX(engine, Const.tracks[lane]) {
+                    $0.reverbType = Double(cycle[(block + k) % cycle.count])
+                }
+                engine.applyTrackFX(index: lane)
+            }
+            published += 1
+            if block == 1 { firstUnit = engine.fxChain.reverbs[lanes[0]].latestUnitForTesting }
+            // Three params publishes on every lane between these two blocks.
+            for p in 0..<3 {
+                for lane in lanes {
+                    OfflineRenderTests.editFX(engine, Const.tracks[lane]) {
+                        $0.rvMix = 0.3 + 0.2 * Double(p)
+                        $0.rvSize = 0.2 + 0.3 * Double(p)
+                        $0.rvDecay = 0.5 + Double(p)
+                        $0.rvModes = Double(p)
+                    }
+                    engine.applyTrackFX(index: lane)
+                }
+            }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        #expect(published == 3 * cycle.count)
+        for (k, lane) in lanes.enumerated() {
+            let want = cycle[(3 * cycle.count - 1 + k) % cycle.count]
+            #expect(engine.fxChain.reverbs[lane].adoptedTypeForTesting == want, "lane \(lane)")
+            #expect(Int(engine.fxChain.reverbProbe(lane: lane).type) == want, "lane \(lane) probe")
+            let rv = engine.fxChain.reverbs[lane].adoptedCParamsForTesting
+            if want > 0 { #expect(rv.mix == 0.3 + 0.2 * 2, "lane \(lane): the last params publish plays") }
+            if want == 6 { #expect(rv.modes == 2, "lane \(lane): the last Modal preset plays") }
+        }
+        // Block 1 published FDN on the kick (the cycle's 1); that unit is
+        // gone, freed on the writer's side (no render-thread frees above).
+        #expect(firstUnit == nil)
+    }
+
+    @Test("Modal preset publishes between every block (three between some) neither allocate nor free")
+    @MainActor
+    func modalPresetFlurryNoAlloc() {
+        let rig = Self.reverbRig()
+        let engine = rig.engine
+        let bass = Const.tracks.firstIndex(of: "bass")!
+        var last = 2
+        let peak = Self.countedBlocks(rig, 80, "Modal preset flurry") { block in
+            for k in 0..<(block % 4 == 0 ? 3 : 1) {
+                last = (block + k) % 5
+                OfflineRenderTests.editFX(engine, "bass") {
+                    $0.rvModes = Double(last)
+                    $0.rvModalTone = 150 + Double(10 * k)
+                }
+                engine.applyTrackFX(index: bass)
+            }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        let r = engine.fxChain.reverbs[bass]
+        #expect(r.adoptedTypeForTesting == 6)
+        #expect(Int(r.adoptedCParamsForTesting.modes) == last)
+        #expect(engine.fxChain.reverbProbe(lane: bass).processedFrames > 0)
+    }
+
+    @Test("the first blocks after a reverb reset (clearFXTails) with every reverb type allocate nothing")
+    @MainActor
+    func reverbResetFirstBlockNoAlloc() {
+        let rig = Self.reverbRig()
+        let peak0 = Self.countedBlocks(rig, 3 * rig.stepSamples / 512 + 1, "before reset")
+        #expect(peak0 > 0.01)
+        // Quiescent: no render runs between these calls (as at New Pattern).
+        rig.engine.clearFXTails()
+        _ = Self.countedBlocks(rig, 8, "after reset")
+        Self.expectReverbsRan(rig.engine.fxChain, "after reset")
+    }
+
+    @Test("an export stem block loop with every reverb type does not allocate or free, the first block included")
+    @MainActor
+    func stemExportWithReverbsNoAlloc() {
+        let rig = Self.reverbRig()
+        let snap = rig.engine.makeExportSnapshot(dry: false)
+        let pattern = snap.pattern
+        let pass = OfflineRender.Pass(snapshot: snap, pattern: pattern, tracks: Array(Const.tracks.indices),
+                                      output: .stems,
+                                      stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm),
+                                      progress: nil)
+        var peak: Float = 0
+        for block in 0..<200 {
+            gdsp_malloc_counter_begin()
+            gdsp_alloc_counter_begin()
+            pass.block(frames: OfflineRender.blockSize)
+            let news = gdsp_alloc_counter_end()
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0 && news == 0, "block \(block): \(n) allocations or frees, \(news) operator new")
+            for i in 0..<OfflineRender.blockSize { peak = max(peak, abs(pass.trackBuffers.left(1)[i])) }
+        }
+        #expect(peak > 0.01, "the snare stem is silent")
+        Self.expectReverbsRan(snap.fxChain, "stem export")
+    }
+
+    @Test("pass 3 on a fresh engine with all six reverb types published: the first blocks, of every size, allocate nothing")
+    @MainActor
+    func pass3FirstBlockNoAlloc() {
+        let rig = Self.reverbRig()
+        let lanes = TrackFXPipelineIdentityTests.reverbLanes
+        for lane in lanes {
+            #expect(rig.engine.fxChain.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane) rendered early")
+        }
+        // The very first callback, then odd sizes, a full scratch and a
+        // chunked oversize callback.
+        for (i, frames) in [512, 1, 33, Int(GDSP_MAX_FRAMES), 5000, 100].enumerated() {
+            _ = Self.countedBlocks(rig, 1, frames: frames, "callback \(i) (\(frames) frames)")
+        }
+        Self.expectReverbsRan(rig.engine.fxChain, "pass 3 first blocks")
     }
 }

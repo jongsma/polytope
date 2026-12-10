@@ -192,10 +192,8 @@ func sequencerRender(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
-    trackBufL: inout [[Float]],
-    trackBufR: inout [[Float]],
+    trackBuffers: TrackBuffers,
     masterL: inout [Float],
     masterR: inout [Float],
     meterState: MeterState,
@@ -207,9 +205,9 @@ func sequencerRender(
         swapAtBoundary: { patterns.takeNewest() },
         streaming: streaming,
         fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-        modMonitor: modMonitor, trackReverbs: trackReverbs,
+        modMonitor: modMonitor,
         masterBusChain: masterBusChain,
-        trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
+        trackBuffers: trackBuffers, masterL: &masterL, masterR: &masterR,
         meterState: meterState, lfoMonitor: lfoMonitor, sumMask: nil)
 }
 
@@ -224,7 +222,7 @@ func sequencerRender(
 /// ever sees prepared publishes).
 ///
 /// `sumMask[t] == false` renders track `t` (FX, choke, meter) but leaves it
-/// out of the master sum; its post-FX audio stays in `trackBufL/R[t]`. nil,
+/// out of the master sum; its post-FX audio stays in `trackBuffers`' lane `t`. nil,
 /// or an index past the end, sums.
 func sequencerRender(
     buffer: UnsafeMutablePointer<AudioBufferList>,
@@ -239,10 +237,8 @@ func sequencerRender(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
-    trackBufL: inout [[Float]],
-    trackBufR: inout [[Float]],
+    trackBuffers: TrackBuffers,
     masterL: inout [Float],
     masterR: inout [Float],
     meterState: MeterState,
@@ -266,9 +262,9 @@ func sequencerRender(
             },
             streaming: streaming,
             fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-            modMonitor: modMonitor, trackReverbs: trackReverbs,
+            modMonitor: modMonitor,
             masterBusChain: masterBusChain,
-            trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
+            trackBuffers: trackBuffers, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
     }
 }
@@ -292,10 +288,8 @@ private func sequencerRenderChunks(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
-    trackBufL: inout [[Float]],
-    trackBufR: inout [[Float]],
+    trackBuffers: TrackBuffers,
     masterL: inout [Float],
     masterR: inout [Float],
     meterState: MeterState,
@@ -308,10 +302,7 @@ private func sequencerRenderChunks(
           let rightPtr = ablPointer[1].mData?.assumingMemoryBound(to: Float.self)
     else { return }
 
-    var chunkCap = min(Int(GDSP_MAX_FRAMES), masterL.count, masterR.count)
-    for t in 0..<min(slot.pointee.tracks.count, trackBufL.count, trackBufR.count) {
-        chunkCap = min(chunkCap, trackBufL[t].count, trackBufR[t].count)
-    }
+    let chunkCap = min(Int(GDSP_MAX_FRAMES), masterL.count, masterR.count, trackBuffers.capacity)
     guard chunkCap > 0 else { return }
 
     var done = 0
@@ -322,9 +313,9 @@ private func sequencerRenderChunks(
             position: &position, slot: &slot, swapAtBoundary: swapAtBoundary,
             streaming: streaming,
             fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-            modMonitor: modMonitor, trackReverbs: trackReverbs,
+            modMonitor: modMonitor,
             masterBusChain: masterBusChain,
-            trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
+            trackBuffers: trackBuffers, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
         done += n
     }
@@ -344,10 +335,8 @@ private func sequencerRenderChunk(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
-    trackBufL: inout [[Float]],
-    trackBufR: inout [[Float]],
+    trackBuffers: TrackBuffers,
     masterL: inout [Float],
     masterR: inout [Float],
     meterState: MeterState,
@@ -539,13 +528,13 @@ private func sequencerRenderChunk(
     computeMixRamps(pattern: slot.pointee, table: modTable, ramps: &mixRamps)
 
     // -- Pass 2: Clear track buffers and render the streamed voices --
-    for t in 0..<slot.pointee.tracks.count {
-        trackBufL[t].withUnsafeMutableBufferPointer { buf in
-            vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
-        }
-        trackBufR[t].withUnsafeMutableBufferPointer { buf in
-            vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
-        }
+    // The track lanes, through the stable C pointer tables (no Swift array).
+    let laneCount = min(slot.pointee.tracks.count, trackBuffers.tracks)
+    let laneL = trackBuffers.leftTable
+    let laneR = trackBuffers.rightTable
+    for t in 0..<laneCount {
+        vDSP_vclr(laneL[t]!, 1, vDSP_Length(frameCount))
+        vDSP_vclr(laneR[t]!, 1, vDSP_Length(frameCount))
     }
 
     // Streamed voices (C++ pool) render with this block's mix ramps and
@@ -559,68 +548,25 @@ private func sequencerRenderChunk(
                          offsetStride: hasRows ? modTable.stride : 0,
                          offsetEngines: hasRows ? modTable.synthEngines() : nil,
                          ramps: mixRamps)
-        for t in 0..<min(slot.pointee.tracks.count, Int(GDSP_MAX_TRACKS)) {
+        for t in 0..<min(laneCount, Int(GDSP_MAX_TRACKS)) {
             let srcL = streaming.output(track: t, channel: 0)
             let srcR = streaming.output(track: t, channel: 1)
-            trackBufL[t].withUnsafeMutableBufferPointer { buf in
-                vDSP_vadd(srcL, 1, buf.baseAddress!, 1, buf.baseAddress!, 1, vDSP_Length(frameCount))
-            }
-            trackBufR[t].withUnsafeMutableBufferPointer { buf in
-                vDSP_vadd(srcR, 1, buf.baseAddress!, 1, buf.baseAddress!, 1, vDSP_Length(frameCount))
-            }
+            let bufL = laneL[t]!, bufR = laneR[t]!
+            vDSP_vadd(srcL, 1, bufL, 1, bufL, 1, vDSP_Length(frameCount))
+            vDSP_vadd(srcR, 1, bufR, 1, bufR, 1, vDSP_Length(frameCount))
         }
     }
 
     // -- Pass 3: Per-track FX and sum to master --
-    masterL.withUnsafeMutableBufferPointer { buf in
-        vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
-    }
-    masterR.withUnsafeMutableBufferPointer { buf in
-        vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
-    }
-
-    for t in 0..<min(slot.pointee.tracks.count, Int(GDSP_MAX_TRACKS)) {
-        let trackMod = modTable.modulation(track: t)
-        // FILTER -> CRUSH -> STUTTER -> gated DELAY in the C++ track-FX
-        // lane (the lane adopts its newest delay config first).
-        fxChain.process(lane: t, left: &trackBufL[t], right: &trackBufR[t],
-                        count: frameCount, stepSamples: position.stepSamples,
-                        modulation: modTable.fxRow(track: t), voices: streaming)
-
-        if t < trackReverbs.count {
-            trackReverbs[t].applyModulation(trackMod)
-            trackReverbs[t].process(left: &trackBufL[t], right: &trackBufR[t],
-                                    frameCount: frameCount, sampleRate: Const.sampleRate)
-        }
-
-        // Per-track peak (post-FX, post-delay, post-reverb). Mono-max of L/R.
-        var lPeak: Float = 0
-        var rPeak: Float = 0
-        trackBufL[t].withUnsafeBufferPointer { buf in
-            vDSP_maxmgv(buf.baseAddress!, 1, &lPeak, vDSP_Length(frameCount))
-        }
-        trackBufR[t].withUnsafeBufferPointer { buf in
-            vDSP_maxmgv(buf.baseAddress!, 1, &rPeak, vDSP_Length(frameCount))
-        }
-        meterState.writePeak(index: t, value: max(lPeak, rPeak))
-
-        // A masked track (offline export) keeps its post-FX audio in the
-        // track buffers but stays out of the master sum. Live passes nil.
-        if let sumMask, t < sumMask.count, !sumMask[t] { continue }
-
-        trackBufL[t].withUnsafeBufferPointer { src in
-            masterL.withUnsafeMutableBufferPointer { dst in
-                vDSP_vadd(src.baseAddress!, 1, dst.baseAddress!, 1,
-                          dst.baseAddress!, 1, vDSP_Length(frameCount))
-            }
-        }
-        trackBufR[t].withUnsafeBufferPointer { src in
-            masterR.withUnsafeMutableBufferPointer { dst in
-                vDSP_vadd(src.baseAddress!, 1, dst.baseAddress!, 1,
-                          dst.baseAddress!, 1, vDSP_Length(frameCount))
-            }
-        }
-    }
+    // One C++ call (`gdsp_fx_process_tracks`): every track lane's FILTER ->
+    // CRUSH -> STUTTER -> gated DELAY -> gated REVERB in place (each lane's
+    // delay and reverb adopt their newest config first), the per-track
+    // peaks into the meter, and the sum into the master buffers. A masked
+    // track (offline export) keeps its post-FX audio in its lane and stays
+    // out of the sum; live passes nil.
+    fxChain.processTracks(trackBuffers, trackCount: laneCount, masterL: &masterL, masterR: &masterR,
+                          frames: frameCount, stepSamples: position.stepSamples, modTable: modTable,
+                          voices: streaming, sumMask: sumMask, meter: meterState)
 
     // -- Pass 4: Master FX + dynamics --
     fxChain.process(lane: TrackFXChain.masterLane, left: &masterL, right: &masterR,

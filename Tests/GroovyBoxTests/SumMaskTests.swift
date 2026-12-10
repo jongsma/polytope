@@ -33,7 +33,7 @@ struct SumMaskTests {
             rig.render(frames: n)
             master += UnsafeBufferPointer(start: rig.left, count: n)
             if block == 0 {
-                kickPeak = rig.trackBufL[kick][0..<n].map { abs($0) }.max() ?? 0
+                kickPeak = rig.trackBuffers.left(kick)[0..<n].map { abs($0) }.max() ?? 0
             }
             done += n; block += 1
         }

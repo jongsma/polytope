@@ -464,6 +464,91 @@ extension TrackFXChainTests {
         #expect(ref.delays[0].reference == nil)
     }
 
+    /// Reference mode turned on after the reverbs were configured builds
+    /// each reference from the latest publish and send target (lane 0:
+    /// FDN with params and the send closed; lane 1: Spring by
+    /// `updateType` alone); every later publish reaches both sides: a
+    /// params publish at block 10, a type switch on lane 1 at 15 (and its
+    /// params at 25), the send flipped at 20, and on lane 0 the send
+    /// closed and settled at 30 (quiescent, between blocks).
+    @Test func referenceBuiltFromLatestPublishReverb() {
+        let cpp = TrackFXChain(sampleRate: F.sr)
+        let ref = TrackFXChain(sampleRate: F.sr)
+        for chain in [cpp, ref] {
+            chain.reverbs[0].configure(type: 1, params: Self.reverbParams(1) { $0.rvMix = 0.7 }, sendOpen: false)
+            chain.reverbs[1].updateType(2, sampleRate: Const.sampleRate)
+        }
+        ref.referenceMode = true
+        #expect(ref.reverbs[0].reference?.type == 1 && ref.reverbs[0].reference?.sendTarget == 0)
+        #expect(ref.reverbs[1].reference?.type == 2 && ref.reverbs[1].reference?.sendTarget == 1)
+        let input = F.input(frames: 512 * 40, seed: 0x7A)
+        for lane in 0..<2 {
+            var outs: [[Float]] = []
+            for chain in [cpp, ref] {
+                let rv = chain.reverbs[lane]
+                var out: [Float] = []
+                for b in 0..<40 {
+                    if b == 10 {
+                        rv.updateParams(Self.reverbParams(lane == 0 ? 1 : 2) { $0.rvMix = 0.9; $0.rvDecay = 2.5 })
+                    }
+                    if b == 15 && lane == 1 { rv.updateType(5, sampleRate: Const.sampleRate) }
+                    if b == 20 { rv.setSendOpen(lane == 0) }
+                    if b == 25 && lane == 1 { rv.updateParams(Self.reverbParams(5) { $0.rvMix = 0.8 }) }
+                    if b == 30 && lane == 0 {
+                        rv.setSendOpen(false)
+                        rv.settle()
+                    }
+                    out += Self.renderBlock(chain, lane: lane, input, block: b)
+                }
+                outs.append(out)
+            }
+            #expect(outs[0].contains { $0 != 0 }, "lane \(lane) audible")
+            #expect(Self.bits(outs[0]) == Self.bits(outs[1]), "lane \(lane): C++ and reference differ")
+            var dry: [Float] = []
+            for b in 0..<40 {
+                dry += Array(input.l[(b * 512)..<((b + 1) * 512)]) + Array(input.r[(b * 512)..<((b + 1) * 512)])
+            }
+            #expect(Self.bits(outs[0]) != Self.bits(dry), "lane \(lane): the reverb engaged")
+            #expect(ref.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane): reference ran C++")
+            #expect(cpp.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane): C++ never ran")
+        }
+        #expect(cpp.reverbs[1].probe().type == 5 && ref.reverbs[1].reference?.type == 5)
+        ref.referenceMode = false
+        #expect(ref.reverbs[0].reference == nil)
+    }
+
+    /// A send closed and settled before reference mode turns on: the Swift
+    /// reference gate starts settled closed too (`setReference`'s late
+    /// settle), so both sides start dry and agree when the send reopens.
+    @Test func referenceAfterSettledClosedSend() {
+        let cpp = TrackFXChain(sampleRate: F.sr)
+        let ref = TrackFXChain(sampleRate: F.sr)
+        for chain in [cpp, ref] {
+            chain.reverbs[2].configure(type: 3, params: Self.reverbParams(3) { $0.rvMix = 0.8 }, sendOpen: true)
+            chain.reverbs[2].setSendOpen(false)
+            chain.reverbs[2].settle()
+        }
+        ref.referenceMode = true
+        #expect(ref.reverbs[2].sendGain == 0 && cpp.reverbs[2].sendGain == 0, "both gates settled closed")
+        let input = F.input(frames: 512 * 30, seed: 0x5E)
+        var outs: [[Float]] = []
+        for chain in [cpp, ref] {
+            var out: [Float] = []
+            for b in 0..<30 {
+                if b == 15 { chain.reverbs[2].setSendOpen(true) }
+                out += Self.renderBlock(chain, lane: 2, input, block: b)
+            }
+            outs.append(out)
+        }
+        #expect(outs[0].contains { $0 != 0 })
+        #expect(Self.bits(outs[0]) == Self.bits(outs[1]), "C++ and reference differ")
+        // The reopened send engaged the reverb.
+        let dry15 = Array(input.l[(25 * 512)..<(26 * 512)]) + Array(input.r[(25 * 512)..<(26 * 512)])
+        #expect(Self.bits(Array(outs[0][(25 * 1024)..<(26 * 1024)])) != Self.bits(dry15), "the reverb engaged")
+        #expect(ref.reverbProbe(lane: 2).processedFrames == 0)
+        #expect(cpp.reverbProbe(lane: 2).processedFrames > 0)
+    }
+
     static func renderBlock(_ chain: TrackFXChain, lane: Int, _ input: (l: [Float], r: [Float]), block b: Int,
                             frames: Int = 512) -> [Float] {
         var l = Array(input.l[(b * frames)..<((b + 1) * frames)])
@@ -743,5 +828,403 @@ extension TrackFXChainTests {
         #expect(mallocs == 0, "malloc counter \(mallocs)")
         #expect(news == 0, "operator new counter \(news)")
         #expect(chain.delayProbe(lane: 0).processedFrames > 0)
+    }
+}
+
+// MARK: - Reverbs and pass 3 (FX to C++ item 3, Task 10)
+
+extension TrackFXChainTests {
+    static func reverbParams(_ type: Int, _ edit: (inout TrackFXUIState) -> Void = { _ in }) -> [String: Double] {
+        ReverbFidelity.defaults(type: type, edit)
+    }
+
+    static func sameBytes(_ a: GDSPReverbParams, _ b: GDSPReverbParams) -> Bool {
+        withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in x.elementsEqual(y) } }
+    }
+
+    static func bits(_ a: [Float]) -> [UInt32] { a.map(\.bitPattern) }
+
+    @Test("TrackReverb publishes GDSPReverbParams of the dict and its unit", arguments: 1...6)
+    func reverbConfigRoundTrip(type: Int) {
+        let chain = TrackFXChain(sampleRate: F.sr)
+        let r = chain.reverbs[3]
+        let dict = Self.reverbParams(type) { $0.rvMix = 0.42; $0.rvDecay = 1.7 }
+        r.configure(type: type, params: dict, sendOpen: true)
+        r.adoptPending()
+        #expect(Self.sameBytes(r.adoptedCParamsForTesting, GDSPReverbParams(type: type, params: dict)))
+        #expect(r.adoptedParamsForTesting == dict && r.latestParamsForTesting == dict)
+        #expect(r.adoptedTypeForTesting == type && r.type == type)
+        #expect(r.adoptedUnitForTesting?.type == type)
+        #expect(r.probe().type == Int32(type))
+        #expect(chain.reverbProbe(lane: 3).type == Int32(type))
+        // Unchanged params publish nothing; new params keep the unit.
+        let count = r.publishCountForTesting
+        let unit = r.latestUnitForTesting
+        r.configure(type: type, params: dict, sendOpen: true)
+        #expect(r.publishCountForTesting == count)
+        var changed = dict
+        changed["rv_mix"] = 0.8
+        r.updateParams(changed)
+        #expect(r.publishCountForTesting == count + 1 && r.latestUnitForTesting === unit)
+        r.adoptPending()
+        #expect(Self.sameBytes(r.adoptedCParamsForTesting, GDSPReverbParams(type: type, params: changed)))
+        // A type change at defaults applies nothing.
+        r.updateType(type % 6 + 1, sampleRate: F.sr)
+        #expect(r.latestUnitForTesting !== unit && r.latestUnitForTesting?.type == type % 6 + 1)
+        r.adoptPending()
+        #expect(r.adoptedCParamsForTesting.hasParams == 0)
+        // Off: no unit.
+        r.configure(type: 0, params: [:], sendOpen: true)
+        #expect(r.latestUnitForTesting == nil)
+    }
+
+    struct ReverbStep {
+        var frames: Int
+        var config: (type: Int, params: [String: Double])?
+        var send: Bool?
+        var mod: [ModTarget: Double] = [:]
+        var clearTails = false
+    }
+
+    /// Lane `lane`'s reverb schedule: type `lane + 1`, a close / open of
+    /// the send, a params change, LFO rows, a type switch and a clearTails.
+    static func reverbSchedule(lane: Int) -> [ReverbStep] {
+        let type = lane + 1
+        let first = reverbParams(type) { $0.rvMix = 0.6 }
+        let changed = reverbParams(type) { $0.rvMix = 0.8; $0.rvDecay = 1.2 }
+        let nextType = type % 6 + 1
+        let sizes = [512, 64, 1, 300, 4096, 220, 512, 512]
+        return (0..<60).map { b in
+            var s = ReverbStep(frames: sizes[b % sizes.count])
+            switch b {
+            case 0: s.config = (type, first)
+            case 10: s.send = false
+            case 18: s.send = true
+            case 25: s.config = (type, changed)
+            case 40: s.config = (nextType, reverbParams(nextType))
+            case 50: s.clearTails = true
+            default: break
+            }
+            if (12..<35).contains(b) {
+                let x = Double(b)
+                s.mod = [.rvMix: 0.2 * sin(x * 0.5), .rvSize: 0.1 * cos(x * 0.3), .rvDecay: 0.05 * sin(x * 0.7),
+                         .rvTension: 0.15 * sin(x * 0.4), .rvTone: 0.1 * cos(x * 0.6),
+                         .rvDensity: 0.2 * cos(x * 0.5)]
+            }
+            return s
+        }
+    }
+
+    /// Renders the reverb schedules of lanes 0-5 through `chain` with
+    /// `process(lane:)` (filter, crush and a delay on even lanes first).
+    /// `reverbs: false` configures no reverb.
+    static func renderReverbs(_ chain: TrackFXChain, reverbs: Bool = true) -> [[Float]] {
+        let voices = StreamingVoices(sampleRate: F.sr)
+        defer { withExtendedLifetime(voices) {} }
+        var outs: [[Float]] = []
+        for lane in 0..<Int(GDSP_MAX_TRACKS) {
+            let steps = Self.reverbSchedule(lane: lane)
+            let input = F.input(frames: steps.reduce(0) { $0 + $1.frames }, seed: UInt64(lane + 0x71))
+            chain.adopt(lane: lane, F.controls { $0.filterOn = true; $0.filterFreq = 5000; $0.crushOn = true
+                $0.crushBits = 12 })
+            if lane % 2 == 0 {
+                chain.delays[lane].configure(type: 1, params: Self.delayParams(1), sendOpen: true)
+            }
+            var out: [Float] = []
+            var start = 0
+            var sendOpen = true
+            for (b, s) in steps.enumerated() {
+                if let o = s.send { sendOpen = o }
+                if reverbs, let c = s.config {
+                    chain.reverbs[lane].configure(type: c.type, params: c.params, sendOpen: sendOpen)
+                } else if reverbs, s.send != nil {
+                    chain.reverbs[lane].setSendOpen(sendOpen)
+                }
+                if s.clearTails { chain.clearTails() }
+                let table = F.table(s.mod)
+                var l = Array(input.l[start..<(start + s.frames)]), r = Array(input.r[start..<(start + s.frames)])
+                // Input stops 10 blocks before the switch so the tail rings alone.
+                if (30..<40).contains(b) { l = l.map { _ in 0 }; r = r.map { _ in 0 } }
+                chain.process(lane: lane, left: &l, right: &r, count: s.frames, stepSamples: 5513,
+                              modulation: table.fxRow(track: 0), voices: voices)
+                withExtendedLifetime(table) {}
+                out += l + r
+                start += s.frames
+            }
+            outs.append(out)
+        }
+        return outs
+    }
+
+    @Test func referenceAndCppReverbsAgree() {
+        let cpp = TrackFXChain(sampleRate: F.sr)
+        let ref = TrackFXChain(sampleRate: F.sr)
+        ref.referenceMode = true
+        let off = TrackFXChain(sampleRate: F.sr)
+        let c = Self.renderReverbs(cpp)
+        let r = Self.renderReverbs(ref)
+        let dry = Self.renderReverbs(off, reverbs: false)
+        for lane in 0..<Int(GDSP_MAX_TRACKS) {
+            #expect(c[lane].contains { $0 != 0 }, "lane \(lane) audible")
+            #expect(Self.bits(c[lane]) == Self.bits(r[lane]), "lane \(lane): C++ and reference differ")
+            var peak: Float = 0
+            for i in c[lane].indices { peak = max(peak, abs(c[lane][i] - dry[lane][i])) }
+            #expect(20 * log10(Double(peak)) > -40, "lane \(lane): the reverb engaged")
+            #expect(ref.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane): reference ran C++")
+            #expect(cpp.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane): C++ never ran")
+            #expect(cpp.reverbs[lane].probe().type == Int32((lane + 1) % 6 + 1))
+            #expect(cpp.reverbs[lane].sendGain == ref.reverbs[lane].sendGain)
+        }
+    }
+
+    /// `process(lane:)` on a track lane runs the reverb after the delay,
+    /// on both paths (ruling 19), through both overloads.
+    @Test func processLaneRunsReverb() {
+        let input = F.input(frames: 512 * 30, seed: 0x5151)
+        var outs: [[Float]] = []
+        for (mode, pointers) in [(false, false), (true, false), (false, true), (true, true), (nil, false)] as [(Bool?, Bool)] {
+            let chain = TrackFXChain(sampleRate: F.sr)
+            chain.delays[2].configure(type: 2, params: Self.delayParams(2), sendOpen: true)
+            if mode != nil {
+                chain.reverbs[2].configure(type: 5, params: Self.reverbParams(5) { $0.rvMix = 0.7 }, sendOpen: true)
+            }
+            chain.referenceMode = mode ?? false
+            var out: [Float] = []
+            for b in 0..<30 {
+                var l = Array(input.l[(b * 512)..<((b + 1) * 512)])
+                var r = Array(input.r[(b * 512)..<((b + 1) * 512)])
+                if pointers {
+                    l.withUnsafeMutableBufferPointer { lp in
+                        r.withUnsafeMutableBufferPointer { rp in
+                            chain.process(lane: 2, leftPointer: lp.baseAddress!, rightPointer: rp.baseAddress!, count: 512,
+                                          stepSamples: 5513, modulation: nil, voices: nil)
+                        }
+                    }
+                } else {
+                    chain.process(lane: 2, left: &l, right: &r, count: 512, stepSamples: 5513,
+                                  modulation: nil, voices: nil)
+                }
+                out += l + r
+            }
+            if mode == true { #expect(chain.reverbProbe(lane: 2).processedFrames == 0) }
+            if mode == false { #expect(chain.reverbProbe(lane: 2).processedFrames == 512 * 30) }
+            outs.append(out)
+        }
+        #expect(outs[0].contains { $0 != 0 })
+        for i in 1..<4 { #expect(Self.bits(outs[0]) == Self.bits(outs[i]), "variant \(i)") }
+        var peak: Float = 0
+        for i in outs[0].indices { peak = max(peak, abs(outs[0][i] - outs[4][i])) }
+        #expect(20 * log10(Double(peak)) > -40, "the reverb engaged")
+    }
+
+    struct Pass3Render {
+        var masterL: [Float] = []
+        var masterR: [Float] = []
+        var lanes: [[Float]] = Array(repeating: [], count: 6)
+        var peaks: [Float] = []
+    }
+
+    /// Six lanes with FX, delays and reverbs (`reverbs: false`: none)
+    /// through `processTracks` over a `TrackBuffers`, 60 blocks.
+    static func renderPass3(_ chain: TrackFXChain, reverbs: Bool = true, sumMask: [Bool]?,
+                            trackCount: Int = 6) -> Pass3Render {
+        let buffers = TrackBuffers(tracks: 6, capacity: Int(GDSP_MAX_FRAMES))
+        let meter = MeterState()
+        let voices = StreamingVoices(sampleRate: F.sr)
+        defer { withExtendedLifetime(voices) {} }
+        var masterL = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
+        var masterR = masterL
+        let sizes = [512, 300, 1, 4096, 64, 512]
+        let total = (0..<60).reduce(0) { $0 + sizes[$1 % sizes.count] }
+        let inputs = (0..<6).map { F.input(frames: total, seed: 0x3300 + UInt64($0)) }
+        for t in 0..<6 {
+            chain.adopt(lane: t, F.controls { $0.filterOn = t % 2 == 0; $0.filterFreq = 3000 + Float(t) * 200
+                $0.crushOn = t == 3; $0.crushBits = 8; $0.stutterOn = t == 1; $0.stutterLen = 2 })
+            if t % 3 != 2 { chain.delays[t].configure(type: t % 5 + 1, params: Self.delayParams(t % 5 + 1), sendOpen: true) }
+            if reverbs { chain.reverbs[t].configure(type: t + 1, params: Self.reverbParams(t + 1), sendOpen: true) }
+        }
+        var out = Pass3Render()
+        var start = 0
+        for b in 0..<60 {
+            let n = sizes[b % sizes.count]
+            if reverbs, b == 20 { chain.reverbs[1].setSendOpen(false) }
+            if reverbs, b == 30 { chain.reverbs[1].setSendOpen(true); chain.reverbs[4].configure(type: 6, params: Self.reverbParams(6), sendOpen: true) }
+            let table = ModOffsetTable(trackCount: 6)
+            for t in 0..<6 {
+                let x = Double(b) * 0.37 + Double(t)
+                table.set(0.2 * sin(x), track: t, target: .rvMix)
+                table.set(0.1 * cos(x), track: t, target: .rvSize)
+                table.set(0.1 * sin(0.7 * x), track: t, target: .rvTone)
+                table.set(0.1 * cos(x), track: t, target: .dlMix)
+                // Inputs after block 45 are silent: the tails ring alone.
+                for i in 0..<n {
+                    buffers.left(t)[i] = b < 45 ? inputs[t].l[start + i] : 0
+                    buffers.right(t)[i] = b < 45 ? inputs[t].r[start + i] : 0
+                }
+            }
+            chain.processTracks(buffers, trackCount: trackCount, masterL: &masterL, masterR: &masterR,
+                                frames: n, stepSamples: 5513, modTable: table, voices: voices,
+                                sumMask: sumMask, meter: meter)
+            withExtendedLifetime(table) {}
+            out.masterL += masterL.prefix(n)
+            out.masterR += masterR.prefix(n)
+            for t in 0..<6 {
+                let c = buffers.copy(track: t, frames: n)
+                out.lanes[t] += c.l + c.r
+                out.peaks.append(meter.readPeak(index: t))
+            }
+            start += n
+        }
+        return out
+    }
+
+    @Test("processTracks: C++ and reference agree", arguments: [0, 1, 2, 3])
+    func processTracksReferenceAgrees(maskCase: Int) {
+        let masks: [[Bool]?] = [nil, [true, false, true, false, true, true], [true, false, true],
+                                [true, true, false, true, true, false]]
+        let mask = masks[maskCase]
+        let trackCount = maskCase == 2 ? 4 : 6
+        let cpp = TrackFXChain(sampleRate: F.sr)
+        let ref = TrackFXChain(sampleRate: F.sr)
+        ref.referenceMode = true
+        let off = TrackFXChain(sampleRate: F.sr)
+        let c = Self.renderPass3(cpp, sumMask: mask, trackCount: trackCount)
+        let r = Self.renderPass3(ref, sumMask: mask, trackCount: trackCount)
+        let d = Self.renderPass3(off, reverbs: false, sumMask: mask, trackCount: trackCount)
+        #expect(c.masterL.contains { $0 != 0 })
+        #expect(Self.bits(c.masterL) == Self.bits(r.masterL), "master L")
+        #expect(Self.bits(c.masterR) == Self.bits(r.masterR), "master R")
+        #expect(Self.bits(c.peaks) == Self.bits(r.peaks), "peaks")
+        #expect(Self.bits(c.masterL) != Self.bits(d.masterL), "reverbs change the mix")
+        for t in 0..<trackCount {
+            #expect(Self.bits(c.lanes[t]) == Self.bits(r.lanes[t]), "lane \(t)")
+            #expect(ref.reverbProbe(lane: t).processedFrames == 0, "lane \(t): reference ran C++")
+            #expect(cpp.reverbProbe(lane: t).processedFrames > 0, "lane \(t): C++ never ran")
+        }
+        // Masked lanes keep their tail out of the master: the master equals
+        // the sum of the unmasked lanes.
+        if let mask {
+            let n = c.masterL.count
+            var sumL = [Float](repeating: 0, count: n)
+            var start = 0
+            let sizes = [512, 300, 1, 4096, 64, 512]
+            for b in 0..<60 {
+                let k = sizes[b % sizes.count]
+                for t in 0..<trackCount where t >= mask.count || mask[t] {
+                    // lanes are stored as l + r per block
+                    let laneStart = 2 * start
+                    for i in 0..<k { sumL[start + i] = c.lanes[t][laneStart + i] + sumL[start + i] }
+                }
+                start += k
+            }
+            #expect(Self.bits(sumL) == Self.bits(c.masterL), "master is the unmasked sum")
+        }
+    }
+
+    @Test func unitFreedOnWriterSideReverb() {
+        let chain = TrackFXChain(sampleRate: F.sr)
+        let rv = chain.reverbs[1]
+        let input = F.input(frames: 512 * 10, seed: 0x98)
+        rv.configure(type: 4, params: Self.reverbParams(4), sendOpen: true)
+        _ = Self.renderBlock(chain, lane: 1, input, block: 0)
+        weak var a = rv.latestUnitForTesting
+        #expect(a != nil && rv.probe().type == 4)
+        rv.configure(type: 6, params: Self.reverbParams(6), sendOpen: true)
+        _ = Self.renderBlock(chain, lane: 1, input, block: 1)
+        #expect(a != nil, "Granular freed by the block that adopted Modal")
+        #expect(rv.probe().type == 6 && rv.adoptedUnitForTesting?.type == 6)
+        var publishes = 0
+        for mix in [0.31, 0.41, 0.51] where a != nil {
+            rv.updateParams(Self.reverbParams(6) { $0.rvMix = mix })
+            publishes += 1
+        }
+        #expect(a == nil, "Granular still alive after \(publishes) further publishes")
+        #expect(publishes == 2)
+        _ = Self.renderBlock(chain, lane: 1, input, block: 2)
+        #expect(rv.probe().type == 6)
+    }
+
+    @Test func trackBuffersStable() {
+        let b = TrackBuffers(tracks: 6, capacity: Int(GDSP_MAX_FRAMES))
+        #expect(b.tracks == 6 && b.capacity == Int(GDSP_MAX_FRAMES))
+        for t in 0..<6 {
+            #expect(b.leftTable[t] == b.left(t).baseAddress && b.rightTable[t] == b.right(t).baseAddress)
+            #expect(b.left(t).count == b.capacity && b.right(t).count == b.capacity)
+            #expect(b.left(t).allSatisfy { $0 == 0 } && b.right(t).allSatisfy { $0 == 0 })
+        }
+        // Lanes do not overlap.
+        for t in 0..<6 { b.left(t)[b.capacity - 1] = Float(t + 1); b.right(t)[0] = Float(-t - 1) }
+        for t in 0..<6 {
+            #expect(b.left(t)[b.capacity - 1] == Float(t + 1) && b.right(t)[0] == Float(-t - 1))
+            #expect(b.left(t)[0] == 0)
+        }
+        let c = b.copy(track: 2, frames: 3)
+        #expect(c.l == [0, 0, 0] && c.r == [-3, 0, 0])
+    }
+
+    @Test func processTracksClamps() {
+        let chain = TrackFXChain(sampleRate: F.sr)
+        for t in 0..<6 { chain.reverbs[t].configure(type: 1, params: Self.reverbParams(1), sendOpen: true) }
+        let buffers = TrackBuffers(tracks: 2, capacity: 256)
+        for t in 0..<2 { for i in 0..<256 { buffers.left(t)[i] = 0.5; buffers.right(t)[i] = -0.5 } }
+        let meter = MeterState()
+        for i in 2..<6 { meter.writePeak(index: i, value: 7) }
+        let table = ModOffsetTable(trackCount: 6)
+        for reference in [false, true] {
+            chain.referenceMode = reference
+            for (frames, masterLen) in [(1000, 300), (1000, 100)] {
+                var masterL = [Float](repeating: 9, count: masterLen)
+                var masterR = masterL
+                chain.processTracks(buffers, trackCount: 6, masterL: &masterL, masterR: &masterR, frames: frames,
+                                    stepSamples: 5513, modTable: table, voices: nil, sumMask: nil, meter: meter)
+                let n = min(256, masterLen)
+                #expect(masterL.prefix(n).contains { $0 != 9 }, "reference \(reference): master written")
+                #expect(masterL.dropFirst(n).allSatisfy { $0 == 9 }, "reference \(reference): only the clamped range")
+                #expect(masterR.dropFirst(n).allSatisfy { $0 == 9 })
+                for i in 2..<6 { #expect(meter.readPeak(index: i) == 7, "meter \(i) untouched") }
+                #expect(meter.readPeak(index: 0) > 0)
+            }
+        }
+        withExtendedLifetime(table) {}
+    }
+
+    @Test func processTracksDoesNotAllocate() {
+        let chain = TrackFXChain(sampleRate: F.sr)
+        let buffers = TrackBuffers(tracks: 6, capacity: Int(GDSP_MAX_FRAMES))
+        let meter = MeterState()
+        let table = ModOffsetTable(trackCount: 6)
+        table.set(0.1, track: 0, target: .rvMix)
+        // Two buffers (a copy would share storage and copy on first write).
+        var masterL = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
+        var masterR = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
+        let mask = [true, false, true, true, true, true]
+        let input = F.input(frames: 512, seed: 9)
+        var mallocs = 0, news = 0
+        for phase in 0..<2 {
+            for t in 0..<6 {
+                if phase == 0 {
+                    chain.reverbs[t].configure(type: t + 1, params: Self.reverbParams(t + 1), sendOpen: true)
+                } else {
+                    chain.reverbs[t].updateParams(Self.reverbParams(t + 1) { $0.rvMix = 0.7 })
+                }
+            }
+            gdsp_malloc_counter_begin()
+            gdsp_alloc_counter_begin()
+            for b in 0..<(phase == 0 ? 1 : 40) {
+                for t in 0..<6 {
+                    let l = buffers.left(t), r = buffers.right(t)
+                    for i in 0..<512 { l[i] = input.l[i]; r[i] = input.r[i] }
+                }
+                chain.processTracks(buffers, trackCount: 6, masterL: &masterL, masterR: &masterR, frames: 512,
+                                    stepSamples: 5513, modTable: table, voices: nil,
+                                    sumMask: b % 2 == 0 ? mask : nil, meter: meter)
+            }
+            news += Int(gdsp_alloc_counter_end())
+            mallocs += Int(gdsp_malloc_counter_end())
+        }
+        withExtendedLifetime(table) {}
+        #expect(mallocs == 0, "malloc counter \(mallocs)")
+        #expect(news == 0, "operator new counter \(news)")
+        #expect(chain.reverbProbe(lane: 5).processedFrames > 0)
     }
 }

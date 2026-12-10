@@ -90,6 +90,16 @@ struct DelayWiringCppTests {
 
     static func peak(_ x: [Float]) -> Float { x.reduce(0) { max($0, abs($1)) } }
 
+    /// Bit identity by bit pattern (as `TrackFXFidelity.compare`): Float
+    /// `==` would call 0 and -0 equal and NaN unequal to itself.
+    static func bitIdentical(_ a: [Float], _ b: [Float]) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { $0.bitPattern == $1.bitPattern }
+    }
+
+    static func bitIdentical(_ a: (l: [Float], r: [Float]), _ b: (l: [Float], r: [Float])) -> Bool {
+        bitIdentical(a.l, b.l) && bitIdentical(a.r, b.r)
+    }
+
     /// The live script: 300 callbacks of 512; at 60 the kick switches from
     /// Euclidean to Waveguide, at 100 the hihat lane is bypassed (its BBD
     /// send closes, the tail rings) and at 160 reopened, at 200 the snare's
@@ -123,7 +133,7 @@ struct DelayWiringCppTests {
         let db = Self.peakDiffDB(cpp, ref)
         print("DelayWiringCpp live script: peak diff \(db) dB")
         #expect(db <= -120, "\(db) dB against the Swift reference")
-        #expect(cpp.l == ref.l && cpp.r == ref.r, "not bit identical (\(db) dB)")
+        #expect(Self.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
 
         // Non-vacuity: the reference engine's C++ delay stages never ran,
         // the C++ engine's ran on every delay lane; the delays change the
@@ -172,7 +182,7 @@ struct DelayWiringCppTests {
         }
         #expect(Self.peak(cpp.l) > 0.01, "audible")
         let db = Self.peakDiffDB(cpp, ref)
-        #expect(cpp.l == ref.l && cpp.r == ref.r, "late reference vs C++ \(db) dB")
+        #expect(Self.bitIdentical(cpp, ref), "late reference vs C++ \(db) dB")
         // Non-vacuity: the reference's C++ delay never ran, the C++ rig's did.
         #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0)
         #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0)
@@ -194,7 +204,7 @@ struct DelayWiringCppTests {
             Self.render(a, into: &outA)
             Self.render(b, into: &outB)
         }
-        #expect(outA.l == outB.l && outA.r == outB.r, "the twins agree before the export")
+        #expect(Self.bitIdentical(outA, outB), "the twins agree before the export")
 
         let snap = a.engine.makeExportSnapshot(dry: false)
         let file = OfflineRender.render(snap, trackIndices: Array(Const.tracks.indices), steps: 16,
@@ -212,14 +222,14 @@ struct DelayWiringCppTests {
             Self.render(b, into: &nextB)
         }
         #expect(Self.peak(nextA.l) > 0.001, "the live callbacks after the export are audible")
-        #expect(nextA.l == nextB.l && nextA.r == nextB.r,
+        #expect(Self.bitIdentical(nextA, nextB),
                 "the export changed the live render by \(Self.peakDiffDB(nextA, nextB)) dB")
         for (track, _) in Self.delayTracks {
             let lane = Self.index(track)
             let pa = a.engine.fxChain.delayProbe(lane: lane)
             let pb = b.engine.fxChain.delayProbe(lane: lane)
-            #expect(pa.processedFrames == pb.processedFrames && pa.sendCurrent == pb.sendCurrent
-                    && pa.sendTarget == pb.sendTarget, "\(track): the live delay lane moved")
+            #expect(pa.processedFrames == pb.processedFrames && pa.sendCurrent.bitPattern == pb.sendCurrent.bitPattern
+                    && pa.sendTarget.bitPattern == pb.sendTarget.bitPattern, "\(track): the live delay lane moved")
         }
     }
 
@@ -299,6 +309,6 @@ struct DelayWiringCppTests {
         #expect(Self.peak(Array(file.left[N...])) > 1e-3, "the RING OUT tail is audible")
         let db = Self.peakDiffDB((file.left, file.right), live)
         print("DelayWiringCpp export vs playback (RING OUT, \(file.left.count) frames): peak diff \(db) dB")
-        #expect(file.left == live.l && file.right == live.r, "export vs playback \(db) dB")
+        #expect(Self.bitIdentical((file.left, file.right), live), "export vs playback \(db) dB")
     }
 }

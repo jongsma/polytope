@@ -25,9 +25,6 @@ final class SequencerEngine: @unchecked Sendable {
     private let modTable = ModOffsetTable(trackCount: Const.tracks.count)
     /// Per-track mix-modulation ramps, carried across blocks for continuity.
     @ObservationIgnored private var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
-    // `let`, never reassigned: the render callback reads them by value; an
-    // `inout` pass raced the UI's reads under Thread Sanitizer.
-    @ObservationIgnored private let trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
     /// UI -> audio hand-off of each track's filter / crush / stutter
     /// controls (one per `Const.tracks`, as the plain C struct), adopted
     /// into the chain's track lanes at the top of `renderBlock`. Writer:
@@ -69,8 +66,8 @@ final class SequencerEngine: @unchecked Sendable {
     // Scratch buffers for the block pipeline, GDSP_MAX_FRAMES long (what
     // the C++ voice pool renders per call). `sequencerRender` splits a
     // longer callback into chunks of this size.
-    @ObservationIgnored private var trackBufL: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES)) }
-    @ObservationIgnored private var trackBufR: [[Float]] = (0..<Const.tracks.count).map { _ in [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES)) }
+    /// The track accumulators (one C-stable allocation, `TrackBuffers`).
+    @ObservationIgnored let trackBuffers = TrackBuffers(tracks: Const.tracks.count, capacity: Int(GDSP_MAX_FRAMES))
     @ObservationIgnored private var masterL = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
     @ObservationIgnored private var masterR = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
 
@@ -385,7 +382,7 @@ final class SequencerEngine: @unchecked Sendable {
         gdsp_atomic_store(renderedState, -1)
         gdsp_atomic_store(songState, -1)
         rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
-        // The scratch buffers (trackBufL/R, masterL/R) are allocated at
+        // The scratch buffers (trackBuffers, masterL/R) are allocated at
         // GDSP_MAX_FRAMES in init and never resized.
         settleFXSends()
     }
@@ -436,7 +433,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// Only while the callback is not running.
     private func settleFXSends() {
         for d in fxChain.delays { d.settle() }
-        for r in trackReverbs { r.sendGate.settle() }
+        for r in fxChain.reverbs { r.settle() }
     }
 
     /// The live render callback body: one callback of `frameCount` frames
@@ -458,10 +455,8 @@ final class SequencerEngine: @unchecked Sendable {
             modTable: modTable,
             mixRamps: &mixRamps,
             modMonitor: modMonitor,
-            trackReverbs: trackReverbs,
             masterBusChain: masterBusChain,
-            trackBufL: &trackBufL,
-            trackBufR: &trackBufR,
+            trackBuffers: trackBuffers,
             masterL: &masterL,
             masterR: &masterR,
             meterState: meterState,
@@ -932,7 +927,7 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.fxBypassedTracks.removeAll()
         patternView.masterFXBypassed = false
         for d in fxChain.delays { d.setSendOpen(true) }
-        for r in trackReverbs { r.setSendOpen(true) }
+        for r in fxChain.reverbs { r.setSendOpen(true) }
     }
 
     /// Flip one lane's bypass (see `setFXBypassed`).
@@ -1015,7 +1010,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// Internal test accessor: track `t`'s post-FX buffer of the last block
     /// (what an export stem records before its soft clip). Render thread.
     func testTrackBuffer(_ t: Int, frames: Int) -> (l: [Float], r: [Float]) {
-        (Array(trackBufL[t][0..<frames]), Array(trackBufR[t][0..<frames]))
+        trackBuffers.copy(track: t, frames: frames)
     }
 
     /// Internal test accessor: the per-track FX state the audio path
@@ -1057,8 +1052,9 @@ final class SequencerEngine: @unchecked Sendable {
 
     /// Tests only, quiescent (no render running): with `on`, the chain
     /// renders the Swift reference FX (`TrackFXChain.referenceMode`), its
-    /// Swift delays built from each lane's latest delay publish and send
-    /// (later configures go to both sides), and export snapshots made from
+    /// Swift delays and reverbs built from each lane's latest delay and
+    /// reverb publish and send (later configures go to both sides; nothing
+    /// is re-pushed), and export snapshots made from
     /// this engine copy the flag. Call it before the first render: before
     /// or after `applyAllTrackFX` / `prepareTransport` (a send the C++ gate
     /// has already settled is settled on the reference too), never once a
@@ -1069,15 +1065,16 @@ final class SequencerEngine: @unchecked Sendable {
         fxChain.referenceMode = on
     }
 
-    /// Internal test accessor: the per-track reverb processors.
-    var testReverbProcessors: [ReverbProcessor] { trackReverbs }
+    /// Internal test accessor: the per-track reverbs (the C++ lanes'
+    /// `TrackReverb`s), as `testDelayProcessors`.
+    var testReverbProcessors: [TrackReverb] { fxChain.reverbs }
 
     /// Set a track's reverb type and params; the send follows the lane's
     /// bypass, as in `setTrackDelay`.
     func setTrackReverb(index: Int, type: Int, params: [String: Double]) {
-        guard index >= 0 && index < trackReverbs.count else { return }
-        trackReverbs[index].configure(type: type, params: params,
-                                      sendOpen: !isLaneBypassed(index: index))
+        guard index >= 0 && index < fxChain.reverbs.count else { return }
+        fxChain.reverbs[index].configure(type: type, params: params,
+                                         sendOpen: !isLaneBypassed(index: index))
     }
 
     /// Store the master's filter / crush / stutter controls for the audio
@@ -1766,9 +1763,9 @@ final class SequencerEngine: @unchecked Sendable {
     /// running (stopped, as New Pattern does): this writes state the
     /// callback reads.
     func clearFXTails() {
-        // Also resets every delay (`TrackDelay.reset`).
+        // Also resets every delay and reverb (`TrackDelay.reset`,
+        // `TrackReverb.reset`).
         fxChain.clearTails()
-        for i in 0..<trackReverbs.count { trackReverbs[i].reset() }
     }
 }
 

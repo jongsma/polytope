@@ -1,8 +1,18 @@
 # Reverb Effects -- As-Built Reference
 
-> **As-built, audited against the source 2026-11-07.** All reverbs live in
-> `Sources/GroovyBox/DSP/` (Swift). Unimplemented spec features are noted as
-> proposals.
+> **As-built, audited against the source 2026-11-07; where each type runs
+> updated 2026-12-10 (FX to C++ item 3).** Every reverb type runs in C++, in
+> the track lane of the C++ track-FX chain, after the delay:
+> `Sources/GroovyDSP/Reverb.h/.cpp` (the frame, the type dispatch and the C
+> API `gdsp_reverb_*`), `ReverbFDN.cpp`, `ReverbSpring.cpp`,
+> `ReverbDiffusion.cpp`, `ReverbGranular.cpp`, `ReverbPlate.cpp`,
+> `ReverbModal.cpp`, reusing the delay ports in `DelayCore.h` (`CircBuf`,
+> `Slew`, `Ramp`). Each is a line-for-line port of its Swift class in
+> `Sources/GroovyBox/DSP/` (`FDNReverb`, `SpringReverb`, `DiffusionReverb`,
+> `GranularReverb`, `PlateReverb`, `ModalReverb`), which stays as the
+> reference the fidelity tests compare against, bit for bit, until FX to C++
+> item 4. The algorithm sections below describe both; names are the Swift
+> ones. Unimplemented spec features are noted as proposals.
 
 Reverb types (`ReverbProcessor.makeEffect`, the `reverbType` value): 1 FDN,
 2 Spring, 3 Diffusion, 4 Granular, 5 Plate, 6 Modal (0 is off). The sections
@@ -11,21 +21,56 @@ ranges come from `ModTarget.knob(reverbType:)`; defaults from
 `TrackFXUIState` (the engines' own fallback defaults differ in places and
 apply only when a param is missing).
 
-All reverb effects implement the `ReverbEffect` protocol
-(`Sources/GroovyBox/DSP/ReverbEffect.swift`, a class protocol):
+**Live path (C++).** Each track lane's reverb is a `TrackReverb`
+(`Sequencer/TrackReverb.swift`, owned by `TrackFXChain.reverbs`). The UI
+publishes a `TrackReverb.Config` through a `TripleBuffer`: the C struct
+`GDSPReverbParams` (`GroovyDSP.h`; every param as the dictionary's `Double`,
+each missing key replaced in Swift by that type's `updateParams` default,
+`GDSPReverbParams(type:params:)` in `DSP/ReverbParams.swift`; `hasParams`
+0 when the dictionary is nil) and the `ReverbUnit` that owns the C++ unit
+(`GDSPReverb`, one type at one sample rate, created on the UI thread at a
+type change and carried forward across param publishes). C++ applies each
+type's `updateParams` clamps and conversions, and saturates where Swift
+would trap (`Int(rv_modes)` on NaN, inf or out of range). `rv_tone` is one
+field, read as 0...1 by Spring and as Hz by Modal, as the one Swift key is.
+Once per block, right before the pass-3 call, `TrackReverb.acquire` adopts
+the newest slot and hands the unit and the params (read in place) to
+`gdsp_fx_adopt_reverb`; `gdsp_fx_process_tracks` then runs each lane's
+FILTER -> CRUSH -> STUTTER -> gated delay -> gated reverb. The LFO row
+reaches the unit through `gdsp_reverb_modulate`, mapped by the typed knob
+table (`gdsp_fx_modulated_typed`), whose reverb rows tests pin to
+`ModTarget.knob(reverbType:)`. Units are freed only on the writer's (UI)
+thread, when the slot that owns them is overwritten (Granular's are
+megabytes). No reverb has a `prepare` step or a bank.
+
+**Reference (Swift).** The Swift effects implement the `ReverbEffect`
+protocol (`Sources/GroovyBox/DSP/ReverbEffect.swift`, a class protocol),
+wrapped by a `ReverbProcessor`; they render only in tests
+(`TrackFXChain.referenceMode`, which builds one `ReverbProcessor` per lane
+as `TrackReverb.reference`, and `ReverbFidelity`) until item 4:
 
 - `updateParams(_:)` reads the params dictionary into typed fields (clamped
-  to the knob ranges). On the live path it runs on the audio thread at
-  adoption, so it must not allocate, lock or keep a reference to the
-  dictionary. No reverb needs a `prepare` step.
+  to the knob ranges). It must not allocate, lock or keep a reference to the
+  dictionary.
 - `process(left:right:frameCount:sampleRate:)` renders in place: stereo
   `inout` buffers, output is the dry/wet mix.
 - `applyModulation(_:)` copies the track's LFO offsets once per block,
   before `process`.
 - `reset()` clears all DSP state (quiescent only).
-- `predelaySamples` (FDN only; 0 elsewhere) for export.
+- `predelaySamples` (FDN only; 0 elsewhere) for export; the live path asks
+  the C++ unit (`gdsp_reverb_predelay_samples`).
 
-Effects are stateful classes.
+Effects are stateful classes (Swift) and opaque units (C++).
+
+**libm.** The ports call the same libm as Swift (`sinf`, `cosf`, `expf`,
+`tanhf`, `powf`) with float arguments, which on macOS agree bit for bit.
+Spring's rotation and Modal's bandpass take sin and cos of one value in one
+block, which LLVM fuses into `__sincosf_stret` on both sides; the C++ keeps
+that layout, and coefficient pins (`springRotationPinned`,
+`modalBandpassPinned`) guard it; `diffusionModSinPinned` pins Diffusion's
+`sinf` read offsets. Granular's `pow(2, x)` is written
+`std::pow(2.0f, x)` so the optimiser makes the same `exp2f` rewrite.
+Another platform's libm will differ (design, "VST3 notes").
 
 FDN is the reference engine; wet level calibration for Diffusion and other
 engines is measured against FDN's output RMS.
@@ -647,17 +692,20 @@ Grains in flight keep their own state, so no slew is needed. Density and feedbac
 
 ## Shared Architecture Notes
 
-All reverb effects are `class` types. Each track's `ReverbProcessor` hands
-its configuration to the audio thread through a `TripleBuffer<ReverbConfig>`
-(`Sources/GroovyBox/Sequencer/TripleBuffer.swift`), like `DelayProcessor`:
-the UI thread builds the effect instance (on a type change) and the params
-and publishes them as one value; once per block, in `applyModulation`, the
-audio thread adopts the newest config, applies its params (`updateParams`,
-into typed fields) and hands over the LFO offsets, and `process` renders the
-adopted config in place. Old effects are freed on the UI thread, when the
-writer overwrites a slot. `reset()` adopts while no thread renders. No reverb
-allocates, locks or frees on the audio thread; `AudioThreadSafetyTests`
-checks this.
+Each track's reverb hands its configuration to the audio thread through a
+`TripleBuffer<TrackReverb.Config>` (`Sources/GroovyBox/Sequencer/TripleBuffer.swift`),
+like the delay: the UI thread builds the C++ unit (`ReverbUnit`, on a type
+change) and the params struct and publishes them as one value; once per
+block, right before `gdsp_fx_process_tracks`, the audio thread adopts the
+newest config for every lane (`TrackReverb.acquire` ->
+`gdsp_fx_adopt_reverb`, which applies the params, `gdsp_reverb_update`),
+the lane hands over the LFO row (`gdsp_reverb_modulate`) and renders the
+adopted unit in place. Old units are freed on the UI thread, when the
+writer overwrites a slot. `reset()` adopts while no thread renders. No
+reverb allocates, locks or frees on the audio thread, type-switch flurries
+included; `AudioThreadSafetyTests` and each type's `UnitDoesNotAllocate`
+case check this. The Swift `ReverbProcessor` keeps the same
+`TripleBuffer<ReverbConfig>` shape for the reference path.
 
 **Sample-rate change (A14, v0.9 clean-ups).** A change of the `sampleRate`
 passed to `process` counts as a fresh start in FDN, Diffusion, Plate and
@@ -677,4 +725,4 @@ by `wetLevelsMatched` in `ReverbCalibrationTests`.
 
 ### Bypass send gate
 
-Each `ReverbProcessor` has an input send gate (`FXSendGate`, `Sources/GroovyBox/DSP/FXSendGate.swift`) that FX bypass uses to stop new sound reaching the effect while its tail rings out. With gain g ramping between 1 (open) and 0 (closed), the processor outputs `E(g * x) + (1 - g) * x`, where E is the effect. Every reverb here mixes as `dry * (1 - mix) + wet * mix`, which is linear in the dry input. A settled closed send feeds the effect zeros, so the output is `E(0) + x`: the dry signal passes at unity whatever the effect does to it, and the wet tail E(0) keeps ringing. Linearity only keeps the 5 ms crossfade a straight level change between the unbypassed dry level and unity, and keeps the open path identical to an ungated effect; with silent input the gated and ungated outputs are bit-identical. The ramp is linear over 5 ms (221 samples at 44.1 kHz), computed per sample as `start + i * step` with explicit clamps, and the dry add-back as `dry * (g * -1 + 1) + out`: both are plain loops shared with C++, written identically in `FXSendGate.swift` and the C++ gate (`Sources/GroovyDSP/SendGate.cpp`; no `vDSP_vramp`, `vDSP_vclip`, `vDSP_vsmsa` or `vDSP_vma`, whose internal operation order portable C++ cannot match; `vDSP_vmul` / `vclr` / `vadd` stay, one IEEE operation per element), so both match bit for bit. That swap, made in FX to C++ item 2 for the delays, changed the reverbs' sound too, through this shared Swift gate: Modal by -96.3 dB peak on a bypass close / open (the largest of the swap), every other reverb by at most -141 dB (figures in `docs/plans/2026-12-10-fx-to-cpp-2-plan.md`, "As built: portable send gate"). The reverbs still use the Swift gate; the C++ one already gates the delays in each track lane (DELAY_EFFECTS.md) and takes over the reverbs in FX to C++ item 3. An open, settled send does no work. Bypass never calls `updateType(0)` or `reset()`, which would cut the tail; `reset()` and the transport start snap the send to its target. A whole-file export call larger than the scratch (`GDSP_MAX_FRAMES`) is gated in chunks. **A new effect should keep the dry path linear** (no nonlinear processing of the dry signal before the mix), so the ramp stays a straight level change; fix the effect's mix line, not the test.
+Each track lane's reverb stage has its own input send gate (the C++ `gdsp::SendGate`, `Sources/GroovyDSP/SendGate.cpp`, set with `gdsp_fx_reverb_set_send`; in the Swift reference each `ReverbProcessor` has an `FXSendGate`, `Sources/GroovyBox/DSP/FXSendGate.swift`) that FX bypass uses to stop new sound reaching the effect while its tail rings out. With gain g ramping between 1 (open) and 0 (closed), the processor outputs `E(g * x) + (1 - g) * x`, where E is the effect. Every reverb here mixes as `dry * (1 - mix) + wet * mix`, which is linear in the dry input. A settled closed send feeds the effect zeros, so the output is `E(0) + x`: the dry signal passes at unity whatever the effect does to it, and the wet tail E(0) keeps ringing. Linearity only keeps the 5 ms crossfade a straight level change between the unbypassed dry level and unity, and keeps the open path identical to an ungated effect; with silent input the gated and ungated outputs are bit-identical. The ramp is linear over 5 ms (221 samples at 44.1 kHz), computed per sample as `start + i * step` with explicit clamps, and the dry add-back as `dry * (g * -1 + 1) + out`: both are plain loops shared with C++, written identically in `FXSendGate.swift` and the C++ gate (`Sources/GroovyDSP/SendGate.cpp`; no `vDSP_vramp`, `vDSP_vclip`, `vDSP_vsmsa` or `vDSP_vma`, whose internal operation order portable C++ cannot match; `vDSP_vmul` / `vclr` / `vadd` stay, one IEEE operation per element), so both match bit for bit. That swap, made in FX to C++ item 2 for the delays, changed the reverbs' sound too, through this shared Swift gate: Modal by -96.3 dB peak on a bypass close / open (the largest of the swap), every other reverb by at most -141 dB (figures in `docs/plans/2026-12-10-fx-to-cpp-2-plan.md`, "As built: portable send gate"). Since FX to C++ item 3 the C++ gate gates the reverbs too, behind the delay's gate in the same lane (one shared gated-run helper, DELAY_EFFECTS.md), with `ReverbProcessor.process`'s chunk rule: an oversize call whose send is not open and settled is gated per chunk, else the unit runs in one call. An open, settled send does no work. Bypass never calls `updateType(0)` or `reset()`, which would cut the tail; `reset()` and the transport start snap the send to its target. A whole-file export call larger than the scratch (`GDSP_MAX_FRAMES`) is gated in chunks. **A new effect should keep the dry path linear** (no nonlinear processing of the dry signal before the mix), so the ramp stays a straight level change; fix the effect's mix line, not the test.

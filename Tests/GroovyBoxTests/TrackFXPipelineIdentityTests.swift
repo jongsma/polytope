@@ -22,19 +22,54 @@ struct TrackFXPipelineIdentityTests {
         var tail: ExportTail = .ringOut
         var repetitions = 1
         var output: OfflineRender.Output = .mix
+        /// The exported tracks (nil: all); a subset sets the pass's `sumMask`.
+        var tracks: [Int]? = nil
+
+        /// The export's own fields (no LFOs, which the snapshot already
+        /// holds), to hand to a detached render.
+        var plain: Plain { Plain(pattern: pattern, tail: tail, repetitions: repetitions, output: output, tracks: tracks) }
     }
 
-    static func render(_ run: Run, reference: Bool,
-                       configure: (SequencerEngine) -> Void) -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
+    struct Plain: Sendable {
+        var pattern: SequencerPattern
+        var tail: ExportTail
+        var repetitions: Int
+        var output: OfflineRender.Output
+        var tracks: [Int]?
+    }
+
+    static func snapshot(_ run: Run, reference: Bool,
+                         configure: (SequencerEngine) -> Void) -> ExportSnapshot {
         let snap = ExportTestSupport.snapshot(pattern: run.pattern, lfos: run.lfos.map { $0.exportCopy() },
                                               dry: false) { e in
             configure(e)
             e.setFXReferenceForTesting(reference)
         }
         #expect(snap.fxChain.referenceMode == reference)
-        let b = OfflineRender.render(snap, trackIndices: Array(run.pattern.tracks.indices),
-                                     steps: 16, repetitions: run.repetitions, tail: run.tail,
-                                     output: run.output)
+        return snap
+    }
+
+    nonisolated static func export(_ snap: ExportSnapshot, _ run: Plain) -> [StereoBuffer] {
+        OfflineRender.render(snap, trackIndices: run.tracks ?? Array(run.pattern.tracks.indices),
+                             steps: 16, repetitions: run.repetitions, tail: run.tail, output: run.output)
+    }
+
+    static func render(_ run: Run, reference: Bool,
+                       configure: (SequencerEngine) -> Void) -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
+        let snap = snapshot(run, reference: reference, configure: configure)
+        return (export(snap, run.plain), snap)
+    }
+
+    /// As `render`, but the export runs off the main actor (the snapshot is
+    /// taken on it): the long reverb exports would otherwise hold the main
+    /// actor for most of a minute and starve other suites' main-actor work
+    /// (`BackgroundExportTests.mainActorRunsDuringRender` waits for it).
+    static func renderOffMain(_ run: Run, reference: Bool,
+                              configure: (SequencerEngine) -> Void) async
+        -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
+        let snap = snapshot(run, reference: reference, configure: configure)
+        let plain = run.plain
+        let b = await Task.detached { export(snap, plain) }.value
         return (b, snap)
     }
 
@@ -55,11 +90,36 @@ struct TrackFXPipelineIdentityTests {
     /// snapshot's C++ lane untouched while the C++ snapshot's moved.
     /// `delayLanes`: track lanes with a delay; the reference snapshot's C++
     /// delay stage must never have run on them, the C++ one's must have.
+    /// `reverbLanes`: track lanes with a reverb; likewise for the C++
+    /// reverb stage.
     @discardableResult
     static func both(_ name: String, _ run: Run, fxLanes: [Int] = [], delayLanes: [Int] = [],
+                     reverbLanes: [Int] = [],
                      configure: (SequencerEngine) -> Void) -> [StereoBuffer] {
         let cpp = render(run, reference: false, configure: configure)
         let ref = render(run, reference: true, configure: configure)
+        return compare(name, cpp: cpp, ref: ref, fxLanes: fxLanes, delayLanes: delayLanes,
+                       reverbLanes: reverbLanes)
+    }
+
+    /// `both` with the two exports rendered off the main actor, side by side.
+    @discardableResult
+    static func bothOffMain(_ name: String, _ run: Run, fxLanes: [Int] = [], delayLanes: [Int] = [],
+                            reverbLanes: [Int] = [],
+                            configure: (SequencerEngine) -> Void) async -> [StereoBuffer] {
+        let cppSnap = snapshot(run, reference: false, configure: configure)
+        let refSnap = snapshot(run, reference: true, configure: configure)
+        let plain = run.plain
+        async let cppB = Task.detached { export(cppSnap, plain) }.value
+        async let refB = Task.detached { export(refSnap, plain) }.value
+        let (c, r) = await (cppB, refB)
+        return compare(name, cpp: (c, cppSnap), ref: (r, refSnap), fxLanes: fxLanes, delayLanes: delayLanes,
+                       reverbLanes: reverbLanes)
+    }
+
+    static func compare(_ name: String, cpp: (buffers: [StereoBuffer], snap: ExportSnapshot),
+                        ref: (buffers: [StereoBuffer], snap: ExportSnapshot),
+                        fxLanes: [Int], delayLanes: [Int], reverbLanes: [Int]) -> [StereoBuffer] {
         C.expectAudible(name, cpp.buffers)
         let db = peakDiffDB(cpp.buffers, ref.buffers)
         print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
@@ -82,6 +142,14 @@ struct TrackFXPipelineIdentityTests {
             #expect(cpp.snap.fxChain.delays[lane].adoptedTypeForTesting > 0,
                     "\(name) lane \(lane): no delay type adopted")
         }
+        for lane in reverbLanes {
+            #expect(ref.snap.fxChain.reverbProbe(lane: lane).processedFrames == 0,
+                    "\(name) lane \(lane): the reference chain's C++ reverb ran")
+            #expect(cpp.snap.fxChain.reverbProbe(lane: lane).processedFrames > 0,
+                    "\(name) lane \(lane): the C++ reverb never ran")
+            #expect(cpp.snap.fxChain.reverbs[lane].adoptedTypeForTesting > 0,
+                    "\(name) lane \(lane): no reverb type adopted")
+        }
         return cpp.buffers
     }
 
@@ -89,6 +157,13 @@ struct TrackFXPipelineIdentityTests {
     static func differsFromFXOff(_ name: String, _ buffers: [StereoBuffer], _ run: Run,
                                  off: (SequencerEngine) -> Void) {
         let plain = render(run, reference: false, configure: off).buffers
+        #expect(peakDiffDB(buffers, plain) > -60, "\(name): the render equals its FX-off (or un-bypassed) twin")
+    }
+
+    /// `differsFromFXOff` with the export rendered off the main actor.
+    static func differsFromFXOffOffMain(_ name: String, _ buffers: [StereoBuffer], _ run: Run,
+                                        off: (SequencerEngine) -> Void) async {
+        let plain = await renderOffMain(run, reference: false, configure: off).buffers
         #expect(peakDiffDB(buffers, plain) > -60, "\(name): the render equals its FX-off (or un-bypassed) twin")
     }
 
@@ -428,11 +503,293 @@ struct TrackFXPipelineIdentityTests {
         #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
         let db = peakDB(cpp, ref)
         print("TrackFXPipelineIdentity bpm change live: peak diff \(db) dB")
-        #expect(cpp.l == ref.l && cpp.r == ref.r, "not bit identical (\(db) dB)")
+        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
         #expect(peakDB(cpp, off) > -40, "the delays change the render")
         for lane in Self.delayLanes {
             #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0)
             #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0)
+        }
+    }
+
+    // MARK: - Reverbs (FX to C++ item 3, Task 12)
+
+    /// One reverb type per track: kick FDN, snare Spring, hihat Diffusion,
+    /// openhat Granular, clap Plate, bass Modal.
+    static let reverbKit: [(track: String, type: Int)] = ReverbWiringCppTests.reverbTracks
+    static var reverbLanes: [Int] { reverbKit.map { index($0.track) } }
+
+    /// The delay kit (`delays`: every delay type on some track, crush and
+    /// stutter on the openhat and the clap, an envelope on the hihat's
+    /// `dlFeedback`) plus a reverb on every track at MIX 0.5, so five of
+    /// the six reverbs are fed by a delay; a second trigger envelope from
+    /// the snare moves `rvDecay` on the kick's FDN and the bass's Modal.
+    /// `on: false`: the same kit with every reverb off (delays still on).
+    static func reverbs(_ on: Bool = true, synced: Bool = false,
+                        bpm: Double? = 97) -> (SequencerEngine) -> Void {
+        { e in
+            delays(true, synced: synced, bpm: bpm)(e)
+            for (track, type) in reverbKit {
+                edit(e, track) {
+                    $0.reverbType = on ? Double(type) : 0
+                    $0.rvMix = 0.5
+                    if type == 6 { $0.rvModes = 2 }
+                }
+            }
+            e.applyAllTrackFX()
+            let env = e.envelopes[1]
+            TriggerEnvelope.batch(e.envelopes) {
+                env.trigger = index("snare")
+                env.attackMs = 0
+                env.decayMs = 200
+                env.bindings = [
+                    LFOBinding(target: LFOTarget(trackIndex: index("kick"), kind: .rvDecay), amount: 0.5),
+                    LFOBinding(target: LFOTarget(trackIndex: index("bass"), kind: .rvDecay), amount: -0.4),
+                ]
+            }
+            e.resolveSynthSlots()
+        }
+    }
+
+    /// LFOs on every reverb type's size / tension / tone / density target
+    /// and on `rvMix`, free and synced.
+    static var reverbLFOs: [LFO] {
+        let a = LFO(enabled: true, rateHz: 2, shape: .sine)
+        a.bindings = [
+            LFOBinding(target: LFOTarget(trackIndex: index("kick"), kind: .rvSize), amount: 0.4),
+            LFOBinding(target: LFOTarget(trackIndex: index("hihat"), kind: .rvSize), amount: 0.3),
+            LFOBinding(target: LFOTarget(trackIndex: index("openhat"), kind: .rvSize), amount: 0.3),
+            LFOBinding(target: LFOTarget(trackIndex: index("clap"), kind: .rvSize), amount: -0.4),
+            LFOBinding(target: LFOTarget(trackIndex: index("snare"), kind: .rvTension), amount: 0.4),
+            LFOBinding(target: LFOTarget(trackIndex: index("kick"), kind: .rvMix), amount: 0.3),
+        ]
+        let b = LFO(enabled: true, rateHz: 1, shape: .triangle)
+        b.rateMode = .sync
+        b.division = .quarter
+        b.bindings = [
+            LFOBinding(target: LFOTarget(trackIndex: index("snare"), kind: .rvTone), amount: 0.3),
+            LFOBinding(target: LFOTarget(trackIndex: index("bass"), kind: .rvTone), amount: 0.4),
+            LFOBinding(target: LFOTarget(trackIndex: index("openhat"), kind: .rvDensity), amount: 0.4),
+            LFOBinding(target: LFOTarget(trackIndex: index("clap"), kind: .rvMix), amount: -0.3),
+        ]
+        return [a, b]
+    }
+
+    /// The delay LFOs (slots 0, 1) and the reverb LFOs (slots 2, 3).
+    static var delayAndReverbLFOs: [LFO] { delayLFOs + reverbLFOs }
+
+    static let reverbFXLanes = [index("openhat"), index("clap")]
+
+    @Test("every reverb type with delays, crush, stutter, LFOs and an envelope at 97 BPM",
+          arguments: [(ExportTail.loop, 2, OfflineRender.Output.mix), (.loop, 2, .stems),
+                      (.ringOut, 1, .mix), (.ringOut, 1, .stems)])
+    func reverbsEverywhere(tail: ExportTail, repetitions: Int, output: OfflineRender.Output) async {
+        let run = Run(pattern: Self.bpm97, lfos: Self.delayAndReverbLFOs, tail: tail,
+                      repetitions: repetitions, output: output)
+        let name = "reverbs \(tail) x\(repetitions) \(output)"
+        let b = await Self.bothOffMain(name, run, fxLanes: Self.reverbFXLanes, delayLanes: Self.delayLanes,
+                          reverbLanes: Self.reverbLanes, configure: Self.reverbs())
+        await Self.differsFromFXOffOffMain(name, b, run, off: Self.reverbs(false))
+        if tail == .ringOut && output == .mix {
+            // The reverb envelope and LFOs reach the export and move it.
+            await Self.differsFromFXOffOffMain("\(name) envelope", b, run) { e in
+                Self.reverbs()(e)
+                TriggerEnvelope.batch(e.envelopes) { e.envelopes[1].bindings = [] }
+            }
+            let plainLFOs = Run(pattern: Self.bpm97, lfos: Self.delayLFOs, tail: tail,
+                                repetitions: repetitions, output: output)
+            let noReverbLFOs = await Self.renderOffMain(plainLFOs, reference: false, configure: Self.reverbs()).buffers
+            #expect(Self.peakDiffDB(b, noReverbLFOs) > -60, "\(name): the reverb LFOs do not move the render")
+        }
+    }
+
+    @Test("every reverb type, a mix of three tracks (sumMask): masked tails stay out", arguments: [ExportTail.loop, .ringOut])
+    func reverbsSumMask(tail: ExportTail) async {
+        let tracks = [Self.index("kick"), Self.index("hihat"), Self.index("clap")]
+        let run = Run(pattern: Self.bpm97, lfos: Self.delayAndReverbLFOs, tail: tail,
+                      repetitions: tail == .loop ? 2 : 1, output: .mix, tracks: tracks)
+        let name = "reverbs sumMask \(tail)"
+        let b = await Self.bothOffMain(name, run, fxLanes: Self.reverbFXLanes, delayLanes: Self.delayLanes,
+                          reverbLanes: Self.reverbLanes, configure: Self.reverbs())
+        await Self.differsFromFXOffOffMain(name, b, run, off: Self.reverbs(false))
+        // The mask matters: the same export of every track differs.
+        var all = run
+        all.tracks = nil
+        let full = await Self.renderOffMain(all, reference: false, configure: Self.reverbs()).buffers
+        #expect(Self.peakDiffDB(b, full) > -60, "\(name): the mask changes nothing")
+    }
+
+    @Test("the reverb kit with two reverb lanes bypassed: their sends stay closed")
+    func bypassedReverbLanes() async {
+        let run = Run(pattern: Self.bpm97, lfos: Self.delayAndReverbLFOs, output: .stems)
+        let bypassed = ["hihat", "bass"]
+        let bypass: (SequencerEngine) -> Void = { e in
+            Self.reverbs()(e)
+            for t in bypassed { e.setFXBypassed(true, scope: .track(t)) }
+        }
+        let b = await Self.bothOffMain("bypassed reverbs", run, fxLanes: Self.reverbFXLanes, delayLanes: Self.delayLanes,
+                          reverbLanes: Self.reverbLanes, configure: bypass)
+        let snap = ExportTestSupport.snapshot(pattern: run.pattern, dry: false, configure: bypass)
+        for t in bypassed {
+            let r = snap.fxChain.reverbs[Self.index(t)]
+            #expect(r.sendTarget == 0, "\(t): the reverb send is open")
+        }
+        await Self.differsFromFXOffOffMain("bypassed reverbs", b, run, off: Self.reverbs())
+    }
+
+    /// Live: the reverb kit (an `EngineRig` pair, one in reference mode)
+    /// with the hihat and bass lanes bypassed at callback 60 while their
+    /// reverbs ring, reopened at 140: the tails ring out on the closed
+    /// sends and the pair stays bit identical.
+    @Test("live: two reverb lanes bypassed mid-play ring out bit identical")
+    func bypassedReverbLanesLive() {
+        func rig(reference: Bool, reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
+            let r = OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
+                if reference { e.setFXReferenceForTesting(true) }
+                Self.reverbs(reverbs)(e)
+                for (i, lfo) in Self.delayAndReverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
+            }
+            return r
+        }
+        func script(_ r: AudioThreadSafetyTests.EngineRig) -> (l: [Float], r: [Float]) {
+            var out: (l: [Float], r: [Float]) = ([], [])
+            for block in 0..<200 {
+                if block == 60 { for t in ["hihat", "bass"] { r.engine.setFXBypassed(true, scope: .track(t)) } }
+                if block == 140 { for t in ["hihat", "bass"] { r.engine.setFXBypassed(false, scope: .track(t)) } }
+                DelayWiringCppTests.render(r, into: &out)
+                r.engine.pollAudioThread()
+            }
+            return out
+        }
+        let cppRig = rig(reference: false)
+        let refRig = rig(reference: true)
+        let cpp = script(cppRig)
+        let ref = script(refRig)
+        let off = script(rig(reference: false, reverbs: false))
+        #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
+        let db = DelayWiringCppTests.peakDiffDB(cpp, ref)
+        print("TrackFXPipelineIdentity bypassed reverbs live: peak diff \(db) dB")
+        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
+        #expect(DelayWiringCppTests.peakDiffDB(cpp, off) > -40, "the reverbs change the render")
+        for lane in Self.reverbLanes {
+            #expect(refRig.engine.fxChain.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane)")
+            #expect(cppRig.engine.fxChain.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane)")
+        }
+    }
+
+    /// A two-row song (pattern 01 then 02) with a reverb on every track:
+    /// row 00's tails ring into row 01, and the song's RING OUT tail.
+    static let twoRowSong = Song(rows: [SongExportTests.row(1, 0, 1), SongExportTests.row(2, 1, 1)], loop: false)
+
+    static func songRig(reference: Bool, reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
+        SongExportTests.songRig(twoRowSong, setup: { e in
+            if reference { e.setFXReferenceForTesting(true) }
+            Self.reverbs(reverbs, bpm: nil)(e)
+            for (i, lfo) in Self.reverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
+        }) { pv in
+            SongTransportTests.store(pv, 0, length: 16, ["kick": [0, 8], "snare": [4, 12], "hihat": [2, 10],
+                                                         "clap": [12, 14]])
+            SongTransportTests.store(pv, 1, length: 12, ["openhat": [0, 6], "bass": [0, 3, 9], "kick": [6]])
+        }
+    }
+
+    @Test("a two-row song with every reverb type: mix and stems equal the Swift reference",
+          arguments: [OfflineRender.Output.mix, .stems])
+    func songWithReverbs(output: OfflineRender.Output) async {
+        let all = Array(Const.tracks.indices)
+        func export(reference: Bool, reverbs: Bool = true) async -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
+            let rig = Self.songRig(reference: reference, reverbs: reverbs)
+            let snap = rig.engine.makeExportSnapshot(dry: false)
+            #expect(snap.fxChain.referenceMode == reference)
+            let b = await Task.detached {
+                OfflineRender.renderSong(snap, trackIndices: all, output: output, progress: nil) ?? []
+            }.value
+            return (b, snap)
+        }
+        let name = "song \(output)"
+        let cpp = await export(reference: false)
+        let ref = await export(reference: true)
+        C.expectAudible(name, cpp.buffers)
+        let db = Self.peakDiffDB(cpp.buffers, ref.buffers)
+        print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
+        #expect(C.hash(cpp.buffers) == C.hash(ref.buffers) && db == -.infinity,
+                "\(name): not bit-identical (\(db) dB)")
+        for lane in Self.reverbLanes {
+            #expect(ref.snap.fxChain.reverbProbe(lane: lane).processedFrames == 0, "\(name) lane \(lane)")
+            #expect(cpp.snap.fxChain.reverbProbe(lane: lane).processedFrames > 0, "\(name) lane \(lane)")
+        }
+        // The song plays both rows, and the reverbs ring past its end.
+        let rig = Self.songRig(reference: false)
+        let N = rig.engine.patternView.pending.songTotalSamples
+        #expect(N == 28 * rig.stepSamples)
+        if output == .mix, let file = cpp.buffers.first {
+            #expect(file.left.count > N, "a RING OUT tail")
+            #expect(SongExportTests.peak(Array(file.left[N...])) > 1e-3, "the tail is audible")
+        }
+        let off = await export(reference: false, reverbs: false).buffers
+        #expect(Self.peakDiffDB(cpp.buffers, off) > -60, "\(name): equals its reverbs-off twin")
+    }
+
+    /// The live BPM change with reverbs (an `EngineRig` pair, one in
+    /// reference mode): a synced Euclidean delay feeding the kick's FDN, a
+    /// reverb on every other track, a synced LFO on `rvMix`;
+    /// `setBPM(120 -> 97)` at callback 80. Bit identical throughout.
+    @Test("a live BPM change with a synced delay feeding a reverb and a synced LFO on rvMix")
+    func bpmChangeLiveWithReverbs() {
+        func rig(reference: Bool, reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
+            let pattern = C.guardPattern()
+            let r = AudioThreadSafetyTests.EngineRig { pv in
+                for track in pattern.tracks {
+                    for (step, on) in track.steps.enumerated() where on {
+                        pv.setStep(track: track.name, step: step, active: true)
+                    }
+                }
+            }
+            let e = r.engine
+            if reference { e.setFXReferenceForTesting(true) }
+            e.setBPM(120)
+            Self.reverbs(reverbs, synced: true, bpm: nil)(e)
+            let lfo = e.lfos[0]
+            lfo.enabled = true
+            lfo.shape = .sine
+            lfo.rateMode = .sync
+            lfo.division = .half
+            lfo.bindings = [
+                LFOBinding(target: LFOTarget(trackIndex: Self.index("kick"), kind: .rvMix), amount: 0.4),
+                LFOBinding(target: LFOTarget(trackIndex: Self.index("snare"), kind: .rvMix), amount: -0.3),
+            ]
+            for (i, l) in Self.divLFOs.enumerated() { e.lfos[i + 1].copyState(from: l) }
+            e.prepareTransport(limiterCeiling: nil)
+            return r
+        }
+        func script(_ r: AudioThreadSafetyTests.EngineRig) -> (l: [Float], r: [Float]) {
+            var out: (l: [Float], r: [Float]) = ([], [])
+            for block in 0..<200 {
+                if block == 80 { r.engine.setBPM(97) }
+                DelayWiringCppTests.render(r, into: &out)
+                r.engine.pollAudioThread()
+            }
+            return out
+        }
+        let cppRig = rig(reference: false)
+        let refRig = rig(reference: true)
+        let cpp = script(cppRig)
+        let ref = script(refRig)
+        let off = script(rig(reference: false, reverbs: false))
+        #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
+        let db = DelayWiringCppTests.peakDiffDB(cpp, ref)
+        print("TrackFXPipelineIdentity bpm change live with reverbs: peak diff \(db) dB")
+        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
+        #expect(DelayWiringCppTests.peakDiffDB(cpp, off) > -40, "the reverbs change the render")
+        // The BPM change reached the C++ rig's synced Euclidean delay.
+        let kick = cppRig.engine.fxChain.delays[Self.index("kick")].adoptedCParamsForTesting
+        #expect(kick.sync == 1 && kick.bpm == 97)
+        for lane in Self.reverbLanes {
+            #expect(refRig.engine.fxChain.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane)")
+            #expect(cppRig.engine.fxChain.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane)")
+        }
+        for lane in Self.delayLanes {
+            #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0, "lane \(lane)")
+            #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0, "lane \(lane)")
         }
     }
 }

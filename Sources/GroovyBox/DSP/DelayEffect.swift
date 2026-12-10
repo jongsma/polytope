@@ -202,8 +202,9 @@ class DelayProcessor {
             return
         }
         if frameCount > sendGate.capacity && !sendGate.isOpenAndSettled {
-            // Export processes a whole file in one call; the callback never
-            // exceeds the gate's scratch. See `FXSendGate.processInChunks`.
+            // Exports render in `OfflineRender.blockSize` blocks and the
+            // callback never exceeds the gate's scratch, so only a direct
+            // caller (tests) gets here. See `FXSendGate.processInChunks`.
             sendGate.processInChunks(left: &left, right: &right, frameCount: frameCount) { l, r, n in
                 effect.process(left: &l, right: &r, frameCount: n, sampleRate: sampleRate)
             }

@@ -2,6 +2,7 @@
 // Plain C API so the Swift module does not need C++ interop.
 #pragma once
 #include <stdint.h>
+#include <stdbool.h>
 
 #if defined(__cplusplus)
 #define GDSP_NONBLOCKING [[clang::nonblocking]]
@@ -563,8 +564,11 @@ int32_t gdsp_fx_stutter_capacity(const GDSPTrackFX *fx);
    restarts the stutter capture. Bad lane or NULL: no-op. */
 void gdsp_fx_adopt_controls(GDSPTrackFX *fx, int32_t lane, const GDSPFXControls *c) GDSP_NONBLOCKING;
 /* Audio thread. FILTER -> CRUSH -> STUTTER in place on `frames` samples
-   (any count; left and right must not alias). A track lane with `voices`
-   takes the filter's envelope entry point; the master lane never does. */
+   (any count; left and right must not alias), then on a track lane the
+   gated DELAY and the gated REVERB. A track lane with `voices` takes the
+   filter's envelope entry point; the master lane never does. A call with
+   frames <= 0 returns without any block-rate work (unlike
+   gdsp_reverb_process); the callback never renders 0 frames. */
 void gdsp_fx_process_lane(GDSPTrackFX *fx, int32_t lane, float *left, float *right,
                           const GDSPFXBlock *block) GDSP_NONBLOCKING;
 /* Setup only: every lane's stutter restarts its capture; crush untouched. */
@@ -649,7 +653,7 @@ typedef struct {
     float sendTarget, sendCurrent; /* lane probe only */
 } GDSPDelayProbe;
 
-/* Setup only. NULL for OFF or a type not (yet) in C++. Storage sized for
+/* Setup only. NULL for OFF (0) or an out-of-range type. Storage sized for
    the sample rate (clamped to 96 kHz), allocated and touched here. */
 GDSPDelay *gdsp_delay_create(int32_t type, int32_t sampleRate);
 void gdsp_delay_destroy(GDSPDelay *d);
@@ -684,8 +688,9 @@ void gdsp_delay_default_pattern(uint8_t out[32]);
 double gdsp_delay_waveguide_pair_root(double impedance, double ratioA, double ratioB) GDSP_NONBLOCKING;
 
 /* Knob law per delay / reverb type (ModTarget.knob(delayType:reverbType:)):
-   1, or 0 when that type has no such knob. Non-delay targets as
-   gdsp_fx_knob; reverb targets 0 until item 3. */
+   1, or 0 when that type has no such knob. The delay targets per
+   delayType, the reverb targets per reverbType (item 3), the others as
+   gdsp_fx_knob. */
 int32_t gdsp_fx_knob_typed(int32_t target, int32_t delayType, int32_t reverbType,
                            double *lo, double *hi, double *curve, int32_t *stepped);
 /* ModTarget.modulated(_:by:delayType:reverbType:). */
@@ -725,6 +730,134 @@ int32_t gdsp_fx_delay_longest(const GDSPTrackFX *fx, int32_t lane, int32_t sampl
 /* Tests (quiescent): the lane's unit probe (zeros with none), the frames
    the C++ delay stage ran and the send's target and gain. */
 void gdsp_fx_delay_probe(const GDSPTrackFX *fx, int32_t lane, GDSPDelayProbe *out);
+
+/* ---- Reverbs (ABI 17, FX to C++ item 3) ----
+   Each reverb type is a C++ unit behind one opaque GDSPReverb (a port of
+   the Swift ReverbEffect of that type, which stays as the reference the
+   fidelity tests compare against bit for bit). A unit is created off the
+   audio thread for one type and sample rate; Swift publishes
+   GDSPReverbParams (full state) and the audio thread applies them at
+   adoption. */
+enum { GDSP_REVERB_OFF = 0, GDSP_REVERB_FDN = 1, GDSP_REVERB_SPRING = 2, GDSP_REVERB_DIFFUSION = 3,
+       GDSP_REVERB_GRANULAR = 4, GDSP_REVERB_PLATE = 5, GDSP_REVERB_MODAL = 6 };
+/* ModTarget indices of the reverb targets (pinned by a Swift test). */
+enum { GDSP_MODTARGET_RV_MIX = 25, GDSP_MODTARGET_RV_DECAY = 26, GDSP_MODTARGET_RV_SIZE = 27,
+       GDSP_MODTARGET_RV_PREDELAY = 28, GDSP_MODTARGET_RV_DAMPING = 29, GDSP_MODTARGET_RV_DIFFUSION = 30,
+       GDSP_MODTARGET_RV_LOW_CUT = 31, GDSP_MODTARGET_RV_HIGH_CUT = 32, GDSP_MODTARGET_RV_MOD = 33,
+       GDSP_MODTARGET_RV_DENSITY = 34, GDSP_MODTARGET_RV_GRAIN = 35, GDSP_MODTARGET_RV_PITCH = 36,
+       GDSP_MODTARGET_RV_SPREAD = 37, GDSP_MODTARGET_RV_DRIVE = 38, GDSP_MODTARGET_RV_INHARM = 39,
+       GDSP_MODTARGET_RV_TONE = 40, GDSP_MODTARGET_RV_TENSION = 41, GDSP_MODTARGET_RV_BOUNCE = 42 };
+typedef struct GDSPReverb GDSPReverb;
+/* A reverb config as published: every key as the Swift dictionary's
+   Double, a missing key already replaced by that type's default (Swift
+   GDSPReverbParams(type:params:)); the unit applies its own clamps and
+   conversions. `tone` is Spring's 0...1 TONE and Modal's Hz (one Swift
+   key, rv_tone); `modes` is Modal's preset, saturated in C++ where Swift's
+   Int(_:) would trap. */
+typedef struct {
+    int32_t type;
+    int32_t hasParams;  /* 0: ReverbConfig.params == nil (nothing applied) */
+    double mix, decay, size, predelay, damping, diffusion, lowCut, highCut, mod;
+    double density, grain, pitch, spread, drive, inharm, tone, tension, bounce, modes;
+} GDSPReverbParams;
+/* Tests: a unit's (or a lane's) state. */
+typedef struct {
+    int32_t type, slewCount;
+    float slewCurrent[16], slewTarget[16];  /* debugSlews order */
+    int32_t rampedTargets;                  /* debugRampedTargets */
+    int32_t modeCount;                      /* Modal */
+    uint32_t rng; int32_t spawnCounter;     /* Granular */
+    uint32_t activeMask; float grainReadL[16], grainReadR[16], grainPhase[16];
+    int64_t processedFrames;                /* lane probe only */
+    float sendTarget, sendCurrent;          /* lane probe only */
+} GDSPReverbProbe;
+
+/* Setup only. NULL for OFF (0) or an out-of-range type. Storage sized for
+   the sample rate (clamped as gdsp_delay_create), allocated and touched
+   here. */
+GDSPReverb *gdsp_reverb_create(int32_t type, int32_t sampleRate);
+void gdsp_reverb_destroy(GDSPReverb *r);
+int32_t gdsp_reverb_type(const GDSPReverb *r);
+/* Audio thread (at adoption) or quiescent: ReverbEffect.updateParams.
+   hasParams == 0, or a struct of another type: nothing applied. */
+void gdsp_reverb_update(GDSPReverb *r, const GDSPReverbParams *p) GDSP_NONBLOCKING;
+/* Audio thread, once per block before process: ReverbEffect.applyModulation.
+   modRow = GDSP_MODTARGET_COUNT offsets, or NULL (zeros). */
+void gdsp_reverb_modulate(GDSPReverb *r, const double *modRow) GDSP_NONBLOCKING;
+/* Audio thread. In place, any frame count; left and right must not alias. */
+void gdsp_reverb_process(GDSPReverb *r, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
+/* Setup only (quiescent): ReverbEffect.reset. */
+void gdsp_reverb_reset(GDSPReverb *r);
+/* ReverbEffect.predelaySamples at `sampleRate` (FDN; else 0). */
+int32_t gdsp_reverb_predelay_samples(const GDSPReverb *r, int32_t sampleRate);
+/* Tests (quiescent). Zeros with no unit. */
+void gdsp_reverb_probe(const GDSPReverb *r, GDSPReverbProbe *out);
+/* Pins (tests): SpringReverb.driveMakeup, and the BOUNCE rotation
+   coefficients rotDiag, rotFwd, rotBwd as SpringReverb.process computes
+   them (fused sin / cos of one theta). */
+float gdsp_reverb_spring_drive_makeup(float drive) GDSP_NONBLOCKING;
+void gdsp_reverb_spring_rotation(float bounce, float out[3]);
+/* Pins (tests): ModalReverb's mode ratios of `preset` (0...4) into `out`,
+   returning the count (0 for another preset); and BiquadFilter.bandpass's
+   b0, b1, b2, a1, a2 as the Modal bank computes them (Swift-exact
+   bandpass, fused sin / cos of one w0). */
+int32_t gdsp_reverb_modal_ratios(int32_t preset, float out[12]);
+void gdsp_reverb_modal_bandpass(float center, float bandwidth, float sampleRate, float out[5]);
+/* Pin (tests, quiescent): a Modal unit's per-mode output gains (modeGain,
+   as built in place by the bank rebuild) into `out`, returning the mode
+   count (0 for no unit or another type). */
+int32_t gdsp_reverb_modal_mode_gains(const GDSPReverb *r, float out[12]);
+/* Pin (tests): DiffusionReverb's MOD LFO sine at `phase`
+   (sin(2 * Float.pi * phase)), the value process truncates into an integer
+   comb read offset. */
+float gdsp_reverb_diffusion_mod_sin(float phase) GDSP_NONBLOCKING;
+
+/* ---- Reverb lane wiring (ABI 17, FX to C++ item 3) ----
+   Each track lane of a GDSPTrackFX runs ... -> gated DELAY -> gated REVERB
+   (ReverbProcessor.process): the lane borrows a GDSPReverb (owned on the
+   Swift side) and owns its own send gate (5 ms ramp, starts open). A
+   borrowed unit is freed only off the audio thread, and never while a
+   lane still holds it: adopt NULL or the new unit first. The master lane
+   has no reverb: these calls ignore it. */
+/* Audio thread (at adoption) or quiescent: the lane's reverb becomes
+   `unit` (NULL: none); then, with `unit` and `p->hasParams`,
+   gdsp_reverb_update (ReverbProcessor.applyAdopted). */
+void gdsp_fx_adopt_reverb(GDSPTrackFX *fx, int32_t lane, GDSPReverb *unit,
+                          const GDSPReverbParams *p) GDSP_NONBLOCKING;
+/* Any thread: the reverb send's target (1 open, 0 closed; one atomic word). */
+void gdsp_fx_reverb_set_send(GDSPTrackFX *fx, int32_t lane, float target) GDSP_NONBLOCKING;
+/* Quiescent: snaps the send gain onto its target. */
+void gdsp_fx_reverb_settle(GDSPTrackFX *fx, int32_t lane);
+/* Quiescent: ReverbProcessor.reset after adoption (unit reset, gate settled). */
+void gdsp_fx_reverb_reset(GDSPTrackFX *fx, int32_t lane);
+/* Quiescent: ReverbProcessor.predelaySamples (0 with no unit, type OFF or
+   a send target <= 0; else gdsp_reverb_predelay_samples). */
+int32_t gdsp_fx_reverb_predelay(const GDSPTrackFX *fx, int32_t lane, int32_t sampleRate);
+/* Tests (quiescent): the lane's unit probe (zeros with none), the frames
+   the C++ reverb stage ran and the send's target and gain. */
+void gdsp_fx_reverb_probe(const GDSPTrackFX *fx, int32_t lane, GDSPReverbProbe *out);
+
+/* ---- Pass 3 (ABI 17, FX to C++ item 3) ----
+   One call for pass 3 of the render callback: clears masterL / masterR,
+   then for each track lane t < min(trackCount, GDSP_MAX_TRACKS), in order:
+   gdsp_fx_process_lane (FILTER -> CRUSH -> STUTTER -> gated DELAY -> gated
+   REVERB) on left[t] / right[t] in place, with row `modBase + t * modStride`
+   (NULL when t >= modRows or modBase is NULL); peaks[t] = max |x| over
+   both channels (NaN ignored; equals vDSP_maxmgv for finite input; a lane
+   whose buffer entry is NULL is skipped with peaks[t] = 0); and,
+   unless sumMask excludes it (t < sumMaskCount && !sumMask[t]), the lane
+   is added into the master. NULL fx / block / buffers or frames <= 0: no-op. */
+typedef struct {
+    int32_t frames, stepSamples, trackCount;   /* trackCount <= GDSP_MAX_TRACKS */
+    float *const *left; float *const *right;   /* trackCount lane buffers, in place */
+    float *masterL, *masterR;                  /* cleared, then the sum */
+    const double *modBase; int32_t modStride, modRows;  /* ModOffsetTable FX rows */
+    GDSPHandle *voices;                        /* envelopes on the filters, or NULL */
+    const bool *sumMask; int32_t sumMaskCount; /* NULL, or false = rendered, not summed; t >= count sums */
+    float *peaks;                              /* out: trackCount per-track peaks, or NULL */
+} GDSPFXTracksBlock;
+/* Audio thread. Allocates nothing. */
+void gdsp_fx_process_tracks(GDSPTrackFX *fx, const GDSPFXTracksBlock *b) GDSP_NONBLOCKING;
 
 #if defined(__cplusplus)
 }

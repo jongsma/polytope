@@ -126,6 +126,13 @@ struct BiquadFilter {
         b0 = other.b0; b1 = other.b1; b2 = other.b2
         a1 = other.a1; a2 = other.a2
     }
+
+    #if DEBUG
+    /// TEST ONLY: the coefficients, for the C++ Modal bandpass pin.
+    var coefficientsForTesting: (b0: Float, b1: Float, b2: Float, a1: Float, a2: Float) {
+        (b0, b1, b2, a1, a2)
+    }
+    #endif
 }
 
 /// BiquadFilter.highpass coefficients (Float, verbatim) run with Double

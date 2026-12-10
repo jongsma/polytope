@@ -90,7 +90,7 @@ struct ConcurrentEditStressTests {
         }
         for (t, r) in engine.testReverbProcessors.enumerated() {
             #expect(r.adoptedTypeForTesting == r.type, "track \(t) reverb type")
-            #expect(r.adoptedEffectForTesting === r.latestEffectForTesting, "track \(t) reverb effect")
+            #expect(r.adoptedUnitForTesting === r.latestUnitForTesting, "track \(t) reverb unit")
             #expect(r.adoptedParamsForTesting == r.latestParamsForTesting, "track \(t) reverb params")
         }
 

@@ -245,12 +245,17 @@ envelope's custom hits carry a marker in the mini step lane
   clamped: `denormalise(normalise(base) + offset)`, rounded for stepped
   targets (`ModTarget.modulated`, `ModTarget.swift:333`). A delay or reverb
   target of a type that is not selected is inactive until it is. The delays
-  run in C++ and apply their offsets there: the knob laws are the C++ typed
-  table (`gdsp_fx_knob_typed` / `gdsp_fx_modulated_typed` per delay type,
-  `gdsp_delay_modulated_ms` for synced divisions, in
-  `GroovyDSP/TrackFX.cpp` and `Delay.cpp`), pinned to `ModTarget` and
-  `DelayDivision` bit for bit by `DelayFidelityTests`; the Swift
-  `ModTarget` stays the source the UI, the halo and the reverbs read.
+  and reverbs run in C++ and apply their offsets there: the knob laws are
+  the C++ typed table (`gdsp_fx_knob_typed` / `gdsp_fx_modulated_typed` per
+  delay and reverb type, `gdsp_delay_modulated_ms` for synced divisions, in
+  `GroovyDSP/TrackFX.cpp` and `Delay.cpp`). The delay rows are pinned to
+  `ModTarget` and `DelayDivision` bit for bit by `DelayFidelityTests`; the
+  reverb rows (the `GDSP_MODTARGET_RV_*` indices, and `rvTone` 0...1 on
+  Spring but 20...4000 Hz on Modal, `rvSize` per type, `rvPitch` stepped)
+  to `ModTarget.knob(reverbType:)` and `modulated(_:by:reverbType:)` by
+  `ReverbFidelityTests` (`reverbModTargetIndicesPinned`,
+  `typedKnobTableMatchesModTargetReverb`, `typedModulatedMatchesSwiftReverb`).
+  The Swift `ModTarget` stays the source the UI and the halo read.
 - **Synth slots.** A `.synth` target names a param key of the track's
   streamed engine. `SequencerEngine.resolveSynthSlots()` (main thread)
   resolves it to `synthSlot` (the GroovyDSP slot index, -1 when the engine
@@ -392,7 +397,7 @@ Per audio block (`sequencerRenderChunk`, `SequencerCallback.swift:343-444`, star
 | Synth slot read at trigger | LFO, ENV | The value at the hit: the block's LFO offset plus the envelope level at the hit's own sample (`VoicePool.cpp:102-114`) |
 | Track filter FREQ / RES / DRIVE / BASS | LFO | Block target; the C++ filter ramps from the last block's targets across the block |
 | Track filter FREQ / RES / DRIVE / BASS | ENV | Per sub-block (below) |
-| Delay, reverb, crush, stutter targets | LFO | Block value (delays and reverbs slew their reads; crush, stutter and delay take the row in the C++ lane) |
+| Delay, reverb, crush, stutter targets | LFO | Block value (delays and reverbs slew their reads; crush, stutter, delay and reverb take the row in the C++ lane) |
 | Delay, reverb, crush, stutter targets | ENV | `amount x` the envelope's block peak, added to the LFO offset |
 | LEVEL, PAN, SPREAD (mix) | LFO, ENV | In the per-sample mix ramp; ENV as `amount x` block peak |
 

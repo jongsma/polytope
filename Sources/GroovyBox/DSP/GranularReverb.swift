@@ -267,4 +267,16 @@ class GranularReverb: ReverbEffect {
             for v in 0..<maxVoices { voices[v].active = false }
         }
     }
+
+    #if DEBUG
+    /// TEST ONLY -- never call from `process` (it allocates). The grain
+    /// decisions alone (plan ruling 17): the LCG, the spawn counter and all
+    /// 16 grains' active flags, read positions and phases, so the C++ port's
+    /// scheduler can be compared without the audio.
+    var debugGrainState: (rng: UInt32, spawnCounter: Int, active: [Bool], readL: [Float], readR: [Float],
+                          phase: [Float]) {
+        (rng, spawnCounter, voices.map(\.active), voices.map(\.readPosL), voices.map(\.readPosR),
+         voices.map(\.phase))
+    }
+    #endif
 }

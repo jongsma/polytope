@@ -54,12 +54,10 @@ struct PipelineTests {
         let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         let tc = Const.tracks.count
         let frameCount = 1024
-        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
         let trackDelays = fxChain.delays
-        var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
 
         let (_, streaming) = Self.kickStream(pattern)
 
@@ -78,10 +76,8 @@ struct PipelineTests {
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: ModulationMonitorState(),
-                trackReverbs: trackReverbs,
                 masterBusChain: MasterBusChain(),
-                trackBufL: &trackBufL,
-                trackBufR: &trackBufR,
+                trackBuffers: trackBuffers,
                 masterL: &masterBufL, masterR: &masterBufR,
                 meterState: meterState
             )
@@ -174,12 +170,10 @@ struct PipelineTests {
             position.armForStart()
             var needsSwap = false
             let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
-            var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-            var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+            let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
             var masterBufL = [Float](repeating: 0, count: frameCount)
             var masterBufR = [Float](repeating: 0, count: frameCount)
             let trackDelays = fxChain.delays
-            var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
             let meterState = MeterState()
             let modMonitor = ModulationMonitorState()
 
@@ -199,10 +193,8 @@ struct PipelineTests {
                         modTable: modTable,
                         mixRamps: &mixRamps,
                         modMonitor: modMonitor,
-                        trackReverbs: trackReverbs,
                         masterBusChain: chain,
-                        trackBufL: &trackBufL,
-                        trackBufR: &trackBufR,
+                        trackBuffers: trackBuffers,
                         masterL: &masterBufL, masterR: &masterBufR,
                         meterState: meterState
                     )
@@ -280,12 +272,11 @@ struct PipelineTests {
         position.armForStart()
         var needsSwap = false
         let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
-        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
         let trackDelays = fxChain.delays
-        var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
+        let trackReverbs = fxChain.reverbs
         trackDelays[0].updateType(Int(fx.delayType), sampleRate: Const.sampleRate)
         trackDelays[0].updateParams(fx.delayParams(bpm: 120))
         trackReverbs[0].updateType(Int(fx.reverbType), sampleRate: Const.sampleRate)
@@ -321,16 +312,14 @@ struct PipelineTests {
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
-                    trackReverbs: trackReverbs,
                     masterBusChain: chain,
-                    trackBufL: &trackBufL,
-                    trackBufR: &trackBufR,
+                    trackBuffers: trackBuffers,
                     masterL: &masterBufL, masterR: &masterBufR,
                     meterState: meterState
                 )
             }
-            out += trackBufL[0]
-            out += trackBufR[0]
+            out += Array(trackBuffers.left(0))
+            out += Array(trackBuffers.right(0))
         }
         return out
     }
@@ -433,12 +422,10 @@ struct PipelineTests {
         pattern.preparePublished(stepSamples: position.stepSamples)
         var needsSwap = false
         let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
-        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
         let trackDelays = fxChain.delays
-        var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
         let chain = MasterBusChain()
@@ -458,10 +445,8 @@ struct PipelineTests {
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
-                    trackReverbs: trackReverbs,
                     masterBusChain: chain,
-                    trackBufL: &trackBufL,
-                    trackBufR: &trackBufR,
+                    trackBuffers: trackBuffers,
                     masterL: &masterBufL, masterR: &masterBufR,
                     meterState: meterState
                 )
@@ -687,5 +672,28 @@ struct PipelineTests {
                 "step 2 must trigger after the switch, diff \(Self.relativeDifference(after, tailOnly))")
         #expect(switched.voicesAtEnd == noNewHit.voicesAtEnd + 1,
                 "the new Waveguide voice is playing: \(switched.voicesAtEnd) vs \(noNewHit.voicesAtEnd)")
+    }
+
+    /// `sequencerRender` chunks by the smallest of its scratch buffers, the
+    /// track buffers included: with 256-frame track buffers and 512-frame
+    /// masters, one 512-frame callback renders as two 256-frame ones.
+    @Test("a callback larger than the track buffers renders in chunks of their capacity")
+    @MainActor
+    func chunkCapIncludesTrackBuffers() {
+        typealias Rig = AudioThreadSafetyTests.Rig
+        func rig() -> Rig {
+            let r = Rig(pattern: AudioThreadSafetyTests.hatsPattern(), trackCapacity: 256)
+            r.masterL = [Float](repeating: 0, count: 512)
+            r.masterR = [Float](repeating: 0, count: 512)
+            return r
+        }
+        let one = rig()
+        let two = rig()
+        let a = one.renderSpan(512 * 16, frames: 512)
+        let b = two.renderSpan(512 * 16, frames: 256)
+        #expect(a.l.contains { abs($0) > 0.01 }, "audible")
+        #expect(a.l.map(\.bitPattern) == b.l.map(\.bitPattern) && a.r.map(\.bitPattern) == b.r.map(\.bitPattern),
+                "one 512-frame callback differs from two 256-frame ones")
+        #expect(one.guardsIntact && two.guardsIntact)
     }
 }

@@ -28,7 +28,9 @@ struct StreamingBenchmarkTests {
                       "Waveguide all filters steady", "Waveguide all ladders steady", "Waveguide all screams steady",
                       "Waveguide sends", "Waveguide sends switching", "Waveguide PerBand sends",
                       "Waveguide PITCH sends", "Waveguide BBD sends", "Waveguide WG sends",
-                      "Waveguide delays modulated", "Waveguide envelopes", "Waveguide crush stutter"])
+                      "Waveguide delays modulated", "Waveguide envelopes", "Waveguide crush stutter",
+                      "Waveguide Spring sends", "Waveguide Diffusion sends", "Waveguide Granular sends",
+                      "Waveguide Plate sends", "Waveguide Modal sends", "Waveguide reverbs modulated"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         guard Self.selected(name) else { return }
@@ -127,6 +129,23 @@ struct StreamingBenchmarkTests {
         // BBD on 3-5, one LFO (2 Hz sine, amount 0.3) on `dlMix` and
         // `dlTime` of tracks 0 and 3, so the glide and MIX-ramp paths run
         // (FX to C++ item 2 baseline).
+        // "Waveguide Spring sends", "... Diffusion sends", "... Granular
+        // sends", "... Plate sends", "... Modal sends": as "Waveguide sends"
+        // (every track a Euclidean delay and a reverb, send open; that case
+        // covers FDN) with every reverb on Spring (type 2), Diffusion (3),
+        // Granular (4), Plate (5) or Modal (6, preset 3 Cymbal, 12 modes),
+        // each at its `reverbParams` defaults.
+        // "Waveguide reverbs modulated": Euclidean delays as "Waveguide
+        // sends", reverbs FDN on tracks 0-1, Spring on 2, Plate on 3, Modal
+        // on 4 and Granular on 5, one LFO (2 Hz sine, amount 0.3) on `rvMix`
+        // and `rvSize` of track 0, `rvTension` of 2, `rvTone` of 4 and
+        // `rvDensity` of 5, so the glide, gain-ramp and Modal bank-ramp
+        // paths run (FX to C++ item 3 baseline).
+        let reverbSendTypes: [String: Double] = [
+            "Waveguide Spring sends": 2, "Waveguide Diffusion sends": 3, "Waveguide Granular sends": 4,
+            "Waveguide Plate sends": 5, "Waveguide Modal sends": 6]
+        let reverbSendType = reverbSendTypes[name]
+        let reverbsModulated = name == "Waveguide reverbs modulated"
         let bbdSends = name == "Waveguide BBD sends"
         let wgSends = name == "Waveguide WG sends"
         let delaysModulated = name == "Waveguide delays modulated"
@@ -136,7 +155,7 @@ struct StreamingBenchmarkTests {
         let sendsSwitching = name == "Waveguide sends switching"
         let perBandSends = name == "Waveguide PerBand sends"
         let sends = name == "Waveguide sends" || sendsSwitching || perBandSends || pitchSends
-            || bbdSends || wgSends || delaysModulated
+            || bbdSends || wgSends || delaysModulated || reverbSendType != nil || reverbsModulated
         let top = name.hasSuffix(" top")
         let steady = name.hasSuffix(" steady")
         let base = top ? String(name.dropLast(4)) : steady ? String(name.dropLast(7)) : name
@@ -223,12 +242,11 @@ struct StreamingBenchmarkTests {
             for t in 0..<tc { fxChain.adopt(lane: t, trackFX[t].controls) }
             fxChain.adopt(lane: TrackFXChain.masterLane, masterFX.controls)
         }
-        var trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
-        var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
+        let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
         let trackDelays = fxChain.delays
-        var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
+        let trackReverbs = fxChain.reverbs
 
         // Typical FX: a lowpass filter on 2 tracks and an FDN reverb on 2.
         for t in [0, 1] {
@@ -290,6 +308,9 @@ struct StreamingBenchmarkTests {
                 }
                 trackDelays[t].updateType(Int(sfx.delayType), sampleRate: Const.sampleRate)
                 trackDelays[t].updateParams(sfx.delayParams(bpm: pattern.bpm))
+                if let rt = reverbSendType { sfx.reverbType = rt }
+                if reverbsModulated { sfx.reverbType = [1, 1, 2, 5, 6, 4][t] }
+                if sfx.reverbType == 6 { sfx.rvModes = 3 }
                 trackReverbs[t].updateType(Int(sfx.reverbType), sampleRate: Const.sampleRate)
                 trackReverbs[t].updateParams(sfx.reverbParams)
             }
@@ -338,6 +359,18 @@ struct StreamingBenchmarkTests {
                 [LFOBinding(target: LFOTarget(trackIndex: t, kind: .dlMix), amount: 0.3),
                  LFOBinding(target: LFOTarget(trackIndex: t, kind: .dlTime), amount: 0.3)]
             }
+            allLFOs.append(l)
+        }
+        if reverbsModulated {
+            let l = LFO()
+            l.enabled = true
+            l.shape = .sine
+            l.rateHz = 2
+            l.bindings = [LFOBinding(target: LFOTarget(trackIndex: 0, kind: .rvMix), amount: 0.3),
+                          LFOBinding(target: LFOTarget(trackIndex: 0, kind: .rvSize), amount: 0.3),
+                          LFOBinding(target: LFOTarget(trackIndex: 2, kind: .rvTension), amount: 0.3),
+                          LFOBinding(target: LFOTarget(trackIndex: 4, kind: .rvTone), amount: 0.3),
+                          LFOBinding(target: LFOTarget(trackIndex: 5, kind: .rvDensity), amount: 0.3)]
             allLFOs.append(l)
         }
         if envelopes {
@@ -418,9 +451,8 @@ struct StreamingBenchmarkTests {
                 fxChain: fxChain,
                 lfos: allLFOs, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackReverbs: trackReverbs,
                 masterBusChain: chain,
-                trackBufL: &trackBufL, trackBufR: &trackBufR,
+                trackBuffers: trackBuffers,
                 masterL: &masterBufL, masterR: &masterBufR,
                 meterState: meterState)
             let c1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)

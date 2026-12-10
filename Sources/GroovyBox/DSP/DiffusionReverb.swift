@@ -367,4 +367,13 @@ class DiffusionReverb: ReverbEffect {
             Int(sin(2 * Float.pi * modPhases[c]) * modDepth)
         }
     }
+
+    #if DEBUG
+    /// TEST ONLY: the MOD LFO's sine at `phase`, the expression `process`
+    /// truncates into an integer read offset, for the C++ pin
+    /// (`gdsp_reverb_diffusion_mod_sin`).
+    static func modSinForTesting(phase: Float) -> Float {
+        sin(2 * Float.pi * phase)
+    }
+    #endif
 }

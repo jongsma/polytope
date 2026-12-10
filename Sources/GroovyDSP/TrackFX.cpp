@@ -1,5 +1,6 @@
 #include "TrackFX.h"
 #include "Delay.h"
+#include "Reverb.h"
 
 using namespace gdsp;
 using namespace gdsp::fx;
@@ -84,6 +85,72 @@ const Knob *delayKnob(int32_t target, int32_t t) GDSP_NONBLOCKING {
     case GDSP_MODTARGET_DL_FREQ: return t == 5 ? &kDlFreq : nullptr;
     case GDSP_MODTARGET_DL_LOSS: return t == 5 ? &kDlLoss : nullptr;
     case GDSP_MODTARGET_DL_IMPEDANCE: return t == 5 ? &kDlImpedance : nullptr;
+    default: return nullptr;
+    }
+}
+
+// ModTarget.knob(reverbType:) for the reverb targets (FX to C++ item 3,
+// ruling 5), copied row by row; curve 2 = ModKnob(..., curve: 2).
+constexpr Knob kRvUnit{0, 1, 1, false};               // mix, damping, diffusion, mod, density, ...
+constexpr Knob kRvDecayFDN{0.1, 20, 2, false};
+constexpr Knob kRvDecaySpring{0.5, 8, 2, false};
+constexpr Knob kRvDecayDiffusion{0.3, 8, 2, false};
+constexpr Knob kRvDecayGranular{0.5, 10, 2, false};
+constexpr Knob kRvDecayPlateModal{0.3, 10, 2, false};
+constexpr Knob kRvSizeFDN{0.1, 3, 1, false};
+constexpr Knob kRvSizeDiffusion{0.2, 2, 1, false};
+constexpr Knob kRvSizeGranular{0.1, 4, 1, false};
+constexpr Knob kRvSizePlate{0.3, 2, 1, false};
+constexpr Knob kRvPredelay{0, 100, 1, false};
+constexpr Knob kRvLowCut{20, 500, 2, false};
+constexpr Knob kRvHighCut{1000, 20000, 2, false};
+constexpr Knob kRvGrain{20, 500, 1, false};
+constexpr Knob kRvPitch{-12, 12, 1, true};
+constexpr Knob kRvDrive{0.5, 3, 1, false};
+constexpr Knob kRvToneModal{20, 4000, 2, false};
+
+/// The reverb rows of ModTarget.knob(reverbType:); nullptr for no knob.
+const Knob *reverbKnob(int32_t target, int32_t t) GDSP_NONBLOCKING {
+    switch (target) {
+    case GDSP_MODTARGET_RV_MIX: return (t >= 1 && t <= 6) ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_DECAY:
+        switch (t) {
+        case 1: return &kRvDecayFDN;
+        case 2: return &kRvDecaySpring;
+        case 3: return &kRvDecayDiffusion;
+        case 4: return &kRvDecayGranular;
+        case 5: case 6: return &kRvDecayPlateModal;
+        default: return nullptr;
+        }
+    case GDSP_MODTARGET_RV_SIZE:
+        switch (t) {
+        case 1: return &kRvSizeFDN;
+        case 3: return &kRvSizeDiffusion;
+        case 4: return &kRvSizeGranular;
+        case 5: return &kRvSizePlate;
+        default: return nullptr;
+        }
+    case GDSP_MODTARGET_RV_PREDELAY: return t == 1 ? &kRvPredelay : nullptr;
+    case GDSP_MODTARGET_RV_DAMPING:
+        return (t == 1 || t == 2 || t == 3 || t == 5 || t == 6) ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_DIFFUSION: return (t == 1 || t == 3 || t == 5) ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_LOW_CUT: return (t == 1 || t == 3 || t == 5) ? &kRvLowCut : nullptr;
+    case GDSP_MODTARGET_RV_HIGH_CUT: return (t == 1 || t == 3) ? &kRvHighCut : nullptr;
+    case GDSP_MODTARGET_RV_MOD: return (t == 3 || t == 5) ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_DENSITY: return t == 4 ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_GRAIN: return t == 4 ? &kRvGrain : nullptr;
+    case GDSP_MODTARGET_RV_PITCH: return t == 4 ? &kRvPitch : nullptr;
+    case GDSP_MODTARGET_RV_SPREAD: return t == 4 ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_DRIVE: return (t == 2 || t == 6) ? &kRvDrive : nullptr;
+    case GDSP_MODTARGET_RV_INHARM: return t == 6 ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_TONE:
+        switch (t) {
+        case 2: return &kRvUnit;
+        case 6: return &kRvToneModal;
+        default: return nullptr;
+        }
+    case GDSP_MODTARGET_RV_TENSION: return t == 2 ? &kRvUnit : nullptr;
+    case GDSP_MODTARGET_RV_BOUNCE: return t == 2 ? &kRvUnit : nullptr;
     default: return nullptr;
     }
 }
@@ -237,9 +304,8 @@ double modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING {
 }
 
 const Knob *knobTyped(int32_t target, int32_t delayType, int32_t reverbType) GDSP_NONBLOCKING {
-    (void)reverbType;
     if (isDelayTarget(target)) { return delayKnob(target, delayType); }
-    if (isReverbTarget(target)) { return nullptr; }
+    if (isReverbTarget(target)) { return reverbKnob(target, reverbType); }
     return knob(target);
 }
 
@@ -253,19 +319,14 @@ double modulatedTyped(int32_t target, int32_t delayType, int32_t reverbType, dou
     return k->stepped ? std::round(v) : v;
 }
 
-/// DelayProcessor.applyModulation (after adoption) + process: no unit
-/// settles the gate; an oversize call with the send not open and settled
-/// is gated chunk by chunk (FXSendGate.processInChunks, ruling 8); any
-/// other call runs the unit once over every frame.
-void delayStage(Lane &L, float *left, float *right, int32_t frames, const double *row) GDSP_NONBLOCKING {
-    GDSPDelay *d = L.delay;
-    // gdsp_delay_create never builds an Off unit: Off arrives as NULL.
-    if (!d || d->type == GDSP_DELAY_OFF) {
-        L.delayGate.settle();
-        return;
-    }
-    gdsp_delay_modulate(d, row);
-    SendGate &g = L.delayGate;
+/// The gated run of one send-gated stage (FXSendGate + the processor's
+/// `process`): an oversize call with the send not open and settled is gated
+/// chunk by chunk (FXSendGate.processInChunks); any other call runs the
+/// effect once over every frame. Shared by the delay and the reverb stage
+/// (plan ruling 6); `run(left, right, n)` is inlined, never a function
+/// pointer.
+template <typename Run>
+inline void gatedRun(SendGate &g, float *left, float *right, int32_t frames, Run &&run) GDSP_NONBLOCKING {
     // capacity > 0: an un-init'ed (inert) gate never enters the chunk loop,
     // whose chunk would be 0 frames.
     if (g.capacity > 0 && frames > g.capacity && !g.openAndSettled()) {
@@ -274,16 +335,44 @@ void delayStage(Lane &L, float *left, float *right, int32_t frames, const double
             const int32_t rest = frames - start;
             const int32_t n = rest < g.capacity ? rest : g.capacity;
             const bool gated = g.begin(left + start, right + start, n);
-            gdsp_delay_process(d, left + start, right + start, n);
+            run(left + start, right + start, n);
             if (gated) { g.end(left + start, right + start, n); }
             start += n;
         }
     } else {
         const bool gated = g.begin(left, right, frames);
-        gdsp_delay_process(d, left, right, frames);
+        run(left, right, frames);
         if (gated) { g.end(left, right, frames); }
     }
+}
+
+/// DelayProcessor.applyModulation (after adoption) + process: no unit
+/// settles the gate; else the gated run.
+void delayStage(Lane &L, float *left, float *right, int32_t frames, const double *row) GDSP_NONBLOCKING {
+    GDSPDelay *d = L.delay;
+    // gdsp_delay_create never builds an Off unit: Off arrives as NULL.
+    if (!d || d->type == GDSP_DELAY_OFF) {
+        L.delayGate.settle();
+        return;
+    }
+    gdsp_delay_modulate(d, row);
+    gatedRun(L.delayGate, left, right, frames,
+             [d](float *l, float *r, int32_t n) GDSP_NONBLOCKING { gdsp_delay_process(d, l, r, n); });
     L.delayFrames += frames;
+}
+
+/// ReverbProcessor.applyModulation (after adoption) + process, after the
+/// delay: no unit (or type Off) settles the gate; else the gated run.
+void reverbStage(Lane &L, float *left, float *right, int32_t frames, const double *row) GDSP_NONBLOCKING {
+    GDSPReverb *rv = L.reverb;
+    if (!rv || rv->type == GDSP_REVERB_OFF) {
+        L.reverbGate.settle();
+        return;
+    }
+    gdsp_reverb_modulate(rv, row);
+    gatedRun(L.reverbGate, left, right, frames,
+             [rv](float *l, float *r, int32_t n) GDSP_NONBLOCKING { gdsp_reverb_process(rv, l, r, n); });
+    L.reverbFrames += frames;
 }
 
 GDSPFXControls defaultControls() GDSP_NONBLOCKING {
@@ -323,7 +412,11 @@ extern "C" GDSPTrackFX *gdsp_fx_create(int32_t sampleRate) {
         // lanes only: the master lane has no delay (every gdsp_fx_delay_*
         // call and the delay stage are track-lane only), so its gate stays
         // un-init'ed and inert, without the 48 KB of scratch.
-        if (i < GDSP_MAX_TRACKS) { L.delayGate.init(GDSP_MAX_FRAMES, sr); }
+        if (i < GDSP_MAX_TRACKS) {
+            L.delayGate.init(GDSP_MAX_FRAMES, sr);
+            // ReverbProcessor.sendGate: its own gate and scratch (ruling 6).
+            L.reverbGate.init(GDSP_MAX_FRAMES, sr);
+        }
     }
     return fx;
 }
@@ -373,7 +466,10 @@ extern "C" void gdsp_fx_process_lane(GDSPTrackFX *fx, int32_t lane, float *left,
 
     crush(L, left, right, frames, row);
     stutter(L, left, right, frames, block->stepSamples, fx->capacity, row);
-    if (lane < GDSP_MAX_TRACKS) { delayStage(L, left, right, frames, row); }
+    if (lane < GDSP_MAX_TRACKS) {
+        delayStage(L, left, right, frames, row);
+        reverbStage(L, left, right, frames, row);
+    }
 }
 
 extern "C" void gdsp_fx_clear_tails(GDSPTrackFX *fx) {
@@ -510,4 +606,114 @@ extern "C" void gdsp_fx_delay_probe(const GDSPTrackFX *fx, int32_t lane, GDSPDel
     out->processedFrames = L.delayFrames;
     out->sendTarget = L.delayGate.targetValue();
     out->sendCurrent = L.delayGate.current;
+}
+
+// ---- Reverb lane wiring (FX to C++ item 3, Task 8) ----
+
+extern "C" void gdsp_fx_adopt_reverb(GDSPTrackFX *fx, int32_t lane, GDSPReverb *unit,
+                                     const GDSPReverbParams *p) GDSP_NONBLOCKING {
+    if (!fx || !trackLane(lane)) { return; }
+    Lane &L = fx->lane[lane];
+    L.reverb = unit;
+    // ReverbProcessor.applyAdopted: params applied when present.
+    if (unit && p && p->hasParams != 0) { gdsp_reverb_update(unit, p); }
+}
+
+extern "C" void gdsp_fx_reverb_set_send(GDSPTrackFX *fx, int32_t lane, float target) GDSP_NONBLOCKING {
+    if (!fx || !trackLane(lane)) { return; }
+    fx->lane[lane].reverbGate.setTarget(target);
+}
+
+extern "C" void gdsp_fx_reverb_settle(GDSPTrackFX *fx, int32_t lane) {
+    if (!fx || !trackLane(lane)) { return; }
+    fx->lane[lane].reverbGate.settle();
+}
+
+extern "C" void gdsp_fx_reverb_reset(GDSPTrackFX *fx, int32_t lane) {
+    if (!fx || !trackLane(lane)) { return; }
+    Lane &L = fx->lane[lane];
+    if (L.reverb) { gdsp_reverb_reset(L.reverb); }
+    L.reverbGate.settle();
+}
+
+extern "C" int32_t gdsp_fx_reverb_predelay(const GDSPTrackFX *fx, int32_t lane, int32_t sampleRate) {
+    if (!fx || !trackLane(lane)) { return 0; }
+    const Lane &L = fx->lane[lane];
+    // ReverbProcessor.predelaySamples: 0 with no type or a closed send.
+    if (!L.reverb || L.reverb->type == GDSP_REVERB_OFF || !(L.reverbGate.targetValue() > 0)) { return 0; }
+    return gdsp_reverb_predelay_samples(L.reverb, sampleRate);
+}
+
+extern "C" void gdsp_fx_reverb_probe(const GDSPTrackFX *fx, int32_t lane, GDSPReverbProbe *out) {
+    if (!out) { return; }
+    *out = GDSPReverbProbe{};
+    if (!fx || !trackLane(lane)) { return; }
+    const Lane &L = fx->lane[lane];
+    if (L.reverb) { gdsp_reverb_probe(L.reverb, out); }
+    out->processedFrames = L.reverbFrames;
+    out->sendTarget = L.reverbGate.targetValue();
+    out->sendCurrent = L.reverbGate.current;
+}
+
+// ---- Pass 3 (FX to C++ item 3, Task 9) ----
+
+namespace {
+
+/// max |x| over `n` samples from `acc` (plan ruling 16): four independent
+/// accumulators, combined at the end (max does not depend on order, so
+/// this is exact). A NaN never wins a comparison, so it is ignored.
+inline void peakInto(const float *x, int32_t n, float acc[4]) GDSP_NONBLOCKING {
+    int32_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        for (int32_t k = 0; k < 4; ++k) {
+            const float v = std::fabs(x[i + k]);
+            if (v > acc[k]) { acc[k] = v; }
+        }
+    }
+    for (; i < n; ++i) {
+        const float v = std::fabs(x[i]);
+        if (v > acc[0]) { acc[0] = v; }
+    }
+}
+
+} // namespace
+
+extern "C" void gdsp_fx_process_tracks(GDSPTrackFX *fx, const GDSPFXTracksBlock *b) GDSP_NONBLOCKING {
+    if (!fx || !b || b->frames <= 0 || !b->masterL || !b->masterR || !b->left || !b->right) { return; }
+    const int32_t frames = b->frames;
+    float *mL = b->masterL;
+    float *mR = b->masterR;
+    for (int32_t i = 0; i < frames; ++i) {
+        mL[i] = 0;
+        mR[i] = 0;
+    }
+    const int32_t tracks = b->trackCount < GDSP_MAX_TRACKS ? b->trackCount : GDSP_MAX_TRACKS;
+    for (int32_t t = 0; t < tracks; ++t) {
+        float *l = b->left[t];
+        float *r = b->right[t];
+        if (!l || !r) {
+            if (b->peaks) { b->peaks[t] = 0; }
+            continue;
+        }
+        const double *row = (b->modBase && t < b->modRows) ? b->modBase + int64_t(t) * int64_t(b->modStride) : nullptr;
+        const GDSPFXBlock block{frames, b->stepSamples, row, b->voices};
+        gdsp_fx_process_lane(fx, t, l, r, &block);
+
+        if (b->peaks) {
+            float acc[4] = {0, 0, 0, 0};
+            peakInto(l, frames, acc);
+            peakInto(r, frames, acc);
+            const float a = acc[0] > acc[1] ? acc[0] : acc[1];
+            const float c = acc[2] > acc[3] ? acc[2] : acc[3];
+            b->peaks[t] = a > c ? a : c;
+        }
+
+        // A masked track (offline export) keeps its post-FX audio in its
+        // buffer but stays out of the master sum.
+        if (b->sumMask && t < b->sumMaskCount && !b->sumMask[t]) { continue; }
+        for (int32_t i = 0; i < frames; ++i) {
+            mL[i] = l[i] + mL[i];
+            mR[i] = r[i] + mR[i];
+        }
+    }
 }

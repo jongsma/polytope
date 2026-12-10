@@ -27,10 +27,8 @@ struct SyncedLFOGridTests {
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
         var trackDelays: [TrackDelay] { fxChain.delays }
-        var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
         let masterBusChain = MasterBusChain()
-        var trackBufL: [[Float]]
-        var trackBufR: [[Float]]
+        let trackBuffers: TrackBuffers
         var masterL = [Float](repeating: 0, count: maxFrames)
         var masterR = [Float](repeating: 0, count: maxFrames)
         let meterState = MeterState()
@@ -49,8 +47,7 @@ struct SyncedLFOGridTests {
             pattern.bpm = bpm
             pending = pattern
             let tc = Const.tracks.count
-            trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: Self.maxFrames) }
-            trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: Self.maxFrames) }
+            trackBuffers = TrackBuffers(tracks: tc, capacity: Self.maxFrames)
 
             left.initialize(repeating: 0, count: Self.maxFrames)
             right.initialize(repeating: 0, count: Self.maxFrames)
@@ -84,9 +81,8 @@ struct SyncedLFOGridTests {
                 fxChain: fxChain,
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackReverbs: trackReverbs,
                 masterBusChain: masterBusChain,
-                trackBufL: &trackBufL, trackBufR: &trackBufR,
+                trackBuffers: trackBuffers,
                 masterL: &masterL, masterR: &masterR,
                 meterState: meterState,
                 lfoMonitor: lfoMonitor)

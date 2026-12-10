@@ -12,7 +12,7 @@ import GroovyDSP
 /// Every audible track plays, so an unselected track still chokes a
 /// selected one; `sumMask` keeps only the selected tracks in the master
 /// sum. Mix: the pipeline's master output (master FX, master bus, soft
-/// clip). Stems: each selected track's post-FX buffer (`trackBufL/R`),
+/// clip). Stems: each selected track's post-FX buffer (`trackBuffers`),
 /// copied out after every block and soft clipped (`tanh(x) *
 /// Const.softClipCeiling`, sample by sample, so the same as clipping the
 /// finished stem); stems never pass the master.
@@ -103,8 +103,8 @@ enum OfflineRender {
             if t < snapshot.fxChain.delays.count {
                 delay = max(delay, snapshot.fxChain.delays[t].longestDelaySamples)
             }
-            if t < snapshot.trackReverbs.count {
-                predelay = max(predelay, snapshot.trackReverbs[t].predelaySamples)
+            if t < snapshot.fxChain.reverbs.count {
+                predelay = max(predelay, snapshot.fxChain.reverbs[t].predelaySamples)
             }
         }
         return ringOutHold + delay + predelay
@@ -337,8 +337,8 @@ enum OfflineRender {
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
         let meterState = MeterState()
-        var trackBufL: [[Float]]
-        var trackBufR: [[Float]]
+        /// The track accumulators (`OfflineRender.blockSize` frames each).
+        let trackBuffers = TrackBuffers(tracks: Const.tracks.count, capacity: OfflineRender.blockSize)
         var masterL = [Float](repeating: 0, count: OfflineRender.blockSize)
         var masterR = [Float](repeating: 0, count: OfflineRender.blockSize)
         /// The pipeline's output (the mix) for one block.
@@ -391,9 +391,6 @@ enum OfflineRender {
             sumMask = mask
             playing = pattern
             pendingPattern = silent
-            let tc = Const.tracks.count
-            trackBufL = (0..<tc).map { _ in [Float](repeating: 0, count: OfflineRender.blockSize) }
-            trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: OfflineRender.blockSize) }
             let outputs = output == .mix ? 1 : tracks.count
             recordedL = [[Float]](repeating: [], count: outputs)
             recordedR = [[Float]](repeating: [], count: outputs)
@@ -656,10 +653,8 @@ enum OfflineRender {
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackReverbs: snapshot.trackReverbs,
                 masterBusChain: snapshot.masterBusChain,
-                trackBufL: &trackBufL,
-                trackBufR: &trackBufR,
+                trackBuffers: trackBuffers,
                 masterL: &masterL,
                 masterR: &masterR,
                 meterState: meterState,
@@ -678,8 +673,8 @@ enum OfflineRender {
                 recordedR[0] += UnsafeBufferPointer(start: outR, count: count)
             case .stems:
                 for (i, t) in tracks.enumerated() {
-                    recordedL[i] += trackBufL[t][0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
-                    recordedR[i] += trackBufR[t][0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
+                    recordedL[i] += trackBuffers.left(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
+                    recordedR[i] += trackBuffers.right(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
                 }
             }
             guard trackLoud else { return }
@@ -690,8 +685,8 @@ enum OfflineRender {
                 for j in stride(from: count - 1, through: max(0, lastLoud + 1 - start), by: -1) {
                     var l: Float = 0, r: Float = 0
                     for t in tracks {
-                        l += trackBufL[t][j]
-                        r += trackBufR[t][j]
+                        l += trackBuffers.left(t)[j]
+                        r += trackBuffers.right(t)[j]
                     }
                     if abs(l) >= floor || abs(r) >= floor {
                         lastLoud = max(lastLoud, start + j)

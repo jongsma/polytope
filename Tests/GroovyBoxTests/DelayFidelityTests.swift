@@ -97,7 +97,7 @@ struct DelayFidelityTests {
                         #expect((stepped == 1) == (target.behaviour == .stepped), "\(target) \(dt) stepped")
                     }
                 case .reverb:
-                    #expect(has == 0, "\(target): reverb targets wait for item 3")
+                    #expect(has == 0, "\(target): reverb type 0 has no reverb knob")
                 default:
                     var lo1 = 0.0, hi1 = 0.0, curve1 = 0.0
                     var stepped1: Int32 = -1

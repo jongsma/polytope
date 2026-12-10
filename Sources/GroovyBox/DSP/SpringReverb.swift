@@ -384,6 +384,23 @@ class SpringReverb: ReverbEffect {
         if driveRamping { driveRamp.land(); makeupRamp.land() }
     }
 
+    #if DEBUG
+    /// TEST ONLY: the BOUNCE rotation coefficients (rotDiag, rotFwd,
+    /// rotBwd) for `bounce`, computed with the same layout as `process`
+    /// (cos and sin of one `theta` in one straight-line block, which LLVM
+    /// fuses into one sincos call), for the C++ pin.
+    static func rotationForTesting(bounce: Float) -> (diag: Float, fwd: Float, bwd: Float) {
+        let theta = bounce * (2 * Float.pi / 3)
+        let cosT = cos(theta)
+        let sinT = sin(theta)
+        let rotDiagBase = (1 - cosT) / 3
+        let rotCosScaled = cosT
+        let rotOff = (1 - cosT) / 3
+        let rotSin = sinT / Float(3).squareRoot()
+        return (rotCosScaled + rotDiagBase, rotOff - rotSin, rotOff + rotSin)
+    }
+    #endif
+
     /// TEST ONLY -- never call from `process` (it allocates when `out`
     /// grows). Appends, per allpass stage in `s * 4 + j` order, the slew's
     /// current length and the integer length the unmodulated path reads.

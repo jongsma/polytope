@@ -1,12 +1,13 @@
 import Accelerate
 import GroovyDSP
 
-/// A ramped input send in front of a per-track reverb (`ReverbProcessor`)
-/// and, as the Swift reference only, a delay (`DelayProcessor`).
+/// A ramped input send in front of a reverb (`ReverbProcessor`) or a delay
+/// (`DelayProcessor`), as the Swift reference only.
 ///
-/// The live delays' send is the C++ port in each track lane
-/// (`Sources/GroovyDSP/SendGate.cpp`, set through `TrackDelay.setSendOpen`;
-/// FX to C++ item 2). The two are bit identical: the fade and the dry
+/// The live delays' and reverbs' sends are the C++ port in each track lane
+/// (`Sources/GroovyDSP/SendGate.cpp`, one in front of each stage, set
+/// through `gdsp_fx_delay_set_send` / `gdsp_fx_reverb_set_send`; FX to C++
+/// items 2 and 3). The two are bit identical: the fade and the dry
 /// add-back are plain loops written identically on both sides
 /// (`portableRamp`, `endBlock`), with no `vDSP_vramp` / `vDSP_vclip` /
 /// `vDSP_vsmsa` / `vDSP_vma`, whose internal order the C++ cannot match;
@@ -41,12 +42,10 @@ import GroovyDSP
 /// is not using this gate (transport stopped, export), or on the audio
 /// thread itself.
 ///
-/// Layer-rule exception (flagged in docs/plans/2026-10-31-fx-bypass-design.md):
-/// this is per-sample work in the Swift FX pass, limited to one ramp,
-/// multiply and add per reverb per block, and only while a send is closed
-/// or ramping. An open, settled send takes one branch and does no work.
-/// The delay side has moved to C++ (item 2); the reverb side follows with
-/// the reverbs (item 3, docs/plans/2026-12-09-fx-to-cpp-design.md).
+/// It renders only in tests (`TrackFXChain.referenceMode`, the fidelity
+/// suites) and is removed with the Swift FX in FX to C++ item 4
+/// (docs/plans/2026-12-09-fx-to-cpp-design.md). An open, settled send takes
+/// one branch and does no work.
 final class FXSendGate {
     /// Ramp length in samples: 5 ms, rounded.
     static func rampSamples(sampleRate: Int) -> Int {

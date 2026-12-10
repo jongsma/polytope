@@ -89,6 +89,13 @@ class ModalReverb: ReverbEffect {
         _ = ModalReverb.modeSets.count
     }
 
+    #if DEBUG
+    /// TEST ONLY: the mode ratio presets, for the C++ ratio pin.
+    static var modeSetsForTesting: [[Float]] { modeSets }
+    /// The live modes' output gains (C++ pin).
+    var modeGainsForTesting: [Float] { Array(modeGain.prefix(modeCount)) }
+    #endif
+
     func reset() {
         for k in 0..<ModalReverb.maxModes {
             filtersL[k].reset()

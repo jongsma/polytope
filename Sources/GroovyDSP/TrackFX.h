@@ -29,8 +29,8 @@ double denormalise(double norm, const Knob &k) GDSP_NONBLOCKING;
 double modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING;
 
 /// ModTarget.knob(delayType:reverbType:) for one target: the delay targets
-/// per delay type, the others as `knob(target)`; nullptr when the type has
-/// no such knob (reverb targets: until item 3).
+/// per delay type, the reverb targets per reverb type, the others as
+/// `knob(target)`; nullptr when the type has no such knob.
 const Knob *knobTyped(int32_t target, int32_t delayType, int32_t reverbType) GDSP_NONBLOCKING;
 
 /// ModTarget.modulated(_:by:delayType:reverbType:).
@@ -51,7 +51,18 @@ struct Lane {
     GDSPDelay *delay = nullptr;
     gdsp::SendGate delayGate;
     int64_t delayFrames = 0;
+    /// Track lanes (FX to C++ item 3): the adopted reverb unit, borrowed
+    /// from the Swift `ReverbUnit` that owns it (NULL: no reverb), its send
+    /// gate (ReverbProcessor.sendGate) and the frames the stage has run.
+    GDSPReverb *reverb = nullptr;
+    gdsp::SendGate reverbGate;
+    int64_t reverbFrames = 0;
 };
+
+// The compact-lane rule (CLAUDE.md gotcha "Large scratch inline in a hot
+// per-lane struct"): units and gate scratch hang off pointers, so a unit or
+// a scratch array held by value trips this.
+static_assert(sizeof(Lane) <= 256, "a track-FX lane must stay compact");
 
 /// FXState() defaults: filter off, LP, 1000 Hz, RES 2, drive 0, SVF,
 /// 12 dB, bass 1, CLIP; crush off, RATE 1, BITS 16; stutter off, LEN 4.

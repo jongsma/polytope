@@ -43,13 +43,12 @@ final class ExportSnapshot: @unchecked Sendable {
     /// stutter from the UI state, lane and master bypass applied
     /// (`FXState.bypassed()`), adopted; its filter channels primed.
     /// `referenceMode` copied from the engine (tests). Its track lanes'
-    /// delays (`fxChain.delays`): type and params from the UI state, send
-    /// open unless the lane is bypassed, adopted, gate settled.
+    /// delays and reverbs (`fxChain.delays`, `fxChain.reverbs`): type and
+    /// params from the UI state, send open unless the lane is bypassed,
+    /// adopted, gate settled.
     let fxChain: TrackFXChain
     /// The track lanes' adopted controls.
     var trackFX: [FXControls] { fxChain.trackControls }
-    /// Fresh reverbs, configured as the delays.
-    var trackReverbs: [ReverbProcessor]
     /// The master lane's adopted controls.
     var masterFX: FXControls { fxChain.controls(lane: TrackFXChain.masterLane) }
     /// A fresh master bus with the live chain's effects, params and bypass.
@@ -68,13 +67,12 @@ final class ExportSnapshot: @unchecked Sendable {
     let dry: Bool
 
     init(pattern: SequencerPattern, setups: [GDSPTrackSetup],
-         fxChain: TrackFXChain, trackReverbs: [ReverbProcessor],
+         fxChain: TrackFXChain,
          masterBusChain: MasterBusChain,
          lfos: [LFO], envelopes: [GDSPEnvConfig] = [], dry: Bool) {
         self.pattern = pattern
         self.setups = setups
         self.fxChain = fxChain
-        self.trackReverbs = trackReverbs
         self.masterBusChain = masterBusChain
         self.lfos = lfos
         self.envelopes = envelopes
@@ -136,23 +134,9 @@ extension SequencerEngine {
         pattern.queuedPattern = -1
         pattern.preparePublished(stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm))
 
-        var fx: [FXControls] = []
-        var reverbs: [ReverbProcessor] = []
-        for index in Const.tracks.indices {
-            let reverb = ReverbProcessor()
-            if dry {
-                fx.append(.defaults)
-            } else {
-                let ui = patternView.trackFX(Const.tracks[index])
-                let open = !isLaneBypassed(index: index)
-                fx.append(gatedTrackFX(index: index, ui.fxControls))
-                reverb.configure(type: Int(ui.reverbType), params: ui.reverbParams, sendOpen: open)
-                // Adopt before anything reads the effects (RING OUT reads
-                // `predelaySamples`); nothing renders these yet.
-                reverb.adoptPending()
-            }
-            reverb.sendGate.settle()
-            reverbs.append(reverb)
+        let fx: [FXControls] = Const.tracks.indices.map { index in
+            dry ? .defaults
+                : gatedTrackFX(index: index, patternView.trackFX(Const.tracks[index]).fxControls)
         }
 
         let master = dry
@@ -182,12 +166,14 @@ extension SequencerEngine {
         }
         bank.prime(channel: FilterBank.masterChannel,
                    params: FXProcessor.filterParams(controls: master, modulation: nil))
-        // Reference mode before the delays are configured, so a reference
-        // chain's Swift delays get every configure too (ruling 9).
+        // Reference mode before the delays and reverbs are configured, so
+        // a reference chain's Swift delays and reverbs get every configure
+        // too (item 2 ruling 9).
         fxChain.referenceMode = fxReferenceForTesting
-        // The lanes' own delays (fresh units and gates; the live lanes are
-        // never touched). Adopt before anything reads them (RING OUT reads
-        // `longestDelaySamples`); nothing renders this chain yet.
+        // The lanes' own delays and reverbs (fresh units and gates; the
+        // live lanes are never touched). Adopt before anything reads them
+        // (RING OUT reads `longestDelaySamples` and `predelaySamples`);
+        // nothing renders this chain yet.
         for (index, delay) in fxChain.delays.enumerated() where index < Const.tracks.count {
             if !dry {
                 let ui = patternView.trackFX(Const.tracks[index])
@@ -197,12 +183,20 @@ extension SequencerEngine {
             }
             delay.settle()
         }
+        for (index, reverb) in fxChain.reverbs.enumerated() where index < Const.tracks.count {
+            if !dry {
+                let ui = patternView.trackFX(Const.tracks[index])
+                reverb.configure(type: Int(ui.reverbType), params: ui.reverbParams,
+                                 sendOpen: !isLaneBypassed(index: index))
+                reverb.adoptPending()
+            }
+            reverb.settle()
+        }
 
         return ExportSnapshot(
             pattern: pattern,
             setups: streaming.lastSetups,
             fxChain: fxChain,
-            trackReverbs: reverbs,
             masterBusChain: chain,
             lfos: lfos.map { $0.exportCopy() },
             envelopes: streaming.lastEnvelopes,

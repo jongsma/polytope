@@ -24,13 +24,13 @@ struct ExportSnapshotTests {
         #expect(snap.trackFX[0].filterOn == true)
         #expect(snap.trackFX[0].filterFreq == 300)
         #expect(snap.fxChain.delays[0].type == 1)
-        #expect(snap.trackReverbs[0].type == 1)
+        #expect(snap.fxChain.reverbs[0].type == 1)
         #expect(snap.fxChain.delays[0].sendTarget == 1)
         #expect(snap.fxChain.delays[0].sendGain == 1)
         #expect(snap.fxChain.delays.count == Const.tracks.count)
         for i in snap.fxChain.delays.indices {
             #expect(snap.fxChain.delays[i] !== engine.testDelayProcessors[i])
-            #expect(snap.trackReverbs[i] !== engine.testReverbProcessors[i])
+            #expect(snap.fxChain.reverbs[i] !== engine.testReverbProcessors[i])
         }
         #expect(snap.filterBank !== engine.filterBank)
         #expect(snap.masterBusChain !== engine.masterBusChain)
@@ -67,8 +67,8 @@ struct ExportSnapshotTests {
         #expect(snap.fxChain.delays[0].type == 2)
         #expect(snap.fxChain.delays[0].sendTarget == 0)
         #expect(snap.fxChain.delays[0].sendGain == 0)
-        #expect(snap.trackReverbs[0].sendTarget == 0)
-        #expect(snap.trackReverbs[0].sendGain == 0)
+        #expect(snap.fxChain.reverbs[0].sendTarget == 0)
+        #expect(snap.fxChain.reverbs[0].sendGain == 0)
         #expect(snap.fxChain.delays[1].sendTarget == 1)
         #expect(snap.masterFX.filterOn == false)
     }
@@ -92,7 +92,7 @@ struct ExportSnapshotTests {
         #expect(!snap.masterFX.filterOn && !snap.masterFX.crushOn && !snap.masterFX.stutterOn)
         #expect(snap.masterBusChain.effects.isEmpty)
         for d in snap.fxChain.delays { #expect(d.type == 0) }
-        for r in snap.trackReverbs { #expect(r.type == 0) }
+        for r in snap.fxChain.reverbs { #expect(r.type == 0) }
     }
 
     @Test("the snapshot master chain matches the live one after a rebuild")
