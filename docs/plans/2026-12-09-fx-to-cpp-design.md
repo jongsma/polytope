@@ -41,6 +41,16 @@ Every synth engine and the filter already render in the C++ core (`GroovyDSP`); 
 - `AudioThreadSafetyTests` stay at zero allocations, including across a type switch, bypass, reset and a stem export.
 - CPU: the release `StreamingBenchmark` means do not rise (C++ should be faster); measured per item and noted in the commit.
 
+### Apple routines the C++ cannot match (user decision, 2026-12-10)
+
+Item 2 found that `vDSP_vramp` (the send gate's fade) cannot be reproduced bit for bit, and the PitchShift delay's input-dependent splice choice turns that last-bit difference into -70 dB. Research (other audio projects, games, SLEEF) backs the user's choice, option 1:
+
+- **Swift first, then port.** Where the Swift reference calls an Apple routine whose arithmetic is undocumented (`vDSP_vramp`, `vvtanhf`, and any other found later), the loop replaces it in Swift with a plain, explicitly written loop, written identically in C++ (same literals, same operation order, clamps as explicit comparisons, no `min` / `max` on values that can be NaN, no libm call). Swift and C++ then match bit for bit.
+- **Ramps use `start + Float(i) * step`**, never an accumulating `+= step` (no drift; vectorises without changing results).
+- **Measure what that does to today's sound.** The step that swaps the Apple routine renders the affected cases before and after and records the peak difference. Within -120 dB: no action. Above it: the case goes on the batch hand-check list with the measured figure (for the gate: "PitchShift delay, toggle bypass and open / close the send"). The loop does not stop for it; the user listens before the merge. Re-recorded hashes follow the rule above, measured against the new Swift reference.
+- **Each portable primitive gets its own test** (golden values), so a later Windows build can be checked against it; components with input-dependent decisions (the pitch shifter, Granular) are also tested alone on identical input.
+- **tanh (item 4):** the common fast Pade tanh (JUCE / Surge) is off from true tanh by up to -80 dB, a real sound change. Prefer a self-written tanh accurate to about the last bit (own exp polynomial, cephes style); benchmark both; if only the fast one keeps the benchmark mean from rising, the soft clip goes to the hand-check list with its measured change.
+
 ## Shape (approach 2)
 
 - **Settings:** each published config (track FX controls, delay and reverb configs, `MasterBusChain` config) becomes a flat C struct defined in `GroovyDSP.h`, written by Swift off the audio thread. The `[String: Double]` parameter dictionaries become fixed fields; UI-prepared payloads (PerBand's bank, the Euclidean layout, anything `prepare` builds today) become fixed-size arrays in the struct, still built off the audio thread. Full state, never a delta (the TripleBuffer rule).
@@ -76,12 +86,13 @@ Not built here; the record for the plugin project, so this work does not block i
 - **Pattern triggering by MIDI note** (project 3) arrives in the host's process call: the bank already switches on the audio thread (Multiple patterns, approach A); for VST3 that switch logic must be in C++ too.
 - **State save / restore:** VST3 `getState` / `setState` need the preset (today `GroovyPreset`, Swift Codable JSON) reachable from C++, or the plugin keeps a Swift layer on macOS only. A plugin-project decision.
 - **UI:** the SwiftUI interface does not exist on Windows; a VST3 build there needs its own UI (VSTGUI or another toolkit). Out of scope until the plugin project.
+- **Float determinism on Windows.** Build with clang-cl or MSVC `/fp:precise` (Visual Studio 2022 or later, which no longer contracts to FMA by default) plus `#pragma fp_contract(off)`; never `-ffast-math` / `/fp:fast`. Run the portable-primitive golden tests on Windows before the VST3 work, grep `GroovyDSP` for remaining `std::` math calls (`tanh`, `exp`, `sin`, `pow`: libm results differ between platforms, coefficient maths included), and set FTZ / DAZ explicitly in the plugin's process call (hosts differ).
 - **Licensing:** the VST3 SDK is dual-licensed (GPLv3 or Steinberg's proprietary licence); decide before the plugin project starts.
 
 ## Constraints
 
 - CLAUDE.md C++ rules: `-ffp-contract=off` (Swift never fuses, the ports mirror Swift's float arithmetic), no exceptions / RTTI, `[[clang::nonblocking]]` on audio-thread functions, setup functions unmarked.
-- Swift float maths the ports must match: `vDSP` calls in the Swift FX (`vDSP_vclr`, `vDSP_mmov`, `vDSP_vsmul`, `vDSP_vsma`) are reproduced in plain loops with the same operation order; anything where vDSP's internal order cannot be matched bit for bit stays within -120 dB.
+- Swift float maths the ports must match: `vDSP` calls in the Swift FX (`vDSP_vclr`, `vDSP_mmov`, `vDSP_vsmul`, `vDSP_vsma`) are reproduced in plain loops with the same operation order; anything where vDSP's internal order cannot be matched bit for bit is replaced in Swift first (see "Apple routines the C++ cannot match").
 - Order of the master chain is fixed (`Compressor -> Tape -> Transformer -> Valve -> Console Bus -> Limiter`).
 - New `.cpp` files: `xcodegen generate` and commit the project.
 - Docs: `docs/engines/TRACK_FX.md`, `DELAY_EFFECTS.md`, `REVERB_EFFECTS.md`, `MASTER_BUS_EFFECTS.md` say where each effect now runs; CLAUDE.md's pipeline and layer-rule paragraphs updated when passes 3 and 4 move; `docs/testing.md` lists the fidelity suites. No manual or release-note change (nothing users see), except a line if CPU drops noticeably.
