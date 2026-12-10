@@ -1,7 +1,17 @@
 import Accelerate
 import GroovyDSP
 
-/// A ramped input send in front of a per-track delay or reverb.
+/// A ramped input send in front of a per-track reverb (`ReverbProcessor`)
+/// and, as the Swift reference only, a delay (`DelayProcessor`).
+///
+/// The live delays' send is the C++ port in each track lane
+/// (`Sources/GroovyDSP/SendGate.cpp`, set through `TrackDelay.setSendOpen`;
+/// FX to C++ item 2). The two are bit identical: the fade and the dry
+/// add-back are plain loops written identically on both sides
+/// (`portableRamp`, `endBlock`), with no `vDSP_vramp` / `vDSP_vclip` /
+/// `vDSP_vsmsa` / `vDSP_vma`, whose internal order the C++ cannot match;
+/// `vDSP_vmul` / `vDSP_vclr` / `vDSP_vadd` stay (one IEEE operation per
+/// element).
 ///
 /// Bypassing a track must let its delay and reverb tails ring out, like a
 /// send mute on a desk. The gate scales the effect's input by a gain `g`
@@ -32,11 +42,11 @@ import GroovyDSP
 /// thread itself.
 ///
 /// Layer-rule exception (flagged in docs/plans/2026-10-31-fx-bypass-design.md):
-/// this is new per-sample work in the Swift FX pass, limited to one vDSP
-/// ramp, multiply and add per processor per block, and only while a send
-/// is closed or ramping. An open, settled send takes one branch and does
-/// no work. It moves to C++ together with delay and reverb (TODO.md,
-/// "Move crush, stutter, delay and reverb to C++").
+/// this is per-sample work in the Swift FX pass, limited to one ramp,
+/// multiply and add per reverb per block, and only while a send is closed
+/// or ramping. An open, settled send takes one branch and does no work.
+/// The delay side has moved to C++ (item 2); the reverb side follows with
+/// the reverbs (item 3, docs/plans/2026-12-09-fx-to-cpp-design.md).
 final class FXSendGate {
     /// Ramp length in samples: 5 ms, rounded.
     static func rampSamples(sampleRate: Int) -> Int {
@@ -62,9 +72,23 @@ final class FXSendGate {
     private var dryL: [Float]
     private var dryR: [Float]
     private var gain: [Float]
-    private var oneMinusGain: [Float]
     /// Set by `beginBlock` for `endBlock`: the block was settled closed.
     private var settledClosed = false
+
+    #if DEBUG
+    /// Debug-only measuring seam: a gate created while this task-local is
+    /// true runs the vDSP fade and add-back the gate used before
+    /// FX to C++ item 2 (the portable ramp), so a test can render the same
+    /// script both ways (`HandoffIdentityTests.legacyGateDifference`,
+    /// `FXSendGatePortableRampTests`). Read once, at creation, on the
+    /// creating task; a task-local, so tests running in parallel never see
+    /// it. Not in release builds.
+    @TaskLocal static var legacyVDSPForTesting = false
+    /// Fixed at creation from `legacyVDSPForTesting`.
+    private let legacyVDSP: Bool
+    /// The legacy add-back's `1 - g` scratch (legacy gates only).
+    private var legacyOneMinusGain: [Float]
+    #endif
 
     init(capacity: Int = Int(GDSP_MAX_FRAMES), sampleRate: Int = Const.sampleRate) {
         self.capacity = capacity
@@ -74,7 +98,10 @@ final class FXSendGate {
         dryL = [Float](repeating: 0, count: capacity)
         dryR = [Float](repeating: 0, count: capacity)
         gain = [Float](repeating: 0, count: capacity)
-        oneMinusGain = [Float](repeating: 0, count: capacity)
+        #if DEBUG
+        legacyVDSP = Self.legacyVDSPForTesting
+        legacyOneMinusGain = [Float](repeating: 0, count: legacyVDSP ? capacity : 0)
+        #endif
     }
 
     deinit {
@@ -124,16 +151,19 @@ final class FXSendGate {
 
         settledClosed = false
         let unit = 1 / Float(rampSamples)
-        var step: Float = t > current ? unit : (t < current ? -unit : 0)
-        var start = current + step
-        var lo = min(current, t)
-        var hi = max(current, t)
-        gain.withUnsafeMutableBufferPointer { g in
-            let p = g.baseAddress!
-            vDSP_vramp(&start, &step, p, 1, n)
-            // Never past the target, which also bounds it to [0, 1].
-            vDSP_vclip(p, 1, &lo, &hi, p, 1, n)
+        let step: Float = t > current ? unit : (t < current ? -unit : 0)
+        let start = current + step
+        let lo = min(current, t)
+        let hi = max(current, t)
+        #if DEBUG
+        if legacyVDSP {
+            legacyRamp(start: start, step: step, lo: lo, hi: hi, frameCount: frameCount)
+        } else {
+            portableRamp(start: start, step: step, lo: lo, hi: hi, frameCount: frameCount)
         }
+        #else
+        portableRamp(start: start, step: step, lo: lo, hi: hi, frameCount: frameCount)
+        #endif
         // Land exactly on the target once the ramp is within rounding of it,
         // so the next block is settled.
         var end = gain[frameCount - 1]
@@ -154,6 +184,39 @@ final class FXSendGate {
         return true
     }
 
+    /// The fade into `gain[0..<frameCount]`.
+    @inline(__always)
+    private func portableRamp(start: Float, step: Float, lo: Float, hi: Float, frameCount: Int) {
+        // The portable ramp: one multiply and one add per sample, then the
+        // clamp as explicit comparisons (never past the target, which also
+        // bounds it to [0, 1]). Written identically in GroovyDSP's
+        // SendGate::begin (SendGate.cpp), so both match bit for bit; not
+        // vDSP_vramp / vDSP_vclip, whose internal arithmetic portable C++
+        // cannot reproduce (design 2026-12-09, "Apple routines the C++
+        // cannot match"). `start + Float(i) * step`, never an accumulating
+        // `+= step`. Pinned by FXSendGatePortableRampTests.
+        gain.withUnsafeMutableBufferPointer { gp in
+            let p = gp.baseAddress!
+            for i in 0..<frameCount {
+                let g = start + Float(i) * step
+                p[i] = g < lo ? lo : (g > hi ? hi : g)
+            }
+        }
+    }
+
+    #if DEBUG
+    /// The legacy fade (debug seam only): the same vDSP calls, operands and
+    /// order as the gate before FX to C++ item 2 (the portable ramp) (`vDSP_vramp`, then `vDSP_vclip`).
+    private func legacyRamp(start: Float, step: Float, lo: Float, hi: Float, frameCount: Int) {
+        var start = start, step = step, lo = lo, hi = hi
+        gain.withUnsafeMutableBufferPointer { g in
+            let p = g.baseAddress!
+            vDSP_vramp(&start, &step, p, 1, vDSP_Length(frameCount))
+            vDSP_vclip(p, 1, &lo, &hi, p, 1, vDSP_Length(frameCount))
+        }
+    }
+    #endif
+
     /// Audio thread, after the effect, only when `beginBlock` returned true.
     /// Adds back the dry signal the effect did not receive: `(1 - g) * x`.
     func endBlock(left: inout [Float], right: inout [Float], frameCount: Int) {
@@ -171,20 +234,48 @@ final class FXSendGate {
             }
             return
         }
-        var minusOne: Float = -1
-        var one: Float = 1
-        vDSP_vsmsa(gain, 1, &minusOne, &one, &oneMinusGain, 1, n)
-        oneMinusGain.withUnsafeBufferPointer { w in
-            dryL.withUnsafeBufferPointer { d in
-                left.withUnsafeMutableBufferPointer { l in
-                    vDSP_vma(d.baseAddress!, 1, w.baseAddress!, 1,
-                             l.baseAddress!, 1, l.baseAddress!, 1, n)
+        #if DEBUG
+        if legacyVDSP {
+            // The legacy add-back (debug seam only): the same vDSP calls,
+            // operands and order as the gate before FX to C++ item 2 (the
+            // portable ramp).
+            var minusOne: Float = -1
+            var one: Float = 1
+            vDSP_vsmsa(gain, 1, &minusOne, &one, &legacyOneMinusGain, 1, n)
+            legacyOneMinusGain.withUnsafeBufferPointer { w in
+                dryL.withUnsafeBufferPointer { d in
+                    left.withUnsafeMutableBufferPointer { l in
+                        vDSP_vma(d.baseAddress!, 1, w.baseAddress!, 1,
+                                 l.baseAddress!, 1, l.baseAddress!, 1, n)
+                    }
+                }
+                dryR.withUnsafeBufferPointer { d in
+                    right.withUnsafeMutableBufferPointer { r in
+                        vDSP_vma(d.baseAddress!, 1, w.baseAddress!, 1,
+                                 r.baseAddress!, 1, r.baseAddress!, 1, n)
+                    }
                 }
             }
-            dryR.withUnsafeBufferPointer { d in
-                right.withUnsafeMutableBufferPointer { r in
-                    vDSP_vma(d.baseAddress!, 1, w.baseAddress!, 1,
-                             r.baseAddress!, 1, r.baseAddress!, 1, n)
+            return
+        }
+        #endif
+        // (1 - g) * dry + out as a plain loop: one multiply-add pair per
+        // sample, never fused (Swift does not contract; C++ builds with
+        // -ffp-contract=off). Not vDSP_vsmsa / vDSP_vma, whose arithmetic
+        // portable C++ cannot match bit for bit. Written identically in
+        // GroovyDSP's SendGate::end (SendGate.cpp).
+        gain.withUnsafeBufferPointer { gp in
+            dryL.withUnsafeBufferPointer { dl in
+                dryR.withUnsafeBufferPointer { dr in
+                    left.withUnsafeMutableBufferPointer { lp in
+                        right.withUnsafeMutableBufferPointer { rp in
+                            for i in 0..<frameCount {
+                                let w = gp[i] * -1 + 1
+                                lp[i] = dl[i] * w + lp[i]
+                                rp[i] = dr[i] * w + rp[i]
+                            }
+                        }
+                    }
                 }
             }
         }

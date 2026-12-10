@@ -1,5 +1,6 @@
 #pragma once
 #include "DSPCore.h"
+#include "SendGate.h"
 
 // The C++ track-FX chain (FX to C++ item 1): per lane FILTER -> CRUSH ->
 // STUTTER, a port of the Swift FXProcessor (Sequencer/FXState.swift), which
@@ -27,6 +28,15 @@ double denormalise(double norm, const Knob &k) GDSP_NONBLOCKING;
 /// target; else moved in knob space, clamped, rounded if stepped.
 double modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING;
 
+/// ModTarget.knob(delayType:reverbType:) for one target: the delay targets
+/// per delay type, the others as `knob(target)`; nullptr when the type has
+/// no such knob (reverb targets: until item 3).
+const Knob *knobTyped(int32_t target, int32_t delayType, int32_t reverbType) GDSP_NONBLOCKING;
+
+/// ModTarget.modulated(_:by:delayType:reverbType:).
+double modulatedTyped(int32_t target, int32_t delayType, int32_t reverbType, double base,
+                      double offset) GDSP_NONBLOCKING;
+
 /// One lane: the adopted controls and the crush and stutter state.
 struct Lane {
     GDSPFXControls c{};
@@ -35,6 +45,12 @@ struct Lane {
     float *bufL = nullptr, *bufR = nullptr;
     int32_t captureCount = 0, pos = 0;
     bool captured = false;
+    /// Track lanes (FX to C++ item 2): the adopted delay unit, borrowed
+    /// from the Swift `DelayUnit` that owns it (NULL: no delay), its send
+    /// gate (DelayProcessor.sendGate) and the frames the stage has run.
+    GDSPDelay *delay = nullptr;
+    gdsp::SendGate delayGate;
+    int64_t delayFrames = 0;
 };
 
 /// FXState() defaults: filter off, LP, 1000 Hz, RES 2, drive 0, SVF,

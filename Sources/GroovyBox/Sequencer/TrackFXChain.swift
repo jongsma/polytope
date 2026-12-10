@@ -3,13 +3,15 @@ import GroovyDSP
 
 /// Swift owner of the C++ track-FX chain (`GDSPTrackFX`, FX to C++ item 1):
 /// one lane per track plus the master (`masterLane`), each running
-/// FILTER -> CRUSH -> STUTTER in place.
+/// FILTER -> CRUSH -> STUTTER in place, and on the track lanes the gated
+/// DELAY after them (FX to C++ item 2: `delays`, one `TrackDelay` per
+/// track lane, adopted right before the lane call).
 ///
-/// The Swift `FXState` / `FXProcessor` stay as the reference: with
-/// `referenceMode` on, `process` runs them instead of C++ (on this
-/// instance only, so parallel tests do not see each other), and whole-app
-/// renders can compare both pipelines in one process. Removed with the
-/// Swift FX in item 4.
+/// The Swift `FXState` / `FXProcessor` and `DelayProcessor` stay as the
+/// reference: with `referenceMode` on, `process` runs them instead of C++
+/// (on this instance only, so parallel tests do not see each other), and
+/// whole-app renders can compare both pipelines in one process. Removed
+/// with the Swift FX in item 4.
 ///
 /// Threading: `adopt` and `process` run on the audio thread (or while
 /// nothing renders this chain); the C++ path allocates nothing. Every
@@ -33,12 +35,19 @@ final class TrackFXChain: @unchecked Sendable {
     /// the C++ chain alive for as long as it is held.
     let filterBank: FilterBank
 
+    /// The track lanes' delays (lanes 0..<GDSP_MAX_TRACKS).
+    let delays: [TrackDelay]
+
     /// One Swift `FXState` per lane while `referenceMode` is on, else empty.
     private var reference: [FXState] = []
 
-    /// Setup only. On: builds one Swift `FXState` per lane from the
-    /// adopted controls (crush and stutter start fresh) and `process` runs
-    /// the Swift `FXProcessor` from then on. Off: drops them.
+    /// Setup only, before rendering. On: builds one Swift `FXState` per
+    /// lane from the adopted controls (crush and stutter start fresh) and
+    /// one Swift `DelayProcessor` per track lane from its latest delay
+    /// publish and send target (`TrackDelay.reference`, ruling 9);
+    /// `process` runs the Swift `FXProcessor` and delay from then on, and
+    /// every delay configure, send change and reset goes to both sides.
+    /// Off: drops them.
     var referenceMode: Bool = false {
         didSet {
             guard referenceMode != oldValue else { return }
@@ -51,6 +60,7 @@ final class TrackFXChain: @unchecked Sendable {
             } else {
                 reference = []
             }
+            for d in delays { d.setReference(referenceMode) }
         }
     }
 
@@ -59,6 +69,7 @@ final class TrackFXChain: @unchecked Sendable {
         owner = o
         handle = o.handle
         filterBank = FilterBank(borrowing: gdsp_fx_filter_bank(o.handle), owner: o)
+        delays = (0..<Int(GDSP_MAX_TRACKS)).map { TrackDelay(chain: o.handle, owner: o, lane: $0, sampleRate: sampleRate) }
     }
 
     /// Audio thread (or quiescent): `FXState.applyControls` on `lane`. A
@@ -76,10 +87,11 @@ final class TrackFXChain: @unchecked Sendable {
     }
 
     /// Audio thread. FILTER -> CRUSH -> STUTTER on `lane`, in place, over
-    /// `min(count, left.count, right.count)` frames. `modulation` is the
-    /// lane's `ModOffsetTable` FX row (`fxRow(track:)`); `voices` carries
-    /// the trigger envelopes of a track lane's filter. The master lane
-    /// takes neither (as pass 4): both are ignored there.
+    /// `min(count, left.count, right.count)` frames, then on a track lane
+    /// the gated DELAY (its newest config adopted first). `modulation` is
+    /// the lane's `ModOffsetTable` FX row (`fxRow(track:)`); `voices`
+    /// carries the trigger envelopes of a track lane's filter. The master
+    /// lane takes neither (as pass 4): both are ignored there.
     func process(lane: Int, left: inout [Float], right: inout [Float], count: Int,
                  stepSamples: Int, modulation: UnsafePointer<Double>?, voices: StreamingVoices?) {
         guard lane >= 0, lane < Self.laneCount else { return }
@@ -91,8 +103,13 @@ final class TrackFXChain: @unchecked Sendable {
                                 filter: filterBank, channel: lane,
                                 modulation: row.hasAnyOffset ? row : nil,
                                 envelopes: isMaster ? nil : voices, track: isMaster ? -1 : lane)
+            if lane < delays.count, let dp = delays[lane].reference {
+                dp.applyModulation(row)
+                dp.process(left: &left, right: &right, frameCount: count, sampleRate: delays[lane].sampleRate)
+            }
             return
         }
+        if lane < delays.count { delays[lane].acquire() }
         let frames = max(0, min(count, left.count, right.count))
         var block = GDSPFXBlock(frames: Int32(frames), stepSamples: Int32(clamping: stepSamples),
                                 modRow: isMaster ? nil : modulation,
@@ -104,10 +121,13 @@ final class TrackFXChain: @unchecked Sendable {
         }
     }
 
-    /// Setup only (transport start, export): every lane's stutter restarts
-    /// its capture; crush is untouched. Reference states included.
+    /// New Pattern only (`SequencerEngine.clearFXTails`); quiescent: every
+    /// lane's stutter restarts its capture; crush is untouched; every delay
+    /// adopts its pending config, clears its delay lines and settles its
+    /// send (`TrackDelay.reset`). Reference states included.
     func clearTails() {
         gdsp_fx_clear_tails(handle)
+        for d in delays { d.reset() }
         for i in reference.indices {
             reference[i].stutterCaptured = false
             reference[i].stutterCaptureCount = 0
@@ -138,6 +158,14 @@ final class TrackFXChain: @unchecked Sendable {
 
     /// Quiescent: the controls `lane` last adopted (defaults for a bad lane).
     func controls(lane: Int) -> FXControls { cppProbe(lane: lane).controls }
+
+    /// Quiescent: the C++ delay stage of a track lane, whatever the mode
+    /// (non-vacuity: a reference chain's `processedFrames` stays 0).
+    func delayProbe(lane: Int) -> GDSPDelayProbe {
+        var p = GDSPDelayProbe()
+        gdsp_fx_delay_probe(handle, Int32(clamping: lane), &p)
+        return p
+    }
 
     /// Quiescent: the adopted controls of the track lanes (0..<GDSP_MAX_TRACKS).
     var trackControls: [FXControls] {

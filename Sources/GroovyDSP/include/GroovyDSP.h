@@ -604,6 +604,128 @@ int32_t gdsp_sendgate_begin(GDSPSendGate *g, float *left, float *right, int32_t 
 void gdsp_sendgate_end(GDSPSendGate *g, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 /* Quiescent (or the audio thread): snaps the gain onto the target. */
 void gdsp_sendgate_settle(GDSPSendGate *g) GDSP_NONBLOCKING;
+/* ---- Delays (ABI 16, FX to C++ item 2) ----
+   Each delay type is a C++ unit behind one opaque GDSPDelay (a port of the
+   Swift DelayEffect of that type, which stays as the reference the fidelity
+   tests compare against bit for bit). A unit is created off the audio
+   thread for one type and sample rate; Swift publishes GDSPDelayParams
+   (full state) and the audio thread applies them at adoption. */
+enum { GDSP_DELAY_OFF = 0, GDSP_DELAY_EUCLIDEAN = 1, GDSP_DELAY_BBD = 2,
+       GDSP_DELAY_PERBAND = 3, GDSP_DELAY_PITCH = 4, GDSP_DELAY_WAVEGUIDE = 5 };
+/* ModTarget indices of the delay targets (pinned by a Swift test). */
+enum { GDSP_MODTARGET_DL_MIX = 5, GDSP_MODTARGET_DL_FEEDBACK = 6, GDSP_MODTARGET_DL_TIME = 7,
+       GDSP_MODTARGET_DL_DIV_EUCLID = 8, GDSP_MODTARGET_DL_DIV_BBD = 9, GDSP_MODTARGET_DL_DIV_PITCH = 10,
+       GDSP_MODTARGET_DL_DECAY = 11, GDSP_MODTARGET_DL_FILTER = 12, GDSP_MODTARGET_DL_DRIVE = 13,
+       GDSP_MODTARGET_DL_TONE = 14, GDSP_MODTARGET_DL_LFO_RATE = 15, GDSP_MODTARGET_DL_LFO_DEPTH = 16,
+       GDSP_MODTARGET_DL_BASE = 17, GDSP_MODTARGET_DL_SPREAD = 18, GDSP_MODTARGET_DL_TILT = 19,
+       GDSP_MODTARGET_DL_SHIFT = 20, GDSP_MODTARGET_DL_GRAIN = 21, GDSP_MODTARGET_DL_FREQ = 22,
+       GDSP_MODTARGET_DL_LOSS = 23, GDSP_MODTARGET_DL_IMPEDANCE = 24 };
+/* First and last ModTarget index of the reverb group (rvMix, rvBounce). */
+enum { GDSP_MODTARGET_RV_FIRST = 25, GDSP_MODTARGET_RV_LAST = 42 };
+typedef struct GDSPDelay GDSPDelay;
+typedef struct GDSPDelayBank GDSPDelayBank;
+/* A delay config as published: every param as the Swift dictionary's
+   Double, a missing key already replaced by that type's default (Swift
+   GDSPDelayParams(type:params:bank:)); the unit applies its own clamps. */
+typedef struct {
+    int32_t type;
+    int32_t hasParams;   /* 0: DelayConfig.params == nil (no params applied; `bank` still borrowed) */
+    double mix, feedback, time, sync, div, bpm;             /* shared keys */
+    double steps, taps, decay, filter;                      /* Euclidean (filter: also Per-Band, Pitch) */
+    double chip, drive, tone, lfoRate, lfoDepth;            /* BBD (drive: also Waveguide) */
+    double bands, base, spread, tilt;                       /* Per-Band */
+    double shift, grain;                                    /* Pitch */
+    double freq, preset, loss, impedance;                   /* Waveguide */
+    uint8_t pattern[32]; int32_t patternSteps, patternTaps; /* Euclidean layout */
+    GDSPDelayBank *bank;                                    /* Per-Band, borrowed, or NULL */
+} GDSPDelayParams;
+/* Tests: a unit's (or a lane's) state. */
+typedef struct {
+    int32_t type, bandCount, gliding, crossfadeRemain;
+    float slew[4], lineGain[4];
+    double decaySeconds;
+    const void *bank;
+    int64_t processedFrames;       /* lane probe only: frames the C++ delay stage ran */
+    float sendTarget, sendCurrent; /* lane probe only */
+} GDSPDelayProbe;
+
+/* Setup only. NULL for OFF or a type not (yet) in C++. Storage sized for
+   the sample rate (clamped to 96 kHz), allocated and touched here. */
+GDSPDelay *gdsp_delay_create(int32_t type, int32_t sampleRate);
+void gdsp_delay_destroy(GDSPDelay *d);
+/* Setup only: a Per-Band bank of `bands` (2...4) bands. */
+GDSPDelayBank *gdsp_delay_bank_create(int32_t bands, int32_t sampleRate);
+void gdsp_delay_bank_destroy(GDSPDelayBank *b);
+int32_t gdsp_delay_type(const GDSPDelay *d);
+/* Audio thread (at adoption) or quiescent: DelayEffect.updateParams(_:prepared:).
+   hasParams == 0: nothing applied. */
+void gdsp_delay_update(GDSPDelay *d, const GDSPDelayParams *p) GDSP_NONBLOCKING;
+/* Audio thread (at adoption) or quiescent: a Per-Band unit borrows `bank`
+   (NULL, or one built for another sample rate: its initial bank), as
+   gdsp_delay_update does; other types ignore it. No allocation. */
+void gdsp_delay_set_bank(GDSPDelay *d, GDSPDelayBank *bank) GDSP_NONBLOCKING;
+/* Audio thread, once per block before process: DelayEffect.applyModulation.
+   modRow = GDSP_MODTARGET_COUNT offsets, or NULL (zeros). */
+void gdsp_delay_modulate(GDSPDelay *d, const double *modRow) GDSP_NONBLOCKING;
+/* Audio thread. In place, any frame count; left and right must not alias. */
+void gdsp_delay_process(GDSPDelay *d, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
+/* Setup only (quiescent): DelayEffect.reset. */
+void gdsp_delay_reset(GDSPDelay *d);
+/* DelayEffect.longestDelaySamples at `sampleRate` (Const.sampleRate). */
+int32_t gdsp_delay_longest_samples(const GDSPDelay *d, int32_t sampleRate);
+/* Tests (quiescent). */
+void gdsp_delay_probe(const GDSPDelay *d, GDSPDelayProbe *out);
+/* Type 4's pitch-shift core (debug stats), else NULL. */
+GDSPPitchShift *gdsp_delay_pitchshift(GDSPDelay *d);
+/* Euclidean default layout (16 steps, 5 taps) as C++ holds it (pin test). */
+void gdsp_delay_default_pattern(uint8_t out[32]);
+/* WaveguideDelay.pairRoot: the lowest mode of a coupled line pair as a
+   fraction of line A's frequency (pin test). */
+double gdsp_delay_waveguide_pair_root(double impedance, double ratioA, double ratioB) GDSP_NONBLOCKING;
+
+/* Knob law per delay / reverb type (ModTarget.knob(delayType:reverbType:)):
+   1, or 0 when that type has no such knob. Non-delay targets as
+   gdsp_fx_knob; reverb targets 0 until item 3. */
+int32_t gdsp_fx_knob_typed(int32_t target, int32_t delayType, int32_t reverbType,
+                           double *lo, double *hi, double *curve, int32_t *stepped);
+/* ModTarget.modulated(_:by:delayType:reverbType:). */
+double gdsp_fx_modulated_typed(int32_t target, int32_t delayType, int32_t reverbType,
+                               double base, double offset) GDSP_NONBLOCKING;
+/* DelayDivision.msAt(index:bpm:). */
+double gdsp_delay_division_ms(int64_t index, double bpm) GDSP_NONBLOCKING;
+/* DelayDivision.modulatedMs (divTarget a GDSP_MODTARGET_DL_DIV_* index). */
+double gdsp_delay_modulated_ms(double baseMs, int32_t sync, double div, double bpm,
+                               double timeOffset, double divOffset,
+                               int32_t delayType, int32_t divTarget) GDSP_NONBLOCKING;
+
+/* ---- Delay lane wiring (ABI 16, FX to C++ item 2) ----
+   Each track lane of a GDSPTrackFX runs FILTER -> CRUSH -> STUTTER -> gated
+   DELAY (DelayProcessor.process): the lane borrows a GDSPDelay (owned on
+   the Swift side) and owns its send gate (5 ms ramp, starts open). A
+   borrowed unit, and the Per-Band GDSPDelayBank a unit borrows from
+   GDSPDelayParams.bank, is freed only off the audio thread, and never
+   while a lane still holds it: adopt NULL or the new unit (with its own
+   bank) first. The master lane has no delay: these calls
+   ignore it. */
+/* Audio thread (at adoption) or quiescent: the lane's delay becomes `unit`
+   (NULL: none); then, with `unit` and `p`, full state: gdsp_delay_update
+   when `p->hasParams`, else gdsp_delay_set_bank(unit, p->bank), so the
+   unit always borrows the bank the adopted slot owns. */
+void gdsp_fx_adopt_delay(GDSPTrackFX *fx, int32_t lane, GDSPDelay *unit,
+                         const GDSPDelayParams *p) GDSP_NONBLOCKING;
+/* Any thread: the delay send's target (1 open, 0 closed; one atomic word). */
+void gdsp_fx_delay_set_send(GDSPTrackFX *fx, int32_t lane, float target) GDSP_NONBLOCKING;
+/* Quiescent: snaps the send gain onto its target. */
+void gdsp_fx_delay_settle(GDSPTrackFX *fx, int32_t lane);
+/* Quiescent: DelayProcessor.reset after adoption (unit reset, gate settled). */
+void gdsp_fx_delay_reset(GDSPTrackFX *fx, int32_t lane);
+/* Quiescent: DelayProcessor.longestDelaySamples (0 with no unit, type OFF
+   or a send target <= 0). */
+int32_t gdsp_fx_delay_longest(const GDSPTrackFX *fx, int32_t lane, int32_t sampleRate);
+/* Tests (quiescent): the lane's unit probe (zeros with none), the frames
+   the C++ delay stage ran and the send's target and gain. */
+void gdsp_fx_delay_probe(const GDSPTrackFX *fx, int32_t lane, GDSPDelayProbe *out);
+
 #if defined(__cplusplus)
 }
 #endif

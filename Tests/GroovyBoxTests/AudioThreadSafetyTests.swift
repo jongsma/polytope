@@ -37,7 +37,7 @@ struct AudioThreadSafetyTests {
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
-        var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+        var trackDelays: [TrackDelay] { fxChain.delays }
         var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
         let masterBusChain: MasterBusChain
         var trackBufL: [[Float]]
@@ -118,7 +118,7 @@ struct AudioThreadSafetyTests {
                 streaming: streaming,
                 fxChain: fxChain, lfos: lfos, modTable: modTable,
                 mixRamps: &mixRamps, modMonitor: modMonitor,
-                trackDelays: trackDelays, trackReverbs: trackReverbs,
+                trackReverbs: trackReverbs,
                 masterBusChain: masterBusChain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,
@@ -1111,7 +1111,7 @@ struct AudioThreadSafetyTests {
         rig.render(samples: rig.stepSamples)
         let delay = engine.testDelayProcessors[Self.kickIndex]
         let reverb = engine.testReverbProcessors[Self.kickIndex]
-        #expect(delay.adoptedEffectForTesting == nil && reverb.adoptedEffectForTesting == nil)
+        #expect(delay.adoptedUnitForTesting == nil && reverb.adoptedEffectForTesting == nil)
 
         // The first change is 0 -> 1; then every delay and reverb type; then off.
         let swaps: [(delay: Int, reverb: Int)] = [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (5, 6), (0, 0)]
@@ -1120,10 +1120,10 @@ struct AudioThreadSafetyTests {
                 ui.delayType = Double(swap.delay)
                 ui.reverbType = Double(swap.reverb)
             }
-            let wantDelay = delay.latestEffectForTesting.map(ObjectIdentifier.init)
+            let wantDelay = delay.latestUnitForTesting.map(ObjectIdentifier.init)
             let wantReverb = reverb.latestEffectForTesting.map(ObjectIdentifier.init)
             if round > 0 && swaps[round - 1].delay != swap.delay {
-                #expect(delay.adoptedEffectForTesting.map(ObjectIdentifier.init) != wantDelay,
+                #expect(delay.adoptedUnitForTesting.map(ObjectIdentifier.init) != wantDelay,
                         "round \(round): the delay swapped before a render")
             }
             if round > 0 && swaps[round - 1].reverb != swap.reverb {
@@ -1137,7 +1137,7 @@ struct AudioThreadSafetyTests {
                 #expect(n == 0, "round \(round) (delay \(swap.delay), reverb \(swap.reverb)) block \(block): \(n) allocations or frees")
                 #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "round \(round) block \(block)")
             }
-            #expect(delay.adoptedEffectForTesting.map(ObjectIdentifier.init) == wantDelay, "round \(round)")
+            #expect(delay.adoptedUnitForTesting.map(ObjectIdentifier.init) == wantDelay, "round \(round)")
             #expect(reverb.adoptedEffectForTesting.map(ObjectIdentifier.init) == wantReverb, "round \(round)")
             #expect((wantDelay == nil) == (swap.delay == 0) && (wantReverb == nil) == (swap.reverb == 0))
         }
@@ -1153,7 +1153,9 @@ struct AudioThreadSafetyTests {
         Self.editKickFX(engine) { $0.delayType = 4; $0.dlShift = 7; $0.dlGrain = 60 }
         rig.render(samples: rig.stepSamples)
         let delay = engine.testDelayProcessors[Self.kickIndex]
-        let effect = try #require(delay.adoptedEffectForTesting as? PitchShiftDelay)
+        let effect = try #require(delay.adoptedUnitForTesting)
+        #expect(effect.type == 4)
+        let pitchShift = try #require(effect.pitchShiftHandle)
         for block in 0..<64 {
             Self.editKickFX(engine) { ui in
                 ui.dlShift = block % 2 == 0 ? -12 : 7
@@ -1165,9 +1167,9 @@ struct AudioThreadSafetyTests {
             #expect(n == 0, "block \(block): \(n) allocations or frees")
             #expect((0..<256).allSatisfy { rig.left[$0].isFinite && rig.right[$0].isFinite }, "block \(block)")
         }
-        #expect(delay.adoptedEffectForTesting === effect, "the same effect played throughout")
+        #expect(delay.adoptedUnitForTesting === effect, "the same unit played throughout")
         var stats = GDSPPitchShiftStats()
-        gdsp_debug_pitchshift_stats(effect.handleForTesting, &stats)
+        gdsp_debug_pitchshift_stats(pitchShift, &stats)
         #expect(stats.splices > 0 && stats.searches > 0, "splices \(stats.splices), searches \(stats.searches)")
     }
 
@@ -1184,19 +1186,19 @@ struct AudioThreadSafetyTests {
             var u = ui
             u.delayType = Double(type)
             engine.setTrackDelay(index: Self.kickIndex, type: type, params: u.delayParams(bpm: engine.patternView.bpm))
-            if let e = delay.latestEffectForTesting { instances.append(ObjectIdentifier(e)) }
+            if let e = delay.latestUnitForTesting { instances.append(ObjectIdentifier(e)) }
         }
-        #expect(instances.count == 3 && Set(instances).count == 3, "each swap builds a new effect")
-        #expect(delay.adoptedEffectForTesting == nil, "nothing adopted before the render")
+        #expect(instances.count == 3 && Set(instances).count == 3, "each swap builds a new unit")
+        #expect(delay.adoptedUnitForTesting == nil, "nothing adopted before the render")
 
         gdsp_malloc_counter_begin()
         rig.render(frames: 256)
         let n = gdsp_malloc_counter_end()
         #expect(n == 0, "the adopting block allocated or freed \(n) times")
-        let adopted = delay.adoptedEffectForTesting.map(ObjectIdentifier.init)
+        let adopted = delay.adoptedUnitForTesting.map(ObjectIdentifier.init)
         #expect(adopted == instances[2], "the second Euclidean instance must play")
-        #expect(adopted == delay.latestEffectForTesting.map(ObjectIdentifier.init))
-        #expect(delay.adoptedEffectForTesting is EuclideanDelay)
+        #expect(adopted == delay.latestUnitForTesting.map(ObjectIdentifier.init))
+        #expect(delay.adoptedUnitForTesting?.type == 1)
     }
 
     @Test("an export right after a delay type swap sees the new delay's longest echo")
@@ -1214,7 +1216,7 @@ struct AudioThreadSafetyTests {
         ref.configure(type: 1, params: ui.delayParams(bpm: engine.patternView.bpm), sendOpen: true)
         ref.adoptPending()
         #expect(ref.longestDelaySamples > 0)
-        #expect(snap.trackDelays[Self.kickIndex].longestDelaySamples == ref.longestDelaySamples)
+        #expect(snap.fxChain.delays[Self.kickIndex].longestDelaySamples == ref.longestDelaySamples)
     }
 
     @Test("delay and reverb params decoded from preset JSON adopt without allocating")
@@ -1311,7 +1313,7 @@ struct AudioThreadSafetyTests {
             let n = gdsp_malloc_counter_end()
             #expect(n == 0, "block \(block): \(n) allocations or frees")
             #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "block \(block)")
-            #expect(delay.adoptedEffectForTesting is EuclideanDelay)
+            #expect(delay.adoptedUnitForTesting?.type == 1)
         }
     }
 
@@ -1324,7 +1326,7 @@ struct AudioThreadSafetyTests {
         let engine = rig.engine
         rig.render(samples: rig.stepSamples)
         let delay = engine.testDelayProcessors[Self.kickIndex]
-        #expect(delay.adoptedEffectForTesting == nil)
+        #expect(delay.adoptedUnitForTesting == nil)
 
         // The first change is type 0 -> 3 with 4 bands; then BANDS cycles;
         // then 3 -> 1 -> 3.
@@ -1345,11 +1347,12 @@ struct AudioThreadSafetyTests {
                 #expect((0..<256).allSatisfy { rig.left[$0].isFinite }, "change \(block) block \(sub)")
             }
             if step.type == 3 {
-                let active = (delay.adoptedEffectForTesting as? PerBandDelay)?.activeBandCountForTesting
-                #expect(active == step.bands, "change \(block): \(String(describing: active)) bands play")
+                let active = Int(delay.probe().bandCount)
+                #expect(delay.adoptedUnitForTesting?.type == 3)
+                #expect(active == step.bands, "change \(block): \(active) bands play")
             }
         }
-        #expect(delay.adoptedEffectForTesting is PerBandDelay)
+        #expect(delay.adoptedUnitForTesting?.type == 3)
     }
 
     // MARK: - Master-bus chain hand-off
@@ -1480,15 +1483,15 @@ struct AudioThreadSafetyTests {
 
         /// After a render: the effect borrows exactly the adopted config's bank.
         func checkBorrow(_ label: String) {
-            guard let effect = delay.adoptedEffectForTesting as? PerBandDelay else {
+            guard delay.adoptedUnitForTesting?.type == 3 else {
                 Issue.record("\(label): no PerBand delay adopted")
                 return
             }
-            let prepared = delay.adoptedPreparedForTesting
-            #expect(prepared != nil, "\(label): the adopted config holds no bank")
-            if let prepared {
-                #expect(effect.borrowedBankAddressForTesting == Unmanaged.passUnretained(prepared).toOpaque(),
-                        "\(label): the effect borrows a bank its adopted config does not hold")
+            let bank = delay.adoptedBankForTesting
+            #expect(bank != nil, "\(label): the adopted config holds no bank")
+            if let bank {
+                #expect(UnsafeRawPointer(delay.probe().bank) == UnsafeRawPointer(bank.handle),
+                        "\(label): the unit borrows a bank its adopted config does not hold")
             }
         }
         checkBorrow("4 bands")
@@ -1512,8 +1515,8 @@ struct AudioThreadSafetyTests {
             }
             checkBorrow(label)
         }
-        let effect = delay.adoptedEffectForTesting as? PerBandDelay
-        #expect(effect?.activeBandCountForTesting == 4)
+        #expect(delay.adoptedUnitForTesting?.type == 3)
+        #expect(delay.probe().bandCount == 4)
     }
 
     @Test("a burst of edits from another thread: the last one plays")
@@ -2109,5 +2112,141 @@ struct AudioThreadSafetyTests {
         }
         #expect(peak > 0.01, "the snare stem is silent")
         #expect(snap.fxChain.cppProbe(lane: 1).crushOn)
+    }
+
+    // MARK: - C++ delays (FX to C++ item 2, Task 10)
+
+    /// Guard-pattern rig with `TrackFXPipelineIdentityTests.delays()` (a
+    /// delay on five tracks, crush and stutter on two, an envelope on
+    /// `dlFeedback`) and its LFOs on every type's time / length and `dlMix`.
+    @MainActor
+    static func delayRig() -> EngineRig {
+        typealias P = TrackFXPipelineIdentityTests
+        return OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
+            P.delays()(e)
+            for (i, lfo) in P.delayLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
+        }
+    }
+
+    /// Every callback counted, the first included.
+    @MainActor
+    static func countedBlocks(_ rig: EngineRig, _ count: Int, frames: Int = 512, _ label: String,
+                              between: (Int) -> Void = { _ in }) -> Float {
+        var peak: Float = 0
+        for block in 0..<count {
+            between(block)   // UI side, outside the counted region
+            gdsp_malloc_counter_begin()
+            gdsp_alloc_counter_begin()
+            rig.render(frames: frames)
+            let news = gdsp_alloc_counter_end()
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0 && news == 0, "\(label) block \(block): \(n) allocations or frees, \(news) operator new")
+            #expect((0..<frames).allSatisfy { rig.left[$0].isFinite && rig.right[$0].isFinite },
+                    "\(label) block \(block)")
+            for i in 0..<frames { peak = max(peak, abs(rig.left[i])) }
+        }
+        return peak
+    }
+
+    @Test("a delay on five tracks with LFOs and an envelope: 300 callbacks without allocating, the first included")
+    @MainActor
+    func delaysEverywhereNoAlloc() {
+        let rig = Self.delayRig()
+        let peak = Self.countedBlocks(rig, 300, "delays everywhere")
+        #expect(peak > 0.01, "the render is silent")
+        for lane in TrackFXPipelineIdentityTests.delayLanes {
+            #expect(rig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0, "lane \(lane)")
+        }
+    }
+
+    @Test("a delay type publish between every block, through every type and Off, neither allocates nor frees")
+    @MainActor
+    func typeSwitchFlurryNoAlloc() {
+        let rig = Self.delayRig()
+        let engine = rig.engine
+        let lanes = TrackFXPipelineIdentityTests.delayLanes
+        let cycle = [1, 2, 3, 4, 5, 0, 3, 0, 5, 1]
+        var published: [Int] = []
+        weak var firstUnit: DelayUnit?
+        let peak = Self.countedBlocks(rig, 3 * cycle.count, "type flurry") { block in
+            for (k, lane) in lanes.enumerated() {
+                let type = cycle[(block + k) % cycle.count]
+                OfflineRenderTests.editFX(engine, Const.tracks[lane]) {
+                    $0.delayType = Double(type)
+                    $0.dlBands = Double(2 + block % 3)
+                }
+                engine.applyTrackFX(index: lane)
+                if k == 0 { published.append(type) }
+            }
+            if block == 0 { firstUnit = engine.fxChain.delays[lanes[0]].latestUnitForTesting }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        for (k, lane) in lanes.enumerated() {
+            let want = cycle[(3 * cycle.count - 1 + k) % cycle.count]
+            #expect(engine.fxChain.delays[lane].adoptedTypeForTesting == want, "lane \(lane)")
+            #expect(Int(engine.fxChain.delayProbe(lane: lane).type) == want, "lane \(lane) probe")
+        }
+        #expect(published.count == 3 * cycle.count)
+        // The first unit was freed, on the writer's side (no render-thread frees above).
+        #expect(firstUnit == nil)
+    }
+
+    @Test("three Per-Band band publishes between every block neither allocate nor free")
+    @MainActor
+    func perBandFlurryNoAlloc() {
+        let rig = Self.delayRig()
+        let engine = rig.engine
+        let snare = Const.tracks.firstIndex(of: "snare")!
+        let d = engine.fxChain.delays[snare]
+        var last = 4
+        let peak = Self.countedBlocks(rig, 60, "band flurry") { block in
+            for k in 0..<3 {
+                last = 2 + (block + k) % 3
+                OfflineRenderTests.editFX(engine, "snare") { $0.dlBands = Double(last); $0.dlMix = 0.8 }
+                engine.applyTrackFX(index: snare)
+            }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        #expect(d.adoptedTypeForTesting == 3)
+        #expect(Int(d.probe().bandCount) == last)
+        #expect(d.probe().bank == UnsafeRawPointer(d.adoptedBankForTesting?.handle)
+                || (d.adoptedBankForTesting == nil && last == 3))
+    }
+
+    @Test("the first blocks after a delay reset (clearFXTails) with a delay on five tracks allocate nothing")
+    @MainActor
+    func delayResetFirstBlockNoAlloc() {
+        let rig = Self.delayRig()
+        let peak0 = Self.countedBlocks(rig, 3 * rig.stepSamples / 512 + 1, "before reset")
+        #expect(peak0 > 0.01)
+        // Quiescent: no render runs between these calls (as at New Pattern).
+        rig.engine.clearFXTails()
+        _ = Self.countedBlocks(rig, 8, "after reset")
+    }
+
+    @Test("an export stem block loop with a delay on five tracks does not allocate or free, the first block included")
+    @MainActor
+    func stemExportWithDelaysNoAlloc() {
+        let rig = Self.delayRig()
+        let snap = rig.engine.makeExportSnapshot(dry: false)
+        let pattern = snap.pattern
+        let pass = OfflineRender.Pass(snapshot: snap, pattern: pattern, tracks: Array(Const.tracks.indices),
+                                      output: .stems,
+                                      stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm),
+                                      progress: nil)
+        var peak: Float = 0
+        for block in 0..<200 {
+            gdsp_malloc_counter_begin()
+            gdsp_alloc_counter_begin()
+            pass.block(frames: OfflineRender.blockSize)
+            let news = gdsp_alloc_counter_end()
+            let n = gdsp_malloc_counter_end()
+            #expect(n == 0 && news == 0, "block \(block): \(n) allocations or frees, \(news) operator new")
+            for i in 0..<OfflineRender.blockSize { peak = max(peak, abs(pass.trackBufL[1][i])) }
+        }
+        #expect(peak > 0.01, "the snare stem is silent")
+        for lane in TrackFXPipelineIdentityTests.delayLanes {
+            #expect(snap.fxChain.delayProbe(lane: lane).processedFrames > 0, "lane \(lane)")
+        }
     }
 }

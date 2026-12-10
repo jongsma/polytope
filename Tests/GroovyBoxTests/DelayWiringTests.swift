@@ -112,9 +112,9 @@ struct DelayWiringTests {
     //   5. Drive again; the echo must be at ~half the original position (time halves
     //      when BPM doubles, same 1/4 division).
     //
-    // Note: SequencerEngine.trackDelays is private; the test accesses the effects
-    // via the testDelayProcessors hook (@testable accessor). The array contains
-    // reference types so the hook returns the live instances, not copies.
+    // Note: the engine's delays live in its track-FX chain; the test reaches
+    // them via the testDelayProcessors hook (@testable accessor, the live
+    // TrackDelays) and drives each lane through engine.fxChain.process.
     // =========================================================================
 
     @Test("BPM resync reaches all sync-enabled tracks (not just visible FX panel track)")
@@ -137,7 +137,7 @@ struct DelayWiringTests {
 
         // Helper: drive a DelayProcessor with an impulse; return the position of
         // the first echo (peak after sample 1000 to skip the dry transient).
-        func firstEchoPos(proc: DelayProcessor, bufLen: Int) -> (pos: Int, amp: Float) {
+        func firstEchoPos(proc: TrackDelay, bufLen: Int) -> (pos: Int, amp: Float) {
             var sigL = [Float](repeating: 0, count: bufLen)
             var sigR = [Float](repeating: 0, count: bufLen)
             sigL[0] = 1.0
@@ -148,7 +148,8 @@ struct DelayWiringTests {
                 let n = end - pos
                 var blockL = Array(sigL[pos..<end])
                 var blockR = Array(sigR[pos..<end])
-                proc.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sr)
+                engine.fxChain.process(lane: proc.lane, left: &blockL, right: &blockR, count: n,
+                                       stepSamples: 5512, modulation: nil, voices: nil)
                 sigL.replaceSubrange(pos..<end, with: blockL)
                 sigR.replaceSubrange(pos..<end, with: blockR)
                 pos = end
@@ -313,7 +314,8 @@ struct DelayWiringTests {
                 let n = end - pos
                 var blockL = Array(sigL[pos..<end])
                 var blockR = Array(sigR[pos..<end])
-                proc.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sr)
+                engine.fxChain.process(lane: proc.lane, left: &blockL, right: &blockR, count: n,
+                                       stepSamples: 5512, modulation: nil, voices: nil)
                 sigL.replaceSubrange(pos..<end, with: blockL)
                 sigR.replaceSubrange(pos..<end, with: blockR)
                 pos = end
@@ -426,7 +428,8 @@ struct DelayWiringTests {
                 let n = end - pos
                 var blockL = Array(sigL[pos..<end])
                 var blockR = Array(sigR[pos..<end])
-                proc.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sr)
+                engine.fxChain.process(lane: proc.lane, left: &blockL, right: &blockR, count: n,
+                                       stepSamples: 5512, modulation: nil, voices: nil)
                 sigL.replaceSubrange(pos..<end, with: blockL)
                 sigR.replaceSubrange(pos..<end, with: blockR)
                 pos = end

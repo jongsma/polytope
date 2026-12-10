@@ -27,9 +27,11 @@ struct StreamingBenchmarkTests {
                       "Waveguide all ladders top", "Waveguide ladders switching top",
                       "Waveguide all filters steady", "Waveguide all ladders steady", "Waveguide all screams steady",
                       "Waveguide sends", "Waveguide sends switching", "Waveguide PerBand sends",
-                      "Waveguide PITCH sends", "Waveguide envelopes", "Waveguide crush stutter"])
+                      "Waveguide PITCH sends", "Waveguide BBD sends", "Waveguide WG sends",
+                      "Waveguide delays modulated", "Waveguide envelopes", "Waveguide crush stutter"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        guard Self.selected(name) else { return }
         let result = try Self.measure(name: name)
         // Ruling 23 (plan review 7): four trigger envelopes on synth and
         // filter targets cost at most 1.5x the "Waveguide all filters" mean
@@ -41,6 +43,14 @@ struct StreamingBenchmarkTests {
             #expect(result.mean <= 1.5 * reference,
                     "Waveguide envelopes mean \(result.mean) ms over 1.5x Waveguide all filters \(reference) ms")
         }
+    }
+
+    /// `GROOVY_BENCH_ONLY` names one case or a comma list (for example
+    /// `GROOVY_BENCH_ONLY="PhaseDist,VOSIM"`); unset or empty runs them all.
+    /// For re-running a suspect case interleaved without the whole suite.
+    static func selected(_ name: String) -> Bool {
+        guard let only = ProcessInfo.processInfo.environment["GROOVY_BENCH_ONLY"], !only.isEmpty else { return true }
+        return only.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == name }
     }
 
     /// Means (ms) of the cases measured in this process, by name.
@@ -110,12 +120,23 @@ struct StreamingBenchmarkTests {
         // stutters (LEN 4), and one LFO (2 Hz sine, amount 0.3) moves
         // track 0's crush RATE and track 1's stutter LEN (FX to C++ item 1
         // baseline).
+        // "Waveguide BBD sends": as "Waveguide sends" with every delay on
+        // BBD (type 2, chip 0, LFO depth 0.2 at rate 3). "Waveguide WG
+        // sends": every delay on Waveguide (type 5) at its defaults.
+        // "Waveguide delays modulated": Euclidean (type 1) on tracks 0-2 and
+        // BBD on 3-5, one LFO (2 Hz sine, amount 0.3) on `dlMix` and
+        // `dlTime` of tracks 0 and 3, so the glide and MIX-ramp paths run
+        // (FX to C++ item 2 baseline).
+        let bbdSends = name == "Waveguide BBD sends"
+        let wgSends = name == "Waveguide WG sends"
+        let delaysModulated = name == "Waveguide delays modulated"
         let envelopes = name == "Waveguide envelopes"
         let crushStutter = name == "Waveguide crush stutter"
         let pitchSends = name == "Waveguide PITCH sends"
         let sendsSwitching = name == "Waveguide sends switching"
         let perBandSends = name == "Waveguide PerBand sends"
         let sends = name == "Waveguide sends" || sendsSwitching || perBandSends || pitchSends
+            || bbdSends || wgSends || delaysModulated
         let top = name.hasSuffix(" top")
         let steady = name.hasSuffix(" steady")
         let base = top ? String(name.dropLast(4)) : steady ? String(name.dropLast(7)) : name
@@ -206,7 +227,7 @@ struct StreamingBenchmarkTests {
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
-        var trackDelays = (0..<tc).map { _ in DelayProcessor() }
+        let trackDelays = fxChain.delays
         var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
 
         // Typical FX: a lowpass filter on 2 tracks and an FDN reverb on 2.
@@ -256,9 +277,17 @@ struct StreamingBenchmarkTests {
 
         if sends {
             var sfx = TrackFXUIState()
-            sfx.delayType = perBandSends ? 3 : pitchSends ? 4 : 1
+            sfx.delayType = perBandSends ? 3 : pitchSends ? 4 : bbdSends ? 2 : wgSends ? 5 : 1
             sfx.reverbType = 1
+            if bbdSends {
+                sfx.dlChip = 0
+                sfx.dlLfoDepth = 0.2
+                sfx.dlLfoRate = 3
+            }
             for t in 0..<tc {
+                if delaysModulated {
+                    sfx.delayType = t < 3 ? 1 : 2
+                }
                 trackDelays[t].updateType(Int(sfx.delayType), sampleRate: Const.sampleRate)
                 trackDelays[t].updateParams(sfx.delayParams(bpm: pattern.bpm))
                 trackReverbs[t].updateType(Int(sfx.reverbType), sampleRate: Const.sampleRate)
@@ -298,6 +327,17 @@ struct StreamingBenchmarkTests {
             l.rateHz = 2
             l.bindings = [LFOBinding(target: LFOTarget(trackIndex: 0, kind: .crushRate), amount: 0.3),
                           LFOBinding(target: LFOTarget(trackIndex: 1, kind: .stutterLen), amount: 0.3)]
+            allLFOs.append(l)
+        }
+        if delaysModulated {
+            let l = LFO()
+            l.enabled = true
+            l.shape = .sine
+            l.rateHz = 2
+            l.bindings = [0, 3].flatMap { t in
+                [LFOBinding(target: LFOTarget(trackIndex: t, kind: .dlMix), amount: 0.3),
+                 LFOBinding(target: LFOTarget(trackIndex: t, kind: .dlTime), amount: 0.3)]
+            }
             allLFOs.append(l)
         }
         if envelopes {
@@ -378,7 +418,7 @@ struct StreamingBenchmarkTests {
                 fxChain: fxChain,
                 lfos: allLFOs, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackDelays: trackDelays, trackReverbs: trackReverbs,
+                trackReverbs: trackReverbs,
                 masterBusChain: chain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterBufL, masterR: &masterBufR,

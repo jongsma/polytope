@@ -100,8 +100,8 @@ enum OfflineRender {
     static func ringOutHold(_ snapshot: ExportSnapshot, pattern: SequencerPattern) -> Int {
         var delay = 0, predelay = 0
         for t in pattern.tracks.indices where pattern.isAudible(pattern.tracks[t]) {
-            if t < snapshot.trackDelays.count {
-                delay = max(delay, snapshot.trackDelays[t].longestDelaySamples)
+            if t < snapshot.fxChain.delays.count {
+                delay = max(delay, snapshot.fxChain.delays[t].longestDelaySamples)
             }
             if t < snapshot.trackReverbs.count {
                 predelay = max(predelay, snapshot.trackReverbs[t].predelaySamples)
@@ -656,7 +656,6 @@ enum OfflineRender {
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackDelays: snapshot.trackDelays,
                 trackReverbs: snapshot.trackReverbs,
                 masterBusChain: snapshot.masterBusChain,
                 trackBufL: &trackBufL,

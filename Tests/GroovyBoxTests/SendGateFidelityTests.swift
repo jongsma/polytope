@@ -4,9 +4,10 @@ import GroovyDSP
 @testable import GroovyBox
 
 /// The C++ send gate (`gdsp_sendgate_*`, FX to C++ item 1, Task 4) against
-/// the Swift `FXSendGate` it ports. Plan ruling 7: held to -120 dB peak
-/// difference (the Swift gate's vDSP_vramp / vDSP_vma internals cannot be
-/// matched bit for bit).
+/// the Swift `FXSendGate` it ports: bit identical. Both build the fade as
+/// `start + Float(i) * step` with explicit clamps and the add-back as a
+/// plain multiply-add loop (FX to C++ item 2, the portable ramp;
+/// `FXSendGatePortableRampTests` pins the values).
 @Suite("Send gate fidelity")
 struct SendGateFidelityTests {
     typealias F = TrackFXFidelity
@@ -123,10 +124,14 @@ struct SendGateFidelityTests {
 
     static func expectMatch(_ res: Result, _ label: String) {
         let d = max(peakDB(res.swift.l, res.cpp.l), peakDB(res.swift.r, res.cpp.r))
-        #expect(d <= -120, "\(label): peak diff \(d) dB")
+        #expect(res.swift.l.map(\.bitPattern) == res.cpp.l.map(\.bitPattern)
+                && res.swift.r.map(\.bitPattern) == res.cpp.r.map(\.bitPattern),
+                "\(label): not bit identical, peak diff \(d) dB")
         #expect(res.swift.began == res.cpp.began, "\(label): begin results differ")
         for (b, (s, c)) in zip(res.swift.current, res.cpp.current).enumerated() {
-            #expect(s.isNaN == c.isNaN && (s.isNaN || abs(s - c) <= 1e-6), "\(label): current at block \(b): \(s) vs \(c)")
+            // Bit for bit; two NaNs count as equal whatever their payload.
+            #expect((s.isNaN && c.isNaN) || s.bitPattern == c.bitPattern,
+                    "\(label): current at block \(b): \(s) vs \(c)")
         }
     }
 
@@ -303,6 +308,27 @@ struct SendGateFidelityTests {
             }
             #expect(began == (frames <= cap ? 1 : 0), "frames \(frames)")
             if frames > cap { #expect(l.map(\.bitPattern) == x.l.map(\.bitPattern)) }
+        }
+    }
+
+    /// A zero-capacity gate (as an un-init'ed one, such as the master lane's)
+    /// is inert: closed, `begin` refuses every block and `end` leaves the
+    /// buffers as they are.
+    @Test func zeroCapacityGateIsInert() {
+        let cg = gdsp_sendgate_create(0, 44100)!
+        defer { gdsp_sendgate_destroy(cg) }
+        gdsp_sendgate_set_target(cg, 0)
+        let x = F.input(frames: 64, seed: 11)
+        for frames in [1, 64] {
+            var l = x.l, r = x.r
+            l.withUnsafeMutableBufferPointer { lp in
+                r.withUnsafeMutableBufferPointer { rp in
+                    #expect(gdsp_sendgate_begin(cg, lp.baseAddress, rp.baseAddress, Int32(frames)) == 0)
+                    gdsp_sendgate_end(cg, lp.baseAddress, rp.baseAddress, Int32(frames))
+                }
+            }
+            #expect(l.map(\.bitPattern) == x.l.map(\.bitPattern), "frames \(frames)")
+            #expect(r.map(\.bitPattern) == x.r.map(\.bitPattern), "frames \(frames)")
         }
     }
 

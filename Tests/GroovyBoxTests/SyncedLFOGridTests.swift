@@ -26,7 +26,7 @@ struct SyncedLFOGridTests {
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         let modMonitor = ModulationMonitorState()
-        var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+        var trackDelays: [TrackDelay] { fxChain.delays }
         var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
         let masterBusChain = MasterBusChain()
         var trackBufL: [[Float]]
@@ -84,7 +84,7 @@ struct SyncedLFOGridTests {
                 fxChain: fxChain,
                 lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
                 modMonitor: modMonitor,
-                trackDelays: trackDelays, trackReverbs: trackReverbs,
+                trackReverbs: trackReverbs,
                 masterBusChain: masterBusChain,
                 trackBufL: &trackBufL, trackBufR: &trackBufR,
                 masterL: &masterL, masterR: &masterR,

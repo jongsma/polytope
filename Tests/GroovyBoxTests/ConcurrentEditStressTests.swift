@@ -85,7 +85,7 @@ struct ConcurrentEditStressTests {
 
         for (t, d) in engine.testDelayProcessors.enumerated() {
             #expect(d.adoptedTypeForTesting == d.type, "track \(t) delay type")
-            #expect(d.adoptedEffectForTesting === d.latestEffectForTesting, "track \(t) delay effect")
+            #expect(d.adoptedUnitForTesting === d.latestUnitForTesting, "track \(t) delay unit")
             #expect(d.adoptedParamsForTesting == d.latestParamsForTesting, "track \(t) delay params")
         }
         for (t, r) in engine.testReverbProcessors.enumerated() {

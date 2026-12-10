@@ -23,13 +23,13 @@ struct ExportSnapshotTests {
         let snap = engine.makeExportSnapshot(dry: false)
         #expect(snap.trackFX[0].filterOn == true)
         #expect(snap.trackFX[0].filterFreq == 300)
-        #expect(snap.trackDelays[0].type == 1)
+        #expect(snap.fxChain.delays[0].type == 1)
         #expect(snap.trackReverbs[0].type == 1)
-        #expect(snap.trackDelays[0].sendTarget == 1)
-        #expect(snap.trackDelays[0].sendGain == 1)
-        #expect(snap.trackDelays.count == Const.tracks.count)
-        for i in snap.trackDelays.indices {
-            #expect(snap.trackDelays[i] !== engine.testDelayProcessors[i])
+        #expect(snap.fxChain.delays[0].sendTarget == 1)
+        #expect(snap.fxChain.delays[0].sendGain == 1)
+        #expect(snap.fxChain.delays.count == Const.tracks.count)
+        for i in snap.fxChain.delays.indices {
+            #expect(snap.fxChain.delays[i] !== engine.testDelayProcessors[i])
             #expect(snap.trackReverbs[i] !== engine.testReverbProcessors[i])
         }
         #expect(snap.filterBank !== engine.filterBank)
@@ -64,12 +64,12 @@ struct ExportSnapshotTests {
         let snap = engine.makeExportSnapshot(dry: false)
         #expect(snap.trackFX[0].filterOn == false)
         #expect(snap.trackFX[0].filterModel == 1)
-        #expect(snap.trackDelays[0].type == 2)
-        #expect(snap.trackDelays[0].sendTarget == 0)
-        #expect(snap.trackDelays[0].sendGain == 0)
+        #expect(snap.fxChain.delays[0].type == 2)
+        #expect(snap.fxChain.delays[0].sendTarget == 0)
+        #expect(snap.fxChain.delays[0].sendGain == 0)
         #expect(snap.trackReverbs[0].sendTarget == 0)
         #expect(snap.trackReverbs[0].sendGain == 0)
-        #expect(snap.trackDelays[1].sendTarget == 1)
+        #expect(snap.fxChain.delays[1].sendTarget == 1)
         #expect(snap.masterFX.filterOn == false)
     }
 
@@ -91,7 +91,7 @@ struct ExportSnapshotTests {
         }
         #expect(!snap.masterFX.filterOn && !snap.masterFX.crushOn && !snap.masterFX.stutterOn)
         #expect(snap.masterBusChain.effects.isEmpty)
-        for d in snap.trackDelays { #expect(d.type == 0) }
+        for d in snap.fxChain.delays { #expect(d.type == 0) }
         for r in snap.trackReverbs { #expect(r.type == 0) }
     }
 

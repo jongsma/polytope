@@ -58,7 +58,7 @@ struct PipelineTests {
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
-        var trackDelays = (0..<Const.tracks.count).map { _ in DelayProcessor() }
+        let trackDelays = fxChain.delays
         var trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
 
         let (_, streaming) = Self.kickStream(pattern)
@@ -78,7 +78,6 @@ struct PipelineTests {
                 modTable: modTable,
                 mixRamps: &mixRamps,
                 modMonitor: ModulationMonitorState(),
-                trackDelays: trackDelays,
                 trackReverbs: trackReverbs,
                 masterBusChain: MasterBusChain(),
                 trackBufL: &trackBufL,
@@ -179,7 +178,7 @@ struct PipelineTests {
             var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
             var masterBufL = [Float](repeating: 0, count: frameCount)
             var masterBufR = [Float](repeating: 0, count: frameCount)
-            var trackDelays = (0..<tc).map { _ in DelayProcessor() }
+            let trackDelays = fxChain.delays
             var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
             let meterState = MeterState()
             let modMonitor = ModulationMonitorState()
@@ -200,7 +199,6 @@ struct PipelineTests {
                         modTable: modTable,
                         mixRamps: &mixRamps,
                         modMonitor: modMonitor,
-                        trackDelays: trackDelays,
                         trackReverbs: trackReverbs,
                         masterBusChain: chain,
                         trackBufL: &trackBufL,
@@ -286,7 +284,7 @@ struct PipelineTests {
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
-        var trackDelays = (0..<tc).map { _ in DelayProcessor() }
+        let trackDelays = fxChain.delays
         var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
         trackDelays[0].updateType(Int(fx.delayType), sampleRate: Const.sampleRate)
         trackDelays[0].updateParams(fx.delayParams(bpm: 120))
@@ -323,7 +321,6 @@ struct PipelineTests {
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
-                    trackDelays: trackDelays,
                     trackReverbs: trackReverbs,
                     masterBusChain: chain,
                     trackBufL: &trackBufL,
@@ -440,7 +437,7 @@ struct PipelineTests {
         var trackBufR = (0..<tc).map { _ in [Float](repeating: 0, count: frameCount) }
         var masterBufL = [Float](repeating: 0, count: frameCount)
         var masterBufR = [Float](repeating: 0, count: frameCount)
-        var trackDelays = (0..<tc).map { _ in DelayProcessor() }
+        let trackDelays = fxChain.delays
         var trackReverbs: [ReverbProcessor] = (0..<tc).map { _ in ReverbProcessor() }
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
@@ -461,7 +458,6 @@ struct PipelineTests {
                     modTable: modTable,
                     mixRamps: &mixRamps,
                     modMonitor: modMonitor,
-                    trackDelays: trackDelays,
                     trackReverbs: trackReverbs,
                     masterBusChain: chain,
                     trackBufL: &trackBufL,

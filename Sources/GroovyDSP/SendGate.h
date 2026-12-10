@@ -3,14 +3,18 @@
 
 // A ramped input send in front of a per-track delay or reverb: a port of
 // the Swift FXSendGate (DSP/FXSendGate.swift), which stays as the reference
-// the fidelity tests compare against (plan ruling 7: within -120 dB, since
-// vDSP_vramp / vDSP_vma internals cannot be matched bit for bit).
+// the fidelity tests compare against, bit for bit: the fade and the dry
+// add-back are plain loops written identically on both sides (design
+// 2026-12-09, "Apple routines the C++ cannot match"; pinned by
+// FXSendGatePortableRampTests).
 //
 //     out = E(g * x) + (1 - g) * x
 //
-// `g` moves linearly over 5 ms whenever the target changes. Built for item 2
-// to embed in each lane next to its delay and reverb (plan ruling 3); until
-// then only the standalone gdsp_sendgate_* test API reaches it.
+// `g` moves linearly over 5 ms whenever the target changes. Each track lane
+// of the C++ track FX embeds one in front of its delay (TrackFX.cpp); the
+// standalone gdsp_sendgate_* API is for the fidelity tests. A gate that was
+// never init'ed (capacity 0, no scratch) is inert: begin does no work and
+// end returns at once.
 
 namespace gdsp {
 
@@ -20,16 +24,27 @@ struct SendGate {
     GDSPAtomic target{};
     /// The audio thread's gain at the end of the last block.
     float current = 1;
-    int32_t capacity = GDSP_MAX_FRAMES;
+    /// 0 until init: an un-init'ed gate never touches its (absent) scratch.
+    int32_t capacity = 0;
     int32_t rampSamples = 1;
     /// Set by begin for end: the block was settled closed.
     bool settledClosed = false;
-    float dryL[GDSP_MAX_FRAMES];
-    float dryR[GDSP_MAX_FRAMES];
-    float gain[GDSP_MAX_FRAMES];
+    /// Scratch of `capacity` floats each, allocated by init (never on the
+    /// audio thread) and freed by the destructor. On the heap, not inline,
+    /// so a lane that embeds the gate stays compact: three inline
+    /// GDSP_MAX_FRAMES arrays (48 KB) spread the lanes' hot state apart and
+    /// slowed the no-delay benchmark cases by up to 4%.
+    float *dryL = nullptr;
+    float *dryR = nullptr;
+    float *gain = nullptr;
+
+    SendGate() = default;
+    ~SendGate();
+    SendGate(const SendGate &) = delete;
+    SendGate &operator=(const SendGate &) = delete;
 
     /// Setup: capacity clamped to [0, GDSP_MAX_FRAMES]; ramp 5 ms rounded,
-    /// at least 1 sample; target open.
+    /// at least 1 sample; target open. Allocates the scratch (zeroed).
     void init(int32_t capacity, int32_t sampleRate);
 
     void setTarget(float t) GDSP_NONBLOCKING;
@@ -43,6 +58,8 @@ struct SendGate {
     /// FXSendGate.endBlock: adds back (1 - g) * dry. Only after `begin`
     /// returned true, with the same `frames`.
     void end(float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
+    /// FXSendGate.isOpenAndSettled: `begin` would do no work.
+    bool openAndSettled() const GDSP_NONBLOCKING;
     /// Snaps the gain onto the target (quiescent, or on the audio thread).
     void settle() GDSP_NONBLOCKING;
 };

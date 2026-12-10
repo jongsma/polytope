@@ -1,4 +1,5 @@
 #include "TrackFX.h"
+#include "Delay.h"
 
 using namespace gdsp;
 using namespace gdsp::fx;
@@ -9,11 +10,6 @@ using namespace gdsp::fx;
 
 namespace {
 
-/// Swift's min / max: `y < x ? y : x` and `y >= x ? y : x` (they differ
-/// from std::min / std::max for NaN and for 0 against -0).
-inline double swiftMin(double x, double y) GDSP_NONBLOCKING { return y < x ? y : x; }
-inline double swiftMax(double x, double y) GDSP_NONBLOCKING { return y >= x ? y : x; }
-
 // ModTarget.knob() for the targets the chain reads (indices = ModTarget.index).
 constexpr Knob kFilterFreq{20, 20000, 0, false};   // exponential
 constexpr Knob kFilterRes{0.5, 20, 1, false};
@@ -22,6 +18,85 @@ constexpr Knob kCrushBits{1, 16, 1, true};
 constexpr Knob kStutterLen{1, 16, 1, true};
 constexpr Knob kFilterDrive{0, 1, 1, false};
 constexpr Knob kFilterBass{0, 1, 1, false};
+
+// ModTarget.knob(delayType:) for the delay targets (FX to C++ item 2,
+// ruling 6), copied row by row; curve 2 = ModKnob(..., curve: 2).
+constexpr Knob kDlUnit{0, 1, 1, false};               // dlMix, dlTone
+constexpr Knob kDlFeedback09{0, 0.9, 1, false};       // Euclidean, BBD
+constexpr Knob kDlFeedback085{0, 0.85, 1, false};     // Per-Band
+constexpr Knob kDlFeedbackPitch{0, 1.2, 1, false};    // PitchShiftDelay.maxFeedback
+constexpr Knob kDlTimeEuclid{10, 250, 1, false};
+constexpr Knob kDlTimeBBD{10, 1365, 2, false};
+constexpr Knob kDlTimePitch{10, 2000, 2, false};
+constexpr Knob kDlDiv{0, 16, 1, true};                // DelayDivision.all.count - 1
+constexpr Knob kDlDecay{0.3, 1, 1, false};
+constexpr Knob kDlFilter{500, 18000, 2, false};       // Euclidean, Per-Band
+constexpr Knob kDlFilterPitch{1000, 20000, 2, false};
+constexpr Knob kDlDrive{0.5, 3, 1, false};            // BBD, Waveguide
+constexpr Knob kDlLfoRate{0, 10, 1, false};
+constexpr Knob kDlLfoDepth{0, 0.5, 1, false};
+constexpr Knob kDlBase{10, 1000, 2, false};
+constexpr Knob kDlSpread{0, 500, 1, false};
+constexpr Knob kDlTilt{0.5, 1.5, 1, false};
+constexpr Knob kDlShift{-24, 24, 1, true};
+constexpr Knob kDlGrain{20, 120, 1, false};
+constexpr Knob kDlFreq{40, 2000, 2, false};
+constexpr Knob kDlLoss{0.8, 0.9999, 1, false};
+constexpr Knob kDlImpedance{1, 4, 1, false};
+
+/// The delay rows of ModTarget.knob(delayType:); nullptr for no knob.
+const Knob *delayKnob(int32_t target, int32_t t) GDSP_NONBLOCKING {
+    switch (target) {
+    case GDSP_MODTARGET_DL_MIX: return (t >= 1 && t <= 5) ? &kDlUnit : nullptr;
+    case GDSP_MODTARGET_DL_FEEDBACK:
+        switch (t) {
+        case 1: case 2: return &kDlFeedback09;
+        case 3: return &kDlFeedback085;
+        case 4: return &kDlFeedbackPitch;
+        default: return nullptr;
+        }
+    case GDSP_MODTARGET_DL_TIME:
+        switch (t) {
+        case 1: return &kDlTimeEuclid;
+        case 2: return &kDlTimeBBD;
+        case 4: return &kDlTimePitch;
+        default: return nullptr;
+        }
+    case GDSP_MODTARGET_DL_DIV_EUCLID: return t == 1 ? &kDlDiv : nullptr;
+    case GDSP_MODTARGET_DL_DIV_BBD: return t == 2 ? &kDlDiv : nullptr;
+    case GDSP_MODTARGET_DL_DIV_PITCH: return t == 4 ? &kDlDiv : nullptr;
+    case GDSP_MODTARGET_DL_DECAY: return t == 1 ? &kDlDecay : nullptr;
+    case GDSP_MODTARGET_DL_FILTER:
+        switch (t) {
+        case 1: case 3: return &kDlFilter;
+        case 4: return &kDlFilterPitch;
+        default: return nullptr;
+        }
+    case GDSP_MODTARGET_DL_DRIVE: return (t == 2 || t == 5) ? &kDlDrive : nullptr;
+    case GDSP_MODTARGET_DL_TONE: return t == 2 ? &kDlUnit : nullptr;
+    case GDSP_MODTARGET_DL_LFO_RATE: return t == 2 ? &kDlLfoRate : nullptr;
+    case GDSP_MODTARGET_DL_LFO_DEPTH: return t == 2 ? &kDlLfoDepth : nullptr;
+    case GDSP_MODTARGET_DL_BASE: return t == 3 ? &kDlBase : nullptr;
+    case GDSP_MODTARGET_DL_SPREAD: return t == 3 ? &kDlSpread : nullptr;
+    case GDSP_MODTARGET_DL_TILT: return t == 3 ? &kDlTilt : nullptr;
+    case GDSP_MODTARGET_DL_SHIFT: return t == 4 ? &kDlShift : nullptr;
+    case GDSP_MODTARGET_DL_GRAIN: return t == 4 ? &kDlGrain : nullptr;
+    case GDSP_MODTARGET_DL_FREQ: return t == 5 ? &kDlFreq : nullptr;
+    case GDSP_MODTARGET_DL_LOSS: return t == 5 ? &kDlLoss : nullptr;
+    case GDSP_MODTARGET_DL_IMPEDANCE: return t == 5 ? &kDlImpedance : nullptr;
+    default: return nullptr;
+    }
+}
+
+/// True for a ModTarget index in the delay group (dlMix ... dlImpedance).
+inline bool isDelayTarget(int32_t target) GDSP_NONBLOCKING {
+    return target >= GDSP_MODTARGET_DL_MIX && target <= GDSP_MODTARGET_DL_IMPEDANCE;
+}
+
+/// True for a ModTarget index in the reverb group (rvMix ... rvBounce).
+inline bool isReverbTarget(int32_t target) GDSP_NONBLOCKING {
+    return target >= GDSP_MODTARGET_RV_FIRST && target <= GDSP_MODTARGET_RV_LAST;
+}
 
 /// Swift `max(1, Int(v))` for a modulated stepped value (always finite:
 /// the knob range clamps it).
@@ -161,6 +236,56 @@ double modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING {
     return k->stepped ? std::round(v) : v;
 }
 
+const Knob *knobTyped(int32_t target, int32_t delayType, int32_t reverbType) GDSP_NONBLOCKING {
+    (void)reverbType;
+    if (isDelayTarget(target)) { return delayKnob(target, delayType); }
+    if (isReverbTarget(target)) { return nullptr; }
+    return knob(target);
+}
+
+double modulatedTyped(int32_t target, int32_t delayType, int32_t reverbType, double base,
+                      double offset) GDSP_NONBLOCKING {
+    if (offset == 0) { return base; }
+    const Knob *k = knobTyped(target, delayType, reverbType);
+    if (!k) { return base; }
+    const double n = normalise(base, *k);
+    const double v = denormalise(n + offset, *k);
+    return k->stepped ? std::round(v) : v;
+}
+
+/// DelayProcessor.applyModulation (after adoption) + process: no unit
+/// settles the gate; an oversize call with the send not open and settled
+/// is gated chunk by chunk (FXSendGate.processInChunks, ruling 8); any
+/// other call runs the unit once over every frame.
+void delayStage(Lane &L, float *left, float *right, int32_t frames, const double *row) GDSP_NONBLOCKING {
+    GDSPDelay *d = L.delay;
+    // gdsp_delay_create never builds an Off unit: Off arrives as NULL.
+    if (!d || d->type == GDSP_DELAY_OFF) {
+        L.delayGate.settle();
+        return;
+    }
+    gdsp_delay_modulate(d, row);
+    SendGate &g = L.delayGate;
+    // capacity > 0: an un-init'ed (inert) gate never enters the chunk loop,
+    // whose chunk would be 0 frames.
+    if (g.capacity > 0 && frames > g.capacity && !g.openAndSettled()) {
+        int32_t start = 0;
+        while (start < frames) {
+            const int32_t rest = frames - start;
+            const int32_t n = rest < g.capacity ? rest : g.capacity;
+            const bool gated = g.begin(left + start, right + start, n);
+            gdsp_delay_process(d, left + start, right + start, n);
+            if (gated) { g.end(left + start, right + start, n); }
+            start += n;
+        }
+    } else {
+        const bool gated = g.begin(left, right, frames);
+        gdsp_delay_process(d, left, right, frames);
+        if (gated) { g.end(left, right, frames); }
+    }
+    L.delayFrames += frames;
+}
+
 GDSPFXControls defaultControls() GDSP_NONBLOCKING {
     GDSPFXControls c{};
     c.filterOn = 0;
@@ -188,11 +313,17 @@ extern "C" GDSPTrackFX *gdsp_fx_create(int32_t sampleRate) {
     // Ruling 6: 4 s per side (176 400 at 44.1 kHz, Const.maxStutterSamples).
     fx->capacity = 4 * sr;
     fx->bank = gdsp_filter_create(sr);
-    for (Lane &L : fx->lane) {
+    for (int32_t i = 0; i < GDSP_FX_LANES; ++i) {
+        Lane &L = fx->lane[i];
         L.c = defaultControls();
         // Value-initialised: every page written here, not on the audio thread.
         L.bufL = new float[size_t(fx->capacity)]();
         L.bufR = new float[size_t(fx->capacity)]();
+        // FXSendGate(capacity: GDSP_MAX_FRAMES): open and settled. Track
+        // lanes only: the master lane has no delay (every gdsp_fx_delay_*
+        // call and the delay stage are track-lane only), so its gate stays
+        // un-init'ed and inert, without the 48 KB of scratch.
+        if (i < GDSP_MAX_TRACKS) { L.delayGate.init(GDSP_MAX_FRAMES, sr); }
     }
     return fx;
 }
@@ -242,6 +373,7 @@ extern "C" void gdsp_fx_process_lane(GDSPTrackFX *fx, int32_t lane, float *left,
 
     crush(L, left, right, frames, row);
     stutter(L, left, right, frames, block->stepSamples, fx->capacity, row);
+    if (lane < GDSP_MAX_TRACKS) { delayStage(L, left, right, frames, row); }
 }
 
 extern "C" void gdsp_fx_clear_tails(GDSPTrackFX *fx) {
@@ -277,6 +409,22 @@ extern "C" double gdsp_fx_modulated(int32_t target, double base, double offset) 
     return modulated(target, base, offset);
 }
 
+extern "C" int32_t gdsp_fx_knob_typed(int32_t target, int32_t delayType, int32_t reverbType,
+                                      double *lo, double *hi, double *curve, int32_t *stepped) {
+    const Knob *k = knobTyped(target, delayType, reverbType);
+    if (!k) { return 0; }
+    if (lo) { *lo = k->lo; }
+    if (hi) { *hi = k->hi; }
+    if (curve) { *curve = k->curve; }
+    if (stepped) { *stepped = k->stepped ? 1 : 0; }
+    return 1;
+}
+
+extern "C" double gdsp_fx_modulated_typed(int32_t target, int32_t delayType, int32_t reverbType,
+                                          double base, double offset) GDSP_NONBLOCKING {
+    return modulatedTyped(target, delayType, reverbType, base, offset);
+}
+
 extern "C" void gdsp_fx_filter_targets(const GDSPFXControls *c, const double *modRow,
                                        GDSPFilterParams *params, float *norm4) GDSP_NONBLOCKING {
     if (!c) { return; }
@@ -303,4 +451,63 @@ extern "C" void gdsp_fx_filter_targets(const GDSPFXControls *c, const double *mo
         norm4[2] = float(normalise(double(c->filterDrive), kFilterDrive) + mD);
         norm4[3] = float(normalise(double(c->filterBass), kFilterBass) + mB);
     }
+}
+
+// ---- Delay lane wiring (FX to C++ item 2, Task 7) ----
+
+namespace {
+inline bool trackLane(int32_t lane) GDSP_NONBLOCKING { return lane >= 0 && lane < GDSP_MAX_TRACKS; }
+} // namespace
+
+extern "C" void gdsp_fx_adopt_delay(GDSPTrackFX *fx, int32_t lane, GDSPDelay *unit,
+                                    const GDSPDelayParams *p) GDSP_NONBLOCKING {
+    if (!fx || !trackLane(lane)) { return; }
+    Lane &L = fx->lane[lane];
+    L.delay = unit;
+    // Full state: params applied when present (DelayProcessor.applyAdopted),
+    // and the slot's bank borrowed either way, so a Per-Band unit never
+    // keeps a bank no adopted slot owns.
+    if (unit && p) {
+        if (p->hasParams != 0) {
+            gdsp_delay_update(unit, p);
+        } else {
+            gdsp_delay_set_bank(unit, p->bank);
+        }
+    }
+}
+
+extern "C" void gdsp_fx_delay_set_send(GDSPTrackFX *fx, int32_t lane, float target) GDSP_NONBLOCKING {
+    if (!fx || !trackLane(lane)) { return; }
+    fx->lane[lane].delayGate.setTarget(target);
+}
+
+extern "C" void gdsp_fx_delay_settle(GDSPTrackFX *fx, int32_t lane) {
+    if (!fx || !trackLane(lane)) { return; }
+    fx->lane[lane].delayGate.settle();
+}
+
+extern "C" void gdsp_fx_delay_reset(GDSPTrackFX *fx, int32_t lane) {
+    if (!fx || !trackLane(lane)) { return; }
+    Lane &L = fx->lane[lane];
+    if (L.delay) { gdsp_delay_reset(L.delay); }
+    L.delayGate.settle();
+}
+
+extern "C" int32_t gdsp_fx_delay_longest(const GDSPTrackFX *fx, int32_t lane, int32_t sampleRate) {
+    if (!fx || !trackLane(lane)) { return 0; }
+    const Lane &L = fx->lane[lane];
+    // DelayProcessor.longestDelaySamples: 0 with no type or a closed send.
+    if (!L.delay || L.delay->type == GDSP_DELAY_OFF || !(L.delayGate.targetValue() > 0)) { return 0; }
+    return gdsp_delay_longest_samples(L.delay, sampleRate);
+}
+
+extern "C" void gdsp_fx_delay_probe(const GDSPTrackFX *fx, int32_t lane, GDSPDelayProbe *out) {
+    if (!out) { return; }
+    *out = GDSPDelayProbe{};
+    if (!fx || !trackLane(lane)) { return; }
+    const Lane &L = fx->lane[lane];
+    if (L.delay) { gdsp_delay_probe(L.delay, out); }
+    out->processedFrames = L.delayFrames;
+    out->sendTarget = L.delayGate.targetValue();
+    out->sendCurrent = L.delayGate.current;
 }

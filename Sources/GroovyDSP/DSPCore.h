@@ -469,4 +469,22 @@ inline double resLawProminenceDb(double q, double p05, double p5, double p10, do
     return p10 + (p15 - p10) * (q - 10.0) / 5.0;
 }
 
+/// Swift's min / max: `y < x ? y : x` and `y >= x ? y : x` (they differ
+/// from std::min / std::max and fmin / fmax for NaN and for 0 against -0).
+inline double swiftMin(double x, double y) GDSP_NONBLOCKING { return y < x ? y : x; }
+inline double swiftMax(double x, double y) GDSP_NONBLOCKING { return y >= x ? y : x; }
+inline float swiftMin(float x, float y) GDSP_NONBLOCKING { return y < x ? y : x; }
+inline float swiftMax(float x, float y) GDSP_NONBLOCKING { return y >= x ? y : x; }
+
+/// Swift `Int(x)` (truncation toward zero) for a value Swift converts
+/// without trapping; NaN gives 0 and out-of-range values saturate, where
+/// Swift traps (FX to C++ item 2: hostile params stay defined).
+inline int64_t swiftInt(double x) GDSP_NONBLOCKING {
+    if (!(x == x)) { return 0; }
+    if (x >= 9223372036854775807.0) { return INT64_MAX; }
+    if (x <= -9223372036854775808.0) { return INT64_MIN; }
+    return int64_t(x);
+}
+inline int64_t swiftInt(float x) GDSP_NONBLOCKING { return swiftInt(double(x)); }
+
 } // namespace gdsp

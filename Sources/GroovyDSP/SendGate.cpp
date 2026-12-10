@@ -6,12 +6,8 @@ using namespace gdsp;
 
 namespace {
 
-/// Swift's min / max (`y < x ? y : x`, `y >= x ? y : x`), so a NaN target
-/// behaves as in FXSendGate.
-inline float swiftMin(float x, float y) GDSP_NONBLOCKING { return y < x ? y : x; }
-inline float swiftMax(float x, float y) GDSP_NONBLOCKING { return y >= x ? y : x; }
-
-/// `min(max(target, 0), 1)`.
+/// `min(max(target, 0), 1)` with Swift's min / max (gdsp::swiftMin /
+/// swiftMax), so a NaN target behaves as in FXSendGate.
 inline float clamped(float t) GDSP_NONBLOCKING { return swiftMin(swiftMax(t, 0.0f), 1.0f); }
 
 } // namespace
@@ -24,10 +20,16 @@ void SendGate::init(int32_t cap, int32_t sampleRate) {
     setTarget(1.0f);
     current = 1;
     settledClosed = false;
-    std::memset(dryL, 0, sizeof dryL);
-    std::memset(dryR, 0, sizeof dryR);
-    std::memset(gain, 0, sizeof gain);
+    // One block for the three arrays; value-initialised, so every page is
+    // written here, not on the audio thread.
+    delete[] dryL;
+    const size_t n = size_t(capacity > 0 ? capacity : 1);
+    dryL = new float[3 * n]();
+    dryR = dryL + n;
+    gain = dryR + n;
 }
+
+SendGate::~SendGate() { delete[] dryL; }
 
 void SendGate::setTarget(float t) GDSP_NONBLOCKING {
     int32_t bits;
@@ -45,7 +47,7 @@ float SendGate::targetValue() const GDSP_NONBLOCKING {
 bool SendGate::begin(float *left, float *right, int32_t frames) GDSP_NONBLOCKING {
     const float t = clamped(targetValue());
     if (current == 1 && t == 1) { return false; }
-    if (frames <= 0 || frames > capacity || !left || !right) { return false; }
+    if (frames <= 0 || frames > capacity || !left || !right || !dryL) { return false; }
 
     // Keep the dry signal for end.
     std::memcpy(dryL, left, size_t(frames) * sizeof(float));
@@ -63,9 +65,13 @@ bool SendGate::begin(float *left, float *right, int32_t frames) GDSP_NONBLOCKING
     const float start = current + step;
     const float lo = swiftMin(current, t);
     const float hi = swiftMax(current, t);
+    // The portable ramp: one multiply and one add per sample, then the
+    // clamp as explicit comparisons (never past the target, which also
+    // bounds the gain to [0, 1]). Written identically in the Swift
+    // reference, FXSendGate.beginBlock (DSP/FXSendGate.swift), so both match
+    // bit for bit (-ffp-contract=off keeps the multiply and add separate).
+    // Pinned by FXSendGatePortableRampTests.
     for (int32_t i = 0; i < frames; ++i) {
-        // vDSP_vramp, then vDSP_vclip: never past the target, which also
-        // bounds the gain to [0, 1].
         const float g = start + float(i) * step;
         gain[i] = g < lo ? lo : (g > hi ? hi : g);
     }
@@ -86,7 +92,7 @@ bool SendGate::begin(float *left, float *right, int32_t frames) GDSP_NONBLOCKING
 }
 
 void SendGate::end(float *left, float *right, int32_t frames) GDSP_NONBLOCKING {
-    if (frames <= 0 || frames > capacity || !left || !right) { return; }
+    if (frames <= 0 || frames > capacity || !left || !right || !dryL) { return; }
     if (settledClosed) {
         for (int32_t i = 0; i < frames; ++i) {
             left[i] = left[i] + dryL[i];
@@ -95,12 +101,17 @@ void SendGate::end(float *left, float *right, int32_t frames) GDSP_NONBLOCKING {
         return;
     }
     for (int32_t i = 0; i < frames; ++i) {
-        // vDSP_vsmsa (g * -1 + 1), then vDSP_vma (dry * w + out); separate
-        // multiply and add (-ffp-contract=off).
+        // (1 - g) * dry + out, written identically in the Swift reference
+        // (FXSendGate.endBlock); separate multiply and add
+        // (-ffp-contract=off), as Swift never fuses.
         const float w = gain[i] * -1.0f + 1.0f;
         left[i] = dryL[i] * w + left[i];
         right[i] = dryR[i] * w + right[i];
     }
+}
+
+bool SendGate::openAndSettled() const GDSP_NONBLOCKING {
+    return current == 1 && clamped(targetValue()) == 1;
 }
 
 void SendGate::settle() GDSP_NONBLOCKING {

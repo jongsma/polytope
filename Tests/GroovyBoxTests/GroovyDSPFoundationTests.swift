@@ -38,7 +38,7 @@ struct GroovyDSPFoundationTests {
 
     @Test("ABI is 14 and the setup carries aux arrays and the seed bank")
     func abi() {
-        #expect(gdsp_abi_version() == 15)
+        #expect(gdsp_abi_version() == 16)
         #expect(Int(GDSP_AUX_SLOTS) == 16)
         #expect(Int(GDSP_SEED_BANK) == 4)
         var s = GDSPTrackSetup()

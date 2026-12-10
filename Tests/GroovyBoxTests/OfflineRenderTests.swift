@@ -365,7 +365,7 @@ struct OfflineRenderTests {
         let N = 16 * Self.stepSamples(rig)
         // The hold: 150 ms plus the kick's 60 ms delay.
         let delay = rig.engine.makeExportSnapshot(dry: false)
-            .trackDelays[Self.index(Self.kick)].longestDelaySamples
+            .fxChain.delays[Self.index(Self.kick)].longestDelaySamples
         #expect(delay == 60 * Const.sampleRate / 1000)
         let hold = Self.hold + delay
         // A stem: the end rule measures the stems as written (a mix is

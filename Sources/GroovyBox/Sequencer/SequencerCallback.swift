@@ -192,7 +192,6 @@ func sequencerRender(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
@@ -208,7 +207,7 @@ func sequencerRender(
         swapAtBoundary: { patterns.takeNewest() },
         streaming: streaming,
         fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-        modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
+        modMonitor: modMonitor, trackReverbs: trackReverbs,
         masterBusChain: masterBusChain,
         trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
         meterState: meterState, lfoMonitor: lfoMonitor, sumMask: nil)
@@ -240,7 +239,6 @@ func sequencerRender(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
@@ -268,7 +266,7 @@ func sequencerRender(
             },
             streaming: streaming,
             fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-            modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
+            modMonitor: modMonitor, trackReverbs: trackReverbs,
             masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
@@ -294,7 +292,6 @@ private func sequencerRenderChunks(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
@@ -325,7 +322,7 @@ private func sequencerRenderChunks(
             position: &position, slot: &slot, swapAtBoundary: swapAtBoundary,
             streaming: streaming,
             fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
-            modMonitor: modMonitor, trackDelays: trackDelays, trackReverbs: trackReverbs,
+            modMonitor: modMonitor, trackReverbs: trackReverbs,
             masterBusChain: masterBusChain,
             trackBufL: &trackBufL, trackBufR: &trackBufR, masterL: &masterL, masterR: &masterR,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
@@ -347,7 +344,6 @@ private func sequencerRenderChunk(
     modTable: ModOffsetTable,
     mixRamps: inout [TrackMixRamp],
     modMonitor: ModulationMonitorState,
-    trackDelays: [DelayProcessor],
     trackReverbs: [ReverbProcessor],
     masterBusChain: MasterBusChain,
     trackBufL: inout [[Float]],
@@ -585,16 +581,11 @@ private func sequencerRenderChunk(
 
     for t in 0..<min(slot.pointee.tracks.count, Int(GDSP_MAX_TRACKS)) {
         let trackMod = modTable.modulation(track: t)
-        // FILTER -> CRUSH -> STUTTER in the C++ track-FX lane.
+        // FILTER -> CRUSH -> STUTTER -> gated DELAY in the C++ track-FX
+        // lane (the lane adopts its newest delay config first).
         fxChain.process(lane: t, left: &trackBufL[t], right: &trackBufR[t],
                         count: frameCount, stepSamples: position.stepSamples,
                         modulation: modTable.fxRow(track: t), voices: streaming)
-
-        if t < trackDelays.count {
-            trackDelays[t].applyModulation(trackMod)
-            trackDelays[t].process(left: &trackBufL[t], right: &trackBufR[t],
-                                   frameCount: frameCount, sampleRate: Const.sampleRate)
-        }
 
         if t < trackReverbs.count {
             trackReverbs[t].applyModulation(trackMod)

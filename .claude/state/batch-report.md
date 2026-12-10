@@ -13,3 +13,20 @@ Rulings:
 - FX settings are published as `FXControls` straight from the UI state (no FXState per edit).
 - Gotcha added: judge CPU only from interleaved A/B benchmark runs.
 No hand check (bit-identical).
+
+## FX to C++ 2/4 (2026-12-10)
+Every delay (Euclidean, BBD, Per-Band, Pitch-Shift, Waveguide) and its send / bypass gate now run in the C++ track lane, live and in export; the Swift delays stay as the test reference. Everything is bit-identical to the Swift reference (fidelity at block sizes 1-4096, type switch, bypass, gate, BPM change, reset; whole-app mix, stems, LOOP, RING OUT; export equals playback), zero audio-thread allocations. Interleaved benchmark: mean -2.7%, every delay case faster (BBD -23%, modulated delays -17%). 2698 tests.
+Your decision (option 1): the Swift gate's Apple routines (`vDSP_vramp`, `vclip`, `vsmsa`, `vma`) were replaced with plain loops shared with C++, so both match exactly. That moved today's sound slightly (peak, bypass toggle | send open/close): Modal reverb -96.3 | -115.8 dB, Pitch-Shift delay -101.8 | -113.4 dB, Per-Band delay -115.5 | -132.5 dB, all others -122 dB or lower. One fingerprint re-recorded: `HandoffIdentityTests.liveEditScriptIdentity`, -83 dB (the gate change itself is -141 dB; the master Tape / Transformer / Valve stages amplify it).
+Rulings:
+- Full-state adoption: every delay publish hands over the bank too, so the C++ never borrows a freed bank. If wrong: none (stricter than needed).
+- Euclidean keeps the Swift quirk of building its tap grid at a literal 44100 (mirrored, noted for the VST3 project). If wrong: wrong tap spacing at other host rates.
+- NaN or infinite BBD drive / LFO rate and unclamped Per-Band mix / filter give NaN or a frozen wet path identically on both sides (recorded, no clamp). If wrong: only reachable from corrupt presets.
+- Gate scratch moved off the lane (CPU); PhaseDist's +4.2% judged code layout (gone after a layout-only rebuild, -0.15% over 7 pairs). If wrong: PhaseDist about 4% more CPU.
+- Items 3 and 4 must be bit identical (no -120 dB fallback through the analog master stages).
+- Gotchas added: Apple vector routines in a Swift reference; large inline per-lane scratch.
+Hand check (sound changed above -120 dB):
+1. Pitch-Shift delay on a track: toggle FX bypass a few times, and open / close the send.
+2. Modal reverb: the same.
+3. Per-Band delay: the same.
+4. A full mix with master Tape, Transformer and Valve on: toggle a track's FX bypass.
+Listen for clicks or any change in the fades; expected: nothing audible.

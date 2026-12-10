@@ -27,7 +27,6 @@ final class SequencerEngine: @unchecked Sendable {
     @ObservationIgnored private var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
     // `let`, never reassigned: the render callback reads them by value; an
     // `inout` pass raced the UI's reads under Thread Sanitizer.
-    @ObservationIgnored private let trackDelays: [DelayProcessor] = (0..<Const.tracks.count).map { _ in DelayProcessor() }
     @ObservationIgnored private let trackReverbs: [ReverbProcessor] = (0..<Const.tracks.count).map { _ in ReverbProcessor() }
     /// UI -> audio hand-off of each track's filter / crush / stutter
     /// controls (one per `Const.tracks`, as the plain C struct), adopted
@@ -436,7 +435,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// while stopped is silent from the first block instead of ramping in.
     /// Only while the callback is not running.
     private func settleFXSends() {
-        for d in trackDelays { d.sendGate.settle() }
+        for d in fxChain.delays { d.settle() }
         for r in trackReverbs { r.sendGate.settle() }
     }
 
@@ -459,7 +458,6 @@ final class SequencerEngine: @unchecked Sendable {
             modTable: modTable,
             mixRamps: &mixRamps,
             modMonitor: modMonitor,
-            trackDelays: trackDelays,
             trackReverbs: trackReverbs,
             masterBusChain: masterBusChain,
             trackBufL: &trackBufL,
@@ -933,7 +931,7 @@ final class SequencerEngine: @unchecked Sendable {
     func clearAllFXBypass() {
         patternView.fxBypassedTracks.removeAll()
         patternView.masterFXBypassed = false
-        for d in trackDelays { d.setSendOpen(true) }
+        for d in fxChain.delays { d.setSendOpen(true) }
         for r in trackReverbs { r.setSendOpen(true) }
     }
 
@@ -1004,15 +1002,15 @@ final class SequencerEngine: @unchecked Sendable {
     /// update; the input send follows the lane's bypass, so a bypassed lane
     /// keeps its delay silent (its tail rings out) whatever the push path.
     func setTrackDelay(index: Int, type: Int, params: [String: Double]) {
-        guard index >= 0 && index < trackDelays.count else { return }
-        trackDelays[index].configure(type: type, params: params,
+        guard index >= 0 && index < fxChain.delays.count else { return }
+        fxChain.delays[index].configure(type: type, params: params,
                                      sendOpen: !isLaneBypassed(index: index))
     }
 
-    /// Internal test accessor: exposes the per-track delay processors so that
-    /// unit tests can drive them directly without going through the audio engine.
-    /// Not part of the public API; only accessible via `@testable import`.
-    var testDelayProcessors: [DelayProcessor] { trackDelays }
+    /// Internal test accessor: the per-track delays (the C++ lanes'
+    /// `TrackDelay`s), so unit tests can drive them directly without going
+    /// through the audio engine. Only accessible via `@testable import`.
+    var testDelayProcessors: [TrackDelay] { fxChain.delays }
 
     /// Internal test accessor: track `t`'s post-FX buffer of the last block
     /// (what an export stem records before its soft clip). Render thread.
@@ -1058,8 +1056,14 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Tests only, quiescent (no render running): with `on`, the chain
-    /// renders the Swift reference FX (`TrackFXChain.referenceMode`), and
-    /// export snapshots made from this engine copy the flag.
+    /// renders the Swift reference FX (`TrackFXChain.referenceMode`), its
+    /// Swift delays built from each lane's latest delay publish and send
+    /// (later configures go to both sides), and export snapshots made from
+    /// this engine copy the flag. Call it before the first render: before
+    /// or after `applyAllTrackFX` / `prepareTransport` (a send the C++ gate
+    /// has already settled is settled on the reference too), never once a
+    /// render has moved the delay lines, stutter or a ramping gate, which
+    /// the fresh reference does not copy.
     func setFXReferenceForTesting(_ on: Bool) {
         fxReferenceForTesting = on
         fxChain.referenceMode = on
@@ -1762,8 +1766,8 @@ final class SequencerEngine: @unchecked Sendable {
     /// running (stopped, as New Pattern does): this writes state the
     /// callback reads.
     func clearFXTails() {
+        // Also resets every delay (`TrackDelay.reset`).
         fxChain.clearTails()
-        for i in 0..<trackDelays.count { trackDelays[i].reset() }
         for i in 0..<trackReverbs.count { trackReverbs[i].reset() }
     }
 }
