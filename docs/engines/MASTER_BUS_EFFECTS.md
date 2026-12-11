@@ -1,6 +1,6 @@
 # Master Bus Effects -- As-Built Reference
 
-> **As-built sync: 2026-11-07; where each stage runs updated 2026-12-10
+> **As-built sync: 2026-11-07; where each stage runs updated 2026-12-11
 > (FX to C++ item 4).** Every stage runs in C++, in one unit per chain:
 > `Sources/GroovyDSP/Master.h/.cpp` (the unit, the bus, pass 4 and the C API
 > `gdsp_master_*`), `MasterCompressor.cpp`, `MasterTape.cpp`,

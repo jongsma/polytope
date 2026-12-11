@@ -34,8 +34,8 @@ Store, TestFlight, the app you launch) it is **Polytope**. See
 - **Per-track length and pages** -- every track has its own length from 1 to 64 steps (TRACK tab). It either keeps running on its own cycle (KEEP RUNNING) or restarts when the longest track wraps (RESET AT MASTER), so a 7-step hi-hat can drift against a 16-step kick. Past 16 steps the grid shows 16 at a time: page buttons (1-16, 17-32, ...) pick the page, and FOLLOW (on by default for each session) turns the page with the playhead. FOLLOW flips only when the playhead crosses into a page, so a page you pick by hand stays until the next crossing, and the page is held while you drag a brush stroke. Cells past a track's end show stripes and cannot be edited.
 - **Choke groups** -- put any track in choke group 1, 2 or 3 (CHOKE pulldown on the TRACK tab, chip in the grid) and the sounds in a group cut each other off; HIHAT and OPEN start in group 1. MONO next to it makes a new hit cut off the track's own previous hit
 - **Live recording** -- Record (Cmd+R) streams the master output, exactly as heard, to a 24-bit 44.1 kHz WAV or AIFF take in Music > Polytope > Recordings while you play: knob moves, mutes, preset changes and New Pattern all land in one take. Takes save automatically with a "Saved" notice and Show in Finder; Settings > Recording sets the folder, the name prefix, the date format, the preset name and the format. A writer that falls behind or a full disk stops the take cleanly and keeps what was written
-- **Lock-free audio thread** -- double-buffered pattern state, no allocations
-- **Block-based audio pipeline** -- 4-pass architecture with vDSP/Accelerate throughout
+- **Lock-free audio thread** -- triple-buffered pattern state (adopted at step boundaries), no allocations
+- **Block-based audio pipeline** -- 4-pass architecture; voices, FX and master bus render in the C++ core (GroovyDSP)
 - **Master bus dynamics** -- SSL-style compressor with parallel compression (NY mix) and brickwall limiter
 - **5 delay effects** -- Euclidean multi-tap, BBD/PT2399, Per-Band dispersive, Pitch-Shift shimmer, Waveguide resonator
 - **6 reverb effects** -- FDN hall, Spring, Schroeder Diffusion, Granular cloud, Dattorro Plate, Modal resonator
@@ -145,10 +145,10 @@ The audio callback uses a 4-pass architecture with pre-allocated scratch buffers
 
 1. **Step scan** -- advance position, detect step boundaries, trigger voices
 2. **Voice render** -- streamed voice render (`gdsp_render`) into per-track stereo accumulators
-3. **Per-track FX** -- apply filter, bit crusher, stutter per track (the master has its own filter, crusher and stutter)
-4. **Master bus** -- sum tracks, apply master FX, soft clip output
+3. **Per-track FX** -- one C++ call (`gdsp_fx_process_tracks`): filter, bit crusher, stutter, the gated delay and reverb per track, the track peaks, then the sum into the master buffers
+4. **Master bus** -- one C++ call (`gdsp_master_process`): the master filter, crusher and stutter, the master chain, soft clip, meters and the copy to the output
 
-The Swift DSP uses `vDSP`/Accelerate, and the C++ core is allocation-free on the audio thread.
+All live DSP runs in the allocation-free C++ core; the Swift DSP stays as the reference the tests compare against.
 The track and master filter run in the C++ filter bank (`FilterBank`), which ramps its coefficients for crackle-free sweeps during live knob changes.
 
 ### SynthEngine Protocol
@@ -262,17 +262,25 @@ groovy.swift/
 │   ├── GroovyDSP/              C++20 real-time core, plain C API in include/GroovyDSP.h
 │   │                           EngineTable (engines and slots), VoicePool / Voices (streaming
 │   │                           voices), one <Engine>.cpp per engine, Filter / Ladder / Scream,
-│   │                           PitchShift, Envelope, Recorder, shared DSPCore.h
+│   │                           PitchShift, Envelope, Recorder, shared DSPCore.h; track FX:
+│   │                           TrackFX (the lanes and pass 3), SendGate, Delay* (Delay, DelayCore,
+│   │                           BBD, Euclidean, PerBand, Waveguide), Reverb* (Reverb, Diffusion, FDN,
+│   │                           Granular, Modal, Plate, Spring); master bus: Master (the bus and
+│   │                           pass 4), MasterCompressor / Tape / Transformer / Valve / Console /
+│   │                           Limiter, Oversampler; portable math: PortableTanh, SwiftBiquad
 │   └── GroovyBox/              the Swift app
 │       ├── GroovyBoxApp.swift, ContentView.swift, KeyboardNavigation.swift
 │       ├── Sequencer/          the audio engine: SequencerEngine (AVAudioEngine), SequencerCallback
 │       │                       (render callback), PatternView (UI projection), SequencerPattern,
 │       │                       StreamingVoices / StreamedSetupPublisher, FilterBank, TripleBuffer,
-│       │                       FX and meter state, grid gestures (StepGesture, brush, paging)
+│       │                       TrackFXChain (Swift owner of the C++ track FX) / TrackDelay /
+│       │                       TrackReverb, TrackBuffers (the per-track lanes), FX and meter state,
+│       │                       grid gestures (StepGesture, brush, paging)
 │       ├── SynthEngines/       Swift reference engines (SynthEngine protocol, registry) and
 │       │                       StreamedEngines (param mapping and calibration for the C++ core)
 │       ├── RhythmGenerators/   Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk, Fibonacci, Cellular
-│       ├── DSP/                Swift DSP: delays, reverbs, master-bus stages, LFO, shared primitives
+│       ├── DSP/                Swift DSP: the reference for the C++ FX (delays, reverbs, master-bus
+│       │                       stages), LFO, shared primitives
 │       ├── Models/             presets, sessions, preferences, modulation (LFO targets, envelopes,
 │       │                       assign mode), undo history, release notes, parameter units
 │       ├── Presets/            preset browser, user library, loader, Factory/ starter patterns

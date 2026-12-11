@@ -3,8 +3,10 @@ import Foundation
 protocol ReverbEffect: AnyObject {
     var name: String { get }
 
-    /// Apply `params`. On the live path this runs on the audio thread, at
-    /// adoption (`ReverbProcessor.applyModulation`): no allocation, free or
+    /// Apply `params`. On the Swift reference path
+    /// (`TrackFXChain.referenceMode`; the live path is `TrackReverb` and the
+    /// C++ lane) this runs on the audio thread, at adoption
+    /// (`ReverbProcessor.applyModulation`): no allocation, free or
     /// lock, and no reference to `params` or its keys may be stored (read
     /// them into typed fields). Tests and tools may call it directly, off
     /// the audio thread.
@@ -19,7 +21,7 @@ protocol ReverbEffect: AnyObject {
     /// track's LFO offsets (normalised knob space). The effect copies the
     /// offsets it reads into its own fields and derives effective values
     /// from its `updateParams` bases. Must not allocate, lock or rebuild
-    /// topology. Effects not yet migrated use the no-op default.
+    /// topology.
     func applyModulation(_ mod: FXModulation)
 
     /// The pre-delay at the current params, in samples at
@@ -41,8 +43,10 @@ struct ReverbConfig {
     var params: [String: Double]?
 }
 
-/// One track's reverb, handed to the audio thread like `DelayProcessor`
-/// (no reverb allocates in `updateParams`, so there is no `prepare`).
+/// One track's reverb on the Swift reference path
+/// (`TrackFXChain.referenceMode`; the live path is `TrackReverb` and the C++
+/// lane), handed to the audio thread like `DelayProcessor` (no reverb
+/// allocates in `updateParams`, so there is no `prepare`).
 class ReverbProcessor {
     private let config = TripleBuffer(ReverbConfig())
     /// The ramped input send (track FX bypass). It belongs to the processor,

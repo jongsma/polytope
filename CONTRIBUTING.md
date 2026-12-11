@@ -135,6 +135,7 @@ Before merging, in the same branch:
 ## Project Structure
 
 ```
+Sources/GroovyDSP/    -- C++20 real-time core (voices, track FX, master bus), C API in include/
 Sources/GroovyBox/
   Sequencer/         -- audio engine (lock-free callback, pattern state)
   RhythmGenerators/  -- pluggable rhythm algorithms (8 generators + protocol)
@@ -142,7 +143,7 @@ Sources/GroovyBox/
   Views/             -- SwiftUI views
     AlgorithmControls/ -- per-algorithm parameter views
   Theme/             -- colors and fonts
-  DSP/               -- shared DSP primitives (filters, noise, saturation)
+  DSP/               -- Swift DSP primitives and the reference FX
   SynthEngines/      -- pluggable synthesis engines
 Tests/GroovyBoxTests/
 ```
@@ -157,10 +158,9 @@ The sequencer runs as an `AVAudioSourceNode` callback on the audio thread. Code 
 
 - Lock-free (no mutexes, no semaphores)
 - Allocation-free (no array creation, no string operations)
-- No Python calls
 - No Objective-C bridging
 
-Pattern changes go through a double-buffer swap at step boundaries.
+Pattern changes go through a triple buffer (`PatternHandoff` on `TripleBuffer`), adopted at step boundaries.
 
 ### Adding a New Rhythm Algorithm
 

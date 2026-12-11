@@ -280,8 +280,8 @@ noise floor per stage, MN3007 and Custom stage-count presets. The spec's
 
 **Implementation notes:**
 - Shift register: one `[Float]` of `maxStages = 4096` preallocated per channel
-  in `init`. Chip switches zero the active portion via `vDSP_vclr`; no
-  reallocation.
+  in `init`. Chip switches zero the active portion via `vDSP_vclr` (the C++ port
+  clears the whole register with `memset`); no reallocation.
 - AA / reconstruction state: `aaState: [Float]` and `reconState: [Float]` of
   `aaPoles = 3` per channel, preallocated in `ChannelState.init`. NaN sentinel
   check uses the last cascade pole (which accumulates all upstream poles).

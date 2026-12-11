@@ -1,7 +1,7 @@
 # Track FX -- As-Built Reference
 
-> **As-built sync: 2026-12-10 (delays, reverbs and pass 3 in C++, FX to C++
-> items 2 and 3; pass 4 in C++, item 4).**
+> **As-built sync: 2026-12-11 (delays, reverbs and pass 3 in C++, FX to C++
+> items 2 and 3, 2026-12-10; pass 4 in C++, item 4, 2026-12-11).**
 > Describes the per-track FX chain (FILTER, CRUSH, STUTTER, DELAY, REVERB),
 > the master FILTER / CRUSH / STUTTER, FX BYPASS, modulation and persistence
 > as the code stands. CRUSH and STUTTER
@@ -427,6 +427,6 @@ filter, in one lane per track. DELAY and its send gate followed in item 2
 reference. REVERB and its send gate followed in item 3 (2026-12-10), after
 the delay in each lane, and pass 3 became one C++ call
 (`gdsp_fx_process_tracks`: the lanes, the peaks and the master sum). Item 4
-(2026-12-10) moved the master bus and pass 4 to C++ (`gdsp_master_process`).
+(2026-12-11) moved the master bus and pass 4 to C++ (`gdsp_master_process`).
 The Swift FX stay as the reference the fidelity tests compare against, on
 no live path.

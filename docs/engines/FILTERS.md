@@ -30,8 +30,9 @@ constants are measured starting points, not hardware fits.
 ## Architecture
 
 - **Bank.** `GDSPFilterBank` holds `GDSP_FILTER_CHANNELS` = 7 stereo channels: the 6
-  tracks, then the master (channel `GDSP_MAX_TRACKS`). The live render callback and
-  every export each own a bank. Swift wrapper: `Sequencer/FilterBank.swift`.
+  tracks, then the master (channel `GDSP_MAX_TRACKS`). Each C++ `GDSPTrackFX` chain
+  owns one (the live chain, and one per export); `FilterBank`
+  (`Sequencer/FilterBank.swift`) borrows it through `gdsp_fx_filter_bank`.
 - **Signal order.** Per track: filter -> crush -> stutter -> delay -> reverb. The
   master filter, crush and stutter run on the summed bus before the master chain.
 - **Per call.** `gdsp_filter_process` takes one block's targets (`GDSPFilterParams`).

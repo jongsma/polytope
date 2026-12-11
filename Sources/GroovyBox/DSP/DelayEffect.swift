@@ -3,8 +3,10 @@ import Foundation
 protocol DelayEffect: AnyObject {
     var name: String { get }
 
-    /// Apply `params`. On the live path this runs on the audio thread, at
-    /// adoption (`DelayProcessor.applyModulation`): no allocation, free or
+    /// Apply `params`. On the Swift reference path
+    /// (`TrackFXChain.referenceMode`; the live path is `TrackDelay` and the
+    /// C++ lane) this runs on the audio thread, at adoption
+    /// (`DelayProcessor.applyModulation`): no allocation, free or
     /// lock, and no reference to `params` or its keys may be stored (read
     /// them into typed fields). Anything that must allocate goes into
     /// `prepare`. Tests and tools may call it directly, off the audio thread.
@@ -19,7 +21,7 @@ protocol DelayEffect: AnyObject {
     /// track's LFO offsets (normalised knob space). The effect copies the
     /// offsets it reads into its own fields and derives effective values
     /// from its `updateParams` bases. Must not allocate, lock or rebuild
-    /// topology. Effects not yet migrated use the no-op default.
+    /// topology.
     func applyModulation(_ mod: FXModulation)
 
     /// The longest time from input to an echo at the current params, in
@@ -67,7 +69,9 @@ struct DelayConfig {
     var prepared: AnyObject?
 }
 
-/// One track's delay: the UI configures it through a `TripleBuffer` of
+/// One track's delay on the Swift reference path
+/// (`TrackFXChain.referenceMode`; the live path is `TrackDelay` and the C++
+/// lane): the UI configures it through a `TripleBuffer` of
 /// `DelayConfig`, the audio thread adopts the newest config once per block
 /// in `applyModulation` (applying its params there) and renders it in
 /// `process`, read in place (no copy of the config, its effect or its

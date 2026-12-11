@@ -1,6 +1,6 @@
 # Effects to C++ (track FX and master bus)
 
-Date: 2026-12-09. Status: design, approved with the user in conversation (incl. the builder-check calls); items 1-4 built (item 1 2026-12-09, items 2-4 2026-12-10): every FX, the master bus and passes 3 and 4 run in C++; the Swift FX stay as the reference.
+Date: 2026-12-09. Status: design, approved with the user in conversation (incl. the builder-check calls); items 1-4 built (item 1 2026-12-09, items 2-3 2026-12-10, item 4 2026-12-11): every FX, the master bus and passes 3 and 4 run in C++; the Swift FX stay as the reference.
 
 ## Intent
 
