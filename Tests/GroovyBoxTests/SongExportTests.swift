@@ -56,8 +56,8 @@ struct SongExportTests {
             mix.right += UnsafeBufferPointer(start: rig.right, count: n)
             for t in Const.tracks.indices {
                 let buf = rig.engine.testTrackBuffer(t, frames: n)
-                stems[t].left += buf.l.map { tanh($0) * Const.softClipCeiling }
-                stems[t].right += buf.r.map { tanh($0) * Const.softClipCeiling }
+                stems[t].left += buf.l.map { PortableTanh.tanh($0) * Const.softClipCeiling }
+                stems[t].right += buf.r.map { PortableTanh.tanh($0) * Const.softClipCeiling }
             }
             done += n
         }

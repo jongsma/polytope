@@ -40,8 +40,8 @@ struct AudioThreadSafetyTests {
         var trackDelays: [TrackDelay] { fxChain.delays }
         let masterBusChain: MasterBusChain
         let trackBuffers: TrackBuffers
-        var masterL = [Float](repeating: 0, count: scratchFrames)
-        var masterR = [Float](repeating: 0, count: scratchFrames)
+        /// The master buffers (one lane, `masterCapacity` frames).
+        let masterBuffers: TrackBuffers
         let meterState = MeterState()
         let lfoMonitor = LFOMonitorState()
 
@@ -54,9 +54,10 @@ struct AudioThreadSafetyTests {
         let ablRaw: UnsafeMutableRawPointer
         let abl: UnsafeMutablePointer<AudioBufferList>
 
-        /// `trackCapacity`: the track buffers' frames (the scratch size
-        /// unless a test shrinks them).
-        init(pattern initial: SequencerPattern, capacity: Int = 8192, trackCapacity: Int = scratchFrames) {
+        /// `trackCapacity` / `masterCapacity`: the track and master
+        /// buffers' frames (the scratch size unless a test shrinks them).
+        init(pattern initial: SequencerPattern, capacity: Int = 8192, trackCapacity: Int = scratchFrames,
+             masterCapacity: Int = scratchFrames) {
             SequencerEngine.warmAudioThreadGlobals()
             let engine = SequencerEngine()
             engine.rebuildMasterChain()
@@ -64,6 +65,7 @@ struct AudioThreadSafetyTests {
             pattern = initial
             let tc = Const.tracks.count
             trackBuffers = TrackBuffers(tracks: tc, capacity: trackCapacity)
+            masterBuffers = TrackBuffers(tracks: 1, capacity: masterCapacity)
 
             self.capacity = capacity
             let total = capacity + 2 * Self.guardFrames
@@ -119,7 +121,7 @@ struct AudioThreadSafetyTests {
                 mixRamps: &mixRamps, modMonitor: modMonitor,
                 masterBusChain: masterBusChain,
                 trackBuffers: trackBuffers,
-                masterL: &masterL, masterR: &masterR,
+                masterBuffers: masterBuffers,
                 meterState: meterState, lfoMonitor: lfoMonitor,
                 sumMask: sumMask
             )
@@ -1412,7 +1414,12 @@ struct AudioThreadSafetyTests {
         // silence in, so the compressor in front passes zeros.
         var zl = [Float](repeating: 0, count: 256), zr = [Float](repeating: 0, count: 256)
         engine.masterBusChain.process(left: &zl, right: &zr, frameCount: 256, sampleRate: Const.sampleRate)
-        let tape = engine.masterBusChain.effects.first { $0 is TapeMachine }!
+        // The live tape is the adopted C++ unit's tape stage (FX to C++
+        // item 4, Task 13); the Swift reference below is bit identical to a
+        // fresh C++ stage (MasterFidelityTests).
+        let chain = engine.masterBusChain
+        let tapeIdx = Int32(chain.adoptedEffectsForTesting.firstIndex { $0 is TapeMachine }!)
+        let unit = chain.adoptedUnitForTesting!
 
         let ref = TapeMachine(sampleRate: Const.sampleRate)
         ref.updateParams(engine.dynamicsParamsCache.merging(engine.analogParamsCache) { _, new in new })
@@ -1422,7 +1429,11 @@ struct AudioThreadSafetyTests {
 
         var liveL = [Float](repeating: 0, count: 512), liveR = liveL
         var freshL = [Float](repeating: 0, count: 512), freshR = freshL
-        tape.process(left: &liveL, right: &liveR, frameCount: 512, sampleRate: Const.sampleRate)
+        liveL.withUnsafeMutableBufferPointer { l in
+            liveR.withUnsafeMutableBufferPointer { r in
+                gdsp_master_unit_process(unit.handle, tapeIdx, l.baseAddress, r.baseAddress, 512)
+            }
+        }
         ref.process(left: &freshL, right: &freshR, frameCount: 512, sampleRate: Const.sampleRate)
         return (liveL + liveR, freshL + freshR)
     }
@@ -1444,6 +1455,10 @@ struct AudioThreadSafetyTests {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
         let engine = rig.engine
         let chain = engine.masterBusChain
+        // The Swift effects' fields are the reference path's (FX to C++
+        // item 4, Task 13); the C++ path is checked below and in
+        // `rebuildWhilePlayingSwapsUnit`.
+        chain.referenceMode = true
         rig.render(samples: rig.stepSamples)
         func adoptedComp() -> BusCompressor? {
             chain.adoptedEffectsForTesting.first { $0 is BusCompressor } as? BusCompressor
@@ -1463,6 +1478,28 @@ struct AudioThreadSafetyTests {
         let comp = adoptedComp()
         #expect(comp != nil && comp! !== old, "the rebuild must install a new compressor")
         #expect(comp?.thresholdForTesting == -24)
+    }
+
+    @Test("a rebuild while playing: the C++ bus swaps units only when it renders, with the pushed params")
+    func rebuildWhilePlayingSwapsUnit() {
+        let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
+        let engine = rig.engine
+        let chain = engine.masterBusChain
+        rig.render(samples: rig.stepSamples)
+        let old = chain.adoptedUnitForTesting
+        #expect(old != nil && chain.busProbe().unit == old?.handle)
+        engine.setDynamicsParams(["comp_threshold": -24])
+        engine.rebuildMasterChain(preferenceLimiterCeiling: -0.3)
+        let new = chain.latestUnitForTesting
+        #expect(new != nil && new !== old, "the rebuild builds a new unit")
+        #expect(chain.busProbe().unit == old?.handle, "the audio side adopts only when it renders")
+        rig.render(frames: 256)
+        #expect(chain.busProbe().unit == new?.handle, "the rebuild's unit plays")
+        let c = chain.adoptedConfigForTesting.c
+        let k = Int(GDSP_MP_COMP_THRESHOLD)
+        let present = c.params.present & (UInt64(1) << UInt64(k)) != 0
+        let value = withUnsafeBytes(of: c.params.v) { $0.bindMemory(to: Double.self)[k] }
+        #expect(present && value == -24, "the adopted C config carries the pushed params")
     }
 
     @Test("a same-type delay publish with empty params moves the borrowed PerBand bank with the adopted config")
@@ -2399,5 +2436,158 @@ struct AudioThreadSafetyTests {
             _ = Self.countedBlocks(rig, 1, frames: frames, "callback \(i) (\(frames) frames)")
         }
         Self.expectReverbsRan(rig.engine.fxChain, "pass 3 first blocks")
+    }
+
+    // MARK: - The C++ master bus and pass 4 (FX to C++ item 4, Task 15)
+
+    /// A fresh guard-pattern rig with every master stage on at non-default
+    /// params and the master lane's filter and stutter on (set before the
+    /// first block, `MasterWiringCppTests.makeRig`). Nothing rendered.
+    @MainActor
+    static func masterRig() -> EngineRig {
+        let rig = MasterWiringCppTests.makeRig(reference: false)
+        #expect(rig.engine.masterBusChain.busProbe().processedFrames == 0, "the master rig rendered early")
+        return rig
+    }
+
+    /// The live chain's six stages are built in order in the adopted unit,
+    /// the bus ran, and every stage in `active` processed frames (the bus
+    /// counts frames even with every stage bypassed, so the stage counters
+    /// are what prove the stages ran).
+    @MainActor
+    static func expectMasterRan(_ chain: MasterBusChain, _ label: String, active: Range<Int> = 0..<6) {
+        #expect(chain.busProbe().processedFrames > 0, "\(label): the C++ master bus never ran")
+        let types = (0..<6).map { chain.stageProbe($0).type }
+        #expect(types == [GDSP_MASTER_COMPRESSOR, GDSP_MASTER_TAPE, GDSP_MASTER_TRANSFORMER, GDSP_MASTER_VALVE,
+                          GDSP_MASTER_CONSOLE, GDSP_MASTER_LIMITER].map { Int32($0) },
+                "\(label): stage types \(types)")
+        for i in active {
+            #expect(chain.stageProbe(i).processedFrames > 0, "\(label): stage \(i) never processed a frame")
+        }
+    }
+
+    @Test("the first callbacks of a fresh engine with all six master stages on allocate nothing")
+    @MainActor
+    func masterChainFirstBlockNoAlloc() {
+        let rig = Self.masterRig()
+        #expect(rig.engine.masterBusChain.latestConfigForTesting.bypass.allSatisfy { !$0 },
+                "a master stage is bypassed")
+        let peak = Self.countedBlocks(rig, 300, "master chain")
+        #expect(peak > 0.01, "the render is silent")
+        Self.expectMasterRan(rig.engine.masterBusChain, "master chain")
+        #expect(rig.engine.masterBusChain.gainReductionDb > 0 || rig.engine.masterBusChain.limiterGainReductionDb > 0,
+                "the dynamics never engaged")
+    }
+
+    @Test("a master chain rebuild (install) between every block for 50 blocks neither allocates nor frees")
+    @MainActor
+    func masterRebuildFlurryNoAlloc() {
+        let rig = Self.masterRig()
+        let chain = rig.engine.masterBusChain
+        weak var firstUnit: MasterChainUnit?
+        var units = Set<UnsafeRawPointer>()
+        let peak = Self.countedBlocks(rig, 50, "rebuild flurry") { block in
+            rig.engine.rebuildMasterChain()
+            if block == 0 { firstUnit = chain.latestUnitForTesting }
+            if let u = chain.latestUnitForTesting { units.insert(UnsafeRawPointer(u.handle)) }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        #expect(units.count >= 2, "the rebuilds built no new units")
+        #expect(chain.busProbe().unit == chain.latestUnitForTesting?.handle, "the last rebuild plays")
+        Self.expectMasterRan(chain, "rebuild flurry")
+        // Freed on the writer's side (no render-thread frees above).
+        #expect(firstUnit == nil)
+    }
+
+    @Test("every master bypass toggled between every block, resets moving, neither allocates nor frees")
+    @MainActor
+    func masterBypassResetFlurryNoAlloc() {
+        let rig = Self.masterRig()
+        let chain = rig.engine.masterBusChain
+        var gens: Set<[UInt32]> = []
+        let peak = Self.countedBlocks(rig, 80, "bypass flurry") { block in
+            let off: Double = block % 2 == 0 ? 1 : 0
+            rig.engine.setAnalogParams(["tape_bypass": off, "xform_bypass": off, "valve_bypass": off,
+                                        "bus_bypass": off])
+            rig.engine.setDynamicsParams(["comp_bypass": off])
+            gens.insert(chain.latestConfigForTesting.resetGen)
+        }
+        #expect(peak > 0.01, "the render is silent")
+        #expect(gens.count > 10, "the reset generations did not move (\(gens.count))")
+        // The last publish (block 79) switched every stage back on.
+        #expect(chain.adoptedConfigForTesting.bypass.allSatisfy { !$0 })
+        Self.expectMasterRan(chain, "bypass flurry")
+    }
+
+    @Test("three master param publishes between every two blocks neither allocate nor free")
+    @MainActor
+    func masterParamFlurryNoAlloc() {
+        let rig = Self.masterRig()
+        let chain = rig.engine.masterBusChain
+        var last: [String: Double] = [:]
+        let peak = Self.countedBlocks(rig, 80, "param flurry") { block in
+            for k in 0..<3 {
+                let j = Double((block + k) % 5)
+                last = ["tape_speed": Double((block + k) % 3), "xform_core": Double((block + k) % 4),
+                        "valve_tube": j, "bus_channels": 8 + 14 * j, "tape_drive": 1 + j / 2,
+                        "valve_bias": 0.3 + 0.1 * j, "bus_slew": 0.85 + 0.03 * j]
+                rig.engine.setAnalogParams(last)
+                rig.engine.setDynamicsParams(["comp_threshold": -10 - 5 * j, "comp_mix": 0.5 + 0.1 * j,
+                                              "lim_drive": 2 * j])
+            }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        let adopted = chain.adoptedConfigForTesting.params
+        for (k, v) in last { #expect(adopted[k] == v, "\(k): the last publish does not play") }
+        #expect(chain.stageProbe(3).preset == Int32(last["valve_tube"]!), "the last Valve tube plays")
+        Self.expectMasterRan(chain, "param flurry")
+    }
+
+    @Test("an export block loop with every master stage on neither allocates nor frees, the first block included",
+          arguments: [OfflineRender.Output.stems, .mix])
+    @MainActor
+    func stemExportWithMasterNoAlloc(output: OfflineRender.Output) {
+        let rig = Self.masterRig()
+        let snap = rig.engine.makeExportSnapshot(dry: false)
+        let pattern = snap.pattern
+        let tracks = Array(Const.tracks.indices)
+        let pass = OfflineRender.Pass(snapshot: snap, pattern: pattern, tracks: tracks, output: output,
+                                      stepSamples: SequencerPosition.stepSamples(bpm: pattern.bpm),
+                                      progress: nil)
+        let n = OfflineRender.blockSize
+        var peak: Float = 0
+        for block in 0..<200 {
+            gdsp_malloc_counter_begin()
+            gdsp_alloc_counter_begin()
+            pass.block(frames: n)
+            let news = gdsp_alloc_counter_end()
+            let mallocs = gdsp_malloc_counter_end()
+            #expect(mallocs == 0 && news == 0, "\(output) block \(block): \(mallocs) allocations or frees, \(news) operator new")
+            // Outside the counted region: the recording appends (it grows
+            // the export's arrays; the stems soft clip runs here).
+            pass.record(count: n)
+            let start = pass.recordedCount - n
+            for i in 0..<n { peak = max(peak, abs(pass.recordedL[0][start + i])) }
+        }
+        #expect(peak > 0.01, "\(output): the export is silent")
+        // The export's pass 4 runs the C++ bus for either output (stems
+        // record the lane buffers, so the master does not reach them).
+        let frames = snap.masterBusChain.busProbe().processedFrames
+        #expect(frames == Int64(200 * n), "\(output): the export's C++ master bus ran \(frames) frames")
+    }
+
+    @Test("pass 4 on a fresh engine with every master stage on: the first callbacks, of every size, allocate nothing")
+    @MainActor
+    func pass4FirstBlockNoAlloc() {
+        let rig = Self.masterRig()
+        var total: Int64 = 0
+        for (i, frames) in [512, 1, 33, Int(GDSP_MAX_FRAMES), 5000, 100].enumerated() {
+            _ = Self.countedBlocks(rig, 1, frames: frames, "callback \(i) (\(frames) frames)")
+            total += Int64(frames)
+        }
+        #expect(rig.engine.masterBusChain.busProbe().processedFrames == total, "the C++ bus ran every frame")
+        Self.expectMasterRan(rig.engine.masterBusChain, "pass 4 first blocks")
+        let lane = rig.engine.fxChain.cppProbe(lane: TrackFXChain.masterLane)
+        #expect(lane.stutterCaptured || lane.stutterCaptureCount > 0, "the C++ master lane never ran")
     }
 }

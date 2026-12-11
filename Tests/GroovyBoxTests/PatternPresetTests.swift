@@ -126,6 +126,7 @@ struct PatternPresetTests {
         #expect(target.patternView.patternRhythm(3) == PatternRhythm.empty(trackLength: 16))
     }
 
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
     @Test func oldFileOpensAsPattern1BitIdentical() throws {
         let preset = try GroovyPreset.decode(from: TrackLengthIdentityTests.old16())
         #expect(preset.patterns == nil && preset.selectedPattern == nil)
@@ -141,10 +142,17 @@ struct PatternPresetTests {
         // Pattern 1 is what a fresh engine loads, and renders as before.
         let fresh = try TrackLengthIdentityTests.loadedPattern(TrackLengthIdentityTests.old16())
         #expect(pv.patternRhythm(0) == fresh.rhythm(at: 0))
-        let b = ExportTestSupport.render(pattern: pv.pending, trackIndices: Array(pv.pending.tracks.indices),
-                                         steps: 16, dry: false, tail: .ringOut, output: .mix)
+        let pattern = pv.pending
+        func render() -> [StereoBuffer] {
+            ExportTestSupport.render(pattern: pattern, trackIndices: Array(pattern.tracks.indices),
+                                     steps: 16, dry: false, tail: .ringOut, output: .mix)
+        }
+        let b = render()
         CleanupRenderIdentityTests.expectAudible("old16 over a busy session", b)
-        CleanupRenderIdentityTests.check("old16 over a busy session", b, 0x722a_470d_1030_289a)
+        CleanupRenderIdentityTests.check("old16 over a busy session", b, 0xc487_ace0_0098_a2e7)
+        HashPin.expectLegacyDifference("PatternPresetTests.oldFileOpensAsPattern1BitIdentical", new: b,
+                                       oldHash: 0x722a_470d_1030_289a,
+                                       legacy: HashPin.legacy { render() })
     }
 
     @Test func factoryPresetsOpenAsPattern1() throws {

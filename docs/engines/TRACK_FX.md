@@ -1,7 +1,7 @@
 # Track FX -- As-Built Reference
 
 > **As-built sync: 2026-12-10 (delays, reverbs and pass 3 in C++, FX to C++
-> items 2 and 3).**
+> items 2 and 3; pass 4 in C++, item 4).**
 > Describes the per-track FX chain (FILTER, CRUSH, STUTTER, DELAY, REVERB),
 > the master FILTER / CRUSH / STUTTER, FX BYPASS, modulation and persistence
 > as the code stands. CRUSH and STUTTER
@@ -35,12 +35,13 @@ The per-track FX live in these places:
 - `Sources/GroovyBox/Sequencer/FXState.swift` -- `FXControls` (the UI-owned
   controls, converted to the C struct `GDSPFXControls` by `.gdsp`), and the
   Swift reference `FXState` / `FXProcessor` (crush, stutter, filter call),
-  kept for the fidelity tests until FX to C++ item 4
-  (`TrackFXChain.referenceMode` renders through them).
+  on no live path but kept as the reference the fidelity tests compare
+  against (`TrackFXChain.referenceMode` renders through them).
 - `Sources/GroovyBox/DSP/ReverbEffect.swift` -- `ReverbProcessor` (Swift
   reverb plus `FXSendGate`) and `DSP/DelayEffect.swift`'s `DelayProcessor`
   (Swift delay plus `FXSendGate`) render only as the reference
-  (`referenceMode`) until item 4.
+  (`referenceMode`); a change to how an effect sounds is made on both
+  sides.
 - `Sources/GroovyBox/Sequencer/TrackFXUIState.swift` -- the UI and preset
   state of every FX knob of one track (and of the master).
 
@@ -81,9 +82,13 @@ streamed voices (gain + pan applied in the C++ voice pool, pass 2)
   stem export keeps a track's post-FX audio in its buffer and leaves it out
   of the master sum (`sumMask`).
 
-Pass 4 then runs the master FILTER, CRUSH and STUTTER on the summed bus
-(the chain's master lane, `TrackFXChain.masterLane`), then `MasterBusChain`, then the `tanh` soft clip
-at 0.98. See [Master FX](#master-fx).
+Pass 4 is one C++ call too, `gdsp_master_process`
+(`MasterBusChain.processPass4`), over the master buffers (a one-lane
+`TrackBuffers`): the master FILTER, CRUSH and STUTTER on the summed bus
+(the chain's master lane, `TrackFXChain.masterLane`, through the same
+`GDSPTrackFX` handle), then the master bus chain, then the portable `tanh`
+soft clip at 0.98, the master peaks and the copy to the device buffers. See
+[Master FX](#master-fx) and MASTER_BUS_EFFECTS.md.
 
 ---
 
@@ -201,7 +206,7 @@ the audio thread adopts it right before the lane call (`TrackDelay.acquire`
 params travel as the C struct `GDSPDelayParams`. Euclidean, BBD and
 Pitch-Shift can sync their time to BPM divisions; a BPM change re-syncs every
 track (`SequencerEngine.setBPM`). The Swift `DelayProcessor` stays as the
-reference until item 4.
+reference.
 
 Full reference: [DELAY_EFFECTS.md](DELAY_EFFECTS.md).
 
@@ -214,8 +219,7 @@ type 0 (off) or one of FDN, Spring, Diffusion, Granular, Plate, Modal
 (`ReverbUnit`) through the reverb's own triple buffer; the audio thread
 adopts it right before the pass-3 call (`TrackReverb.acquire` ->
 `gdsp_fx_adopt_reverb`). The params travel as the C struct
-`GDSPReverbParams`. The Swift `ReverbProcessor` stays as the reference until
-item 4.
+`GDSPReverbParams`. The Swift `ReverbProcessor` stays as the reference.
 
 Full reference: [REVERB_EFFECTS.md](REVERB_EFFECTS.md).
 
@@ -279,8 +283,9 @@ the dynamics panel and the TAPE, XFORM, VALVE and BUS analog sections.
 
 How this relates to [MASTER_BUS_EFFECTS.md](MASTER_BUS_EFFECTS.md): the master
 FILTER, CRUSH and STUTTER are not part of `MasterBusChain`. They run first in
-pass 4, on the summed bus, through the same C++ lane code as a track (the
-chain's master lane, filter channel `FilterBank.masterChannel`), and their output feeds the chain
+pass 4's C++ call (`gdsp_master_process`), on the summed bus, through the
+same C++ lane code as a track (the chain's master lane, filter channel
+`FilterBank.masterChannel`), and their output feeds the chain
 (Compressor -> Tape -> Transformer -> Valve -> Console Bus -> Limiter), then
 the soft clip. MASTER_BUS_EFFECTS.md covers only the chain. A master STUTTER
 therefore loops the whole pre-chain mix, and the compressor and limiter
@@ -421,5 +426,7 @@ filter, in one lane per track. DELAY and its send gate followed in item 2
 (2026-12-10), at the end of each track lane, bit identical to the Swift
 reference. REVERB and its send gate followed in item 3 (2026-12-10), after
 the delay in each lane, and pass 3 became one C++ call
-(`gdsp_fx_process_tracks`: the lanes, the peaks and the master sum); the
-Swift FX are removed in item 4.
+(`gdsp_fx_process_tracks`: the lanes, the peaks and the master sum). Item 4
+(2026-12-10) moved the master bus and pass 4 to C++ (`gdsp_master_process`).
+The Swift FX stay as the reference the fidelity tests compare against, on
+no live path.

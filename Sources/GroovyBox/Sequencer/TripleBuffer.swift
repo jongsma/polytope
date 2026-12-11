@@ -95,6 +95,13 @@ final class TripleBuffer<Value> {
     /// writer writes, and only once a later publish has replaced it.
     var latest: Value { writer { slots[Int(latestIndex)] } }
 
+    /// `body` on the writer's last published value in place, without
+    /// copying it. Writer thread only, as `latest`; the pointer must not
+    /// outlive `body`.
+    func withLatest<R>(_ body: (UnsafePointer<Value>) -> R) -> R {
+        writer { body(UnsafePointer(slots + Int(latestIndex))) }
+    }
+
     // MARK: - Reader
 
     /// Adopt the newest publish if there is one not yet adopted. True when

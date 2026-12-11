@@ -44,3 +44,22 @@ Rulings (19 in the plan; the ones that matter):
 Gate change: the `groovy-verify` release step now also runs `ReleaseFidelity` (the only release-build proof of bit identity), and the CLAUDE.md benchmark line says the same.
 Gotcha added: Darwin's libm rewrites (fused sin/cos, `exp2f`) must be matched in C++ ports.
 No hand check (bit-identical; no Apple routine swapped).
+
+## FX to C++ 4/4 (2026-12-11)
+The master bus now runs in C++, live and in export: Compressor with the NY parallel mix, Tape, Transformer, Valve (with the 4x oversampler), Console Bus and Limiter, plus the final soft clip and the master meters. Pass 4 of the render callback is one C++ call. The Swift stages stay as the test reference. Every stage and the full chain match the Swift reference exactly, in debug and in release (0 differing samples at 44.1 / 48 / 96 kHz, every tape speed, core, tube and channel count). There are zero audio-thread allocations. Benchmark (interleaved): mean +0.2%; the master cases are 4-6% faster with the analog stages on. With only the default compressor and limiter on, a small cost of 0.3-0.8% remains (about 2-3 us per callback, 0.02% of the budget). 3001 tests.
+Your decision (option 1) applied here: the Apple `vvtanhf` soft clip and the fused `vDSP_vsma` in the compressor's NY mix were replaced on both sides with plain loops (a self-written portable tanh). The soft clip change is -138 to -147 dB (19 fingerprints re-recorded, each with its old value pinned).
+Rulings (25 in the plan; the ones that matter):
+- Each chain has one C++ unit, owned by a Swift object in the published slot and freed on the UI thread. If wrong: a C++ ref count later.
+- The sum into the master stays at the end of pass 3. Pass 4 is lane FX, chain, soft clip, meters and copy. If wrong: one loop moves between two calls.
+- The portable tanh is cephes-style, written identically in Swift and C++, branch-free so it vectorises. The faster Pade fallback was not needed. If wrong: about 1 us per callback.
+- The per-sample libm `tanhf` inside Tape, Transformer, Valve and Console stays libm on both sides. Swapping it would change today's sound by about -80 dB through the 20-30 Hz high-passes. Noted for the VST3 project. If wrong: a Windows build may differ there until golden tests run.
+- The oversampler taps are a C++ table of bit patterns copied from Swift (no libm). If wrong: none.
+- Corrupt presets: where Swift would crash (`Int` of a NaN tape speed / core / tube / channels), C++ clamps instead.
+- The master units share the 96 kHz rate cap (noted for the plugin project).
+- The Swift reference FX stay after the batch as the fidelity reference. A future sound change is made on both sides in one item. If wrong: dead code you may later choose to delete.
+Notes for later (not done, possible follow-up items):
+- A NaN reaching the compressor or tape envelope poisons it until reset (the limiter then holds the ceiling as DC). This was already true in Swift and is ported faithfully.
+- Stem exports still run the full master bus (4x Valve included) and throw it away, as before. A possible export speed-up.
+Gotcha adjusted: "Tests must check what the app actually published" now also covers a test's frozen copy of production code (the `swiftPass4` copy drifted).
+Hand check:
+5. Compressor MIX below 100% (NY parallel) with Tape, Transformer or Valve on: -78.2 dB at MIX 0.6, -80.7 dB at MIX 0.9 against the old build. No factory preset uses it (all are MIX 100%). Turn MIX to about 60% on a full mix with Tape on, and listen for any change in the character; expected: nothing audible.

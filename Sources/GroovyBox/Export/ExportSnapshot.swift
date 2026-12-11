@@ -51,7 +51,8 @@ final class ExportSnapshot: @unchecked Sendable {
     var trackFX: [FXControls] { fxChain.trackControls }
     /// The master lane's adopted controls.
     var masterFX: FXControls { fxChain.controls(lane: TrackFXChain.masterLane) }
-    /// A fresh master bus with the live chain's effects, params and bypass.
+    /// A fresh master bus with the live chain's effects, params and bypass,
+    /// and its `referenceMode` (tests).
     let masterBusChain: MasterBusChain
     /// The chain's filter bank, primed to `trackFX` / `masterFX`.
     var filterBank: FilterBank { fxChain.filterBank }
@@ -146,9 +147,14 @@ extension SequencerEngine {
         let chain: MasterBusChain
         if dry {
             chain = MasterBusChain()
+            chain.referenceMode = masterBusChain.referenceMode || chain.referenceMode
         } else {
             let ceiling = MainActor.assumeIsolated { Preferences.shared.safetyClipCeiling }
             chain = makeMasterBusChain(preferenceLimiterCeiling: ceiling)
+            // The live chain's mode (tests; FX to C++ item 4), before the
+            // adoption so both sides adopt in it. A chain created under the
+            // DEBUG legacy seam starts in reference mode and keeps it.
+            chain.referenceMode = masterBusChain.referenceMode || chain.referenceMode
             // Adopt now (nothing renders this chain yet), so the export
             // starts with its params and bypass applied.
             chain.adoptPending()

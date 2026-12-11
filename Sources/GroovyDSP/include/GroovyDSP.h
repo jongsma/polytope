@@ -859,6 +859,172 @@ typedef struct {
 /* Audio thread. Allocates nothing. */
 void gdsp_fx_process_tracks(GDSPTrackFX *fx, const GDSPFXTracksBlock *b) GDSP_NONBLOCKING;
 
+/* ---- Portable soft clip (ABI 18, FX to C++ item 4) ----
+   The master soft clip's portable tanh (cephes style, no libm), written
+   identically to the Swift PortableTanh so both agree bit for bit. */
+float gdsp_portable_tanh(float x) GDSP_NONBLOCKING;
+/* Pin only; x in [0, 18] (outside: undefined). */
+float gdsp_portable_exp(float x) GDSP_NONBLOCKING;
+/* portableTanh(x) * 0.98 in place. NULL or frames <= 0: no-op. */
+void gdsp_soft_clip(float *buf, int32_t frames) GDSP_NONBLOCKING;
+/* Pin against Const.softClipCeiling. */
+float gdsp_soft_clip_ceiling(void) GDSP_NONBLOCKING;
+
+/* ---- Master bus (ABI 18, FX to C++ item 4) ----
+   The master chain's stages run in one C++ unit (GDSPMasterUnit): the
+   stages in chain order, at most GDSP_MASTER_MAX_STAGES, each a port of its
+   Swift MasterBusEffect (the reference the fidelity tests compare against
+   bit for bit), dispatched by a switch on the stage type. A unit is built
+   off the audio thread for one chain and sample rate; an unknown type, or
+   one not ported yet, is a NONE stage that passes audio through. */
+enum { GDSP_MASTER_NONE = 0, GDSP_MASTER_COMPRESSOR = 1, GDSP_MASTER_TAPE = 2, GDSP_MASTER_TRANSFORMER = 3,
+       GDSP_MASTER_VALVE = 4, GDSP_MASTER_CONSOLE = 5, GDSP_MASTER_LIMITER = 6 };
+enum { GDSP_MASTER_MAX_STAGES = 8 };
+/* Param indices, in the order of the Swift key table MasterParams.keys
+   (pinned by a Swift test). */
+enum {
+    GDSP_MP_COMP_THRESHOLD = 0, GDSP_MP_COMP_RATIO = 1, GDSP_MP_COMP_ATTACK = 2, GDSP_MP_COMP_RELEASE = 3,
+    GDSP_MP_COMP_MAKEUP = 4, GDSP_MP_COMP_MIX = 5,
+    GDSP_MP_TAPE_DRIVE = 6, GDSP_MP_TAPE_SAT_A = 7, GDSP_MP_TAPE_SAT_K = 8, GDSP_MP_TAPE_HEAD_BUMP = 9,
+    GDSP_MP_TAPE_WOW = 10, GDSP_MP_TAPE_FLUTTER = 11, GDSP_MP_TAPE_NOISE = 12, GDSP_MP_TAPE_MIX = 13,
+    GDSP_MP_TAPE_SPEED = 14,
+    GDSP_MP_XFORM_DRIVE = 15, GDSP_MP_XFORM_SAT = 16, GDSP_MP_XFORM_HP = 17, GDSP_MP_XFORM_RESONANCE = 18,
+    GDSP_MP_XFORM_HARMONIC = 19, GDSP_MP_XFORM_FLUX_LEAK = 20, GDSP_MP_XFORM_MIX = 21, GDSP_MP_XFORM_CORE = 22,
+    GDSP_MP_VALVE_DRIVE = 23, GDSP_MP_VALVE_BIAS = 24, GDSP_MP_VALVE_SAG_AMT = 25, GDSP_MP_VALVE_SAG_ATK = 26,
+    GDSP_MP_VALVE_SAG_REL = 27, GDSP_MP_VALVE_EVEN = 28, GDSP_MP_VALVE_OUT_GAIN = 29, GDSP_MP_VALVE_MIX = 30,
+    GDSP_MP_VALVE_TUBE = 31,
+    GDSP_MP_BUS_SLEW = 32, GDSP_MP_BUS_CHANNELS = 33, GDSP_MP_BUS_DRIVE = 34, GDSP_MP_BUS_ASYM = 35,
+    GDSP_MP_BUS_DENSITY = 36, GDSP_MP_BUS_AIR_FREQ = 37, GDSP_MP_BUS_AIR_GAIN = 38, GDSP_MP_BUS_MIX = 39,
+    GDSP_MP_LIM_CEILING = 40, GDSP_MP_LIM_DRIVE = 41,
+    GDSP_MASTER_PARAM_COUNT = 42
+};
+/* The published params (MasterBusChain.Config.params): bit k of `present`
+   is set when key k is in the dictionary, v[k] its Double. A stage applies
+   only present keys, with the Swift clamps (keep-current-on-missing). */
+typedef struct {
+    uint64_t present;
+    double v[GDSP_MASTER_PARAM_COUNT];
+} GDSPMasterParams;
+/* One published chain config (MasterBusChain.Config), as the bus adopts it. */
+typedef struct {
+    int32_t hasParams;                     /* Swift !params.isEmpty */
+    uint32_t chainGen;
+    int32_t bypassCount, resetGenCount;    /* lengths of the Swift arrays (at most 8) */
+    int32_t bypass[GDSP_MASTER_MAX_STAGES];
+    uint32_t resetGen[GDSP_MASTER_MAX_STAGES];
+    GDSPMasterParams params;
+} GDSPMasterConfig;
+/* Tests: one stage's state. */
+typedef struct {
+    int32_t type;                          /* the stage as built (NONE for an unknown type) */
+    float gainReductionDb;
+    int64_t processedFrames;
+    uint32_t rng[2];                       /* Tape: rngState, pinkRngState */
+    int32_t preset;                        /* Tape speed, Transformer core, Valve tube, Console channels */
+} GDSPMasterStageProbe;
+typedef struct GDSPMasterUnit GDSPMasterUnit;
+
+/* Setup (off the audio thread). `count` is clamped to 0...8; `types` may
+   be NULL (every stage NONE). The rate follows gdsp_reverb_create's rule
+   (<= 0 is 44100, above 96000 clamps). Never NULL. */
+GDSPMasterUnit *gdsp_master_unit_create(const int32_t *types, int32_t count, int32_t sampleRate);
+void gdsp_master_unit_destroy(GDSPMasterUnit *u);
+int32_t gdsp_master_unit_count(const GDSPMasterUnit *u);
+int32_t gdsp_master_unit_rate(const GDSPMasterUnit *u);
+/* Audio thread. Stage out of range or NULL: no-op. */
+void gdsp_master_unit_update(GDSPMasterUnit *u, int32_t stage, const GDSPMasterParams *p) GDSP_NONBLOCKING;
+void gdsp_master_unit_reset(GDSPMasterUnit *u, int32_t stage) GDSP_NONBLOCKING;
+/* One stage, ignoring bypass (the stage-level fidelity tests). */
+void gdsp_master_unit_process(GDSPMasterUnit *u, int32_t stage, float *left, float *right,
+                              int32_t frames) GDSP_NONBLOCKING;
+/* Tests (quiescent): zeros for a stage out of range. */
+void gdsp_master_unit_probe(const GDSPMasterUnit *u, int32_t stage, GDSPMasterStageProbe *out);
+/* The first stage of `type`'s gain reduction in dB, else 0 (meters). */
+float gdsp_master_unit_gain_reduction(const GDSPMasterUnit *u, int32_t type) GDSP_NONBLOCKING;
+
+/* The bus: one per MasterBusChain, persistent across chains. It holds the
+   audio side's adoption state (chain count, per-stage reset counts and
+   bypass) and borrows the adopted unit, which its Swift owner frees on the
+   writer's thread (never the bus). Create / destroy are setup. */
+typedef struct GDSPMasterBus GDSPMasterBus;
+GDSPMasterBus *gdsp_master_bus_create(void);
+void gdsp_master_bus_destroy(GDSPMasterBus *b);
+/* Audio thread (or quiescent): adopt one published config for `unit`
+   (NULL: no stages), MasterBusChain.applyAdopted line for line. A new
+   chainGen copies the reset counts without resetting; params go to every
+   stage when hasParams; a stage past bypassCount keeps its applied bypass
+   (false on a new chain); a stage whose reset count moved within the same
+   chain resets. bypassCount and resetGenCount are clamped to 0...8.
+   A NULL unit takes the chainGen and the config's bypass and reset counts
+   (every entry) without resetting, so a later adopt of the same chain's
+   unit resets nothing. NULL bus or config: no-op.
+   Contract (the caller enforces it; MasterChainUnit, Task 13): the bus
+   keeps `unit` between blocks, so the unit must outlive the next adopt that
+   replaces it: free a unit only after a block has adopted its successor.
+   Every reader acquire that returns a new config must be followed by this
+   adopt before the next gdsp_master_bus_process, and a chain running its
+   Swift reference path (referenceMode) must adopt with a NULL unit, so the
+   bus never holds a unit its owner may free. */
+void gdsp_master_bus_adopt(GDSPMasterBus *b, GDSPMasterUnit *unit, const GDSPMasterConfig *c) GDSP_NONBLOCKING;
+/* Audio thread: every stage of the adopted unit whose applied bypass is
+   off, in order, in place. NULL bus, unit or buffers, or frames <= 0: no-op. */
+void gdsp_master_bus_process(GDSPMasterBus *b, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
+/* Tests (quiescent). */
+typedef struct {
+    const GDSPMasterUnit *unit;
+    uint32_t appliedChainGen;
+    uint32_t appliedResetGen[GDSP_MASTER_MAX_STAGES];
+    int32_t appliedBypass[GDSP_MASTER_MAX_STAGES];
+    int64_t processedFrames;               /* frames the bus processed (not per stage):
+                                              a NULL unit counts none, a unit of zero
+                                              stages counts every frame */
+} GDSPMasterBusProbe;
+void gdsp_master_bus_probe(const GDSPMasterBus *b, GDSPMasterBusProbe *out);
+
+/* ---- Pass 4 (ABI 18, FX to C++ item 4) ----
+   One block of the render callback's pass 4, in today's order: the master
+   lane's FILTER -> CRUSH -> STUTTER (through `fx`'s GDSP_FX_MASTER_LANE;
+   skipped when `fx` is NULL, the reference path runs the lane itself),
+   the bus (gdsp_master_bus_process, as adopted), the portable soft clip on
+   both channels, the per-channel peaks of |x| after it (NaN ignored), and
+   the copy of each channel to its device buffer when non-NULL. The sum of
+   the tracks into the master buffers stays in pass 3
+   (gdsp_fx_process_tracks).
+   `frames` is not capped here: every non-NULL buffer must hold at least
+   `frames` floats, and callers pass at most GDSP_MAX_FRAMES (the callback's
+   chunk; MasterBusChain.processPass4 clamps to its buffers' capacity).
+   `outL` / `outR` may alias `masterL` / `masterR` (the copy is then a
+   no-op).
+   The peaks ignore NaN (max of |x| from 0), so on a block with a NaN in
+   the master they may differ from the Swift reference's vDSP_maxmgv
+   (ruling 16): reference comparisons skip the meters on NaN blocks. */
+typedef struct {
+    int32_t frames, stepSamples;
+    float *masterL, *masterR;   /* in place: master lane FX (unless fx NULL), chain, soft clip */
+    float *outL, *outR;         /* copy of the result, or NULL; may alias masterL / masterR */
+    float *peaks;               /* out: [2] (left, right), post soft clip, NaN ignored, or NULL */
+} GDSPMasterBlock;
+/* Audio thread. NULL bus, block or master buffer, or frames <= 0: no-op. */
+void gdsp_master_process(GDSPMasterBus *b, GDSPTrackFX *fx, const GDSPMasterBlock *blk) GDSP_NONBLOCKING;
+
+/* Pin: BiquadFilter's coefficients through the shared Swift-exact biquad.
+   kind 0 lowpass (freq, q), 1 highpass (freq, q), 2 bandpass (center,
+   bandwidth), 3 peak (freq, gain dB, q), 4 highShelf (freq, gain dB, q);
+   out: b0 b1 b2 a1 a2. An unknown kind writes zeros. */
+void gdsp_master_biquad(int32_t kind, float freq, float gainOrBandwidth, float q, float sampleRate,
+                        float out[5]);
+
+/* Pin: gdsp::master::swiftFloat, Swift's Float(Double) (round to nearest,
+   +-inf from FLT_MAX plus half an ulp on, NaN kept). */
+float gdsp_master_swift_float(double d);
+
+/* Pin: the 4x waveshaper oversampler's 43 halfband taps (the bit patterns
+   of WaveshaperOversampler2x.taps); returns 43. */
+int32_t gdsp_master_os_taps(float out[43]);
+/* Pin: a fresh Oversampler4x over `in` (frames samples) into `out`, with
+   curve 0 identity or 1 `2 * tanhf(x * drive / 2)`. Setup-thread test seam. */
+void gdsp_master_os4x_run(int32_t curve, float drive, const float *in, float *out, int32_t frames);
+
 #if defined(__cplusplus)
 }
 #endif

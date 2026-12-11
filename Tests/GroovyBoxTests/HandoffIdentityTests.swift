@@ -49,6 +49,7 @@ struct HandoffIdentityTests {
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
     @Test func offlineFXKitIdentity() {
         let lfo = LFO(enabled: true, rateHz: 1, shape: .sine)
         lfo.rateMode = .sync
@@ -60,7 +61,11 @@ struct HandoffIdentityTests {
         ]
         let b = CleanupRenderIdentityTests.render(output: .mix, lfos: [lfo], configure: Self.fxKit)
         CleanupRenderIdentityTests.expectAudible("fx kit", b)
-        CleanupRenderIdentityTests.check("fx kit", b, 0x01f7_ffb0_164b_c7f6)
+        CleanupRenderIdentityTests.check("fx kit", b, 0x5ccb_9030_b779_2c85)
+        HashPin.expectLegacyDifference("HandoffIdentityTests.offlineFXKitIdentity", new: b,
+                                       oldHash: 0x01f7_ffb0_164b_c7f6, legacy: HashPin.legacy {
+            CleanupRenderIdentityTests.render(output: .mix, lfos: [lfo], configure: Self.fxKit)
+        })
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known
@@ -73,7 +78,8 @@ struct HandoffIdentityTests {
     /// with a large roundoff noise gain) amplify that last bit to about
     /// -83 dB, and it never reconverges (each stage alone: Tape -79.8,
     /// Transformer -82.4, Valve -83.5, Console Bus -133.6 dB). Reproduced
-    /// and pinned by `legacyGateDifference`.
+    /// and pinned by `legacyGateDifference`. Re-recorded for the portable
+    /// soft clip (FX to C++ item 4, Task 2), pinned by `legacyMasterDifference`.
     @Test func liveEditScriptIdentity() {
         let r = Self.liveScript(analog: true)
         CleanupRenderIdentityTests.expectAudible("live edit script", [StereoBuffer(left: r.left, right: r.right, name: "mix")])
@@ -87,7 +93,7 @@ struct HandoffIdentityTests {
         let clap = r.peaks[Self.index("clap")]
         #expect(clap[151..<160].max()! > clap[140..<150].max()!, "the clap step added at block 118 plays")
         let h = FMBitIdentityTests.fnv(r.left + r.right)
-        #expect(h == 0x5c83_020e_cd27_f9f0, "live edit script: got 0x\(String(h, radix: 16))")
+        #expect(h == 0x5575_7bd1_32a7_9d72, "live edit script: got 0x\(String(h, radix: 16))")
     }
 
     /// The portable-ramp re-record, reproducible from the tree: the live
@@ -127,6 +133,31 @@ struct HandoffIdentityTests {
             print("LEGACYGATE live edit script, analog stages \(analog ? "on" : "bypassed"): peak diff \(d) dB")
             #expect(d > -.infinity, "analog \(analog): the legacy seam changed nothing")
             #expect(d < (analog ? -75 : -130), "analog \(analog): old vs new gate \(d) dB")
+        }
+    }
+
+    /// The FX to C++ item 4 re-record (Task 2), reproducible from the tree:
+    /// the live script rendered with the Apple routines the master path used
+    /// before item 4 (the soft clip's `vvtanhf` + `vDSP_vsmul`; the NY mix's
+    /// `vDSP_vsma`, unused here at MIX 100%), through the debug-only
+    /// `MasterLegacy.appleForTesting` seam (the engine, its chain and every
+    /// rebuilt compressor created inside it), against today's portable soft
+    /// clip. The Apple routines exist only in the Swift pass 4, so a chain
+    /// created under the seam starts in `referenceMode` (DEBUG; the C++
+    /// pass 4 asserts it never sees a latched seam), and the legacy render
+    /// still hashes to the value recorded before the swap (`oldHash`). The
+    /// soft clip is last, so nothing downstream amplifies the swap: bar
+    /// -130 dB with the analog stages on and off.
+    @Test func legacyMasterDifference() {
+        for analog in [true, false] {
+            let new = Self.liveScript(analog: analog)
+            let old = MasterLegacy.$appleForTesting.withValue(true) { Self.liveScript(analog: analog) }
+            #expect(new.left.allSatisfy(\.isFinite) && old.left.allSatisfy(\.isFinite))
+            HashPin.expectLegacyDifference(
+                "HandoffIdentityTests.liveEditScriptIdentity (analog \(analog ? "on" : "bypassed"))",
+                new: [StereoBuffer(left: new.left, right: new.right)],
+                oldHash: analog ? 0x5c83_020e_cd27_f9f0 : nil,
+                legacy: [StereoBuffer(left: old.left, right: old.right)], bar: -130)
         }
     }
 

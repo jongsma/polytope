@@ -211,8 +211,8 @@ struct AudioExporterTests {
             // Stem A hard-ish left at step 0 (the track's hit 0), stem B
             // hard-ish right at step 8 (hit 1, A8): each channel at full
             // level through the soft clip.
-            let hitA = streamedHit(setups[0], k: 0, frames: n).map { tanh($0) * Const.softClipCeiling }
-            let hitB = streamedHit(setups[0], k: 1, frames: n).map { tanh($0) * Const.softClipCeiling }
+            let hitA = streamedHit(setups[0], k: 0, frames: n).map { PortableTanh.tanh($0) * Const.softClipCeiling }
+            let hitB = streamedHit(setups[0], k: 1, frames: n).map { PortableTanh.tanh($0) * Const.softClipCeiling }
             #expect(maxDiff(out.left[0..<n], hitA[...]) < 1e-6, "stem A plays hit 0")
             let d = maxDiff(out.right[window..<(window + n)], hitB[...])
             if shouldMatch {
@@ -243,8 +243,8 @@ struct AudioExporterTests {
         let near = min(1, 1 + spread), far = min(1, 1 - spread)
         var worst: Float = 0
         for i in 0..<hitA.count {
-            let left = tanh(hitA[i] * near + hitB[i] * far) * Const.softClipCeiling
-            let right = tanh(hitA[i] * far + hitB[i] * near) * Const.softClipCeiling
+            let left = PortableTanh.tanh(hitA[i] * near + hitB[i] * far) * Const.softClipCeiling
+            let right = PortableTanh.tanh(hitA[i] * far + hitB[i] * near) * Const.softClipCeiling
             worst = max(worst, abs(out.left[i] - left), abs(out.right[i] - right))
         }
         #expect(worst < 1e-6, "coincident hit should sum both voices, diff \(worst)")
@@ -299,8 +299,8 @@ struct AudioExporterTests {
         let gainL = min(1, 1 - pan), gainR = min(1, 1 + pan)
         var worstL: Float = 0, worstR: Float = 0
         for i in 0..<plain.count {
-            let expectedL = tanh(plain[i] * gainL) * Const.softClipCeiling
-            let expectedR = tanh(plain[i] * gainR) * Const.softClipCeiling
+            let expectedL = PortableTanh.tanh(plain[i] * gainL) * Const.softClipCeiling
+            let expectedR = PortableTanh.tanh(plain[i] * gainR) * Const.softClipCeiling
             worstL = max(worstL, abs(out.left[i] - expectedL))
             worstR = max(worstR, abs(out.right[i] - expectedR))
         }

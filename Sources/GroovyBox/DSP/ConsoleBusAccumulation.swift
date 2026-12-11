@@ -1,8 +1,10 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 class ConsoleBusAccumulation: MasterBusEffect {
     let name = "Console Bus"
+    var stageType: Int32 { Int32(GDSP_MASTER_CONSOLE) }
     var bypass = false
     let bypassParamKey: String? = "bus_bypass"
     let defaultBypassed = true
@@ -26,6 +28,12 @@ class ConsoleBusAccumulation: MasterBusEffect {
     // Slew state per channel
     private var slewPrevL: Float = 0
     private var slewPrevR: Float = 0
+
+    #if DEBUG
+    /// Tests only: skip the slew stage whatever the knob (the render with
+    /// the stage absent, which slew 1.0 must equal, `consoleSlewKnee`).
+    var slewDisabledForTesting = false
+    #endif
     // Density feedback state: 120 Hz one-pole lowpass of the density
     // stage's own previous output (the spec's "lowpassed previous output";
     // the old code fed back the raw sample and was a broadband trim).
@@ -122,7 +130,11 @@ class ConsoleBusAccumulation: MasterBusEffect {
     /// clip backs it up.
     private static let guardCeil: Float = 4.5
 
+    /// The rate this stage was built for (`MasterBusEffect.creationSampleRate`).
+    let creationSampleRate: Int?
+
     init(sampleRate: Int) {
+        creationSampleRate = sampleRate
         let sr = Float(sampleRate)
         self.sampleRate = sr
         airL = BiquadFilter.highShelf(freq: 14000, gain_dB: 1.5, q: 0.707, sampleRate: sr)
@@ -191,7 +203,11 @@ class ConsoleBusAccumulation: MasterBusEffect {
         // reference where the knob mapping holds exactly. Knob 1.0 skips
         // the stage entirely (bit-transparent by contract,
         // slewTransparentAtMax).
+        #if DEBUG
+        let slewActive = slew < 1.0 && !slewDisabledForTesting
+        #else
         let slewActive = slew < 1.0
+        #endif
         let maxDelta = slewActive
             ? Self.slewMap / (1 - slew) * (32 / Float(channels))
             : Float.greatestFiniteMagnitude

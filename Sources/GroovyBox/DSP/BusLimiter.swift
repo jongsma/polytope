@@ -1,8 +1,10 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 class BusLimiter: MasterBusEffect {
     let name = "Limiter"
+    var stageType: Int32 { Int32(GDSP_MASTER_LIMITER) }
     var bypass = false
     let bypassParamKey: String? = nil   // safety ceiling -- never bypassed
     let defaultBypassed = false

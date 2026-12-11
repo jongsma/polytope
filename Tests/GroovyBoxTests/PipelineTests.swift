@@ -55,8 +55,7 @@ struct PipelineTests {
         let tc = Const.tracks.count
         let frameCount = 1024
         let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
-        var masterBufL = [Float](repeating: 0, count: frameCount)
-        var masterBufR = [Float](repeating: 0, count: frameCount)
+        let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
         let trackDelays = fxChain.delays
 
         let (_, streaming) = Self.kickStream(pattern)
@@ -78,7 +77,7 @@ struct PipelineTests {
                 modMonitor: ModulationMonitorState(),
                 masterBusChain: MasterBusChain(),
                 trackBuffers: trackBuffers,
-                masterL: &masterBufL, masterR: &masterBufR,
+                masterBuffers: masterBuffers,
                 meterState: meterState
             )
 
@@ -171,8 +170,7 @@ struct PipelineTests {
             var needsSwap = false
             let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
             let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
-            var masterBufL = [Float](repeating: 0, count: frameCount)
-            var masterBufR = [Float](repeating: 0, count: frameCount)
+            let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
             let trackDelays = fxChain.delays
             let meterState = MeterState()
             let modMonitor = ModulationMonitorState()
@@ -195,7 +193,7 @@ struct PipelineTests {
                         modMonitor: modMonitor,
                         masterBusChain: chain,
                         trackBuffers: trackBuffers,
-                        masterL: &masterBufL, masterR: &masterBufR,
+                        masterBuffers: masterBuffers,
                         meterState: meterState
                     )
                     for i in 0..<frameCount { peak = max(peak, abs(leftPtr[i])) }
@@ -273,8 +271,7 @@ struct PipelineTests {
         var needsSwap = false
         let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
-        var masterBufL = [Float](repeating: 0, count: frameCount)
-        var masterBufR = [Float](repeating: 0, count: frameCount)
+        let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
         let trackDelays = fxChain.delays
         let trackReverbs = fxChain.reverbs
         trackDelays[0].updateType(Int(fx.delayType), sampleRate: Const.sampleRate)
@@ -314,7 +311,7 @@ struct PipelineTests {
                     modMonitor: modMonitor,
                     masterBusChain: chain,
                     trackBuffers: trackBuffers,
-                    masterL: &masterBufL, masterR: &masterBufR,
+                    masterBuffers: masterBuffers,
                     meterState: meterState
                 )
             }
@@ -423,8 +420,7 @@ struct PipelineTests {
         var needsSwap = false
         let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
-        var masterBufL = [Float](repeating: 0, count: frameCount)
-        var masterBufR = [Float](repeating: 0, count: frameCount)
+        let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
         let trackDelays = fxChain.delays
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
@@ -447,7 +443,7 @@ struct PipelineTests {
                     modMonitor: modMonitor,
                     masterBusChain: chain,
                     trackBuffers: trackBuffers,
-                    masterL: &masterBufL, masterR: &masterBufR,
+                    masterBuffers: masterBuffers,
                     meterState: meterState
                 )
                 out += Array(UnsafeBufferPointer(start: leftPtr, count: frameCount))
@@ -682,10 +678,27 @@ struct PipelineTests {
     func chunkCapIncludesTrackBuffers() {
         typealias Rig = AudioThreadSafetyTests.Rig
         func rig() -> Rig {
-            let r = Rig(pattern: AudioThreadSafetyTests.hatsPattern(), trackCapacity: 256)
-            r.masterL = [Float](repeating: 0, count: 512)
-            r.masterR = [Float](repeating: 0, count: 512)
-            return r
+            Rig(pattern: AudioThreadSafetyTests.hatsPattern(), trackCapacity: 256, masterCapacity: 512)
+        }
+        let one = rig()
+        let two = rig()
+        let a = one.renderSpan(512 * 16, frames: 512)
+        let b = two.renderSpan(512 * 16, frames: 256)
+        #expect(a.l.contains { abs($0) > 0.01 }, "audible")
+        #expect(a.l.map(\.bitPattern) == b.l.map(\.bitPattern) && a.r.map(\.bitPattern) == b.r.map(\.bitPattern),
+                "one 512-frame callback differs from two 256-frame ones")
+        #expect(one.guardsIntact && two.guardsIntact)
+    }
+
+    /// The mirror of `chunkCapIncludesTrackBuffers`: with 512-frame track
+    /// buffers and 256-frame masters, the master buffers' capacity sets the
+    /// chunk, so one 512-frame callback still renders as two 256-frame ones.
+    @Test("a callback larger than the master buffers renders in chunks of their capacity")
+    @MainActor
+    func chunkCapIncludesMasterBuffers() {
+        typealias Rig = AudioThreadSafetyTests.Rig
+        func rig() -> Rig {
+            Rig(pattern: AudioThreadSafetyTests.hatsPattern(), trackCapacity: 512, masterCapacity: 256)
         }
         let one = rig()
         let two = rig()

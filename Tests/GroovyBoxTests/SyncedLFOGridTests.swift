@@ -29,8 +29,7 @@ struct SyncedLFOGridTests {
         var trackDelays: [TrackDelay] { fxChain.delays }
         let masterBusChain = MasterBusChain()
         let trackBuffers: TrackBuffers
-        var masterL = [Float](repeating: 0, count: maxFrames)
-        var masterR = [Float](repeating: 0, count: maxFrames)
+        let masterBuffers = TrackBuffers(tracks: 1, capacity: maxFrames)
         let meterState = MeterState()
         let lfoMonitor = LFOMonitorState()
 
@@ -83,7 +82,7 @@ struct SyncedLFOGridTests {
                 modMonitor: modMonitor,
                 masterBusChain: masterBusChain,
                 trackBuffers: trackBuffers,
-                masterL: &masterL, masterR: &masterR,
+                masterBuffers: masterBuffers,
                 meterState: meterState,
                 lfoMonitor: lfoMonitor)
         }

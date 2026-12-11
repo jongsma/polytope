@@ -68,8 +68,9 @@ final class SequencerEngine: @unchecked Sendable {
     // longer callback into chunks of this size.
     /// The track accumulators (one C-stable allocation, `TrackBuffers`).
     @ObservationIgnored let trackBuffers = TrackBuffers(tracks: Const.tracks.count, capacity: Int(GDSP_MAX_FRAMES))
-    @ObservationIgnored private var masterL = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
-    @ObservationIgnored private var masterR = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
+    /// The master buffers: one lane (`left(0)` / `right(0)`) of the same
+    /// C-stable kind (FX to C++ item 4, ruling 8).
+    @ObservationIgnored let masterBuffers = TrackBuffers(tracks: 1, capacity: Int(GDSP_MAX_FRAMES))
 
     // MARK: - Master bus param caches (UI thread only)
     //
@@ -294,6 +295,10 @@ final class SequencerEngine: @unchecked Sendable {
         // The track-FX chain's lane constants (lazy statics).
         _ = TrackFXChain.laneCount
         _ = TrackFXChain.masterLane
+        // The master chain's and pass 4's constants.
+        _ = MasterBusChain.maxStages
+        _ = MeterState.masterLeftIndex
+        _ = MeterState.masterRightIndex
         // FDN / Diffusion first read these in process() (their inits do
         // not), and a size change (now every block under SIZE modulation)
         // re-reads them there.
@@ -382,7 +387,7 @@ final class SequencerEngine: @unchecked Sendable {
         gdsp_atomic_store(renderedState, -1)
         gdsp_atomic_store(songState, -1)
         rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
-        // The scratch buffers (trackBuffers, masterL/R) are allocated at
+        // The scratch buffers (trackBuffers, masterBuffers) are allocated at
         // GDSP_MAX_FRAMES in init and never resized.
         settleFXSends()
     }
@@ -457,8 +462,7 @@ final class SequencerEngine: @unchecked Sendable {
             modMonitor: modMonitor,
             masterBusChain: masterBusChain,
             trackBuffers: trackBuffers,
-            masterL: &masterL,
-            masterR: &masterR,
+            masterBuffers: masterBuffers,
             meterState: meterState,
             lfoMonitor: lfoMonitor
         )
@@ -1051,7 +1055,9 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Tests only, quiescent (no render running): with `on`, the chain
-    /// renders the Swift reference FX (`TrackFXChain.referenceMode`), its
+    /// renders the Swift reference FX (`TrackFXChain.referenceMode`) and
+    /// the master chain all of pass 4 in Swift (`MasterBusChain.referenceMode`,
+    /// FX to C++ item 4, ruling 20), its
     /// Swift delays and reverbs built from each lane's latest delay and
     /// reverb publish and send (later configures go to both sides; nothing
     /// is re-pushed), and export snapshots made from
@@ -1063,6 +1069,7 @@ final class SequencerEngine: @unchecked Sendable {
     func setFXReferenceForTesting(_ on: Bool) {
         fxReferenceForTesting = on
         fxChain.referenceMode = on
+        masterBusChain.referenceMode = on
     }
 
     /// Internal test accessor: the per-track reverbs (the C++ lanes'

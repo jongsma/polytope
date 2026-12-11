@@ -10,8 +10,8 @@
 > `Slew`, `Ramp`). Each is a line-for-line port of its Swift class in
 > `Sources/GroovyBox/DSP/` (`FDNReverb`, `SpringReverb`, `DiffusionReverb`,
 > `GranularReverb`, `PlateReverb`, `ModalReverb`), which stays as the
-> reference the fidelity tests compare against, bit for bit, until FX to C++
-> item 4. The algorithm sections below describe both; names are the Swift
+> reference the fidelity tests compare against, bit for bit (kept after FX
+> to C++ item 4, on no live path). The algorithm sections below describe both; names are the Swift
 > ones. Unimplemented spec features are noted as proposals.
 
 Reverb types (`ReverbProcessor.makeEffect`, the `reverbType` value): 1 FDN,
@@ -47,7 +47,8 @@ megabytes). No reverb has a `prepare` step or a bank.
 protocol (`Sources/GroovyBox/DSP/ReverbEffect.swift`, a class protocol),
 wrapped by a `ReverbProcessor`; they render only in tests
 (`TrackFXChain.referenceMode`, which builds one `ReverbProcessor` per lane
-as `TrackReverb.reference`, and `ReverbFidelity`) until item 4:
+as `TrackReverb.reference`, and `ReverbFidelity`), the reference a change
+to the reverb sound is made against:
 
 - `updateParams(_:)` reads the params dictionary into typed fields (clamped
   to the knob ranges). It must not allocate, lock or keep a reference to the

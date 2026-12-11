@@ -769,11 +769,17 @@ struct OfflineRenderTests {
     /// LOOP keeps its prime: recorded on the code before C1; re-recorded for
     /// the ladder drift (C5: kick on LADDER).
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
     @Test func loopPrimeUnchanged() {
-        let snap = Self.primingSnapshot(lfos: [Self.kickFreqLFO(synced: true)])
-        let b = OfflineRender.render(snap, trackIndices: Self.all, steps: 16, repetitions: 1, tail: .loop,
-                                     output: .mix)
+        func render() -> [StereoBuffer] {
+            let snap = Self.primingSnapshot(lfos: [Self.kickFreqLFO(synced: true)])
+            return OfflineRender.render(snap, trackIndices: Self.all, steps: 16, repetitions: 1, tail: .loop,
+                                        output: .mix)
+        }
+        let b = render()
         CleanupRenderIdentityTests.expectAudible("loop prime", b)
-        CleanupRenderIdentityTests.check("loop prime", b, 0xa4c7_24c8_1dcf_c9d0)
+        CleanupRenderIdentityTests.check("loop prime", b, 0xd1f8_aa0d_f325_cae9)
+        HashPin.expectLegacyDifference("OfflineRenderTests.loopPrimeUnchanged", new: b, oldHash: 0xa4c7_24c8_1dcf_c9d0,
+                                       legacy: HashPin.legacy { render() })
     }
 }

@@ -42,20 +42,27 @@ struct VelocityIdentityTests {
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
     @Test func fullVelocityMix() {
         let b = Self.renderGuard(.mix)
         CleanupRenderIdentityTests.expectAudible("full velocity mix", b)
-        CleanupRenderIdentityTests.check("full velocity mix", b, 0xf93f_ad1c_9cff_c049)
+        CleanupRenderIdentityTests.check("full velocity mix", b, 0x40c7_ff0b_3742_2455)
+        HashPin.expectLegacyDifference("VelocityIdentityTests.fullVelocityMix", new: b, oldHash: 0xf93f_ad1c_9cff_c049,
+                                       legacy: HashPin.legacy { Self.renderGuard(.mix) })
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
     @Test func fullVelocityStems() {
         let b = Self.renderGuard(.stems)
         CleanupRenderIdentityTests.expectAudible("full velocity stems", b)
-        CleanupRenderIdentityTests.check("full velocity stems", b, 0xe2c7_379d_8bbe_2a29)
+        CleanupRenderIdentityTests.check("full velocity stems", b, 0x30c3_a38b_61bf_054d)
+        HashPin.expectLegacyDifference("VelocityIdentityTests.fullVelocityStems", new: b, oldHash: 0xe2c7_379d_8bbe_2a29,
+                                       legacy: HashPin.legacy { Self.renderGuard(.stems) })
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
     @Test func oldSessionFullVelocityMix() throws {
         let source = try TrackLengthIdentityTests.loadedPattern(TrackLengthIdentityTests.old32())
         Self.expectBelowFull("old32", source)
@@ -64,6 +71,11 @@ struct VelocityIdentityTests {
         let b = ExportTestSupport.render(pattern: p, trackIndices: Array(p.tracks.indices),
                                          steps: 32, dry: false, tail: .ringOut, output: .mix)
         CleanupRenderIdentityTests.expectAudible("old session full velocity mix", b)
-        CleanupRenderIdentityTests.check("old session full velocity mix", b, 0x3175_a37a_d9bc_7491)
+        CleanupRenderIdentityTests.check("old session full velocity mix", b, 0x7e35_3fe3_73d4_b305)
+        HashPin.expectLegacyDifference("VelocityIdentityTests.oldSessionFullVelocityMix", new: b,
+                                       oldHash: 0x3175_a37a_d9bc_7491, legacy: HashPin.legacy {
+            ExportTestSupport.render(pattern: p, trackIndices: Array(p.tracks.indices),
+                                     steps: 32, dry: false, tail: .ringOut, output: .mix)
+        })
     }
 }

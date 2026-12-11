@@ -1,8 +1,10 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 class BusCompressor: MasterBusEffect {
     let name = "Compressor"
+    var stageType: Int32 { Int32(GDSP_MASTER_COMPRESSOR) }
     var bypass = false
     let bypassParamKey: String? = "comp_bypass"
     let defaultBypassed = false
@@ -27,24 +29,33 @@ class BusCompressor: MasterBusEffect {
     private var slowEnvelope: Float = 0
     var gainReductionDb: Float = 0
 
-    // Pre-allocated scratch buffers for the parallel-mix path.
-    // Capacity 8192 covers any buffer size the callback will ever request.
-    // Allocated once at init; the audio thread never resizes them.
-    private var dryL: [Float]
-    private var dryR: [Float]
+    // Chunk size of `process` (and, under the DEBUG legacy seam, of the
+    // dry scratch buffers of the old vDSP parallel mix).
     private static let scratchCapacity = 8192
 
+    #if DEBUG
+    /// Latched at creation from `MasterLegacy.appleForTesting` (ruling 11):
+    /// the NY mix runs the `vDSP_vsmul` + `vDSP_vsma` used before FX to C++
+    /// item 4. Measuring seam only.
+    private let legacyApple: Bool
+    // The legacy mix's pre-allocated dry scratch (legacy compressors only).
+    private var dryL: [Float]
+    private var dryR: [Float]
+    #endif
+
     init() {
-        dryL = [Float](repeating: 0, count: BusCompressor.scratchCapacity)
-        dryR = [Float](repeating: 0, count: BusCompressor.scratchCapacity)
+        #if DEBUG
+        legacyApple = MasterLegacy.appleForTesting
+        dryL = [Float](repeating: 0, count: legacyApple ? BusCompressor.scratchCapacity : 0)
+        dryR = [Float](repeating: 0, count: legacyApple ? BusCompressor.scratchCapacity : 0)
+        #endif
     }
 
     /// Clear detector state so a re-enabled compressor does not attenuate the
     /// first samples from a charged envelope (a charged envelope dips a quiet
     /// re-enable until it releases).  Covers: fast envelope, slow (auto-release)
     /// envelope.  gainReductionDb is a cosmetic meter -- zeroed for a clean
-    /// readout but not signal-path-critical.  dryL/dryR scratch is overwritten
-    /// before use each block, so it needs no clearing.  Param fields
+    /// readout but not signal-path-critical.  Param fields
     /// (threshold/ratio/...) are settings, untouched.
     func reset() {
         envelope = 0
@@ -108,26 +119,36 @@ class BusCompressor: MasterBusEffect {
         let makeupLinear = pow(10, makeupDb / 20)
         let dryMix = 1 - mix
         let wetMix = mix
+        // NY parallel mix (below 100%): out = dry * dryMix + (x * gain) *
+        // wetMix, unfused, in the per-sample loop, written identically in
+        // C++ (FX to C++ item 4, ruling 10; it replaced vDSP_vsmul +
+        // vDSP_vsma, whose fused multiply-add C++ cannot match).
+        let parallel = mix < 0.999
+        #if DEBUG
+        let legacy = legacyApple && parallel
+        #else
+        let legacy = false
+        #endif
+        let plainMix = parallel && !legacy
 
-        // Process input in chunks of at most scratchCapacity so that:
-        //   (a) the pre-allocated dry scratch buffers never overflow, and
-        //   (b) buffers longer than scratchCapacity (e.g. full-pattern export
-        //       calls ~88 200 samples) are fully processed rather than truncated.
-        // Envelope state (envelope, slowEnvelope) is instance state so it
-        // carries across chunk boundaries automatically -- the result is
-        // sample-exact regardless of chunk size.
-        // In the RT path frameCount <= scratchCapacity so the loop runs once.
+        // Process input in chunks of at most scratchCapacity (the legacy
+        // seam's dry scratch must not overflow). Envelope state (envelope,
+        // slowEnvelope) is instance state so it carries across chunk
+        // boundaries automatically -- the result is sample-exact regardless
+        // of chunk size. In the RT path frameCount <= scratchCapacity so the
+        // loop runs once.
         var peakGR: Float = 0
         var offset = 0
         while offset < frameCount {
             let n = min(frameCount - offset, BusCompressor.scratchCapacity)
 
-            // Copy dry slice into pre-allocated scratch buffers (no allocation).
-            // Use pointer arithmetic into the arrays to avoid any temporary copy.
-            if mix < 0.999 {
+            #if DEBUG
+            // Legacy seam: copy the dry slice into the scratch buffers.
+            if legacy {
                 left.withUnsafeBufferPointer  { p in vDSP_mmov(p.baseAddress! + offset, &dryL, vDSP_Length(n), 1, vDSP_Length(n), vDSP_Length(n)) }
                 right.withUnsafeBufferPointer { p in vDSP_mmov(p.baseAddress! + offset, &dryR, vDSP_Length(n), 1, vDSP_Length(n), vDSP_Length(n)) }
             }
+            #endif
 
             for i in 0..<n {
                 let sidechain = max(abs(left[offset + i]), abs(right[offset + i]))
@@ -154,12 +175,22 @@ class BusCompressor: MasterBusEffect {
                 }
 
                 let gain = pow(10, -dbGain / 20) * makeupLinear
-                left[offset + i] *= gain
-                right[offset + i] *= gain
+                if plainMix {
+                    let dl = left[offset + i]
+                    let dr = right[offset + i]
+                    let wl = (dl * gain) * wetMix
+                    let wr = (dr * gain) * wetMix
+                    left[offset + i] = dl * dryMix + wl
+                    right[offset + i] = dr * dryMix + wr
+                } else {
+                    left[offset + i] *= gain
+                    right[offset + i] *= gain
+                }
                 if dbGain > peakGR { peakGR = dbGain }
             }
 
-            if mix < 0.999 {
+            #if DEBUG
+            if legacy {
                 var wet = wetMix
                 var dry = dryMix
                 left.withUnsafeMutableBufferPointer { p in
@@ -173,6 +204,7 @@ class BusCompressor: MasterBusEffect {
                     vDSP_vsma(dryR, 1, &dry, ptr, 1, ptr, 1, vDSP_Length(n))
                 }
             }
+            #endif
 
             offset += n
         }

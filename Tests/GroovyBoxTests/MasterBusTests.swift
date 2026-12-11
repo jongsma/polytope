@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import GroovyDSP
 @testable import GroovyBox
 
 @Suite("Master Bus Tests")
@@ -21,7 +22,10 @@ struct MasterBusTests {
 
     @Test("Bypassed effect is skipped")
     func bypassedEffectSkipped() {
+        // A test double has no C++ stage (a NONE passthrough): reference
+        // mode runs the Swift effect (FX to C++ item 4, ruling 6).
         let chain = MasterBusChain()
+        chain.referenceMode = true
         let effect = TestGainEffect(gain: 0.5)
         effect.bypass = true
         chain.effects = [effect]
@@ -29,6 +33,10 @@ struct MasterBusTests {
         var right: [Float] = [1.0, 1.0]
         chain.process(left: &left, right: &right, frameCount: 2, sampleRate: 44100)
         #expect(left[0] == 1.0, "Bypassed effect should not modify signal")
+        // Control: un-bypassed, the Swift effect runs.
+        chain.edit { $0.setBypass(false, at: 0, resetOnEnable: false) }
+        chain.process(left: &left, right: &right, frameCount: 2, sampleRate: 44100)
+        #expect(left[0] == 0.5, "the reference chain runs the test double")
     }
 
     @Test("Compressor at ratio 1:1 is passthrough")
@@ -1328,5 +1336,106 @@ class TestGainEffect: MasterBusEffect {
             left[i] *= gain
             right[i] *= gain
         }
+    }
+}
+
+// MARK: - Pointer buffers through the scratch pair (FX to C++ item 4, ruling 23)
+
+extension MasterBusTests {
+    /// Six stages with their hot settings and a bypass reset mid-run, C++
+    /// or reference (the Swift chain through the scratch pair).
+    static func hotChain(reference: Bool = false) -> MasterBusChain {
+        let chain = MasterBusChain()
+        chain.referenceMode = reference
+        chain.effects = MasterChainFidelityTests.sixStages()
+        chain.updateParams(MasterChainFidelityTests.hotParams)
+        return chain
+    }
+
+    @Test("process(leftPointer:) equals the array path bit for bit, chunked past GDSP_MAX_FRAMES",
+          arguments: [1, 221, 512, 4096, 5000], [true, false])
+    func pointerPathEqualsArrayPath(size: Int, reference: Bool) {
+        let arrays = Self.hotChain(reference: reference), pointers = Self.hotChain(reference: reference)
+        let cap = Int(GDSP_MAX_FRAMES)
+        let blocks = max(4, 20_000 / size)
+        let input = MasterFidelity.hot(frames: blocks * size)
+        var a: [Float] = [], p: [Float] = []
+        // 64 sentinel frames past `size` in each lane: a write past
+        // `frameCount` lands there.
+        let tail = 64
+        let sentinel: Float = 7.25
+        let buf = TrackBuffers(tracks: 1, capacity: size + tail)
+        buf.left(0).update(repeating: sentinel)
+        buf.right(0).update(repeating: sentinel)
+        for b in 0..<blocks {
+            if b == blocks / 2 {
+                for c in [arrays, pointers] {
+                    c.edit { $0.setBypass(true, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
+                    c.edit { $0.setBypass(false, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
+                }
+            }
+            let range = (b * size)..<((b + 1) * size)
+            // The array path in the chunks the pointer path takes.
+            var done = 0
+            while done < size {
+                let n = min(cap, size - done)
+                var l = Array(input.l[(range.lowerBound + done)..<(range.lowerBound + done + n)])
+                var r = Array(input.r[(range.lowerBound + done)..<(range.lowerBound + done + n)])
+                arrays.process(left: &l, right: &r, frameCount: n, sampleRate: 44100)
+                a += l + r
+                done += n
+            }
+            for i in 0..<size {
+                buf.left(0)[i] = input.l[range.lowerBound + i]
+                buf.right(0)[i] = input.r[range.lowerBound + i]
+            }
+            pointers.process(leftPointer: buf.left(0).baseAddress!, rightPointer: buf.right(0).baseAddress!,
+                             frameCount: size, sampleRate: 44100)
+            // Chunk-ordered like `a`: each chunk's left then right.
+            done = 0
+            while done < size {
+                let n = min(cap, size - done)
+                p += Array(buf.left(0)[done..<(done + n)]) + Array(buf.right(0)[done..<(done + n)])
+                done += n
+            }
+        }
+        #expect(a.contains { abs($0) > 0.01 }, "audible")
+        #expect(a.map(\.bitPattern) == p.map(\.bitPattern), "size \(size), reference \(reference): pointer path differs")
+        #expect(buf.left(0)[size...].allSatisfy { $0 == sentinel } && buf.right(0)[size...].allSatisfy { $0 == sentinel },
+                "size \(size), reference \(reference): a write past frameCount")
+    }
+
+    /// Counted from the first, adopting call of a fresh chain, with
+    /// 5000-frame calls (chunked past `GDSP_MAX_FRAMES`) before and after
+    /// the 512-frame ones, the last after a fresh publish (a second
+    /// adoption, with a valve reset).
+    @Test("process(leftPointer:) allocates nothing", arguments: [true, false])
+    func pointerPathDoesNotAllocate(reference: Bool) {
+        let chain = Self.hotChain(reference: reference)
+        let big = 5000
+        let buf = TrackBuffers(tracks: 1, capacity: big)
+        let input = MasterFidelity.hot(frames: big)
+        let l = buf.left(0).baseAddress!, r = buf.right(0).baseAddress!
+        var mallocs = 0
+        input.l.withUnsafeBufferPointer { sl in
+            input.r.withUnsafeBufferPointer { sr in
+                func run(_ n: Int) {
+                    l.update(from: sl.baseAddress!, count: n)
+                    r.update(from: sr.baseAddress!, count: n)
+                    chain.process(leftPointer: l, rightPointer: r, frameCount: n, sampleRate: 44100)
+                }
+                gdsp_malloc_counter_begin()
+                run(big)
+                for _ in 0..<50 { run(512) }
+                mallocs = Int(gdsp_malloc_counter_end())
+                chain.edit { $0.setBypass(true, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
+                chain.edit { $0.setBypass(false, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
+                gdsp_malloc_counter_begin()
+                run(big)
+                mallocs += Int(gdsp_malloc_counter_end())
+            }
+        }
+        #expect(buf.left(0).contains { abs($0) > 0.01 }, "audible")
+        #expect(mallocs == 0, "malloc counter \(mallocs)")
     }
 }

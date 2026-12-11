@@ -46,6 +46,7 @@ struct TrackFXPipelineIdentityTests {
             e.setFXReferenceForTesting(reference)
         }
         #expect(snap.fxChain.referenceMode == reference)
+        #expect(snap.masterBusChain.referenceMode == reference, "the snapshot's master chain left the engine's mode")
         return snap
     }
 
@@ -99,13 +100,15 @@ struct TrackFXPipelineIdentityTests {
         let cpp = render(run, reference: false, configure: configure)
         let ref = render(run, reference: true, configure: configure)
         return compare(name, cpp: cpp, ref: ref, fxLanes: fxLanes, delayLanes: delayLanes,
-                       reverbLanes: reverbLanes)
+                       reverbLanes: reverbLanes, output: run.output)
     }
 
     /// `both` with the two exports rendered off the main actor, side by side.
     @discardableResult
+    /// `checkCpp`: assertions on the C++ snapshot that rendered (its
+    /// chain's adopted state after the export).
     static func bothOffMain(_ name: String, _ run: Run, fxLanes: [Int] = [], delayLanes: [Int] = [],
-                            reverbLanes: [Int] = [],
+                            reverbLanes: [Int] = [], checkCpp: ((ExportSnapshot) -> Void)? = nil,
                             configure: (SequencerEngine) -> Void) async -> [StereoBuffer] {
         let cppSnap = snapshot(run, reference: false, configure: configure)
         let refSnap = snapshot(run, reference: true, configure: configure)
@@ -113,13 +116,15 @@ struct TrackFXPipelineIdentityTests {
         async let cppB = Task.detached { export(cppSnap, plain) }.value
         async let refB = Task.detached { export(refSnap, plain) }.value
         let (c, r) = await (cppB, refB)
+        checkCpp?(cppSnap)
         return compare(name, cpp: (c, cppSnap), ref: (r, refSnap), fxLanes: fxLanes, delayLanes: delayLanes,
-                       reverbLanes: reverbLanes)
+                       reverbLanes: reverbLanes, output: run.output)
     }
 
     static func compare(_ name: String, cpp: (buffers: [StereoBuffer], snap: ExportSnapshot),
                         ref: (buffers: [StereoBuffer], snap: ExportSnapshot),
-                        fxLanes: [Int], delayLanes: [Int], reverbLanes: [Int]) -> [StereoBuffer] {
+                        fxLanes: [Int], delayLanes: [Int], reverbLanes: [Int],
+                        output: OfflineRender.Output) -> [StereoBuffer] {
         C.expectAudible(name, cpp.buffers)
         let db = peakDiffDB(cpp.buffers, ref.buffers)
         print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
@@ -150,7 +155,46 @@ struct TrackFXPipelineIdentityTests {
             #expect(cpp.snap.fxChain.reverbs[lane].adoptedTypeForTesting > 0,
                     "\(name) lane \(lane): no reverb type adopted")
         }
+        expectMasterRan(name, cpp: cpp.snap, ref: ref.snap, output: output)
         return cpp.buffers
+    }
+
+    /// The master non-vacuity check (FX to C++ item 4): the reference
+    /// snapshot's C++ master bus never ran; the C++ snapshot's ran (pass 4
+    /// runs for either output; stems record the lane buffers, so the
+    /// master does not reach them).
+    static func expectMasterRan(_ name: String, cpp: ExportSnapshot, ref: ExportSnapshot,
+                                output: OfflineRender.Output) {
+        #expect(ref.masterBusChain.referenceMode, "\(name): the reference snapshot's master chain is C++")
+        #expect(ref.masterBusChain.busProbe().processedFrames == 0,
+                "\(name): the reference snapshot's C++ master bus ran")
+        #expect(!cpp.masterBusChain.referenceMode, "\(name): the C++ snapshot's master chain is the reference")
+        let frames = cpp.masterBusChain.busProbe().processedFrames
+        #expect(frames > 0, "\(name): the C++ master bus never ran (\(output))")
+    }
+
+    /// The C++ chain's compressor and limiter meters read a gain
+    /// reduction (the stages engaged, not only ran). The meters hold the
+    /// last block's value, which a RING OUT tail lets fall to 0, so `snap`
+    /// (a fresh C++ snapshot of the same kit) renders 16 steps of the mix
+    /// block by block and the largest reading of each meter counts.
+    static func expectMasterMeters(_ name: String, _ snap: ExportSnapshot,
+                                   sourceLocation: SourceLocation = #_sourceLocation) {
+        let pattern = snap.pattern
+        let step = SequencerPosition.stepSamples(bpm: pattern.bpm)
+        let pass = OfflineRender.Pass(snapshot: snap, pattern: pattern, tracks: Array(Const.tracks.indices),
+                                      output: .mix, stepSamples: step, progress: nil)
+        let n = OfflineRender.blockSize
+        var comp: Float = 0, lim: Float = 0
+        for _ in 0..<(16 * step / n) {
+            pass.block(frames: n)
+            comp = max(comp, snap.masterBusChain.gainReductionDb)
+            lim = max(lim, snap.masterBusChain.limiterGainReductionDb)
+        }
+        #expect(!snap.masterBusChain.referenceMode && snap.masterBusChain.busProbe().processedFrames > 0,
+                "\(name): the meter render did not run the C++ bus", sourceLocation: sourceLocation)
+        #expect(comp > 0, "\(name): compressor gain reduction \(comp)", sourceLocation: sourceLocation)
+        #expect(lim > 0, "\(name): limiter gain reduction \(lim)", sourceLocation: sourceLocation)
     }
 
     /// Expects `buffers` to differ from `run` rendered (C++) with `off`.
@@ -700,6 +744,8 @@ struct TrackFXPipelineIdentityTests {
             let rig = Self.songRig(reference: reference, reverbs: reverbs)
             let snap = rig.engine.makeExportSnapshot(dry: false)
             #expect(snap.fxChain.referenceMode == reference)
+            #expect(snap.masterBusChain.referenceMode == reference,
+                    "the snapshot's master chain left the engine's mode")
             let b = await Task.detached {
                 OfflineRender.renderSong(snap, trackIndices: all, output: output, progress: nil) ?? []
             }.value
@@ -713,6 +759,7 @@ struct TrackFXPipelineIdentityTests {
         print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
         #expect(C.hash(cpp.buffers) == C.hash(ref.buffers) && db == -.infinity,
                 "\(name): not bit-identical (\(db) dB)")
+        Self.expectMasterRan(name, cpp: cpp.snap, ref: ref.snap, output: output)
         for lane in Self.reverbLanes {
             #expect(ref.snap.fxChain.reverbProbe(lane: lane).processedFrames == 0, "\(name) lane \(lane)")
             #expect(cpp.snap.fxChain.reverbProbe(lane: lane).processedFrames > 0, "\(name) lane \(lane)")
@@ -791,5 +838,210 @@ struct TrackFXPipelineIdentityTests {
             #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0, "lane \(lane)")
             #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0, "lane \(lane)")
         }
+    }
+
+    // MARK: - The master bus (FX to C++ item 4, Task 15)
+
+    typealias W = MasterWiringCppTests
+
+    /// Every reverb and delay type on some track with crush and stutter
+    /// (`reverbs`), every master stage on at non-default params
+    /// (`MasterWiringCppTests.masterOn`), the master lane filter and
+    /// stutter. `analog: false`: the same with the four analog stages
+    /// bypassed (the non-vacuity twin).
+    static func masterEverywhereKit(analog: Bool = true) -> (SequencerEngine) -> Void {
+        { e in
+            W.masterOn(e)
+            if !analog { W.analogOff(e) }
+            W.masterLaneFX(e)
+            reverbs()(e)
+        }
+    }
+
+    @Test("every delay and reverb type, crush, stutter, LFOs and every master stage at 97 BPM",
+          arguments: [(ExportTail.loop, 2, OfflineRender.Output.mix), (.loop, 2, .stems),
+                      (.ringOut, 1, .mix), (.ringOut, 1, .stems)])
+    func masterEverywhere(tail: ExportTail, repetitions: Int, output: OfflineRender.Output) async {
+        let run = Run(pattern: Self.bpm97, lfos: Self.delayAndReverbLFOs, tail: tail,
+                      repetitions: repetitions, output: output)
+        let name = "master everywhere \(tail) x\(repetitions) \(output)"
+        let b = await Self.bothOffMain(name, run, fxLanes: Self.reverbFXLanes, delayLanes: Self.delayLanes,
+                                       reverbLanes: Self.reverbLanes, checkCpp: { snap in
+            // The export that rendered ran every stage of the chain.
+            let chain = snap.masterBusChain
+            #expect(chain.latestConfigForTesting.effects.count == 6)
+            #expect(chain.latestConfigForTesting.bypass == [false, false, false, false, false, false],
+                    "\(name): a master stage is bypassed")
+            for i in 0..<6 {
+                #expect(chain.stageProbe(i).processedFrames > 0, "\(name): stage \(i) never ran")
+            }
+        }, configure: Self.masterEverywhereKit())
+        if output == .mix {
+            Self.expectMasterMeters(name, Self.snapshot(run, reference: false, configure: Self.masterEverywhereKit()))
+            // The analog stages move the mix.
+            await Self.differsFromFXOffOffMain("\(name) analog", b, run, off: Self.masterEverywhereKit(analog: false))
+        } else {
+            // Stems never pass the master: they move with the reverbs.
+            await Self.differsFromFXOffOffMain("\(name) reverbs", b, run, off: { e in
+                W.masterOn(e)
+                W.masterLaneFX(e)
+                Self.reverbs(false)(e)
+            })
+        }
+    }
+
+    /// The "master hot" benchmark settings (`StreamingBenchmarkTests`: the
+    /// four analog stages on, `comp_mix` 0.5, `comp_threshold` -24,
+    /// `tape_speed` 2, `xform_core` 2, `valve_drive` 6, `valve_tube` 2,
+    /// `bus_slew` 0.85, `bus_channels` 64, `lim_drive` 6) on the
+    /// crush / stutter kit.
+    static func masterHotKit(analog: Bool = true) -> (SequencerEngine) -> Void {
+        { e in
+            everywhere(fx: true)(e)
+            e.setAnalogParams(["tape_bypass": 0, "xform_bypass": 0, "valve_bypass": 0, "bus_bypass": 0])
+            e.setDynamicsParams(["comp_mix": 0.5, "comp_threshold": -24, "lim_drive": 6])
+            e.setAnalogParams(["tape_speed": 2, "xform_core": 2, "valve_drive": 6, "valve_tube": 2,
+                               "bus_slew": 0.85, "bus_channels": 64])
+            if !analog { W.analogOff(e) }
+        }
+    }
+
+    @Test("the master hot settings: the NY mix, the slew and flux knees and the limiter engaged",
+          arguments: [(ExportTail.loop, 2), (.ringOut, 1)])
+    func masterHot(tail: ExportTail, repetitions: Int) async {
+        let run = Run(pattern: Self.bpm97, lfos: Self.everywhereLFOs, tail: tail, repetitions: repetitions)
+        let name = "master hot \(tail) x\(repetitions)"
+        let b = await Self.bothOffMain(name, run, fxLanes: Self.allLanes, checkCpp: { snap in
+            // The NY mix is on in the export that rendered.
+            #expect(snap.masterBusChain.latestConfigForTesting.params["comp_mix"] == 0.5)
+        }, configure: Self.masterHotKit())
+        Self.expectMasterMeters(name, Self.snapshot(run, reference: false, configure: Self.masterHotKit()))
+        await Self.differsFromFXOffOffMain("\(name) analog", b, run, off: Self.masterHotKit(analog: false))
+    }
+
+    /// A master bus preset with every stage on at non-default params.
+    static let presetA = MasterBusPreset(
+        dynamics: ["comp_bypass": 0, "comp_threshold": -26, "comp_ratio": 5, "comp_attack": 4,
+                   "comp_release": 220, "comp_makeup": 4, "comp_mix": 0.7, "lim_ceiling": -1, "lim_drive": 5],
+        analog: ["tape_bypass": 0, "tape_drive": 2.6, "tape_head_bump": 5, "tape_wow": 0.012, "tape_flutter": 0.004,
+                 "tape_noise": 0.01, "tape_mix": 0.9, "tape_speed": 2,
+                 "xform_bypass": 0, "xform_drive": 2, "xform_sat": 0.7, "xform_core": 2, "xform_hp": 40,
+                 "valve_bypass": 0, "valve_drive": 4, "valve_bias": 0.4, "valve_tube": 3, "valve_mix": 0.8,
+                 "bus_bypass": 0, "bus_drive": 1.25, "bus_asym": 0.2, "bus_channels": 48, "bus_air_gain": 4])
+
+    /// A different preset: Tape and Console off, the others moved.
+    static let presetB = MasterBusPreset(
+        dynamics: ["comp_bypass": 0, "comp_threshold": -18, "comp_ratio": 3, "comp_mix": 1, "lim_ceiling": -0.5,
+                   "lim_drive": 2],
+        analog: ["tape_bypass": 1, "xform_bypass": 0, "xform_drive": 3.5, "xform_core": 0,
+                 "valve_bypass": 0, "valve_drive": 2, "valve_bias": 0.7, "valve_tube": 0,
+                 "bus_bypass": 1])
+
+    /// `presetA` with the four analog stages bypassed.
+    static var presetAAnalogOff: MasterBusPreset {
+        var p = presetA
+        for k in ["tape_bypass", "xform_bypass", "valve_bypass", "bus_bypass"] { p.analog[k] = 1 }
+        return p
+    }
+
+    static func masterSongRig(reference: Bool, preset: MasterBusPreset = presetA) -> AudioThreadSafetyTests.EngineRig {
+        SongExportTests.songRig(twoRowSong, setup: { e in
+            if reference { e.setFXReferenceForTesting(true) }
+            Self.reverbs(true, bpm: nil)(e)
+            e.applyMasterBus(preset, preferenceLimiterCeiling: nil)
+            for (i, lfo) in Self.reverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
+        }) { pv in
+            SongTransportTests.store(pv, 0, length: 16, ["kick": [0, 8], "snare": [4, 12], "hihat": [2, 10],
+                                                         "clap": [12, 14]])
+            SongTransportTests.store(pv, 1, length: 12, ["openhat": [0, 6], "bass": [0, 3, 9], "kick": [6]])
+        }
+    }
+
+    @Test("a two-row song with a preset's master bus: mix and stems equal the Swift reference",
+          arguments: [OfflineRender.Output.mix, .stems])
+    func songWithMaster(output: OfflineRender.Output) async {
+        let all = Array(Const.tracks.indices)
+        func export(reference: Bool, preset: MasterBusPreset = Self.presetA) async
+            -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
+            let rig = Self.masterSongRig(reference: reference, preset: preset)
+            let snap = rig.engine.makeExportSnapshot(dry: false)
+            #expect(snap.fxChain.referenceMode == reference)
+            #expect(snap.masterBusChain.referenceMode == reference,
+                    "the snapshot's master chain left the engine's mode")
+            let b = await Task.detached {
+                OfflineRender.renderSong(snap, trackIndices: all, output: output, progress: nil) ?? []
+            }.value
+            return (b, snap)
+        }
+        let name = "song with master \(output)"
+        let cpp = await export(reference: false)
+        let ref = await export(reference: true)
+        C.expectAudible(name, cpp.buffers)
+        let db = Self.peakDiffDB(cpp.buffers, ref.buffers)
+        print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
+        #expect(C.hash(cpp.buffers) == C.hash(ref.buffers) && db == -.infinity,
+                "\(name): not bit-identical (\(db) dB)")
+        Self.expectMasterRan(name, cpp: cpp.snap, ref: ref.snap, output: output)
+        // The preset reached the export's chain: every stage on.
+        #expect(cpp.snap.masterBusChain.latestConfigForTesting.bypass.allSatisfy { !$0 },
+                "\(name): the preset left a stage bypassed")
+        if output == .mix {
+            Self.expectMasterMeters(name, Self.masterSongRig(reference: false, preset: Self.presetA)
+                .engine.makeExportSnapshot(dry: false))
+        }
+        if output == .mix {
+            let off = await export(reference: false, preset: Self.presetAAnalogOff).buffers
+            #expect(Self.peakDiffDB(cpp.buffers, off) > -60, "\(name): equals its analog-bypassed twin")
+        }
+    }
+
+    /// Live (an `EngineRig` pair, one in reference mode): the master kit,
+    /// a different preset's master bus (`applyMasterBus`) at callback 80
+    /// and a transport restart (`rebuildMasterChain`) at 160, while the
+    /// reverbs ring. Bit identical throughout.
+    @Test("live: a master preset load and a transport restart while playing")
+    func masterPresetLoadLive() {
+        func rig(reference: Bool, preset: MasterBusPreset = Self.presetA) -> AudioThreadSafetyTests.EngineRig {
+            OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
+                if reference { e.setFXReferenceForTesting(true) }
+                Self.reverbs()(e)
+                W.masterLaneFX(e)
+                e.applyAllTrackFX()
+                e.applyMasterBus(preset, preferenceLimiterCeiling: nil)
+                for (i, lfo) in Self.delayAndReverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
+            }
+        }
+        func script(_ r: AudioThreadSafetyTests.EngineRig, next: MasterBusPreset = Self.presetB)
+            -> (l: [Float], r: [Float]) {
+            var out: (l: [Float], r: [Float]) = ([], [])
+            for block in 0..<240 {
+                if block == 80 { r.engine.applyMasterBus(next, preferenceLimiterCeiling: nil) }
+                if block == 160 { r.engine.rebuildMasterChain() }
+                DelayWiringCppTests.render(r, into: &out)
+                r.engine.pollAudioThread()
+            }
+            return out
+        }
+        let cppRig = rig(reference: false)
+        let refRig = rig(reference: true)
+        let units0 = cppRig.engine.masterBusChain.latestUnitForTesting
+        let cpp = script(cppRig)
+        let ref = script(refRig)
+        #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
+        #expect(cpp.l.allSatisfy(\.isFinite) && cpp.r.allSatisfy(\.isFinite))
+        let db = DelayWiringCppTests.peakDiffDB(cpp, ref)
+        print("TrackFXPipelineIdentity master preset load live: peak diff \(db) dB")
+        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
+        #expect(refRig.engine.masterBusChain.busProbe().processedFrames == 0, "the reference's C++ bus ran")
+        #expect(cppRig.engine.masterBusChain.busProbe().processedFrames == 240 * 512, "the C++ bus frames")
+        // The restart built a new unit, which plays.
+        #expect(cppRig.engine.masterBusChain.busProbe().unit != units0?.handle, "the restart's unit plays")
+        // The preset load and the analog stages move the render.
+        let analogOff = script(rig(reference: false, preset: Self.presetAAnalogOff), next: Self.presetAAnalogOff)
+        let dOff = DelayWiringCppTests.peakDiffDB(cpp, analogOff)
+        #expect(dOff > -40, "the analog stages do not change the render (\(dOff) dB)")
+        let noLoad = script(rig(reference: false), next: Self.presetA)
+        let dLoad = DelayWiringCppTests.peakDiffDB(cpp, noLoad)
+        #expect(dLoad > -40, "the preset load does not change the render (\(dLoad) dB)")
     }
 }

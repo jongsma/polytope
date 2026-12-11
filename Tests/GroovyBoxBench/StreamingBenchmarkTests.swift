@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import AVFoundation
+import Accelerate
 import os
 @testable import GroovyBox
 import GroovyDSP
@@ -30,7 +31,8 @@ struct StreamingBenchmarkTests {
                       "Waveguide PITCH sends", "Waveguide BBD sends", "Waveguide WG sends",
                       "Waveguide delays modulated", "Waveguide envelopes", "Waveguide crush stutter",
                       "Waveguide Spring sends", "Waveguide Diffusion sends", "Waveguide Granular sends",
-                      "Waveguide Plate sends", "Waveguide Modal sends", "Waveguide reverbs modulated"])
+                      "Waveguide Plate sends", "Waveguide Modal sends", "Waveguide reverbs modulated",
+                      "Waveguide master analog", "Waveguide master hot", "Waveguide master switching"])
     func wholeCallbackCPU(name: String) throws {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         guard Self.selected(name) else { return }
@@ -141,6 +143,22 @@ struct StreamingBenchmarkTests {
         // and `rvSize` of track 0, `rvTension` of 2, `rvTone` of 4 and
         // `rvDensity` of 5, so the glide, gain-ramp and Modal bank-ramp
         // paths run (FX to C++ item 3 baseline).
+        // "Waveguide master analog": the typical FX plus the app's master
+        // chain (`SequencerEngine.rebuildMasterChain`: Compressor, Tape,
+        // Transformer, Valve, Console Bus, Limiter), the four analog stages
+        // un-bypassed at their defaults through `setAnalogParams`, the
+        // Compressor and Limiter at defaults. "Waveguide master hot": as
+        // master analog plus `comp_mix` 0.5, `comp_threshold` -24,
+        // `tape_speed` 2, `xform_core` 2, `valve_drive` 6, `valve_tube` 2,
+        // `bus_slew` 0.85, `bus_channels` 64, `lim_drive` 6, so the NY
+        // mix, the slew knee, the flux knee and the limiter all engage.
+        // "Waveguide master switching": master analog, and every 8 blocks
+        // one `setAnalogParams` publish that toggles `valve_bypass` and
+        // steps `xform_core`, so adoption and the un-bypass reset run
+        // (FX to C++ item 4 baseline). The other cases run an empty chain.
+        let masterHot = name == "Waveguide master hot"
+        let masterSwitching = name == "Waveguide master switching"
+        let masterAnalog = name == "Waveguide master analog" || masterHot || masterSwitching
         let reverbSendTypes: [String: Double] = [
             "Waveguide Spring sends": 2, "Waveguide Diffusion sends": 3, "Waveguide Granular sends": 4,
             "Waveguide Plate sends": 5, "Waveguide Modal sends": 6]
@@ -243,8 +261,7 @@ struct StreamingBenchmarkTests {
             fxChain.adopt(lane: TrackFXChain.masterLane, masterFX.controls)
         }
         let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
-        var masterBufL = [Float](repeating: 0, count: frameCount)
-        var masterBufR = [Float](repeating: 0, count: frameCount)
+        let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
         let trackDelays = fxChain.delays
         let trackReverbs = fxChain.reverbs
 
@@ -395,7 +412,20 @@ struct StreamingBenchmarkTests {
         }
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
-        let chain = MasterBusChain()
+        // The master cases render the engine's own chain, set through its
+        // setters; the others an empty chain.
+        let masterEngine = masterAnalog ? SequencerEngine() : nil
+        let analogOn: [String: Double] = ["tape_bypass": 0, "xform_bypass": 0, "valve_bypass": 0, "bus_bypass": 0]
+        if let masterEngine {
+            masterEngine.rebuildMasterChain()
+            masterEngine.setAnalogParams(analogOn)
+            if masterHot {
+                masterEngine.setDynamicsParams(["comp_mix": 0.5, "comp_threshold": -24, "lim_drive": 6])
+                masterEngine.setAnalogParams(["tape_speed": 2, "xform_core": 2, "valve_drive": 6, "valve_tube": 2,
+                                              "bus_slew": 0.85, "bus_channels": 64])
+            }
+        }
+        let chain = masterEngine?.masterBusChain ?? MasterBusChain()
         let meterState = MeterState()
         let modMonitor = ModulationMonitorState()
 
@@ -416,6 +446,8 @@ struct StreamingBenchmarkTests {
 
         var durations = [Double]()
         durations.reserveCapacity(Self.timedBlocks)
+        var compGR: Float = 0
+        var limGR: Float = 0
         var peak: Float = 0
         var minVoices = Int32.max
         var minLive = Int32.max
@@ -437,6 +469,11 @@ struct StreamingBenchmarkTests {
                 masterFX.filterVoice = step == 2 ? 1 : 0
             }
             if switching || screamSwitching { adoptFX() }
+            if masterSwitching && block % 8 == 0, let masterEngine {
+                let step = block / 8
+                masterEngine.setAnalogParams(["valve_bypass": step % 2 == 0 ? 1 : 0,
+                                              "xform_core": Double(step % 3)])
+            }
             if sendsSwitching && block % 4 == 0 {
                 let open = (block / 4) % 2 == 1
                 for t in 0..<tc { trackDelays[t].setSendOpen(open); trackReverbs[t].setSendOpen(open) }
@@ -453,10 +490,15 @@ struct StreamingBenchmarkTests {
                 modMonitor: modMonitor,
                 masterBusChain: chain,
                 trackBuffers: trackBuffers,
-                masterL: &masterBufL, masterR: &masterBufR,
+                masterBuffers: masterBuffers,
                 meterState: meterState)
             let c1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             let t1 = DispatchTime.now().uptimeNanoseconds
+            if masterHot {
+                // Outside the timed region: the compressor and limiter engage.
+                compGR = max(compGR, chain.gainReductionDb)
+                limGR = max(limGR, chain.limiterGainReductionDb)
+            }
             if block >= Self.warmupBlocks {
                 durations.append(Double(t1 - t0) / 1e6)
                 cpuDurations.append(Double(c1 - c0) / 1e6)
@@ -481,9 +523,81 @@ struct StreamingBenchmarkTests {
         print(String(format: "BENCH %@ thread CPU | mean %@ | p99 %@ | max %@",
                      name, pct(cpuMean), pct(cpuP99), pct(cpuMax)))
         #expect(peak > 0.001, "benchmark must be producing audio")
+        if masterHot {
+            print(String(format: "BENCH %@ max gain reduction | compressor %.2f dB | limiter %.2f dB",
+                         name, compGR, limGR))
+            #expect(compGR > 0, "\(name): the compressor reduces")
+            #expect(limGR > 0, "\(name): the limiter reduces")
+        }
         #expect(cpuMax / budgetMs < 0.25, "\(name): whole-callback CPU max \(pct(cpuMax)) of the budget")
         means.withLock { $0[name] = mean }
         return (mean, cpuMax)
+    }
+
+    /// The soft clip alone (FX to C++ item 4, Task 2; ruling 9): ns per
+    /// sample of the vForce `vvtanhf` + `vDSP_vsmul` it replaced, the Swift
+    /// and the C++ portable soft clip, and the clamped 7/6 Pade of JUCE's
+    /// `FastMathApproximations::tanh` (test only: the Task 16 Step 3
+    /// fallback), each over a 4096-sample buffer of seeded input (peak
+    /// about 2) refilled before every pass, 20 000 passes. Prints
+    /// `BENCH softclip <variant> <ns> ns/sample`.
+    @Test func softClipMicro() {
+        guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        guard Self.selected("softclip") else { return }
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0)
+        defer { pthread_set_qos_class_self_np(QOS_CLASS_DEFAULT, 0) }
+        let n = 4096
+        let repeats = 20_000
+        var rng = SplitMix64(seed: 0x50F7)
+        let source = (0..<n).map { _ in Float((Double(rng.next() >> 11) / Double(1 << 53) * 2 - 1) * 2) }
+        let buf = UnsafeMutablePointer<Float>.allocate(capacity: n)
+        defer { buf.deallocate() }
+        let ceiling = Const.softClipCeiling
+
+        /// Clamped 7/6 Pade (JUCE FastMathApproximations::tanh, valid on
+        /// [-5, 5]): input clamped to [-5, 5], output to [-1, 1].
+        @inline(__always) func pade(_ v: Float) -> Float {
+            let x = v < -5 ? -5 : (v > 5 ? 5 : v)
+            let x2 = x * x
+            let num = x * (135_135 + x2 * (17_325 + x2 * (378 + x2)))
+            let den = 135_135 + x2 * (62_370 + x2 * (3_150 + 28 * x2))
+            let t = num / den
+            return t < -1 ? -1 : (t > 1 ? 1 : t)
+        }
+
+        let variants: [(String, () -> Void)] = [
+            ("vvtanhf+vsmul", {
+                var count = Int32(n)
+                vvtanhf(buf, buf, &count)
+                var c = ceiling
+                vDSP_vsmul(buf, 1, &c, buf, 1, vDSP_Length(n))
+            }),
+            ("portable Swift", { PortableTanh.softClip(buf, count: n) }),
+            ("portable C++", { gdsp_soft_clip(buf, Int32(n)) }),
+            ("pade 7/6", { for i in 0..<n { buf[i] = pade(buf[i]) * ceiling } }),
+        ]
+        var sink: Float = 0
+        for (name, run) in variants {
+            var total: UInt64 = 0
+            for pass in 0..<(repeats + 200) {
+                source.withUnsafeBufferPointer { buf.update(from: $0.baseAddress!, count: n) }
+                let t0 = DispatchTime.now().uptimeNanoseconds
+                run()
+                let t1 = DispatchTime.now().uptimeNanoseconds
+                if pass >= 200 { total += t1 - t0 }
+                sink += buf[pass % n]
+            }
+            let ns = Double(total) / Double(repeats * n)
+            print(String(format: "BENCH softclip %@ %.3f ns/sample", name, ns))
+        }
+        #expect(sink.isFinite)
+        // The release loops (vectorised) agree bit for bit on this buffer.
+        source.withUnsafeBufferPointer { buf.update(from: $0.baseAddress!, count: n) }
+        gdsp_soft_clip(buf, Int32(n))
+        let cpp = Array(UnsafeBufferPointer(start: buf, count: n))
+        source.withUnsafeBufferPointer { buf.update(from: $0.baseAddress!, count: n) }
+        PortableTanh.softClip(buf, count: n)
+        #expect((0..<n).allSatisfy { buf[$0].bitPattern == cpp[$0].bitPattern }, "release soft clips differ")
     }
 
     /// Calibration latency (A9, plan review 5): a real

@@ -9,13 +9,18 @@ import GroovyDSP
 /// `delays` and `reverbs`, one `TrackDelay` and one `TrackReverb` per track
 /// lane, adopted right before the lane call). `processTracks` runs pass 3
 /// (every track lane, the peaks and the sum into the master) as one C++
-/// call over a `TrackBuffers`.
+/// call over a `TrackBuffers`. The master lane runs inside pass 4's one
+/// C++ call (`MasterBusChain.processPass4`, `gdsp_master_process`, FX to
+/// C++ item 4), which borrows `handle`.
 ///
 /// The Swift `FXState` / `FXProcessor`, `DelayProcessor` and
 /// `ReverbProcessor` stay as the reference: with `referenceMode` on, `process` runs them instead of C++
 /// (on this instance only, so parallel tests do not see each other), and
-/// whole-app renders can compare both pipelines in one process. Removed
-/// with the Swift FX in item 4.
+/// whole-app renders can compare both pipelines in one process. They are
+/// on no live path but stay after item 4 (ruling 19, the CLAUDE.md layer
+/// rule): the reference for every fidelity suite, the release tripwire and
+/// any later legacy seam; a change to how an effect sounds is made on both
+/// sides in one item.
 ///
 /// Threading: `adopt` and `process` run on the audio thread (or while
 /// nothing renders this chain); the C++ path allocates nothing. Every
@@ -220,7 +225,9 @@ final class TrackFXChain: @unchecked Sendable {
     /// `modTable.fxRow(track: t)`), the lane's peak into `meter`, and the
     /// sum into the master unless `sumMask[t] == false` (a masked lane
     /// keeps its post-FX audio in its buffer). `frames` is clamped to
-    /// `min(frames, buffers.capacity, masterL.count, masterR.count)` and
+    /// `min(frames, buffers.capacity, master.capacity)` (the master is
+    /// `master`'s lane 0, a one-lane `TrackBuffers`; FX to C++ item 4,
+    /// ruling 8) and
     /// `trackCount` to `min(trackCount, buffers.tracks, GDSP_MAX_TRACKS)`.
     ///
     /// C++ path: every track lane's delay and reverb adopt their newest
@@ -228,14 +235,17 @@ final class TrackFXChain: @unchecked Sendable {
     /// the meter after it. Allocates nothing. Reference path: today's Swift
     /// pass 3 verbatim (ruling 10), each lane through the scratch pair.
     func processTracks(_ buffers: TrackBuffers, trackCount: Int,
-                       masterL: inout [Float], masterR: inout [Float], frames: Int,
+                       master: TrackBuffers, frames: Int,
                        stepSamples: Int, modTable: ModOffsetTable, voices: StreamingVoices?,
                        sumMask: [Bool]?, meter: MeterState) {
-        let n = max(0, min(frames, buffers.capacity, masterL.count, masterR.count))
+        guard master.tracks >= 1 else { return }
+        let n = max(0, min(frames, buffers.capacity, master.capacity))
         let tracks = max(0, min(trackCount, buffers.tracks, Int(GDSP_MAX_TRACKS)))
         guard n > 0 else { return }
+        let masterL = master.left(0).baseAddress!
+        let masterR = master.right(0).baseAddress!
         if referenceMode {
-            processTracksReference(buffers, trackCount: tracks, masterL: &masterL, masterR: &masterR,
+            processTracksReference(buffers, trackCount: tracks, masterL: masterL, masterR: masterR,
                                    frames: n, stepSamples: stepSamples, modTable: modTable,
                                    voices: voices, sumMask: sumMask, meter: meter)
             return
@@ -259,16 +269,12 @@ final class TrackFXChain: @unchecked Sendable {
                 peaks: peaks)
             gdsp_fx_process_tracks(handle, &block)
         }
-        masterL.withUnsafeMutableBufferPointer { ml in
-            masterR.withUnsafeMutableBufferPointer { mr in
-                if let sumMask {
-                    sumMask.withUnsafeBufferPointer { m in
-                        run(m.baseAddress, m.count, ml.baseAddress!, mr.baseAddress!)
-                    }
-                } else {
-                    run(nil, 0, ml.baseAddress!, mr.baseAddress!)
-                }
+        if let sumMask {
+            sumMask.withUnsafeBufferPointer { m in
+                run(m.baseAddress, m.count, masterL, masterR)
             }
+        } else {
+            run(nil, 0, masterL, masterR)
         }
         for t in 0..<tracks { meter.writePeak(index: t, value: peaks[t]) }
     }
@@ -277,16 +283,12 @@ final class TrackFXChain: @unchecked Sendable {
     /// reference lanes: Swift FX, delay and reverb per lane through the
     /// scratch pair, `vDSP_maxmgv` and `vDSP_vadd` on the lane pointers.
     private func processTracksReference(_ buffers: TrackBuffers, trackCount: Int,
-                                        masterL: inout [Float], masterR: inout [Float], frames: Int,
-                                        stepSamples: Int, modTable: ModOffsetTable,
+                                        masterL: UnsafeMutablePointer<Float>, masterR: UnsafeMutablePointer<Float>,
+                                        frames: Int, stepSamples: Int, modTable: ModOffsetTable,
                                         voices: StreamingVoices?, sumMask: [Bool]?, meter: MeterState) {
         let frameCount = frames
-        masterL.withUnsafeMutableBufferPointer { buf in
-            vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
-        }
-        masterR.withUnsafeMutableBufferPointer { buf in
-            vDSP_vclr(buf.baseAddress!, 1, vDSP_Length(frameCount))
-        }
+        vDSP_vclr(masterL, 1, vDSP_Length(frameCount))
+        vDSP_vclr(masterR, 1, vDSP_Length(frameCount))
         for t in 0..<trackCount {
             guard let laneL = buffers.leftTable[t], let laneR = buffers.rightTable[t] else { continue }
             process(lane: t, leftPointer: laneL, rightPointer: laneR, count: frameCount, stepSamples: stepSamples,
@@ -300,12 +302,8 @@ final class TrackFXChain: @unchecked Sendable {
 
             if let sumMask, t < sumMask.count, !sumMask[t] { continue }
 
-            masterL.withUnsafeMutableBufferPointer { dst in
-                vDSP_vadd(laneL, 1, dst.baseAddress!, 1, dst.baseAddress!, 1, vDSP_Length(frameCount))
-            }
-            masterR.withUnsafeMutableBufferPointer { dst in
-                vDSP_vadd(laneR, 1, dst.baseAddress!, 1, dst.baseAddress!, 1, vDSP_Length(frameCount))
-            }
+            vDSP_vadd(laneL, 1, masterL, 1, masterL, 1, vDSP_Length(frameCount))
+            vDSP_vadd(laneR, 1, masterR, 1, masterR, 1, vDSP_Length(frameCount))
         }
     }
 

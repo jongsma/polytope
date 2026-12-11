@@ -9,8 +9,8 @@
 > `DelayCore.h`. Each is a line-for-line port of its Swift class in
 > `Sources/GroovyBox/DSP/` (`EuclideanDelay`, `BBDDelay`, `PerBandDelay`,
 > `PitchShiftDelay`, `WaveguideDelay`), which stays as the reference the
-> fidelity tests compare against, bit for bit, until FX to C++ item 4. The
-> algorithm sections below describe both; names are the Swift ones.
+> fidelity tests compare against, bit for bit (kept after FX to C++ item 4,
+> on no live path). The algorithm sections below describe both; names are the Swift ones.
 > Unimplemented spec features are noted as proposals.
 
 Delay types (`DelayProcessor.makeEffect`, the `delayType` value): 1 Euclidean,
@@ -40,7 +40,7 @@ overwritten.
 **Reference (Swift).** The Swift effects implement the `DelayEffect` protocol
 (`Sources/GroovyBox/DSP/DelayEffect.swift`, a class protocol), wrapped by a
 `DelayProcessor`; they render only in tests (`TrackFXChain.referenceMode`,
-`DelayFidelity`) until item 4:
+`DelayFidelity`), the reference a change to the delay sound is made against:
 
 - `updateParams(_:)` reads the params dictionary into typed fields. On the
   live path it runs on the audio thread at adoption, so it must not allocate,

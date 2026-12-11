@@ -1,8 +1,10 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 class TransformerSaturation: MasterBusEffect {
     let name = "Transformer"
+    var stageType: Int32 { Int32(GDSP_MASTER_TRANSFORMER) }
     var bypass = false
     let bypassParamKey: String? = "xform_bypass"
     let defaultBypassed = true
@@ -37,6 +39,13 @@ class TransformerSaturation: MasterBusEffect {
     // keeps the 2nd-harmonic AC component and cancels the net push.
     private var fluxMsqL: Float = 0
     private var fluxMsqR: Float = 0
+
+    #if DEBUG
+    /// Tests only: the samples (both channels counted) whose scaled flux
+    /// entered the soft ceiling above `fluxKnee`, since init (the witness of
+    /// `transformerSustainedBass`).
+    private(set) var fluxOverKneeForTesting = 0
+    #endif
     private let fluxMsqCoeff: Float
 
     // RESO input envelope followers (10 ms attack / 200 ms release per the
@@ -124,7 +133,11 @@ class TransformerSaturation: MasterBusEffect {
     /// but 6000 on every rebuild -- one constant, one place).
     private static let resoBandwidth: Float = 6000
 
+    /// The rate this stage was built for (`MasterBusEffect.creationSampleRate`).
+    let creationSampleRate: Int?
+
     init(sampleRate: Int) {
+        creationSampleRate = sampleRate
         let sr = Float(sampleRate)
         self.sampleRate = sr
         hpL = BiquadFilter.highpass(cutoff: 30, sampleRate: sr)
@@ -342,6 +355,11 @@ class TransformerSaturation: MasterBusEffect {
     private func fluxSoftCeil(_ x: Float, knee: Float, span: Float) -> Float {
         let ax = abs(x)
         guard ax > knee else { return x }
+        #if DEBUG
+        // Counted in the over-knee branch itself, so the witness is the
+        // branch the soft ceiling takes (Task 11 review).
+        fluxOverKneeForTesting += 1
+        #endif
         return (x > 0 ? 1 : -1) * (knee + span * tanh((ax - knee) / span))
     }
 

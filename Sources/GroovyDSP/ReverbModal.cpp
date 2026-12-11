@@ -1,5 +1,6 @@
 #include "Reverb.h"
 #include "TrackFX.h"
+#include "SwiftBiquad.h"
 
 using namespace gdsp;
 using namespace gdsp::reverb;
@@ -9,9 +10,9 @@ using namespace gdsp::reverb;
 // per-mode impulse makeup, DAMP tilt and count normalisation, the bank
 // ramp (rebuilt every 32 samples under TONE / INHARM / DECAY / DAMP
 // modulation), the DRIVE ramp, the output saturation and limiter and the
-// MIX ramp. The resonators use their own Swift-exact bandpass (plan ruling
-// 11: kSwiftPi, swiftMin / swiftMax, zero coefficients at init as
-// BiquadFilter()), not DSPCore.h's Biquad. Bit-identical to the Swift
+// MIX ramp. The resonators use the shared Swift-exact biquad (SwiftBiquad.h,
+// item 4 ruling 12; item 3 ruling 11: kSwiftPi, swiftMin / swiftMax, zero
+// coefficients at init as BiquadFilter()), not DSPCore.h's Biquad. Bit-identical to the Swift
 // reference (-ffp-contract=off, the same libm).
 
 namespace gdsp::reverb {
@@ -45,50 +46,12 @@ inline ModeSet modeSet(int32_t preset) GDSP_NONBLOCKING {
     }
 }
 
-/// BiquadFilter (DSP/DSPFilters.swift): zero coefficients and state at init.
-struct Bandpass {
-    float b0 = 0, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-    float x1 = 0, x2 = 0, y1 = 0, y2 = 0;
-
-    float process(float x0) GDSP_NONBLOCKING {
-        const float y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-        x2 = x1; x1 = x0;
-        y2 = y1; y1 = y0;
-        return y0;
-    }
-    void reset() GDSP_NONBLOCKING {
-        x1 = 0; x2 = 0; y1 = 0; y2 = 0;
-    }
-    void updateCoefficients(const Bandpass &o) GDSP_NONBLOCKING {
-        b0 = o.b0; b1 = o.b1; b2 = o.b2;
-        a1 = o.a1; a2 = o.a2;
-    }
-};
-
-/// BiquadFilter.bandpass(center:bandwidth:sampleRate:). sin and cos of the
-/// one w0 sit in one straight-line block, so clang fuses them into
-/// __sincosf_stret as swiftc does (plan Global Constraints, fused sin / cos).
-inline Bandpass bandpass(float center, float bandwidth, float sampleRate) GDSP_NONBLOCKING {
-    Bandpass f;
-    const float w0 = 2 * kSwiftPi * swiftMin(center, sampleRate * 0.49f) / sampleRate;
-    const float bw = swiftMax(bandwidth, 0.1f);
-    const float q = center / bw;
-    const float alpha = std::sin(w0) / (2 * swiftMax(q, 0.1f));
-    const float a0 = 1 + alpha;
-    f.b0 = alpha / a0;
-    f.b1 = 0;
-    f.b2 = -alpha / a0;
-    f.a1 = (-2 * std::cos(w0)) / a0;
-    f.a2 = (1 - alpha) / a0;
-    return f;
-}
-
 } // namespace
 
 struct ModalUnit {
     int32_t sampleRate = 44100;
-    Bandpass filtersL[kMaxModes];
-    Bandpass filtersR[kMaxModes];
+    SwiftBiquad filtersL[kMaxModes];
+    SwiftBiquad filtersR[kMaxModes];
     int32_t modeCount = 0;
     float modeGain[kMaxModes] = {};
 
@@ -131,7 +94,7 @@ void rebuildBank(ModalUnit &u, float sampleRate, int32_t preset, double tone, fl
         const float q = swiftMax(kSwiftPi * freq * decayPerMode / 6.908f, 0.5f);
         const float bw = freq / q;
         // Swift builds newL and newR from the same arguments: one pure call.
-        const Bandpass fresh = bandpass(freq, bw, sampleRate);
+        const SwiftBiquad fresh = SwiftBiquad::bandpass(freq, bw, sampleRate);
 
         if (idx < prevCount) {
             u.filtersL[idx].updateCoefficients(fresh);
@@ -332,7 +295,7 @@ int32_t modalModeGains(const ModalUnit *u, float out[12]) {
 }
 
 void modalBandpass(float center, float bandwidth, float sampleRate, float out[5]) {
-    const Bandpass f = bandpass(center, bandwidth, sampleRate);
+    const SwiftBiquad f = SwiftBiquad::bandpass(center, bandwidth, sampleRate);
     out[0] = f.b0;
     out[1] = f.b1;
     out[2] = f.b2;

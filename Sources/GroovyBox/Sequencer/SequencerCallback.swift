@@ -194,8 +194,7 @@ func sequencerRender(
     modMonitor: ModulationMonitorState,
     masterBusChain: MasterBusChain,
     trackBuffers: TrackBuffers,
-    masterL: inout [Float],
-    masterR: inout [Float],
+    masterBuffers: TrackBuffers,
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?
 ) {
@@ -207,7 +206,7 @@ func sequencerRender(
         fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
         modMonitor: modMonitor,
         masterBusChain: masterBusChain,
-        trackBuffers: trackBuffers, masterL: &masterL, masterR: &masterR,
+        trackBuffers: trackBuffers, masterBuffers: masterBuffers,
         meterState: meterState, lfoMonitor: lfoMonitor, sumMask: nil)
 }
 
@@ -239,8 +238,7 @@ func sequencerRender(
     modMonitor: ModulationMonitorState,
     masterBusChain: MasterBusChain,
     trackBuffers: TrackBuffers,
-    masterL: inout [Float],
-    masterR: inout [Float],
+    masterBuffers: TrackBuffers,
     meterState: MeterState,
     lfoMonitor: LFOMonitorState? = nil,
     sumMask: [Bool]? = nil
@@ -264,7 +262,7 @@ func sequencerRender(
             fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
             modMonitor: modMonitor,
             masterBusChain: masterBusChain,
-            trackBuffers: trackBuffers, masterL: &masterL, masterR: &masterR,
+            trackBuffers: trackBuffers, masterBuffers: masterBuffers,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
     }
 }
@@ -290,8 +288,7 @@ private func sequencerRenderChunks(
     modMonitor: ModulationMonitorState,
     masterBusChain: MasterBusChain,
     trackBuffers: TrackBuffers,
-    masterL: inout [Float],
-    masterR: inout [Float],
+    masterBuffers: TrackBuffers,
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?,
     sumMask: [Bool]?
@@ -302,7 +299,8 @@ private func sequencerRenderChunks(
           let rightPtr = ablPointer[1].mData?.assumingMemoryBound(to: Float.self)
     else { return }
 
-    let chunkCap = min(Int(GDSP_MAX_FRAMES), masterL.count, masterR.count, trackBuffers.capacity)
+    guard masterBuffers.tracks >= 1 else { return }
+    let chunkCap = min(Int(GDSP_MAX_FRAMES), masterBuffers.capacity, trackBuffers.capacity)
     guard chunkCap > 0 else { return }
 
     var done = 0
@@ -315,7 +313,7 @@ private func sequencerRenderChunks(
             fxChain: fxChain, lfos: lfos, modTable: modTable, mixRamps: &mixRamps,
             modMonitor: modMonitor,
             masterBusChain: masterBusChain,
-            trackBuffers: trackBuffers, masterL: &masterL, masterR: &masterR,
+            trackBuffers: trackBuffers, masterBuffers: masterBuffers,
             meterState: meterState, lfoMonitor: lfoMonitor, sumMask: sumMask)
         done += n
     }
@@ -337,8 +335,7 @@ private func sequencerRenderChunk(
     modMonitor: ModulationMonitorState,
     masterBusChain: MasterBusChain,
     trackBuffers: TrackBuffers,
-    masterL: inout [Float],
-    masterR: inout [Float],
+    masterBuffers: TrackBuffers,
     meterState: MeterState,
     lfoMonitor: LFOMonitorState?,
     sumMask: [Bool]?
@@ -564,52 +561,16 @@ private func sequencerRenderChunk(
     // peaks into the meter, and the sum into the master buffers. A masked
     // track (offline export) keeps its post-FX audio in its lane and stays
     // out of the sum; live passes nil.
-    fxChain.processTracks(trackBuffers, trackCount: laneCount, masterL: &masterL, masterR: &masterR,
+    fxChain.processTracks(trackBuffers, trackCount: laneCount, master: masterBuffers,
                           frames: frameCount, stepSamples: position.stepSamples, modTable: modTable,
                           voices: streaming, sumMask: sumMask, meter: meterState)
 
-    // -- Pass 4: Master FX + dynamics --
-    fxChain.process(lane: TrackFXChain.masterLane, left: &masterL, right: &masterR,
-                    count: frameCount, stepSamples: position.stepSamples,
-                    modulation: nil, voices: nil)
-
-    masterBusChain.process(left: &masterL, right: &masterR,
-                           frameCount: frameCount, sampleRate: Const.sampleRate)
-
-    // Soft clip -- in-place on the pre-allocated master buffers; zero allocation.
-    // Restores the documented pass-4 soft clip that was present before
-    // MasterBusChain landed and is used by the exporter for export/live parity.
-    // vvtanhf is the vForce vectorised tanh (allocation-free).
-    masterL.withUnsafeMutableBufferPointer { buf in
-        var n = Int32(frameCount)
-        vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
-        var ceiling = Const.softClipCeiling
-        vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frameCount))
-    }
-    masterR.withUnsafeMutableBufferPointer { buf in
-        var n = Int32(frameCount)
-        vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
-        var ceiling = Const.softClipCeiling
-        vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frameCount))
-    }
-
-    // Master stereo peak (post-soft-clip).
-    var masterLeftPeak: Float = 0
-    var masterRightPeak: Float = 0
-    masterL.withUnsafeBufferPointer { buf in
-        vDSP_maxmgv(buf.baseAddress!, 1, &masterLeftPeak, vDSP_Length(frameCount))
-    }
-    masterR.withUnsafeBufferPointer { buf in
-        vDSP_maxmgv(buf.baseAddress!, 1, &masterRightPeak, vDSP_Length(frameCount))
-    }
-    meterState.writePeak(index: MeterState.masterLeftIndex, value: masterLeftPeak)
-    meterState.writePeak(index: MeterState.masterRightIndex, value: masterRightPeak)
-
-    // Copy to output
-    _ = masterL.withUnsafeBufferPointer { src in
-        memcpy(leftPtr, src.baseAddress!, frameCount * MemoryLayout<Float>.size)
-    }
-    _ = masterR.withUnsafeBufferPointer { src in
-        memcpy(rightPtr, src.baseAddress!, frameCount * MemoryLayout<Float>.size)
-    }
+    // -- Pass 4: Master FX, master bus, soft clip, peaks, output --
+    // One C++ call (`gdsp_master_process` via `processPass4`): the master
+    // lane's FILTER -> CRUSH -> STUTTER, the master bus, the portable soft
+    // clip times `Const.softClipCeiling`, the master peaks into the meter
+    // and the copy to the device buffers. In `referenceMode` (tests) the
+    // chain runs the same steps in Swift.
+    masterBusChain.processPass4(master: masterBuffers, frames: frameCount, stepSamples: position.stepSamples,
+                                fxChain: fxChain, outLeft: leftPtr, outRight: rightPtr, meter: meterState)
 }

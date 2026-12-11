@@ -1032,8 +1032,7 @@ extension TrackFXChainTests {
         let meter = MeterState()
         let voices = StreamingVoices(sampleRate: F.sr)
         defer { withExtendedLifetime(voices) {} }
-        var masterL = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
-        var masterR = masterL
+        let master = TrackBuffers(tracks: 1, capacity: Int(GDSP_MAX_FRAMES))
         let sizes = [512, 300, 1, 4096, 64, 512]
         let total = (0..<60).reduce(0) { $0 + sizes[$1 % sizes.count] }
         let inputs = (0..<6).map { F.input(frames: total, seed: 0x3300 + UInt64($0)) }
@@ -1062,12 +1061,13 @@ extension TrackFXChainTests {
                     buffers.right(t)[i] = b < 45 ? inputs[t].r[start + i] : 0
                 }
             }
-            chain.processTracks(buffers, trackCount: trackCount, masterL: &masterL, masterR: &masterR,
+            chain.processTracks(buffers, trackCount: trackCount, master: master,
                                 frames: n, stepSamples: 5513, modTable: table, voices: voices,
                                 sumMask: sumMask, meter: meter)
             withExtendedLifetime(table) {}
-            out.masterL += masterL.prefix(n)
-            out.masterR += masterR.prefix(n)
+            let m = master.copy(track: 0, frames: n)
+            out.masterL += m.l
+            out.masterR += m.r
             for t in 0..<6 {
                 let c = buffers.copy(track: t, frames: n)
                 out.lanes[t] += c.l + c.r
@@ -1173,14 +1173,23 @@ extension TrackFXChainTests {
         for reference in [false, true] {
             chain.referenceMode = reference
             for (frames, masterLen) in [(1000, 300), (1000, 100)] {
-                var masterL = [Float](repeating: 9, count: masterLen)
-                var masterR = masterL
-                chain.processTracks(buffers, trackCount: 6, masterL: &masterL, masterR: &masterR, frames: frames,
+                // A second, spare master lane right after lane 0's left and
+                // right lanes: a write past `masterLen` (the master clamp
+                // dropped) lands there.
+                let master = TrackBuffers(tracks: 2, capacity: masterLen)
+                for t in 0..<2 {
+                    master.left(t).update(repeating: 9)
+                    master.right(t).update(repeating: 9)
+                }
+                chain.processTracks(buffers, trackCount: 6, master: master, frames: frames,
                                     stepSamples: 5513, modTable: table, voices: nil, sumMask: nil, meter: meter)
                 let n = min(256, masterLen)
+                let masterL = master.left(0), masterR = master.right(0)
                 #expect(masterL.prefix(n).contains { $0 != 9 }, "reference \(reference): master written")
                 #expect(masterL.dropFirst(n).allSatisfy { $0 == 9 }, "reference \(reference): only the clamped range")
                 #expect(masterR.dropFirst(n).allSatisfy { $0 == 9 })
+                #expect(master.left(1).allSatisfy { $0 == 9 } && master.right(1).allSatisfy { $0 == 9 },
+                        "reference \(reference), master \(masterLen): a write past the master capacity")
                 for i in 2..<6 { #expect(meter.readPeak(index: i) == 7, "meter \(i) untouched") }
                 #expect(meter.readPeak(index: 0) > 0)
             }
@@ -1194,9 +1203,7 @@ extension TrackFXChainTests {
         let meter = MeterState()
         let table = ModOffsetTable(trackCount: 6)
         table.set(0.1, track: 0, target: .rvMix)
-        // Two buffers (a copy would share storage and copy on first write).
-        var masterL = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
-        var masterR = [Float](repeating: 0, count: Int(GDSP_MAX_FRAMES))
+        let master = TrackBuffers(tracks: 1, capacity: Int(GDSP_MAX_FRAMES))
         let mask = [true, false, true, true, true, true]
         let input = F.input(frames: 512, seed: 9)
         var mallocs = 0, news = 0
@@ -1215,7 +1222,7 @@ extension TrackFXChainTests {
                     let l = buffers.left(t), r = buffers.right(t)
                     for i in 0..<512 { l[i] = input.l[i]; r[i] = input.r[i] }
                 }
-                chain.processTracks(buffers, trackCount: 6, masterL: &masterL, masterR: &masterR, frames: 512,
+                chain.processTracks(buffers, trackCount: 6, master: master, frames: 512,
                                     stepSamples: 5513, modTable: table, voices: nil,
                                     sumMask: b % 2 == 0 ? mask : nil, meter: meter)
             }

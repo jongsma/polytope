@@ -13,9 +13,10 @@ import GroovyDSP
 /// selected one; `sumMask` keeps only the selected tracks in the master
 /// sum. Mix: the pipeline's master output (master FX, master bus, soft
 /// clip). Stems: each selected track's post-FX buffer (`trackBuffers`),
-/// copied out after every block and soft clipped (`tanh(x) *
-/// Const.softClipCeiling`, sample by sample, so the same as clipping the
-/// finished stem); stems never pass the master.
+/// copied out after every block and soft clipped with the mix's soft clip
+/// (`gdsp_soft_clip`: the portable tanh times `Const.softClipCeiling`,
+/// sample by sample, so the same as clipping the finished stem; equal to
+/// `PortableTanh.tanh` in Swift); stems never pass the master.
 ///
 /// Length `N = stepSamples(bpm) * steps * repetitions`, one continuous run
 /// on the master clock (R9): a keep-running track shorter than `steps`
@@ -339,8 +340,8 @@ enum OfflineRender {
         let meterState = MeterState()
         /// The track accumulators (`OfflineRender.blockSize` frames each).
         let trackBuffers = TrackBuffers(tracks: Const.tracks.count, capacity: OfflineRender.blockSize)
-        var masterL = [Float](repeating: 0, count: OfflineRender.blockSize)
-        var masterR = [Float](repeating: 0, count: OfflineRender.blockSize)
+        /// The master buffers (one lane of `OfflineRender.blockSize` frames).
+        let masterBuffers = TrackBuffers(tracks: 1, capacity: OfflineRender.blockSize)
         /// The pipeline's output (the mix) for one block.
         let outL: UnsafeMutablePointer<Float>
         let outR: UnsafeMutablePointer<Float>
@@ -357,6 +358,12 @@ enum OfflineRender {
         var lastLoud = -1
         /// RING OUT: the hold for this export (`OfflineRender.ringOutHold(_:pattern:)`).
         let hold: Int
+        #if DEBUG
+        /// Latched at creation from `MasterLegacy.appleForTesting` (FX to
+        /// C++ item 4, ruling 11): the stems soft clip with libm `tanh`, as
+        /// before item 4. Measuring seam only.
+        let legacyStemsForTesting: Bool = MasterLegacy.appleForTesting
+        #endif
 
         /// Where progress goes; `nil` reports nothing and never cancels.
         let progress: ExportProgress?
@@ -634,6 +641,14 @@ enum OfflineRender {
         }
 
         /// One block through the live pipeline, into `outL` / `outR`.
+        ///
+        /// TODO: a stem export still runs pass 4 (master lane, the full
+        /// master bus, soft clip) every block and discards it, since stems
+        /// record the lane buffers. Not a regression (the Swift pass 4 did
+        /// the same); skipping it for stems is safe later. When that lands,
+        /// relax the stems expectations that the export's C++ master bus
+        /// ran (`AudioThreadSafetyTests.stemExportWithMasterNoAlloc`,
+        /// `TrackFXPipelineIdentityTests.expectMasterRan`).
         func block(frames: Int) {
             renderInto(abl, frames: frames)
             rendered += frames
@@ -655,11 +670,19 @@ enum OfflineRender {
                 modMonitor: modMonitor,
                 masterBusChain: snapshot.masterBusChain,
                 trackBuffers: trackBuffers,
-                masterL: &masterL,
-                masterR: &masterR,
+                masterBuffers: masterBuffers,
                 meterState: meterState,
                 lfoMonitor: nil,
                 sumMask: sumMask)
+        }
+
+        /// Append `src`'s first `count` samples to `dst`, soft clipped.
+        private static func appendSoftClipped(_ dst: inout [Float], _ src: UnsafeMutableBufferPointer<Float>,
+                                              count: Int) {
+            guard count > 0 else { return }
+            let start = dst.count
+            dst += src[0..<count]
+            dst.withUnsafeMutableBufferPointer { gdsp_soft_clip($0.baseAddress! + start, Int32(count)) }
         }
 
         /// Append the first `count` frames of the block just rendered.
@@ -672,9 +695,21 @@ enum OfflineRender {
                 recordedL[0] += UnsafeBufferPointer(start: outL, count: count)
                 recordedR[0] += UnsafeBufferPointer(start: outR, count: count)
             case .stems:
+                #if DEBUG
+                if legacyStemsForTesting {
+                    for (i, t) in tracks.enumerated() {
+                        recordedL[i] += trackBuffers.left(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
+                        recordedR[i] += trackBuffers.right(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
+                    }
+                    break
+                }
+                #endif
+                // The mix's soft clip, in C++ as pass 4's (`gdsp_soft_clip`:
+                // the portable tanh times `Const.softClipCeiling`, ruling 9),
+                // on the appended copy; the lane buffers stay unclipped.
                 for (i, t) in tracks.enumerated() {
-                    recordedL[i] += trackBuffers.left(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
-                    recordedR[i] += trackBuffers.right(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
+                    Self.appendSoftClipped(&recordedL[i], trackBuffers.left(t), count: count)
+                    Self.appendSoftClipped(&recordedR[i], trackBuffers.right(t), count: count)
                 }
             }
             guard trackLoud else { return }

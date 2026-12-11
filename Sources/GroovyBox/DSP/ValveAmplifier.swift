@@ -1,8 +1,10 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 class ValveAmplifier: MasterBusEffect {
     let name = "Valve"
+    var stageType: Int32 { Int32(GDSP_MASTER_VALVE) }
     var bypass = false
     let bypassParamKey: String? = "valve_bypass"
     let defaultBypassed = true
@@ -96,7 +98,11 @@ class ValveAmplifier: MasterBusEffect {
     var tubeIndex: Int { tubeIdx }
     private static let tubeAsyms: [Float] = [0.45, 0.30, 0.35, 0.55, 0.20]
 
+    /// The rate this stage was built for (`MasterBusEffect.creationSampleRate`).
+    let creationSampleRate: Int?
+
     init(sampleRate: Int) {
+        creationSampleRate = sampleRate
         let sr = Float(sampleRate)
         inHPL = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)
         inHPR = BiquadFilter.highpass(cutoff: 20, sampleRate: sr)

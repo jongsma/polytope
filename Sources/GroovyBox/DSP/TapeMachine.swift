@@ -1,8 +1,10 @@
 import Foundation
 import Accelerate
+import GroovyDSP
 
 class TapeMachine: MasterBusEffect {
     let name = "Tape"
+    var stageType: Int32 { Int32(GDSP_MASTER_TAPE) }
     var bypass = false
     let bypassParamKey: String? = "tape_bypass"
     let defaultBypassed = true
@@ -82,7 +84,11 @@ class TapeMachine: MasterBusEffect {
     // write would copy (allocate) on the audio thread.
     private var pinkState: [Float] = [Float](repeating: 0, count: 3)
 
+    /// The rate this stage was built for (`MasterBusEffect.creationSampleRate`).
+    let creationSampleRate: Int?
+
     init(sampleRate: Int) {
+        creationSampleRate = sampleRate
         let sr = Float(sampleRate)
         let maxSamples = Int(sr * 0.5) + 4
         bufL = CircularBuffer(capacity: maxSamples)
