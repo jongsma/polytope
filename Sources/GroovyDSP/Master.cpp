@@ -260,17 +260,7 @@ namespace {
 /// is ignored.
 inline float peakOf(const float *x, int32_t n) GDSP_NONBLOCKING {
     float acc[4] = {0, 0, 0, 0};
-    int32_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        for (int32_t k = 0; k < 4; ++k) {
-            const float v = std::fabs(x[i + k]);
-            if (v > acc[k]) { acc[k] = v; }
-        }
-    }
-    for (; i < n; ++i) {
-        const float v = std::fabs(x[i]);
-        if (v > acc[0]) { acc[0] = v; }
-    }
+    peakInto(x, n, acc);
     const float a = acc[0] > acc[1] ? acc[0] : acc[1];
     const float c = acc[2] > acc[3] ? acc[2] : acc[3];
     return a > c ? a : c;

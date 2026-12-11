@@ -20,11 +20,6 @@ constexpr double kBeats[17] = {
     1.0, 1.5, 4.0 / 3.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0,
 };
 
-int32_t clampRate(int32_t sampleRate) {
-    if (sampleRate <= 0) { return 44100; }
-    return sampleRate < kMaxSampleRate ? sampleRate : kMaxSampleRate;
-}
-
 // ---- PITCH (PitchShiftDelay) ----
 
 PitchUnit *pitchCreate(int32_t sampleRate) {

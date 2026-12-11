@@ -17,12 +17,6 @@
 
 namespace gdsp::master {
 
-/// gdsp_reverb_create's rate rule: <= 0 is 44100, above kMaxSampleRate clamps.
-inline int32_t clampRate(int32_t sampleRate) {
-    if (sampleRate <= 0) { return 44100; }
-    return sampleRate < kMaxSampleRate ? sampleRate : kMaxSampleRate;
-}
-
 /// One stage slot of a unit: the stage as built and its frame counter.
 struct Stage {
     int32_t type = GDSP_MASTER_NONE;  // NONE: passthrough, `impl` NULL

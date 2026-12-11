@@ -76,8 +76,8 @@ final class DelayBank {
 ///
 /// `reference` (set by `TrackFXChain.referenceMode`, setup only) is the
 /// Swift `DelayProcessor` the chain renders instead of the C++ stage; every
-/// configure, send change and reset goes to both sides. Removed with the
-/// Swift FX in item 4.
+/// configure, send change and reset goes to both sides. It stays as the
+/// fidelity reference (ruling 19), on no live path.
 final class TrackDelay {
     /// A delay lane's full state as the UI publishes it.
     struct Config {

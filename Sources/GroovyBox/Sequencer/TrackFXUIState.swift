@@ -117,20 +117,7 @@ extension TrackFXUIState {
     /// reference path and tests. Publishing needs only `fxControls`.
     func toFXState() -> FXState {
         var s = FXState()
-        s.filterOn = filterOn
-        s.filterType = Int(filterType)
-        s.filterFreq = Float(filterFreq)
-        s.filterRes = Float(filterRes)
-        s.filterDrive = Float(filterDrive)
-        s.filterModel = Int(filterModel)
-        s.filterSlope = Int(filterSlope)
-        s.filterBass = Float(filterBass)
-        s.filterVoice = Int(filterVoice)
-        s.crushOn = crushOn
-        s.crushRate = Int(crushRate)
-        s.crushBits = Int(crushBits)
-        s.stutterOn = stutterOn
-        s.stutterLen = Int(stutterLen)
+        s.applyControls(fxControls)
         return s
     }
 

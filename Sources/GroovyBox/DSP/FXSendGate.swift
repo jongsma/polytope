@@ -43,8 +43,8 @@ import GroovyDSP
 /// thread itself.
 ///
 /// It renders only in tests (`TrackFXChain.referenceMode`, the fidelity
-/// suites) and is removed with the Swift FX in FX to C++ item 4
-/// (docs/plans/2026-12-09-fx-to-cpp-design.md). An open, settled send takes
+/// suites) and stays with the Swift FX as the fidelity reference (ruling 19,
+/// docs/plans/2026-12-09-fx-to-cpp-design.md). An open, settled send takes
 /// one branch and does no work.
 final class FXSendGate {
     /// Ramp length in samples: 5 ms, rounded.

@@ -487,4 +487,29 @@ inline int64_t swiftInt(double x) GDSP_NONBLOCKING {
 }
 inline int64_t swiftInt(float x) GDSP_NONBLOCKING { return swiftInt(double(x)); }
 
+/// The FX units' sample-rate rule (gdsp_delay_create, gdsp_reverb_create,
+/// the master bus): <= 0 is 44100, above kMaxSampleRate clamps.
+inline int32_t clampRate(int32_t sampleRate) {
+    if (sampleRate <= 0) { return 44100; }
+    return sampleRate < kMaxSampleRate ? sampleRate : kMaxSampleRate;
+}
+
+/// max |x| over `n` samples into `acc` (plan ruling 16): four independent
+/// accumulators, which the caller combines at the end (max does not depend
+/// on order, so this is exact). A NaN never wins a comparison, so it is
+/// ignored. Shared by pass 3's track peaks and pass 4's master peaks.
+inline void peakInto(const float *x, int32_t n, float acc[4]) GDSP_NONBLOCKING {
+    int32_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        for (int32_t k = 0; k < 4; ++k) {
+            const float v = std::fabs(x[i + k]);
+            if (v > acc[k]) { acc[k] = v; }
+        }
+    }
+    for (; i < n; ++i) {
+        const float v = std::fabs(x[i]);
+        if (v > acc[0]) { acc[0] = v; }
+    }
+}
+
 } // namespace gdsp

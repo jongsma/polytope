@@ -294,13 +294,19 @@ double denormalise(double norm, const Knob &k) GDSP_NONBLOCKING {
     return k.lo + shaped * (k.hi - k.lo);
 }
 
-double modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING {
+/// `base` moved by `offset` in knob k's normalised space: the shared body
+/// of `modulated` and `modulatedTyped`, which differ only in the lookup.
+double modulateKnob(const Knob *k, double base, double offset) GDSP_NONBLOCKING {
     if (offset == 0) { return base; }
-    const Knob *k = knob(target);
     if (!k) { return base; }
     const double n = normalise(base, *k);
     const double v = denormalise(n + offset, *k);
     return k->stepped ? std::round(v) : v;
+}
+
+double modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING {
+    if (offset == 0) { return base; }
+    return modulateKnob(knob(target), base, offset);
 }
 
 const Knob *knobTyped(int32_t target, int32_t delayType, int32_t reverbType) GDSP_NONBLOCKING {
@@ -312,11 +318,7 @@ const Knob *knobTyped(int32_t target, int32_t delayType, int32_t reverbType) GDS
 double modulatedTyped(int32_t target, int32_t delayType, int32_t reverbType, double base,
                       double offset) GDSP_NONBLOCKING {
     if (offset == 0) { return base; }
-    const Knob *k = knobTyped(target, delayType, reverbType);
-    if (!k) { return base; }
-    const double n = normalise(base, *k);
-    const double v = denormalise(n + offset, *k);
-    return k->stepped ? std::round(v) : v;
+    return modulateKnob(knobTyped(target, delayType, reverbType), base, offset);
 }
 
 /// The gated run of one send-gated stage (FXSendGate + the processor's
@@ -491,14 +493,21 @@ extern "C" void gdsp_fx_probe(const GDSPTrackFX *fx, int32_t lane, GDSPFXLanePro
     out->crushCounter = L.crushCounter;
 }
 
-extern "C" int32_t gdsp_fx_knob(int32_t target, double *lo, double *hi, double *curve, int32_t *stepped) {
-    const Knob *k = knob(target);
+namespace {
+/// Write knob k's range and shape to the out-pointers (each may be null);
+/// 0 without a knob. Shared by `gdsp_fx_knob` and `gdsp_fx_knob_typed`.
+int32_t writeKnob(const Knob *k, double *lo, double *hi, double *curve, int32_t *stepped) {
     if (!k) { return 0; }
     if (lo) { *lo = k->lo; }
     if (hi) { *hi = k->hi; }
     if (curve) { *curve = k->curve; }
     if (stepped) { *stepped = k->stepped ? 1 : 0; }
     return 1;
+}
+} // namespace
+
+extern "C" int32_t gdsp_fx_knob(int32_t target, double *lo, double *hi, double *curve, int32_t *stepped) {
+    return writeKnob(knob(target), lo, hi, curve, stepped);
 }
 
 extern "C" double gdsp_fx_modulated(int32_t target, double base, double offset) GDSP_NONBLOCKING {
@@ -507,13 +516,7 @@ extern "C" double gdsp_fx_modulated(int32_t target, double base, double offset) 
 
 extern "C" int32_t gdsp_fx_knob_typed(int32_t target, int32_t delayType, int32_t reverbType,
                                       double *lo, double *hi, double *curve, int32_t *stepped) {
-    const Knob *k = knobTyped(target, delayType, reverbType);
-    if (!k) { return 0; }
-    if (lo) { *lo = k->lo; }
-    if (hi) { *hi = k->hi; }
-    if (curve) { *curve = k->curve; }
-    if (stepped) { *stepped = k->stepped ? 1 : 0; }
-    return 1;
+    return writeKnob(knobTyped(target, delayType, reverbType), lo, hi, curve, stepped);
 }
 
 extern "C" double gdsp_fx_modulated_typed(int32_t target, int32_t delayType, int32_t reverbType,
@@ -656,27 +659,6 @@ extern "C" void gdsp_fx_reverb_probe(const GDSPTrackFX *fx, int32_t lane, GDSPRe
 }
 
 // ---- Pass 3 (FX to C++ item 3, Task 9) ----
-
-namespace {
-
-/// max |x| over `n` samples from `acc` (plan ruling 16): four independent
-/// accumulators, combined at the end (max does not depend on order, so
-/// this is exact). A NaN never wins a comparison, so it is ignored.
-inline void peakInto(const float *x, int32_t n, float acc[4]) GDSP_NONBLOCKING {
-    int32_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-        for (int32_t k = 0; k < 4; ++k) {
-            const float v = std::fabs(x[i + k]);
-            if (v > acc[k]) { acc[k] = v; }
-        }
-    }
-    for (; i < n; ++i) {
-        const float v = std::fabs(x[i]);
-        if (v > acc[0]) { acc[0] = v; }
-    }
-}
-
-} // namespace
 
 extern "C" void gdsp_fx_process_tracks(GDSPTrackFX *fx, const GDSPFXTracksBlock *b) GDSP_NONBLOCKING {
     if (!fx || !b || b->frames <= 0 || !b->masterL || !b->masterR || !b->left || !b->right) { return; }

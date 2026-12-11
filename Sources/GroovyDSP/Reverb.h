@@ -24,12 +24,6 @@ struct Offsets {
     double spread = 0, drive = 0, inharm = 0, tone = 0, tension = 0, bounce = 0;
 };
 
-/// `gdsp_delay_create`'s rate rule: <= 0 is 44100, above kMaxSampleRate clamps.
-inline int32_t clampRate(int32_t sampleRate) {
-    if (sampleRate <= 0) { return 44100; }
-    return sampleRate < kMaxSampleRate ? sampleRate : kMaxSampleRate;
-}
-
 // Per-type units (Reverb<Type>.cpp): a `<Type>Unit` struct and create /
 // destroy / update / modulate / process / reset / probe. Units are created
 // and destroyed off the audio thread; reset, probe and predelay are
