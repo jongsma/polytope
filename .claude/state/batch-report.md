@@ -63,3 +63,10 @@ Notes for later (not done, possible follow-up items):
 Gotcha adjusted: "Tests must check what the app actually published" now also covers a test's frozen copy of production code (the `swiftPass4` copy drifted).
 Hand check:
 5. Compressor MIX below 100% (NY parallel) with Tape, Transformer or Valve on: -78.2 dB at MIX 0.6, -80.7 dB at MIX 0.9 against the old build. No factory preset uses it (all are MIX 100%). Turn MIX to about 60% on a full mix with Tape on, and listen for any change in the character; expected: nothing audible.
+
+## Ultrareview (2026-12-11)
+Two cloud reviews covered the production code only (the full batch was over the 8,000-line limit): items 1-2 and items 3-4. Their build and test findings came from the review branches, which held no tests, Xcode project or docs; on the loop branch all were already fine. The real findings were cleanups with no change in sound, fixed in c01936c (3001 tests, AudioThreadSafety 73, ReleaseFidelity all zero differences):
+- shared knob helpers in TrackFX.cpp;
+- one FX controls mapping;
+- one `clampRate` and one peak loop in DSPCore.h;
+- three stale "removed in item 4" comments.
