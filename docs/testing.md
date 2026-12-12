@@ -142,9 +142,12 @@ The suite ("Streaming benchmark", `.serialized`) has four tests:
   v0.9 clean-ups baseline.
 
 The cases run one after another at user-interactive QoS and print wall-clock
-and thread-CPU mean / p99 / max. The gate is thread-CPU max < 25% of the
-512-frame budget: thread CPU time leaves out preemption by other threads,
-which otherwise spikes the wall-clock max of every engine.
+and thread-CPU mean / p99 / max. The gate is thread-CPU p99 < 25% of the
+512-frame budget (since 2026-12-12; `docs/plans/2026-12-12-p99-bench-gate-plan.md`):
+thread CPU time leaves out preemption by other threads, which otherwise
+spikes the wall-clock figures of every engine, and p99 leaves out the
+single-block spikes that made the old max gate fail unrelated cases in most
+runs. The max is still printed but is report-only.
 
 The filter cases ("Waveguide all filters", ladders, screams, each also as
 "switching", and the "steady" variants without the cutoff LFOs, so the
@@ -152,12 +155,13 @@ steady-block path runs) run at RES 2; "Waveguide all screams top" and "Waveguide
 screams switching top" run every track and the master at RES 20, so the
 DIODE top-of-RES stage and the screaming loop are inside the gate. "Waveguide all
 ladders top" and "Waveguide ladders switching top" do the same on the ladder at RES 20,
-so the breathing resonance is inside the gate; both miss the max bar by 0-1.4 points and
-are accepted by ruling (mean and p99 are under it; see `docs/engines/FILTERS.md` "Tests").
+so the breathing resonance is inside the gate; their max sat 0-1.4 points over 25%
+under the old max gate (accepted by ruling), their p99 is under the bar (see
+`docs/engines/FILTERS.md` "Tests").
 
-"Waveguide sends" adds delay 1 and reverb 1 on every track, and "Waveguide sends switching" toggles the bypass send on every processor every 4 blocks. Measured gate cost (switching minus sends, two release runs): +0.02 points of mean wall-clock in both, far under the 5% bar. The sends cases sit about 2.5 points of mean above the "Waveguide" case, but that baseline already has reverb on tracks 4-5, so the difference is not a clean delay-plus-reverb cost; read the gate cost from sends vs sends switching. cpuMax >= 25% failures on unrelated cases in the same runs are the known noisy max. "Waveguide PerBand sends" and "Waveguide PITCH sends" are "Waveguide sends" with every delay on PerBand (type 3) or PITCH (type 4, at SHIFT +7, GRAIN 60). "Waveguide BBD sends" (type 2, chip 0, LFO depth 0.2, rate 3) and "Waveguide WG sends" (type 5, defaults) do the same for BBD and Waveguide, and "Waveguide delays modulated" (Euclidean on tracks 0-2, BBD on 3-5, one 2 Hz sine LFO at 0.3 on `dlMix` and `dlTime` of tracks 0 and 3) runs the glide and MIX-ramp paths; with these every delay type is timed (FX to C++ item 2's interleaved A/B, `docs/plans/2026-12-10-fx-to-cpp-2-plan.md` "Benchmark"). "Waveguide Spring / Diffusion / Granular / Plate / Modal sends" are "Waveguide sends" with every reverb on that type (Modal at preset 3 Cymbal, 12 modes), and "Waveguide reverbs modulated" (FDN on tracks 0-1, Spring 2, Plate 3, Modal 4, Granular 5; one 2 Hz sine LFO at 0.3 on `rvMix`, `rvSize` on track 0, `rvTension` on 2, `rvTone` on 4, `rvDensity` on 5) runs the glide, gain-ramp and Modal bank-ramp paths; with these every reverb type is timed (FX to C++ item 3's interleaved A/B, `docs/plans/2026-12-10-fx-to-cpp-3-plan.md` "Benchmark").
+"Waveguide sends" adds delay 1 and reverb 1 on every track, and "Waveguide sends switching" toggles the bypass send on every processor every 4 blocks. Measured gate cost (switching minus sends, two release runs): +0.02 points of mean wall-clock in both, far under the 5% bar. The sends cases sit about 2.5 points of mean above the "Waveguide" case, but that baseline already has reverb on tracks 4-5, so the difference is not a clean delay-plus-reverb cost; read the gate cost from sends vs sends switching. "Waveguide PerBand sends" and "Waveguide PITCH sends" are "Waveguide sends" with every delay on PerBand (type 3) or PITCH (type 4, at SHIFT +7, GRAIN 60). "Waveguide BBD sends" (type 2, chip 0, LFO depth 0.2, rate 3) and "Waveguide WG sends" (type 5, defaults) do the same for BBD and Waveguide, and "Waveguide delays modulated" (Euclidean on tracks 0-2, BBD on 3-5, one 2 Hz sine LFO at 0.3 on `dlMix` and `dlTime` of tracks 0 and 3) runs the glide and MIX-ramp paths; with these every delay type is timed (FX to C++ item 2's interleaved A/B, `docs/plans/2026-12-10-fx-to-cpp-2-plan.md` "Benchmark"). "Waveguide Spring / Diffusion / Granular / Plate / Modal sends" are "Waveguide sends" with every reverb on that type (Modal at preset 3 Cymbal, 12 modes), and "Waveguide reverbs modulated" (FDN on tracks 0-1, Spring 2, Plate 3, Modal 4, Granular 5; one 2 Hz sine LFO at 0.3 on `rvMix`, `rvSize` on track 0, `rvTension` on 2, `rvTone` on 4, `rvDensity` on 5) runs the glide, gain-ramp and Modal bank-ramp paths; with these every reverb type is timed (FX to C++ item 3's interleaved A/B, `docs/plans/2026-12-10-fx-to-cpp-3-plan.md` "Benchmark").
 
-"Waveguide envelopes" is "Waveguide all filters" plus four trigger envelopes (triggered by kick, snare, hat and bass, each with a Tune route and a filter FREQ route on two other tracks, A 0, D 120 ms, GATE 2, every step hitting, so the routed voices and filters always run in 32-sample sub-blocks). Besides the cpuMax gate it checks `mean <= 1.5x` the "Waveguide all filters" mean of the same process run (plan ruling 23; measured on the spot if that case did not run); record the best of 3 runs.
+"Waveguide envelopes" is "Waveguide all filters" plus four trigger envelopes (triggered by kick, snare, hat and bass, each with a Tune route and a filter FREQ route on two other tracks, A 0, D 120 ms, GATE 2, every step hitting, so the routed voices and filters always run in 32-sample sub-blocks). Besides the p99 gate it checks `mean <= 1.5x` the "Waveguide all filters" mean of the same process run (plan ruling 23; measured on the spot if that case did not run); record the best of 3 runs.
 
 Set `GROOVY_BENCH=1` per command; do not `export` it. `Package.swift` reads
 it and, when set, declares only the bench target, so an exported variable

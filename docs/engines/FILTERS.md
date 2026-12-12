@@ -722,7 +722,8 @@ undo never go through them, so an old LADDER saved at 12 dB reopens at 12
   screams", their "steady" and "top" (RES 20) variants and the "switching" cases. With
   every track and the master filtered, LADDER costs about 6 and SCREAM about 5 points of
   mean callback CPU over the SVF (9.4 %). The worst case, every filter switching MODEL at
-  RES 20 in one block, peaks near the 25 % max gate; the UI menus cannot produce it.
+  RES 20 in one block, has a max near 25 % of the budget and a p99 around 23.5 % (the
+  gate is p99 < 25 %); the UI menus cannot produce it.
 
 Sound quality is checked by ear; the open listening checks are in `TODO.md`.
 

@@ -66,9 +66,37 @@ struct StreamingBenchmarkTests {
         return try measure(name: name).mean
     }
 
-    /// Runs one case: prints its timings, checks its CPU max, records its mean.
+    /// The whole-callback gate: thread-CPU p99 under this share of the
+    /// 512-frame budget (2026-12-12 p99 gate). The max is report-only.
+    static let cpuBar = 0.25
+
+    /// The p99 the gate and the `BENCH` lines use: the value at index
+    /// `Int(count * 0.99)` of the sorted values (the 200th-worst of 20 000).
+    static func p99(_ values: [Double]) -> Double {
+        let sorted = values.sorted()
+        return sorted[Int(Double(sorted.count) * 0.99)]
+    }
+
+    /// The gate itself, on synthetic values (no rendering, runs in every
+    /// `swift test`): 199 blocks over the bar in 20 000 pass, 200 fail, and
+    /// one huge block does not move the p99.
+    @Test func p99GateOnSyntheticBlocks() {
+        let budget = 11.61
+        let low = 0.10 * budget
+        let high = 0.30 * budget
+        func blocks(over: Int) -> [Double] {
+            Array(repeating: low, count: 20_000 - over) + Array(repeating: high, count: over)
+        }
+        #expect(Self.p99(blocks(over: 199)) / budget < Self.cpuBar, "199 blocks over the bar must pass")
+        #expect(Self.p99(blocks(over: 200)) / budget >= Self.cpuBar, "200 blocks over the bar must fail")
+        var spike = blocks(over: 0)
+        spike[1234] = 100 * budget
+        #expect(Self.p99(spike) == low, "one huge block must not move the p99")
+    }
+
+    /// Runs one case: prints its timings, checks its CPU p99, records its mean.
     @discardableResult
-    static func measure(name: String) throws -> (mean: Double, cpuMax: Double) {
+    static func measure(name: String) throws -> (mean: Double, cpuP99: Double) {
         // The real callback runs on a real-time audio thread. Time it at
         // user-interactive QoS so a background-priority test thread's
         // preemption does not show up as a callback max.
@@ -515,7 +543,7 @@ struct StreamingBenchmarkTests {
         let maxMs = sorted.last ?? 0
         let cpuSorted = cpuDurations.sorted()
         let cpuMean = cpuDurations.reduce(0, +) / Double(cpuDurations.count)
-        let cpuP99 = cpuSorted[Int(Double(cpuSorted.count) * 0.99)]
+        let cpuP99 = Self.p99(cpuDurations)
         let cpuMax = cpuSorted.last ?? 0
         func pct(_ ms: Double) -> String { String(format: "%.2f%%", ms / budgetMs * 100) }
         print(String(format: "BENCH %@ budget %.3f ms | mean %.4f ms (%@) | p99 %.4f ms (%@) | max %.4f ms (%@) | min active voices %d | min live %d | peak %.3f",
@@ -529,9 +557,12 @@ struct StreamingBenchmarkTests {
             #expect(compGR > 0, "\(name): the compressor reduces")
             #expect(limGR > 0, "\(name): the limiter reduces")
         }
-        #expect(cpuMax / budgetMs < 0.25, "\(name): whole-callback CPU max \(pct(cpuMax)) of the budget")
+        // The gate is p99 thread CPU (2026-12-12 p99 gate): the max is one
+        // block and spikes on this machine with mean and p99 unchanged, so it
+        // is printed above for the record but does not fail a run.
+        #expect(cpuP99 / budgetMs < Self.cpuBar, "\(name): whole-callback CPU p99 \(pct(cpuP99)) of the budget")
         means.withLock { $0[name] = mean }
-        return (mean, cpuMax)
+        return (mean, cpuP99)
     }
 
     /// The soft clip alone (FX to C++ item 4, Task 2; ruling 9): ns per

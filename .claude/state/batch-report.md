@@ -1,3 +1,10 @@
 # Batch report: loop/batch-2026-12-12
 
 Branch: `loop/batch-2026-12-12`, base `6ecbdfd` (main).
+
+## Benchmark gate on p99 (2026-12-13)
+The release benchmark now fails a case only when its p99 thread CPU is over 25 % of the callback budget; the single-block max is still printed but no longer fails a run. Three release runs in a row passed (each would have failed the old max gate); a deliberate overload went red; a small committed test pins the p99 calculation on synthetic numbers. 3018 tests + 15.
+Rulings: the overload proof was a temporary edit, not a committed hook (the synthetic test covers the calculation); the calibration-latency bar (worst drag <= 50 ms) stays as it is.
+Note for you: the tightest case, "Waveguide screams switching top" (every filter switching MODEL at RES 20), runs at p99 about 23.5 %, about 2 points above the older figures and 1.5 points under the bar; the cause was not looked into. An item that adds filter cost may trip it.
+Gotchas checked: nothing new.
+No hand check.
