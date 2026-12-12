@@ -37,6 +37,7 @@ void fdnUpdate(FDNUnit *u, const GDSPReverbParams &p) GDSP_NONBLOCKING;
 void fdnModulate(FDNUnit *u, const double *row) GDSP_NONBLOCKING;
 void fdnProcess(FDNUnit *u, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 void fdnReset(FDNUnit *u);
+void fdnMarkFresh(FDNUnit *u) GDSP_NONBLOCKING;
 int32_t fdnPredelaySamples(const FDNUnit *u, int32_t sampleRate);
 void fdnProbe(const FDNUnit *u, GDSPReverbProbe *out);
 
@@ -48,6 +49,7 @@ void springUpdate(SpringUnit *u, const GDSPReverbParams &p) GDSP_NONBLOCKING;
 void springModulate(SpringUnit *u, const double *row) GDSP_NONBLOCKING;
 void springProcess(SpringUnit *u, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 void springReset(SpringUnit *u);
+void springMarkFresh(SpringUnit *u) GDSP_NONBLOCKING;
 void springProbe(const SpringUnit *u, GDSPReverbProbe *out);
 float springDriveMakeup(float drive) GDSP_NONBLOCKING;
 void springRotation(float bounce, float out[3]) GDSP_NONBLOCKING;
@@ -60,6 +62,7 @@ void diffusionUpdate(DiffusionUnit *u, const GDSPReverbParams &p) GDSP_NONBLOCKI
 void diffusionModulate(DiffusionUnit *u, const double *row) GDSP_NONBLOCKING;
 void diffusionProcess(DiffusionUnit *u, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 void diffusionReset(DiffusionUnit *u);
+void diffusionMarkFresh(DiffusionUnit *u) GDSP_NONBLOCKING;
 void diffusionProbe(const DiffusionUnit *u, GDSPReverbProbe *out);
 /// The MOD LFO's sine at `phase` (`sin(2 * Float.pi * phase)`), the one
 /// expression process truncates into a comb read offset.
@@ -83,6 +86,7 @@ void plateUpdate(PlateUnit *u, const GDSPReverbParams &p) GDSP_NONBLOCKING;
 void plateModulate(PlateUnit *u, const double *row) GDSP_NONBLOCKING;
 void plateProcess(PlateUnit *u, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 void plateReset(PlateUnit *u);
+void plateMarkFresh(PlateUnit *u) GDSP_NONBLOCKING;
 void plateProbe(const PlateUnit *u, GDSPReverbProbe *out);
 
 /// ModalReverb (type 6): ReverbModal.cpp.
@@ -104,4 +108,7 @@ struct GDSPReverb {
     int32_t type = GDSP_REVERB_OFF;
     int32_t sampleRate = 44100;
     void *unit = nullptr;  // the type's unit (switch on `type`)
+    // As GDSPDelay (knob length glide, ruling 14).
+    bool epochSeen = false;
+    uint32_t snapEpoch = 0;
 };

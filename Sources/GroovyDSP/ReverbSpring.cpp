@@ -181,7 +181,9 @@ void springProcess(SpringUnit *up, float *left, float *right, int32_t frameCount
 
     const bool fresh = u.cachedTension == -1 || sampleRate != u.cachedSampleRate;
     if (tension != u.cachedTension || sampleRate != u.cachedSampleRate) {
-        const bool snap = fresh || (o.tension == 0 && slewsSettled(u));
+        // A TENSION turn (modulated or not) glides: the slews chase the new
+        // lengths. Only a fresh start snaps (no history to glide through).
+        const bool snap = fresh;
         u.cachedTension = tension;
         u.cachedSampleRate = sampleRate;
         for (int s = 0; s < 3; ++s) {
@@ -262,6 +264,8 @@ void springProcess(SpringUnit *up, float *left, float *right, int32_t frameCount
     if (toneRamping) { u.toneRamp.land(); u.toneCoeffRamp.land(); }
     if (driveRamping) { u.driveRamp.land(); u.makeupRamp.land(); }
 }
+
+void springMarkFresh(SpringUnit *u) GDSP_NONBLOCKING { u->cachedTension = -1; }
 
 void springReset(SpringUnit *u) {
     for (auto &row : u->buffers) {

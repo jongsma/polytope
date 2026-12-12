@@ -139,6 +139,9 @@ struct PerBandUnit {
     int32_t bankRate = 44100;  // the rate a borrowed bank must be built for
     GDSPDelayBank *initialBank = nullptr;
     GDSPDelayBank *bank = nullptr;  // borrowed: initialBank or a published bank
+    // Start fresh: a different bank was borrowed, or the unit was reset,
+    // and `process` has not run since. Its next block snaps the four slews
+    // onto the current lengths (the lines hold nothing to glide through).
     bool bankAdopted = true;
 
     int64_t n = 3;
@@ -147,7 +150,6 @@ struct PerBandUnit {
     Offsets off;
     Ramp mixRamp;
     Slew bandSlew[4];
-    float slewBase[4] = {0, 0, 0, 0};
     bool debugGliding = false;
 };
 
@@ -280,17 +282,10 @@ void perBandProcess(PerBandUnit *up, float *left, float *right, int32_t frameCou
     float fds[4];
     for (int i = 0; i < 4; ++i) { fds[i] = float(ds[i]); }
     if (rebuilt) {
-        for (int i = 0; i < 4; ++i) {
-            u.bandSlew[i].reset(fds[i]);
-            u.slewBase[i] = fds[i];
-        }
+        for (int i = 0; i < 4; ++i) { u.bandSlew[i].reset(fds[i]); }
     }
-    for (int i = 0; i < 4; ++i) {
-        if (fds[i] != u.slewBase[i]) {
-            if (!lengthModulated && u.bandSlew[i].isSettled(u.slewBase[i])) { u.bandSlew[i].reset(fds[i]); }
-            u.slewBase[i] = fds[i];
-        }
-    }
+    // A knob turn (modulated or not) glides: the slews chase the new
+    // length below. Only a fresh start (above) snaps.
     float tgt[4] = {fds[0], fds[1], fds[2], fds[3]};
     if (lengthModulated) {
         for (int64_t i = 0; i < n; ++i) {
@@ -360,8 +355,12 @@ void perBandReset(PerBandUnit *u) {
     clearBank(*u->bank);
     u->off = Offsets();
     u->mixRamp.reset();
-    for (int i = 0; i < 4; ++i) { u->bandSlew[i].reset(u->slewBase[i]); }
+    // Cleared lines hold nothing to glide through: the next block takes
+    // the fresh-bank path and snaps the slews onto the current lengths.
+    u->bankAdopted = true;
 }
+
+void perBandMarkFresh(PerBandUnit *u) GDSP_NONBLOCKING { u->bankAdopted = true; }
 
 int64_t perBandLongest(const PerBandUnit *u, int32_t sampleRate) {
     return swiftInt((u->baseMs + u->spreadMs) * float(sampleRate) / 1000);

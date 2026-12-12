@@ -2248,6 +2248,42 @@ struct AudioThreadSafetyTests {
                 || (d.adoptedBankForTesting == nil && last == 3))
     }
 
+    /// Knob length glide (plan 2026-12-11, Task 6): unmodulated length turns
+    /// adopted while a glide runs, and a snap epoch bumped between blocks
+    /// (the fresh mark at adoption), from the first block on.
+    @Test("knob length turns and snap epochs between blocks neither allocate nor free")
+    @MainActor
+    func knobGlideAndSnapEpochNoAlloc() {
+        let rig = OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
+            OfflineRenderTests.editFX(e, "kick") {
+                $0.delayType = 3; $0.dlMix = 0.8; $0.reverbType = 1; $0.rvMix = 0.5
+            }
+            OfflineRenderTests.editFX(e, "snare") {
+                $0.delayType = 5; $0.dlMix = 0.8; $0.reverbType = 2; $0.rvMix = 0.5
+            }
+        }
+        let engine = rig.engine
+        let kick = Const.tracks.firstIndex(of: "kick")!, snare = Const.tracks.firstIndex(of: "snare")!
+        let peak = Self.countedBlocks(rig, 80, "knob glide") { block in
+            if block % 3 == 1 {
+                OfflineRenderTests.editFX(engine, "kick") {
+                    $0.dlBase = 80 + Double(block % 7) * 40; $0.rvSize = 0.6 + Double(block % 5) * 0.3
+                }
+                OfflineRenderTests.editFX(engine, "snare") {
+                    $0.dlFreq = 80 + Double(block % 6) * 30; $0.rvTension = 0.2 + Double(block % 4) * 0.2
+                }
+                engine.applyTrackFX(index: kick)
+                engine.applyTrackFX(index: snare)
+            }
+            if block % 10 == 5 { engine.bumpFXSnapEpoch() }
+        }
+        #expect(peak > 0.01, "the render is silent")
+        #expect(engine.fxChain.delayProbe(lane: kick).processedFrames > 0)
+        #expect(engine.fxChain.delayProbe(lane: snare).processedFrames > 0)
+        #expect(engine.fxChain.reverbProbe(lane: kick).processedFrames > 0)
+        #expect(engine.fxChain.reverbProbe(lane: snare).processedFrames > 0)
+    }
+
     @Test("the first blocks after a delay reset (clearFXTails) with a delay on five tracks allocate nothing")
     @MainActor
     func delayResetFirstBlockNoAlloc() {

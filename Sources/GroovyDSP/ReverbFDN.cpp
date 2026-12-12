@@ -136,7 +136,9 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
     const bool srChanged = sampleRate != u.cachedSampleRate;
     if (size != u.cachedSize || decayS != u.cachedDecayS || srChanged) {
         const bool fresh = u.cachedSize == -1 || srChanged;
-        const bool snap = fresh || (o.size == 0 && sizeSlewsSettled(u));
+        // A SIZE turn (modulated or not) glides: the slews below chase the
+        // new lengths. Only a fresh start snaps (no history to glide through).
+        const bool snap = fresh;
         u.cachedSize = size;
         u.cachedDecayS = decayS;
         u.cachedSampleRate = sampleRate;
@@ -173,7 +175,8 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
     const int64_t pre = swiftInt(float(predelayMs) * sr / 1000.0f);
     const int64_t preDelaySamples = pre > 1 ? pre : 1;
     const float newPreTarget = float(preDelaySamples);
-    if (u.preTarget == 0 || srChanged || (o.predelay == 0 && u.preSlew.isSettled(u.preTarget))) {
+    // A PREDELAY turn (modulated or not) glides; only a fresh start snaps.
+    if (u.preTarget == 0 || srChanged) {
         u.preSlew.reset(newPreTarget);
     }
     u.preTarget = newPreTarget;
@@ -288,6 +291,11 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
     if (gainRamp) {
         for (int j = 0; j < 8; ++j) { u.rampGains[j] = u.lineGains[j]; }
     }
+}
+
+void fdnMarkFresh(FDNUnit *u) GDSP_NONBLOCKING {
+    u->cachedSize = -1;
+    u->preTarget = 0;
 }
 
 void fdnReset(FDNUnit *u) {

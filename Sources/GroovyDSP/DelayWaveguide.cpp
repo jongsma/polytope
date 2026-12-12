@@ -131,10 +131,9 @@ void waveguideProcess(WaveguideUnit *up, float *left, float *right, int32_t fram
     const bool presetChanged = preset != u.cachedPreset;
     const bool impedanceChanged = impedance != u.cachedImpedance;
     if (presetChanged || freq != u.cachedFreq || impedanceChanged) {
+        // A knob turn (FREQ, IMPED or preset, modulated or not) glides the
+        // reads; only a fresh start (first block, reset) snaps them.
         const bool fresh = u.cachedPreset == -1;
-        const bool unmod = o.freq == 0 && o.impedance == 0;
-        bool snap[4];
-        for (int i = 0; i < 4; ++i) { snap[i] = fresh || (unmod && u.slew[i].isSettled(u.readOffsets[i])); }
         u.cachedPreset = preset;
         u.cachedFreq = freq;
         u.cachedImpedance = impedance;
@@ -149,8 +148,8 @@ void waveguideProcess(WaveguideUnit *up, float *left, float *right, int32_t fram
             const float period = float(sr * k / (freq * ratios[i]));
             u.readOffsets[i] = swiftMax(2.0f, swiftMin(float(u.maxLength), period - damperDelay));
         }
-        for (int i = 0; i < 4; ++i) {
-            if (snap[i]) { u.slew[i].reset(u.readOffsets[i]); }
+        if (fresh) {
+            for (int i = 0; i < 4; ++i) { u.slew[i].reset(u.readOffsets[i]); }
         }
     }
     const float t0 = u.readOffsets[0], t1 = u.readOffsets[1], t2 = u.readOffsets[2], t3 = u.readOffsets[3];
@@ -251,6 +250,8 @@ void waveguideProcess(WaveguideUnit *up, float *left, float *right, int32_t fram
     }
     if (mixRamping) { u.mixRamp.land(); }
 }
+
+void waveguideMarkFresh(WaveguideUnit *u) GDSP_NONBLOCKING { u->cachedPreset = -1; }
 
 void waveguideReset(WaveguideUnit *u) {
     for (auto &line : u->lines) { line.clear(); }

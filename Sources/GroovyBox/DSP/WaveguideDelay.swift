@@ -112,6 +112,12 @@ class WaveguideDelay: DelayEffect {
         _ = Self.presetRatios.count
     }
 
+    /// A new snap epoch (Play, a load): the next block starts on the set
+    /// lengths (knob length glide, ruling 14). Only the fresh-start sentinels.
+    func markFresh() {
+        cachedPreset = -1
+    }
+
     func reset() {
         for i in 0..<4 { lines[i].clear() }
         for i in 0..<4 { hfState[i] = 0 }
@@ -215,16 +221,10 @@ class WaveguideDelay: DelayEffect {
         let presetChanged = preset != cachedPreset
         let impedanceChanged = impedance != cachedImpedance
         if presetChanged || freq != cachedFreq || impedanceChanged {
-            // Snap only for an unmodulated knob turn (keeps the chirp exactly
-            // as before); under modulation the glide carries the reads. A
-            // fresh start (first block, or after reset) always snaps: the
-            // lines hold no history to glide through.
+            // A knob turn (FREQ, IMPED or preset, modulated or not) glides
+            // the reads below. Only a fresh start (first block, or after
+            // reset) snaps: the lines hold no history to glide through.
             let fresh = cachedPreset == -1
-            let unmod = off.freq == 0 && off.impedance == 0
-            let snap0 = fresh || (unmod && slew0.isSettled(at: readOffsets[0]))
-            let snap1 = fresh || (unmod && slew1.isSettled(at: readOffsets[1]))
-            let snap2 = fresh || (unmod && slew2.isSettled(at: readOffsets[2]))
-            let snap3 = fresh || (unmod && slew3.isSettled(at: readOffsets[3]))
             cachedPreset = preset
             cachedFreq = freq
             cachedImpedance = impedance
@@ -246,10 +246,10 @@ class WaveguideDelay: DelayEffect {
                 let offset = max(2.0, min(Float(maxLength), period - damperDelay))
                 readOffsets[i] = offset
             }
-            if snap0 { slew0.reset(to: readOffsets[0]) }
-            if snap1 { slew1.reset(to: readOffsets[1]) }
-            if snap2 { slew2.reset(to: readOffsets[2]) }
-            if snap3 { slew3.reset(to: readOffsets[3]) }
+            if fresh {
+                slew0.reset(to: readOffsets[0]); slew1.reset(to: readOffsets[1])
+                slew2.reset(to: readOffsets[2]); slew3.reset(to: readOffsets[3])
+            }
         }
         let t0 = readOffsets[0], t1 = readOffsets[1], t2 = readOffsets[2], t3 = readOffsets[3]
         let glide = off.freq != 0 || off.impedance != 0

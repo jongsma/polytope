@@ -133,7 +133,9 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
     const bool srChanged = sampleRate != u.cachedSampleRate;
     if (size != u.cachedSize || decayS != u.cachedDecayS || srChanged) {
         const bool fresh = u.cachedSize == -1 || srChanged;
-        const bool snap = fresh || (o.size == 0 && sizeSlewsSettled(u));
+        // A SIZE turn (modulated or not) glides: the slews below chase the
+        // new lengths. Only a fresh start snaps (no history to glide through).
+        const bool snap = fresh;
         u.cachedSize = size;
         u.cachedDecayS = decayS;
         u.cachedSampleRate = sampleRate;
@@ -256,6 +258,8 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
         for (int c = 0; c < 4; ++c) { u.rampGains[c] = u.combGains[c]; }
     }
 }
+
+void diffusionMarkFresh(DiffusionUnit *u) GDSP_NONBLOCKING { u->cachedSize = -1; }
 
 void diffusionReset(DiffusionUnit *u) {
     for (int i = 0; i < 4; ++i) { u->combs[i].clear(); }

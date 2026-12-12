@@ -642,6 +642,10 @@ typedef struct {
     double freq, preset, loss, impedance;                   /* Waveguide */
     uint8_t pattern[32]; int32_t patternSteps, patternTaps; /* Euclidean layout */
     GDSPDelayBank *bank;                                    /* Per-Band, borrowed, or NULL */
+    /* ABI 19 (knob length glide, ruling 14): a value different from the
+       one the unit last applied marks it fresh (its lengths start on the
+       set values, no glide). The UI bumps it at Play and at a load. */
+    uint32_t snapEpoch;
 } GDSPDelayParams;
 /* Tests: a unit's (or a lane's) state. */
 typedef struct {
@@ -759,6 +763,7 @@ typedef struct {
     int32_t hasParams;  /* 0: ReverbConfig.params == nil (nothing applied) */
     double mix, decay, size, predelay, damping, diffusion, lowCut, highCut, mod;
     double density, grain, pitch, spread, drive, inharm, tone, tension, bounce, modes;
+    uint32_t snapEpoch;  /* ABI 19: as GDSPDelayParams.snapEpoch */
 } GDSPReverbParams;
 /* Tests: a unit's (or a lane's) state. */
 typedef struct {

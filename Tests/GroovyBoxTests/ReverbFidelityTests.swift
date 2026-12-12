@@ -536,8 +536,8 @@ extension ReverbFidelityTests {
         }
     }
 
-    @Test("FDN: an unmodulated size change snaps, one after a size offset glides")
-    func fdnKnobTurnSnapsOrGlides() {
+    @Test("FDN: an unmodulated size change glides, also one after a size offset")
+    func fdnKnobTurnGlides() {
         let d = R.defaults(type: 1)
         var big = d
         big["rv_size"] = 2.2
@@ -545,17 +545,55 @@ extension ReverbFidelityTests {
         small["rv_size"] = 0.6
         var blocks = [Block(frames: 512, params: .some(d))]
         blocks += (0..<9).map { _ in Block(frames: 512) }
-        blocks.append(Block(frames: 512, params: .some(big)))  // snap
+        blocks.append(Block(frames: 512, params: .some(big)))  // glide
         blocks += (0..<9).map { _ in Block(frames: 512) }
         blocks += (0..<4).map { _ in Block(frames: 512, mod: [.rvSize: -0.35, .rvPredelay: 0.3]) }
         blocks += (0..<3).map { _ in Block(frames: 512) }
         blocks.append(Block(frames: 512, params: .some(small)))  // glide (slews not settled)
-        blocks += (0..<20).map { _ in Block(frames: 512) }
-        let (s, _, _) = Self.expectIdentical(type: 1, blocks, "FDN snap / glide")
-        // Non-vacuity: the snap block's slews sit on their targets; the
-        // glide block's do not.
-        #expect(s.slewCurrents[10] == s.slewTargets[10], "snap")
-        #expect(s.slewCurrents[27] != s.slewTargets[27], "glide")
+        blocks += (0..<8).map { _ in Block(frames: 512) }
+        // A turn one block before the reset, still gliding when the reset
+        // lands with a new value: the reset snaps over a running glide.
+        var turn = small
+        turn["rv_size"] = 1.5
+        turn["rv_predelay"] = 40
+        blocks.append(Block(frames: 512, params: .some(turn)))
+        let resetBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(small), reset: true))  // a reset snaps
+        blocks += (0..<2).map { _ in Block(frames: 512) }
+        // PREDELAY 12 -> 60 ms on its own block: 2117 samples, about 8 blocks
+        // of glide.
+        var pre = small
+        pre["rv_predelay"] = 60
+        let preBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(pre)))
+        blocks += (0..<12).map { _ in Block(frames: 512) }
+        // A new snap epoch with a changed length snaps (Play, a load).
+        var fresh = pre
+        fresh["rv_size"] = 2.0
+        fresh["rv_predelay"] = 30  // pins markFresh's preTarget = 0 on both sides
+        let epochBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(fresh), snapEpoch: 1))
+        blocks += (0..<5).map { _ in Block(frames: 512) }
+        let (s, _, _) = Self.expectIdentical(type: 1, blocks, "FDN knob turn glide")
+        #expect(s.slewCurrents[epochBlock] == s.slewTargets[epochBlock]
+                && s.slewTargets[epochBlock] != s.slewTargets[epochBlock - 1], "a new snap epoch snaps")
+        // Non-vacuity: each knob turn is still gliding at the end of its
+        // block (every step moves the longest line by more than 256
+        // samples); the reset block's slews sit on their targets.
+        #expect(s.slewCurrents[10] != s.slewTargets[10], "the knob turn glides")
+        #expect(s.slewCurrents[27] != s.slewTargets[27], "glide after an offset")
+        #expect(s.slewCurrents[resetBlock - 1] != s.slewTargets[resetBlock - 1], "gliding before the reset")
+        #expect(s.slewCurrents[resetBlock] == s.slewTargets[resetBlock]
+                && s.slewTargets[resetBlock] != s.slewTargets[resetBlock - 1], "a reset snaps")
+        // PREDELAY: its slot (the last slew) glides into the reset, which
+        // snaps it (`preTarget = 0`, the only PREDELAY snap path).
+        #expect(s.slewCurrents[resetBlock - 1].last != s.slewTargets[resetBlock - 1].last, "PREDELAY gliding")
+        #expect(s.slewCurrents[resetBlock].last == s.slewTargets[resetBlock].last
+                && s.slewTargets[resetBlock].last != s.slewTargets[resetBlock - 1].last, "PREDELAY snaps on reset")
+        // The pre-delay slot is the last slew: only it moves at `preBlock`.
+        #expect(s.slewCurrents[preBlock].last != s.slewTargets[preBlock].last, "the PREDELAY turn glides")
+        #expect(s.slewCurrents[preBlock].dropLast() == s.slewTargets[preBlock].dropLast())
+        #expect(s.slewCurrents.last == s.slewTargets.last, "settled")
     }
 
     @Test("FDN: block sizes", arguments: [1, 64, 221, 512, 4096, 10_000])
@@ -712,8 +750,8 @@ extension ReverbFidelityTests {
         Self.expectIdentical(type: 2, blocks, "Spring bounce sweep")
     }
 
-    @Test("Spring: an unmodulated tension change snaps, one after a tension offset glides")
-    func springKnobTurnSnapsOrGlides() {
+    @Test("Spring: an unmodulated tension change glides, also one after a tension offset")
+    func springKnobTurnGlides() {
         let d = R.defaults(type: 2)
         var hi = d
         hi["rv_tension"] = 0.9
@@ -721,16 +759,36 @@ extension ReverbFidelityTests {
         lo["rv_tension"] = 0.1
         var blocks = [Block(frames: 512, params: .some(d))]
         blocks += (0..<9).map { _ in Block(frames: 512) }
-        blocks.append(Block(frames: 512, params: .some(hi)))  // snap
+        blocks.append(Block(frames: 512, params: .some(hi)))  // glide
         blocks += (0..<9).map { _ in Block(frames: 512) }
         // Two offset blocks: the longest stage glides 64 samples per block,
         // so the slews have not settled when the knob turns at block 22.
         blocks += (0..<2).map { _ in Block(frames: 512, mod: [.rvTension: -0.6]) }
         blocks.append(Block(frames: 512, params: .some(lo)))  // glide
-        blocks += (0..<20).map { _ in Block(frames: 512) }
-        let (s, _, _) = Self.expectIdentical(type: 2, blocks, "Spring snap / glide")
-        #expect(s.slewCurrents[10] == s.slewTargets[10], "snap")
-        #expect(s.slewCurrents[22] != s.slewTargets[22], "glide")
+        blocks += (0..<8).map { _ in Block(frames: 512) }
+        // A turn one block before the reset, still gliding when the reset
+        // lands with a new value: the reset snaps over a running glide.
+        var turn = lo
+        turn["rv_tension"] = 0.9
+        blocks.append(Block(frames: 512, params: .some(turn)))
+        let resetBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(lo), reset: true))  // a reset snaps
+        blocks += (0..<10).map { _ in Block(frames: 512) }
+        // A new snap epoch with a changed length snaps (Play, a load).
+        var fresh = lo
+        fresh["rv_tension"] = 0.8
+        let epochBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(fresh), snapEpoch: 1))
+        blocks += (0..<5).map { _ in Block(frames: 512) }
+        let (s, _, _) = Self.expectIdentical(type: 2, blocks, "Spring knob turn glide")
+        #expect(s.slewCurrents[epochBlock] == s.slewTargets[epochBlock]
+                && s.slewTargets[epochBlock] != s.slewTargets[epochBlock - 1], "a new snap epoch snaps")
+        #expect(s.slewCurrents[10] != s.slewTargets[10], "the knob turn glides")
+        #expect(s.slewCurrents[22] != s.slewTargets[22], "glide after an offset")
+        #expect(s.slewCurrents[resetBlock - 1] != s.slewTargets[resetBlock - 1], "gliding before the reset")
+        #expect(s.slewCurrents[resetBlock] == s.slewTargets[resetBlock]
+                && s.slewTargets[resetBlock] != s.slewTargets[resetBlock - 1], "a reset snaps")
+        #expect(s.slewCurrents.last == s.slewTargets.last, "settled")
     }
 
     @Test("Spring: block sizes", arguments: [1, 64, 221, 512, 4096, 10_000])
@@ -829,8 +887,8 @@ extension ReverbFidelityTests {
         Self.expectIdentical(type: 3, g, "Diffusion size glide at MOD 1")
     }
 
-    @Test("Diffusion: an unmodulated size change snaps, one after a size offset glides")
-    func diffusionKnobTurnSnapsOrGlides() {
+    @Test("Diffusion: an unmodulated size change glides, also one after a size offset")
+    func diffusionKnobTurnGlides() {
         let d = R.defaults(type: 3)
         var big = d
         big["rv_size"] = 1.8
@@ -838,14 +896,34 @@ extension ReverbFidelityTests {
         small["rv_size"] = 0.4
         var blocks = [Block(frames: 512, params: .some(d))]
         blocks += (0..<9).map { _ in Block(frames: 512) }
-        blocks.append(Block(frames: 512, params: .some(big)))  // snap
+        blocks.append(Block(frames: 512, params: .some(big)))  // glide
         blocks += (0..<9).map { _ in Block(frames: 512) }
         blocks += (0..<2).map { _ in Block(frames: 512, mod: [.rvSize: -0.6]) }
         blocks.append(Block(frames: 512, params: .some(small)))  // glide
-        blocks += (0..<20).map { _ in Block(frames: 512) }
-        let (s, _, _) = Self.expectIdentical(type: 3, blocks, "Diffusion snap / glide")
-        #expect(s.slewCurrents[10] == s.slewTargets[10], "snap")
-        #expect(s.slewCurrents[22] != s.slewTargets[22], "glide")
+        blocks += (0..<8).map { _ in Block(frames: 512) }
+        // A turn one block before the reset, still gliding when the reset
+        // lands with a new value: the reset snaps over a running glide.
+        var turn = small
+        turn["rv_size"] = 1.2
+        blocks.append(Block(frames: 512, params: .some(turn)))
+        let resetBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(small), reset: true))  // a reset snaps
+        blocks += (0..<10).map { _ in Block(frames: 512) }
+        // A new snap epoch with a changed length snaps (Play, a load).
+        var fresh = small
+        fresh["rv_size"] = 1.6
+        let epochBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(fresh), snapEpoch: 1))
+        blocks += (0..<5).map { _ in Block(frames: 512) }
+        let (s, _, _) = Self.expectIdentical(type: 3, blocks, "Diffusion knob turn glide")
+        #expect(s.slewCurrents[epochBlock] == s.slewTargets[epochBlock]
+                && s.slewTargets[epochBlock] != s.slewTargets[epochBlock - 1], "a new snap epoch snaps")
+        #expect(s.slewCurrents[10] != s.slewTargets[10], "the knob turn glides")
+        #expect(s.slewCurrents[22] != s.slewTargets[22], "glide after an offset")
+        #expect(s.slewCurrents[resetBlock - 1] != s.slewTargets[resetBlock - 1], "gliding before the reset")
+        #expect(s.slewCurrents[resetBlock] == s.slewTargets[resetBlock]
+                && s.slewTargets[resetBlock] != s.slewTargets[resetBlock - 1], "a reset snaps")
+        #expect(s.slewCurrents.last == s.slewTargets.last, "settled")
     }
 
     @Test("Diffusion: after a reset the four mod phases restart at 0, 0.25, 0.5, 0.75")
@@ -1193,8 +1271,8 @@ extension ReverbFidelityTests {
         Self.expectIdentical(type: 5, g, "Plate size glide at MOD 1")
     }
 
-    @Test("Plate: an unmodulated size change snaps, one after a size offset glides")
-    func plateKnobTurnSnapsOrGlides() {
+    @Test("Plate: an unmodulated size change glides, also one after a size offset")
+    func plateKnobTurnGlides() {
         let d = R.defaults(type: 5)
         var big = d
         big["rv_size"] = 1.8
@@ -1202,14 +1280,34 @@ extension ReverbFidelityTests {
         small["rv_size"] = 0.4
         var blocks = [Block(frames: 512, params: .some(d))]
         blocks += (0..<9).map { _ in Block(frames: 512) }
-        blocks.append(Block(frames: 512, params: .some(big)))  // snap
+        blocks.append(Block(frames: 512, params: .some(big)))  // glide
         blocks += (0..<9).map { _ in Block(frames: 512) }
         blocks += (0..<2).map { _ in Block(frames: 512, mod: [.rvSize: -0.6]) }
         blocks.append(Block(frames: 512, params: .some(small)))  // glide
-        blocks += (0..<20).map { _ in Block(frames: 512) }
-        let (s, _, _) = Self.expectIdentical(type: 5, blocks, "Plate snap / glide")
-        #expect(s.slewCurrents[10] == s.slewTargets[10], "snap")
-        #expect(s.slewCurrents[22] != s.slewTargets[22], "glide")
+        blocks += (0..<8).map { _ in Block(frames: 512) }
+        // A turn one block before the reset, still gliding when the reset
+        // lands with a new value: the reset snaps over a running glide.
+        var turn = small
+        turn["rv_size"] = 1.2
+        blocks.append(Block(frames: 512, params: .some(turn)))
+        let resetBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(small), reset: true))  // a reset snaps
+        blocks += (0..<10).map { _ in Block(frames: 512) }
+        // A new snap epoch with a changed length snaps (Play, a load).
+        var fresh = small
+        fresh["rv_size"] = 1.6
+        let epochBlock = blocks.count
+        blocks.append(Block(frames: 512, params: .some(fresh), snapEpoch: 1))
+        blocks += (0..<5).map { _ in Block(frames: 512) }
+        let (s, _, _) = Self.expectIdentical(type: 5, blocks, "Plate knob turn glide")
+        #expect(s.slewCurrents[epochBlock] == s.slewTargets[epochBlock]
+                && s.slewTargets[epochBlock] != s.slewTargets[epochBlock - 1], "a new snap epoch snaps")
+        #expect(s.slewCurrents[10] != s.slewTargets[10], "the knob turn glides")
+        #expect(s.slewCurrents[22] != s.slewTargets[22], "glide after an offset")
+        #expect(s.slewCurrents[resetBlock - 1] != s.slewTargets[resetBlock - 1], "gliding before the reset")
+        #expect(s.slewCurrents[resetBlock] == s.slewTargets[resetBlock]
+                && s.slewTargets[resetBlock] != s.slewTargets[resetBlock - 1], "a reset snaps")
+        #expect(s.slewCurrents.last == s.slewTargets.last, "settled")
     }
 
     @Test("Plate: block sizes", arguments: [1, 64, 221, 512, 4096, 10_000])

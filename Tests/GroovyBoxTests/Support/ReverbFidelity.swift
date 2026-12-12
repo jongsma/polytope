@@ -20,6 +20,8 @@ enum ReverbFidelity {
         var reset = false
         var silence = false
         var nan = false
+        /// A new snap epoch (see `DelayFidelity.Block.snapEpoch`).
+        var snapEpoch: UInt32? = nil
     }
 
     /// A Swift render plus the effect's debug hooks after every block
@@ -91,8 +93,15 @@ enum ReverbFidelity {
         }
         var out = SwiftRender(render: Render(l: [], r: [], probes: []))
         var start = 0
+        var epoch: UInt32 = 0, appliedEpoch: UInt32 = 0, epochSeen = false
         for b in blocks {
-            if case .some(let p) = b.params, let p { effect.updateParams(p) }
+            if case .some(let p) = b.params, let p {
+                if let e = b.snapEpoch { epoch = e }
+                // ReverbProcessor.applyAdopted: a new epoch marks the effect fresh.
+                if !epochSeen { epochSeen = true } else if epoch != appliedEpoch { effect.markFresh() }
+                appliedEpoch = epoch
+                effect.updateParams(p)
+            }
             if b.reset { effect.reset() }
             let n = max(0, b.frames)
             var l = Array(input.l[start..<(start + n)])
@@ -124,9 +133,12 @@ enum ReverbFidelity {
         defer { gdsp_reverb_destroy(u) }
         var out = CppRender(render: Render(l: [], r: [], probes: []), probes: [])
         var start = 0
+        var epoch: UInt32 = 0
         for b in blocks {
             if case .some(let p) = b.params {
+                if let e = b.snapEpoch { epoch = e }
                 var cp = GDSPReverbParams(type: type, params: p)
+                cp.snapEpoch = epoch
                 gdsp_reverb_update(u, &cp)
             }
             if b.reset { gdsp_reverb_reset(u) }

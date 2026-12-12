@@ -48,6 +48,8 @@ final class TrackReverb {
         var dict: [String: Double]?
 
         var type: Int { Int(params.type) }
+        /// Knob length glide (ruling 14): carried in `params`.
+        var snapEpoch: UInt32 { params.snapEpoch }
     }
 
     private let config = TripleBuffer(Config())
@@ -82,6 +84,36 @@ final class TrackReverb {
 
     // MARK: UI thread
 
+    /// The snap epoch every publish carries, and whether a bump still waits
+    /// for its publish (knob length glide, ruling 14).
+    private var snapEpoch: UInt32 = 0
+    private var snapEpochPending = false
+
+    /// Every publish carries the current snap epoch.
+    private func publish(_ c: Config) {
+        var c = c
+        c.params.snapEpoch = snapEpoch
+        snapEpochPending = false
+        config.publish(c)
+    }
+
+    /// A new snap epoch for the next publish (Play, a load): the unit's
+    /// next block starts on the set lengths instead of gliding.
+    /// `publishPendingSnapEpoch` publishes it when nothing else did.
+    func bumpSnapEpoch() {
+        snapEpoch &+= 1
+        snapEpochPending = true
+        reference?.bumpSnapEpoch()
+    }
+
+    /// Publish the latest config with the bumped epoch, unless a publish
+    /// since the bump already carried it (full state, even with the
+    /// dictionary unchanged).
+    func publishPendingSnapEpoch() {
+        if snapEpochPending { publish(config.latest) }
+        reference?.publishPendingSnapEpoch()
+    }
+
     /// The published type.
     var type: Int { config.latest.type }
 
@@ -99,7 +131,7 @@ final class TrackReverb {
         assert(rate == sampleRate, "TrackReverb renders at the chain's rate (plan ruling 4)")
         guard newType != config.latest.type else { return }
         let unit = ReverbUnit(type: newType, sampleRate: sampleRate)
-        config.publish(Config(params: GDSPReverbParams(type: newType, params: nil), unit: unit))
+        publish(Config(params: GDSPReverbParams(type: newType, params: nil), unit: unit))
         reference?.updateType(newType, sampleRate: sampleRate)
     }
 
@@ -108,10 +140,10 @@ final class TrackReverb {
         let latest = config.latest
         if newType != latest.type {
             let unit = ReverbUnit(type: newType, sampleRate: sampleRate)
-            config.publish(Config(params: GDSPReverbParams(type: newType, params: params),
+            publish(Config(params: GDSPReverbParams(type: newType, params: params),
                                   unit: unit, dict: params))
         } else if params != latest.dict {
-            config.publish(next(latest, params: params))
+            publish(next(latest, params: params))
         }
         reference?.configure(type: newType, params: params, sendOpen: sendOpen)
         setSendOpen(sendOpen)
@@ -121,7 +153,7 @@ final class TrackReverb {
     func updateParams(_ params: [String: Double]) {
         let latest = config.latest
         guard latest.unit != nil, params != latest.dict else { return }
-        config.publish(next(latest, params: params))
+        publish(next(latest, params: params))
         reference?.updateParams(params)
     }
 

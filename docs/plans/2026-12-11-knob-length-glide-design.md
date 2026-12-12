@@ -1,6 +1,6 @@
 # Knob drags on delay and reverb lengths glide instead of clicking
 
-Status: approved 2026-12-11, in the Loop queue.
+Status: built 2026-12-11 on item/knob-length-glide, awaiting the hand check.
 
 ## Why
 

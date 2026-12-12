@@ -389,6 +389,9 @@ final class SequencerEngine: @unchecked Sendable {
         rebuildMasterChain(preferenceLimiterCeiling: limiterCeiling)
         // The scratch buffers (trackBuffers, masterBuffers) are allocated at
         // GDSP_MAX_FRAMES in init and never resized.
+        // Play starts every FX unit on its set lengths: a knob turned while
+        // stopped does not glide in (ruling 14). Adopted at the first block.
+        bumpFXSnapEpoch()
         settleFXSends()
     }
 
@@ -431,6 +434,31 @@ final class SequencerEngine: @unchecked Sendable {
         adoptFXControls()
         filterBank.primeTracks(controls: fxChain.trackControls, modulation: table,
                                armed: OfflineRender.envelopeFilterTracks(streaming.lastEnvelopes))
+    }
+
+    /// Start every delay and reverb lane fresh on its set lengths (knob
+    /// length glide, ruling 14; Play and a session load). UI thread: bumps
+    /// each lane's snap epoch, runs `apply` (whose publishes carry the new
+    /// epoch), then publishes the epoch on every lane `apply` left
+    /// unpublished. One publish per lane either way, so a load never plays
+    /// a glided intermediate block.
+    func bumpFXSnapEpoch(_ apply: () -> Void = {}) {
+        for d in fxChain.delays { d.bumpSnapEpoch() }
+        for r in fxChain.reverbs { r.bumpSnapEpoch() }
+        apply()
+        for d in fxChain.delays { d.publishPendingSnapEpoch() }
+        for r in fxChain.reverbs { r.publishPendingSnapEpoch() }
+    }
+
+    /// `bumpFXSnapEpoch` for one track's delay and reverb lanes only (ruling
+    /// 22: a sound preset load). Other tracks' running glides carry on.
+    func bumpFXSnapEpoch(track index: Int, _ apply: () -> Void = {}) {
+        let d = fxChain.delays[index], r = fxChain.reverbs[index]
+        d.bumpSnapEpoch()
+        r.bumpSnapEpoch()
+        apply()
+        d.publishPendingSnapEpoch()
+        r.publishPendingSnapEpoch()
     }
 
     /// Snap every delay and reverb send onto its target, so a bypass set
@@ -990,8 +1018,11 @@ final class SequencerEngine: @unchecked Sendable {
     /// Push every track's UI FX state to the audio engine. Call after any
     /// preset load, once BPM is set (BPM-synced delays read it).
     func applyAllTrackFX() {
-        for index in Const.tracks.indices {
-            applyTrackFX(index: index)
+        // A load starts every FX unit on the loaded lengths (ruling 14).
+        bumpFXSnapEpoch {
+            for index in Const.tracks.indices {
+                applyTrackFX(index: index)
+            }
         }
         // `setMasterFX` gates it: a load never makes a bypassed master audible.
         setMasterFX(controls: patternView.trackFX(PatternView.masterFXKey).fxControls)
@@ -1321,7 +1352,8 @@ final class SequencerEngine: @unchecked Sendable {
         patternView.params[track] = synth.sanitisedParams(
             synth.defaultParams.merging(known) { _, saved in saved })
         patternView.setTrackFX(track, sound.fx)
-        applyTrackFX(index: idx)
+        // A loaded sound starts its FX on the set lengths (ruling 22).
+        bumpFXSnapEpoch(track: idx) { applyTrackFX(index: idx) }
         resolveSynthSlots()
         invalidateSetup(track: track, userParams: patternView.params[track] ?? [:])
         rollHistory.clearSound(track: track)

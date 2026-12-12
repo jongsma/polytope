@@ -130,7 +130,9 @@ void plateProcess(PlateUnit *up, float *left, float *right, int32_t frameCount) 
 
     const bool fresh = u.cachedSize == -1 || sampleRate != u.cachedSampleRate;
     if (size != u.cachedSize || fresh) {
-        const bool snap = fresh || (o.size == 0 && sizeSlewsSettled(u));
+        // A SIZE turn (modulated or not) glides: the slews below chase the
+        // new lengths. Only a fresh start snaps (no history to glide through).
+        const bool snap = fresh;
         u.cachedSize = size;
         u.cachedSampleRate = sampleRate;
         for (int i = 0; i < 4; ++i) {
@@ -256,6 +258,8 @@ void plateProcess(PlateUnit *up, float *left, float *right, int32_t frameCount) 
     if (mixRamping) { u.mixRamp.land(); }
     if (fbRamp) { u.tankFbRamp.land(); }
 }
+
+void plateMarkFresh(PlateUnit *u) GDSP_NONBLOCKING { u->cachedSize = -1; }
 
 void plateReset(PlateUnit *u) {
     for (int i = 0; i < 4; ++i) { u->inputAllpass[i].clear(); }

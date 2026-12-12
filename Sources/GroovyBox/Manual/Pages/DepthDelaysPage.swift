@@ -10,7 +10,7 @@ extension ManualPage {
     - **MIX** (0 to 100 percent) blends the dry sound with the echoes: `out = dry * (1 - MIX) + wet * MIX`. At 50 percent you hear both at half level; at 100 percent only the echoes.
     - **SYNC**, on EUCLID, BBD and PITCH, turns **TIME** into a note value that follows the tempo: 1/32, 1/16, 1/8, 1/4, 1/2, 1 bar, 2, 4 and 8 bars, with triplet (T) and dotted (D) versions from 1/16 to 1/2. The knob shows the value and its length in milliseconds, `60000 / BPM` per quarter note. With SYNC off, TIME is in milliseconds.
 
-    TIME, FDBK, FILTER, DRIVE and MIX are shared by the types that have them, so switching type keeps their positions. When an LFO moves a delay time, the read position glides at most half a sample per sample, so the echoes bend in pitch, between an octave down and about a fifth up, like tape, instead of clicking. Bypassing a track closes the delay's input over 5 ms but lets the echoes already in it ring out.
+    TIME, FDBK, FILTER, DRIVE and MIX are shared by the types that have them, so switching type keeps their positions. When an LFO moves a delay time, the read position glides at most half a sample per sample, so the echoes bend in pitch, between an octave down and about a fifth up, like tape, instead of clicking. Turning BASE, SPREAD, FREQ or IMPED by hand, or picking another Waveguide preset, glides the same way: a short tape-like bend, no click. Press Play or load a sound and the delay starts right on the set lengths. Bypassing a track closes the delay's input over 5 ms but lets the echoes already in it ring out.
 
     Controls at a glance: [Track FX](manual:fx)
 
@@ -149,7 +149,7 @@ extension ManualPage {
     out b = sqrt(1 - r^2) * a - r * b
     ```
 
-    At IMPED 1 the lines swap their waves completely, so a wave runs through both in turn and a pair rings at `1 / (1 / f1 + 1 / f2)`, below either line's own pitch. Raising IMPED reflects more of each wave into its own line, and the lines' own pitches come forward. Polytope compensates for this: at every IMPED the line lengths are scaled so that the first pair rings at FREQ and the second pair at FREQ times the preset's ratio for it (1.5 on Fifth). On Fifth at FREQ 440 Hz the strongest rings are near 440 and 660 Hz at IMPED 1, 2 and 4, to within 1 percent. FREQ always moves the whole ring together. Because IMPED moves the line lengths, a knob turn steps them, as FREQ does; an LFO glides them; the ring stays at FREQ. With Unison at high IMPED the ring also has a mode an octave up: at IMPED 4 it is about 5.5 dB louder than the FREQ peak.
+    At IMPED 1 the lines swap their waves completely, so a wave runs through both in turn and a pair rings at `1 / (1 / f1 + 1 / f2)`, below either line's own pitch. Raising IMPED reflects more of each wave into its own line, and the lines' own pitches come forward. Polytope compensates for this: at every IMPED the line lengths are scaled so that the first pair rings at FREQ and the second pair at FREQ times the preset's ratio for it (1.5 on Fifth). On Fifth at FREQ 440 Hz the strongest rings are near 440 and 660 Hz at IMPED 1, 2 and 4, to within 1 percent. FREQ always moves the whole ring together. Because IMPED moves the line lengths, a knob turn glides them, as FREQ does, and so does an LFO; the ring stays at FREQ. With Unison at high IMPED the ring also has a mode an octave up: at IMPED 4 it is about 5.5 dB louder than the FREQ peak.
 
     ### What the knobs do
 

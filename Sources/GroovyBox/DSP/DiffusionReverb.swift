@@ -107,6 +107,12 @@ class DiffusionReverb: ReverbEffect {
         decorrAllpass = CircularBuffer(capacity: Int(Float(241) * 2.0 * sr / 44100) + 16)
     }
 
+    /// A new snap epoch (Play, a load): the next block starts on the set
+    /// lengths (knob length glide, ruling 14). Only the fresh-start sentinels.
+    func markFresh() {
+        cachedSize = -1
+    }
+
     func reset() {
         for i in 0..<4 { combs[i].clear() }
         for i in 0..<2 { allpasses[i].clear() }
@@ -179,10 +185,10 @@ class DiffusionReverb: ReverbEffect {
         // gain ramp snaps to the new lengths.
         let srChanged = sampleRate != cachedSampleRate
         if size != cachedSize || decayS != cachedDecayS || srChanged {
-            // Snap only for a fresh start (no history to glide through) or an
-            // unmodulated knob turn (the reads jump exactly as before).
+            // A SIZE turn (modulated or not) glides: the slews below chase the
+            // new lengths. Only a fresh start snaps (no history to glide through).
             let fresh = cachedSize == -1 || srChanged
-            let snap = fresh || (off.size == 0 && sizeSlewsSettled())
+            let snap = fresh
             cachedSize = size
             cachedDecayS = decayS
             cachedSampleRate = sampleRate

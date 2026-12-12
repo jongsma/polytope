@@ -158,6 +158,18 @@ extern "C" int32_t gdsp_delay_type(const GDSPDelay *d) { return d ? d->type : GD
 
 extern "C" void gdsp_delay_update(GDSPDelay *d, const GDSPDelayParams *p) GDSP_NONBLOCKING {
     if (!d || !p || p->hasParams == 0) { return; }
+    // A new snapEpoch (Play, a load) marks the unit fresh: its lengths start
+    // on the set values instead of gliding (ruling 14). Only the sentinels.
+    if (!d->epochSeen) {
+        d->epochSeen = true;
+    } else if (p->snapEpoch != d->snapEpoch) {
+        switch (d->type) {
+        case GDSP_DELAY_PERBAND: perBandMarkFresh(static_cast<PerBandUnit *>(d->unit)); break;
+        case GDSP_DELAY_WAVEGUIDE: waveguideMarkFresh(static_cast<WaveguideUnit *>(d->unit)); break;
+        default: break;
+        }
+    }
+    d->snapEpoch = p->snapEpoch;
     switch (d->type) {
     case GDSP_DELAY_EUCLIDEAN: euclidUpdate(static_cast<EuclidUnit *>(d->unit), *p); break;
     case GDSP_DELAY_BBD: bbdUpdate(static_cast<BBDUnit *>(d->unit), *p); break;

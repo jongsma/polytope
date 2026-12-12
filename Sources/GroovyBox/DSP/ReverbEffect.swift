@@ -27,11 +27,16 @@ protocol ReverbEffect: AnyObject {
     /// The pre-delay at the current params, in samples at
     /// `Const.sampleRate`; 0 for types without one. UI thread.
     var predelaySamples: Int { get }
+
+    /// Audio thread, at adoption: a new snap epoch marks the effect fresh
+    /// (see `DelayEffect.markFresh`). No-op without length glides.
+    func markFresh()
 }
 
 extension ReverbEffect {
     func applyModulation(_ mod: FXModulation) {}
     var predelaySamples: Int { 0 }
+    func markFresh() {}
 }
 
 /// A reverb lane's full state as the UI publishes it (see `DelayConfig`).
@@ -41,6 +46,8 @@ struct ReverbConfig {
     /// nil: nothing to apply (a new effect from `updateType`, at its
     /// defaults); any other value, empty included, is applied at adoption.
     var params: [String: Double]?
+    /// Knob length glide (ruling 14): see `DelayConfig.snapEpoch`.
+    var snapEpoch: UInt32 = 0
 }
 
 /// One track's reverb on the Swift reference path
@@ -49,6 +56,11 @@ struct ReverbConfig {
 /// allocates in `updateParams`, so there is no `prepare`).
 class ReverbProcessor {
     private let config = TripleBuffer(ReverbConfig())
+    /// Writer and reader sides of the snap epoch (see `DelayProcessor`).
+    private var snapEpoch: UInt32 = 0
+    private var snapEpochPending = false
+    private var epochEffect: ObjectIdentifier?
+    private var appliedEpoch: UInt32 = 0
     /// The ramped input send (track FX bypass). It belongs to the processor,
     /// not the effect, so a type change keeps it. See `FXSendGate`.
     let sendGate = FXSendGate()
@@ -90,7 +102,7 @@ class ReverbProcessor {
     /// params. Publishes; nothing changes for the same type.
     func updateType(_ newType: Int, sampleRate: Int) {
         guard newType != config.latest.type else { return }
-        config.publish(ReverbConfig(type: newType,
+        publish(ReverbConfig(type: newType,
                                     effect: Self.makeEffect(type: newType, sampleRate: sampleRate)))
     }
 
@@ -100,14 +112,14 @@ class ReverbProcessor {
     func configure(type newType: Int, params: [String: Double], sendOpen: Bool) {
         let latest = config.latest
         if newType != latest.type {
-            config.publish(ReverbConfig(
+            publish(ReverbConfig(
                 type: newType,
                 effect: Self.makeEffect(type: newType, sampleRate: Const.sampleRate),
                 params: params))
         } else if params != latest.params {
             var c = latest
             c.params = params
-            config.publish(c)
+            publish(c)
         }
         setSendOpen(sendOpen)
     }
@@ -117,14 +129,43 @@ class ReverbProcessor {
         var c = config.latest
         guard c.effect != nil, params != c.params else { return }
         c.params = params
+        publish(c)
+    }
+
+    /// UI thread: every publish carries the current snap epoch.
+    private func publish(_ c: ReverbConfig) {
+        var c = c
+        c.snapEpoch = snapEpoch
+        snapEpochPending = false
         config.publish(c)
     }
 
+    /// UI thread: a new snap epoch for the next publish (see
+    /// `DelayProcessor.bumpSnapEpoch`).
+    func bumpSnapEpoch() {
+        snapEpoch &+= 1
+        snapEpochPending = true
+    }
+
+    /// UI thread: publish the bumped epoch unless a publish carried it.
+    func publishPendingSnapEpoch() {
+        guard snapEpochPending else { return }
+        publish(config.latest)
+    }
+
     /// Reader side: apply the adopted config's params. Audio thread (from
-    /// `applyModulation`), or quiescent (`adoptPending`).
+    /// `applyModulation`), or quiescent (`adoptPending`). A new snap epoch
+    /// marks the effect fresh first (as `gdsp_reverb_update`).
     private func applyAdopted() {
         let c = config.current
         guard let params = c.pointee.params, let effect = c.pointee.effect else { return }
+        let id = ObjectIdentifier(effect)
+        if epochEffect != id {
+            epochEffect = id
+        } else if c.pointee.snapEpoch != appliedEpoch {
+            effect.markFresh()
+        }
+        appliedEpoch = c.pointee.snapEpoch
         effect.updateParams(params)
     }
 

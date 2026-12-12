@@ -93,6 +93,12 @@ class SpringReverb: ReverbEffect {
         }.reduce(0, +) / 3.0
     }
 
+    /// A new snap epoch (Play, a load): the next block starts on the set
+    /// lengths (knob length glide, ruling 14). Only the fresh-start sentinels.
+    func markFresh() {
+        cachedTension = -1
+    }
+
     func reset() {
         for s in 0..<3 {
             for j in 0..<4 { springBuffers[s][j].clear() }
@@ -220,9 +226,9 @@ class SpringReverb: ReverbEffect {
         // springLengths are the glide targets and the slews chase them.
         let fresh = cachedTension == -1 || sampleRate != cachedSampleRate
         if tension != cachedTension || sampleRate != cachedSampleRate {
-            // Snap only for a fresh start (no history to glide through) or an
-            // unmodulated knob turn (the reads jump exactly as before).
-            let snap = fresh || (off.tension == 0 && slewsSettled())
+            // A TENSION turn (modulated or not) glides: the slews chase the
+            // new lengths. Only a fresh start snaps (no history to glide through).
+            let snap = fresh
             cachedTension = tension
             cachedSampleRate = sampleRate
             for s in 0..<3 {

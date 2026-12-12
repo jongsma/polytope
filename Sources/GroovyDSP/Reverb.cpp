@@ -46,6 +46,19 @@ extern "C" int32_t gdsp_reverb_type(const GDSPReverb *r) { return r ? r->type : 
 extern "C" void gdsp_reverb_update(GDSPReverb *r, const GDSPReverbParams *p) GDSP_NONBLOCKING {
     // Nothing applied for a nil-params config or another type's struct.
     if (!r || !p || p->hasParams == 0 || p->type != r->type) { return; }
+    // A new snapEpoch (Play, a load) marks the unit fresh (ruling 14).
+    if (!r->epochSeen) {
+        r->epochSeen = true;
+    } else if (p->snapEpoch != r->snapEpoch) {
+        switch (r->type) {
+        case GDSP_REVERB_FDN: fdnMarkFresh(static_cast<FDNUnit *>(r->unit)); break;
+        case GDSP_REVERB_SPRING: springMarkFresh(static_cast<SpringUnit *>(r->unit)); break;
+        case GDSP_REVERB_DIFFUSION: diffusionMarkFresh(static_cast<DiffusionUnit *>(r->unit)); break;
+        case GDSP_REVERB_PLATE: plateMarkFresh(static_cast<PlateUnit *>(r->unit)); break;
+        default: break;
+        }
+    }
+    r->snapEpoch = p->snapEpoch;
     switch (r->type) {
     case GDSP_REVERB_FDN: fdnUpdate(static_cast<FDNUnit *>(r->unit), *p); break;
     case GDSP_REVERB_SPRING: springUpdate(static_cast<SpringUnit *>(r->unit), *p); break;

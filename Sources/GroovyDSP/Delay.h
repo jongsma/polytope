@@ -72,6 +72,7 @@ void perBandBorrow(PerBandUnit *u, GDSPDelayBank *published) GDSP_NONBLOCKING;
 void perBandModulate(PerBandUnit *u, const double *row) GDSP_NONBLOCKING;
 void perBandProcess(PerBandUnit *u, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 void perBandReset(PerBandUnit *u);
+void perBandMarkFresh(PerBandUnit *u) GDSP_NONBLOCKING;
 int64_t perBandLongest(const PerBandUnit *u, int32_t sampleRate);
 void perBandProbe(const PerBandUnit *u, GDSPDelayProbe *out);
 GDSPDelayBank *perBandBankCreate(int32_t bands, int32_t sampleRate);
@@ -85,6 +86,7 @@ void waveguideUpdate(WaveguideUnit *u, const GDSPDelayParams &p) GDSP_NONBLOCKIN
 void waveguideModulate(WaveguideUnit *u, const double *row) GDSP_NONBLOCKING;
 void waveguideProcess(WaveguideUnit *u, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 void waveguideReset(WaveguideUnit *u);
+void waveguideMarkFresh(WaveguideUnit *u) GDSP_NONBLOCKING;
 int64_t waveguideLongest(const WaveguideUnit *u, int32_t sampleRate);
 void waveguideProbe(const WaveguideUnit *u, GDSPDelayProbe *out);
 double waveguidePairRoot(double impedance, double ratioA, double ratioB) GDSP_NONBLOCKING;
@@ -95,4 +97,8 @@ struct GDSPDelay {
     int32_t type = GDSP_DELAY_OFF;
     int32_t sampleRate = 44100;
     void *unit = nullptr;  // the type's unit (switch on `type`)
+    // The snapEpoch last applied (knob length glide, ruling 14); the first
+    // params applied set it without marking the unit fresh.
+    bool epochSeen = false;
+    uint32_t snapEpoch = 0;
 };

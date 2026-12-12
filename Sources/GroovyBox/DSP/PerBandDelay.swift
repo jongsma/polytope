@@ -95,8 +95,9 @@ class PerBandDelay: DelayEffect {
     /// reference itself (which may no longer be safe to touch once a new
     /// config was adopted).
     private var bankAddress: UnsafeMutableRawPointer
-    /// A different bank was borrowed and `process` has not run since: its
-    /// next block snaps the four slews, as a rebuild did.
+    /// Start fresh: a different bank was borrowed, or the effect was reset,
+    /// and `process` has not run since. Its next block snaps the four slews
+    /// onto the current lengths (the lines hold nothing to glide through).
     private var bankAdopted = true
     // Typed params
     private var n: Int = 3
@@ -128,13 +129,6 @@ class PerBandDelay: DelayEffect {
     private var bandSlew1 = SlewedLength(0)
     private var bandSlew2 = SlewedLength(0)
     private var bandSlew3 = SlewedLength(0)
-    // Unmodulated per-band lengths as last seen by process (audio thread).
-    // A base change while a slew rests on the old length snaps it, so an
-    // unmodulated BASE / SPREAD knob change behaves exactly as before.
-    private var slewBase0: Float = 0
-    private var slewBase1: Float = 0
-    private var slewBase2: Float = 0
-    private var slewBase3: Float = 0
 
     init(sampleRate: Int) {
         self.sampleRate = Float(sampleRate)
@@ -145,16 +139,21 @@ class PerBandDelay: DelayEffect {
         bankAddress = Unmanaged.passUnretained(initialBank).toOpaque()
     }
 
+    /// A new snap epoch (Play, a load): the next block starts on the set
+    /// lengths (knob length glide, ruling 14). Only the fresh-start sentinels.
+    func markFresh() {
+        bankAdopted = true
+    }
+
     func reset() {
         for i in bank.bands.indices { bank.bands[i].clear() }
         for i in bank.crossoversL.indices { bank.crossoversL[i].reset() }
         for i in bank.crossoversR.indices { bank.crossoversR[i].reset() }
         off = Offsets()
         mixRamp.reset()
-        bandSlew0.reset(to: slewBase0)
-        bandSlew1.reset(to: slewBase1)
-        bandSlew2.reset(to: slewBase2)
-        bandSlew3.reset(to: slewBase3)
+        // Cleared lines hold nothing to glide through: the next block takes
+        // the fresh-bank path and snaps the slews onto the current lengths.
+        bankAdopted = true
     }
 
     func applyModulation(_ mod: FXModulation) {
@@ -329,31 +328,14 @@ class PerBandDelay: DelayEffect {
         // its modulated length. Unmodulated, the target is the exact integer
         // base length so the glide settles and hands back to the integer read.
         let lengthModulated = off.base != 0 || off.spread != 0
-        // Snap only for an unmodulated knob turn; under modulation the
-        // glide carries the slew to the new base.
-        // Bands >= n have length 0. Fresh buffers after a rebuild hold no
-        // history to glide through, so the slews snap there too.
+        // A knob turn, modulated or not, glides: the slews chase the new
+        // length. Bands >= n have length 0. Fresh buffers after a rebuild
+        // (or a reset) hold no history to glide through, so only there the
+        // slews snap.
         let fds0 = Float(ds0), fds1 = Float(ds1), fds2 = Float(ds2), fds3 = Float(ds3)
         if rebuilt {
             bandSlew0.reset(to: fds0); bandSlew1.reset(to: fds1)
             bandSlew2.reset(to: fds2); bandSlew3.reset(to: fds3)
-            slewBase0 = fds0; slewBase1 = fds1; slewBase2 = fds2; slewBase3 = fds3
-        }
-        if fds0 != slewBase0 {
-            if !lengthModulated && bandSlew0.isSettled(at: slewBase0) { bandSlew0.reset(to: fds0) }
-            slewBase0 = fds0
-        }
-        if fds1 != slewBase1 {
-            if !lengthModulated && bandSlew1.isSettled(at: slewBase1) { bandSlew1.reset(to: fds1) }
-            slewBase1 = fds1
-        }
-        if fds2 != slewBase2 {
-            if !lengthModulated && bandSlew2.isSettled(at: slewBase2) { bandSlew2.reset(to: fds2) }
-            slewBase2 = fds2
-        }
-        if fds3 != slewBase3 {
-            if !lengthModulated && bandSlew3.isSettled(at: slewBase3) { bandSlew3.reset(to: fds3) }
-            slewBase3 = fds3
         }
         var tgt0 = fds0, tgt1 = fds1, tgt2 = fds2, tgt3 = fds3
         if lengthModulated {

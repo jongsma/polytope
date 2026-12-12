@@ -358,7 +358,8 @@ Crossover frequencies are fixed per band-count in `crossoverFreqs(for:)`.
   bank on the UI thread (`PerBandDelay.prepare`); the delay processor keeps
   it alive in the published config and the effect borrows it at adoption,
   so nothing allocates or frees on the audio thread. A newly borrowed bank
-  starts silent and snaps the band slews.
+  starts silent and snaps the band slews; so does a reset or a new snap
+  epoch (Play, a load), through the same fresh-start flag (`bankAdopted`).
 - NaN flush covers all bands and both crossover filter sets.
 
 #### LFO modulation
@@ -371,7 +372,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlBase`, `dlSpread` |
 | Stepped | none |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. Changing BANDS swaps in a fresh bank (see above) and is not a target.
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. A hand turn of BASE or SPREAD glides the same way (knob length glide, 2026-12-11): only a fresh start snaps the lengths (the first block, a reset, a sample-rate change, a new bank, and Play / a load through the snap epoch, see "Knob turns glide" below). Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. Changing BANDS swaps in a fresh bank (see above) and is not a target.
 
 ---
 
@@ -646,8 +647,9 @@ per-sample path. Measured: the raw spectral peak is within 0.9 % of FREQ at
 FREQ 220 and 440 for Unison and Fifth at IMPED 1, 2 and 4.
 
 Two consequences. (1) An IMPED change now moves the line lengths, so it glides
-like FREQ (`SlewedLength.maxStepPerSample`), and snaps only when both the FREQ
-and IMPED LFO offsets are 0; a hand check covers an IMPED drag. (2) Unison at
+like FREQ (`SlewedLength.maxStepPerSample`), by hand or by LFO; only a fresh
+start (first block, reset, Play / a load) snaps it; a hand check covers an
+IMPED drag. (2) Unison at
 high IMPED rings an octave up as well: at IMPED 4 the 2 x FREQ mode of the
 line-0 pair is +5.5 dB above the FREQ peak. This is accepted; switching modes
 by IMPED would jump an octave.
@@ -720,7 +722,13 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlFreq` |
 | Stepped | none |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. `dlFeedback` is not a Waveguide target (no FDBK knob). While the reads glide, the per-line feedback gains (`lineGains`, `exp(-6.908 * tripTime / decaySeconds)`) follow each line's slewed length at block start (`slewN.current`), not its target, so the decay time stays true to the length actually read (A13); settled, current equals target, so unmodulated output is unchanged.
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. `dlFeedback` is not a Waveguide target (no FDBK knob). While the reads glide, the per-line feedback gains (`lineGains`, `exp(-6.908 * tripTime / decaySeconds)`) follow each line's slewed length at block start (`slewN.current`), not its target, so the decay time stays true to the length actually read (A13); settled, current equals target, so unmodulated output is unchanged. A hand turn of FREQ, IMPED or the preset glides the four reads the same way; only a fresh start snaps them.
+
+---
+
+## Knob turns glide
+
+Since the knob length glide (2026-12-11, `docs/plans/2026-12-11-knob-length-glide-plan.md`) a hand turn of a length knob glides exactly like an LFO on it: Per-Band BASE / SPREAD and Waveguide FREQ / IMPED / preset here, FDN SIZE / PREDLY, Diffusion and Plate SIZE and Spring TENSION in REVERB_EFFECTS.md. The read positions move at most 0.5 samples per sample (Spring per stage a quarter), so a turn bends the pitch briefly, like tape, instead of clicking. Only a fresh start snaps the lengths onto their set values: the first block, a reset, a sample-rate change, Per-Band's newly borrowed bank, and a new **snap epoch**. `GDSPDelayParams.snapEpoch` / `GDSPReverbParams.snapEpoch` (ABI 19, mirrored in the Swift `DelayConfig` / `ReverbConfig`) is bumped by `SequencerEngine.bumpFXSnapEpoch` at Play (`prepareTransport`) and at a load (`applyAllTrackFX`); a unit that adopts a changed epoch sets only its fresh-start sentinels (`markFresh`), so a knob turned while stopped or a loaded value starts on the set length. Exports build fresh units and need no epoch. BBD, Euclidean and Pitch TIME are unchanged (BBD snaps its clock rate, Euclidean crossfades its taps, Pitch crossfades new grains). A length glide inside a feedback loop (a Waveguide FREQ drag across a resonance with the input, a reverb SIZE turn down) raises the loop level the same way the LFO glide does.
 
 ---
 

@@ -159,7 +159,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvSize`, `rvPredelay` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. The per-line feedback gains (`lineGains`) are ramped per sample across the block so decay changes do not step. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. The per-line feedback gains (`lineGains`) are ramped per sample across the block so decay changes do not step. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -255,7 +255,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvSize` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. The comb feedback gains (`combGains`) are ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. The comb feedback gains (`combGains`) are ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -343,7 +343,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvSize` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. Tank feedback (`tankFb`) is ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. Tank feedback (`tankFb`) is ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -451,7 +451,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvTension` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. Wet/dry MIX ramps per sample through `BlockRamp`. Because the 4 dispersion stages are in series, tension slews per stage at `maxStepPerSample / 4`. Main feedback and tone are ramped per sample across the block. TENSION sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. Because the 4 dispersion stages are in series, tension slews per stage at `maxStepPerSample / 4`. Main feedback and tone are ramped per sample across the block. TENSION sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 

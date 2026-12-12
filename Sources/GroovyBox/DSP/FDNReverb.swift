@@ -91,6 +91,13 @@ class FDNReverb: ReverbEffect {
         diffuser2 = CircularBuffer(capacity: Int(Float(107) * sr / 44100) + 4)
     }
 
+    /// A new snap epoch (Play, a load): the next block starts on the set
+    /// lengths (knob length glide, ruling 14). Only the fresh-start sentinels.
+    func markFresh() {
+        cachedSize = -1
+        preTarget = 0
+    }
+
     func reset() {
         for i in 0..<numLines { lines[i].clear() }
         for i in 0..<numLines { lossStates[i] = 0 }
@@ -159,10 +166,10 @@ class FDNReverb: ReverbEffect {
         // gain ramp snaps to the new lengths.
         let srChanged = sampleRate != cachedSampleRate
         if size != cachedSize || decayS != cachedDecayS || srChanged {
-            // Snap only for a fresh start (no history to glide through) or an
-            // unmodulated knob turn (the reads jump exactly as before).
+            // A SIZE turn (modulated or not) glides: the slews below chase the
+            // new lengths. Only a fresh start snaps (no history to glide through).
             let fresh = cachedSize == -1 || srChanged
-            let snap = fresh || (off.size == 0 && sizeSlewsSettled())
+            let snap = fresh
             cachedSize = size
             cachedDecayS = decayS
             cachedSampleRate = sampleRate
@@ -195,10 +202,10 @@ class FDNReverb: ReverbEffect {
         }
 
         let preDelaySamples = max(1, Int(Float(predelayMs) * sr / 1000.0))
-        // PREDELAY glide, same rules as SIZE: snap on a fresh start or an
-        // unmodulated knob turn, otherwise chase the new target.
+        // PREDELAY glide, same rules as SIZE: a turn (modulated or not)
+        // chases the new target; only a fresh start snaps.
         let newPreTarget = Float(preDelaySamples)
-        if preTarget == 0 || srChanged || (off.predelay == 0 && preSlew.isSettled(at: preTarget)) {
+        if preTarget == 0 || srChanged {
             preSlew.reset(to: newPreTarget)
         }
         preTarget = newPreTarget

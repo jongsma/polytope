@@ -70,3 +70,18 @@ Two cloud reviews covered the production code only (the full batch was over the 
 - one FX controls mapping;
 - one `clampRate` and one peak loop in DSPCore.h;
 - three stale "removed in item 4" comments.
+
+## Knob length glide (2026-12-12)
+Fixes the clicks you heard. Turning a delay or reverb length knob by hand now glides at the same rate an LFO does, instead of jumping, so it bends the pitch briefly like tape rather than clicking. This covers Per-Band BASE / SPREAD, Waveguide FREQ / IMPED / preset, SIZE on FDN / Diffusion / Plate, Spring TENSION and FDN PREDELAY. Play, loading a session or preset, loading a sound preset (that track only) and exports still start exactly on the set lengths. C++ and the Swift reference stay bit identical; zero audio-thread allocations; 3018 tests. Benchmark: no measurable cost (a reversed-order rerun showed the first run's 0.5-3% rises followed run order; total of the 50 means 47.64 ms before, 47.59 ms after).
+Rulings (23 in the plan; the ones that matter):
+- Every hand turn glides, also when no LFO is on (before, only modulated lengths glided). If wrong: a long full-range BASE turn bends for about 2.6 s; a faster knob rate later.
+- Length glides inside a feedback loop (Waveguide FREQ across a resonance, reverb SIZE / TENSION / PREDELAY down) can swell the level briefly; they are held to exactly what the LFO path already does, not made quieter. If wrong: a level limiter on the glide later.
+- A "snap epoch" in each delay / reverb config (ABI 19) makes Play and loads start fresh; a sound preset load bumps only its own track. If wrong: a load that should glide snaps, or the reverse.
+- Per-Band reset and BBD, Euclidean and Pitch TIME are unchanged (they had no click).
+Gotcha added: a click test can pass with the click still there (whole-period steps, a burying tail).
+Hand check (play a pattern with a steady sound into the effect, turn the knob while it plays):
+6. Per-Band BASE and SPREAD: turn slowly and quickly; expect a tape-like pitch bend, no crackle.
+7. Waveguide FREQ, IMPED and the preset menu: same, no click.
+8. FDN, Diffusion and Plate SIZE, Spring TENSION, FDN PREDELAY: no crackle. A quick full-range turn down (Plate / Diffusion SIZE, Spring TENSION top to bottom) gives a strong upward bend and a short level rise (Plate about 0.35 to 1.0 over 0.2 s); that is the same as an LFO doing it.
+9. Set a long delay, change BASE while stopped, press Play: the echoes start on the new length, no bend. Same when loading a sound preset with the same delay type while playing.
+10. With an LFO on a length knob, Stop and Play quickly: a tail left over from before Stop can jump once at Play (accepted).

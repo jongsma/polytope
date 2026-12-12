@@ -952,6 +952,46 @@ extension DelayFidelityTests {
         #expect(c.probes.contains { $0.gliding != 0 } && c.probes.last?.gliding == 0, "the glide ran and settled")
     }
 
+    /// Knob length glide (plan 2026-12-11): unmodulated BASE / SPREAD turns
+    /// glide on both sides; a band change (fresh bank) and a reset still
+    /// snap. Every step moves a band by more than 256 samples, so a glide
+    /// is still running at the end of its block (ruling 8).
+    @Test("Per-Band: unmodulated BASE / SPREAD changes glide bit for bit, a band change still snaps")
+    func perBandKnobTurnGlides() {
+        let ui = Self.uiParams(delayType: 3)
+        var blocks = (0..<100).map { _ in Block(frames: 512) }
+        var p = ui
+        p["dl_base"] = 80; p["dl_spread"] = 120
+        blocks[0].params = .some(p)
+        func set(_ i: Int, _ edit: [String: Double], reset: Bool = false) {
+            for (k, v) in edit { p[k] = v }
+            blocks[i].params = .some(p)
+            blocks[i].reset = reset
+        }
+        set(10, ["dl_base": 250])
+        set(30, ["dl_spread": 300])
+        set(32, ["dl_base": 80])                       // back down mid-glide
+        set(50, ["dl_bands": 4, "dl_base": 150])       // fresh bank
+        set(70, ["dl_base": 400])
+        set(71, ["dl_base": 80], reset: true)          // reset snaps
+        set(85, ["dl_base": 300])                      // a new snap epoch snaps
+        blocks[85].snapEpoch = 1
+        let (_, c, _) = Self.perBandRender(blocks, label: "Per-Band knob turns")
+        func slews(_ q: GDSPDelayProbe) -> [Float] { [q.slew.0, q.slew.1, q.slew.2, q.slew.3] }
+        // The integer band lengths process computes (4 bands, SPREAD 300).
+        func lengths(base: Float) -> [Float] {
+            (0..<4).map { i in Float(Int((base + Float(300) * Float(i) / Float(3)) * Float(44100) / 1000)) }
+        }
+        #expect(c.probes[10].gliding != 0 && c.probes[32].gliding != 0, "knob turns glide")
+        #expect(slews(c.probes[10])[0] != Float(Int(Float(250) * Float(44100) / 1000)),
+                "still gliding at the end of the change block")
+        #expect(c.probes[50].gliding == 0 && slews(c.probes[50]) == lengths(base: 150), "a fresh bank snaps")
+        #expect(c.probes[70].gliding != 0)
+        #expect(c.probes[71].gliding == 0 && slews(c.probes[71]) == lengths(base: 80), "a reset snaps")
+        #expect(c.probes[85].gliding == 0 && slews(c.probes[85]) == lengths(base: 300), "a new snap epoch snaps")
+        #expect(c.probes.last?.gliding == 0)
+    }
+
     @Test("Per-Band: reset mid tail and a long tail")
     func perBandResetAndLongTail() {
         let ui = Self.uiParams(delayType: 3)
@@ -1192,8 +1232,59 @@ extension DelayFidelityTests {
             blocks[i].params = .some(p)
         }
         let r = Self.expectIdentical(type: 5, blocks, "Waveguide preset / freq change")
+        // The changes glide (knob length glide): not snapped.
+        #expect(r.cpp.probes[15...].contains { $0.gliding != 0 }, "a knob change glides")
         // No clear: the tail still rings after the last change.
         #expect(D.peakDB(r.swift, from: D.frameOffset(blocks, block: 60)) > -80)
+    }
+
+    /// Knob length glide (plan 2026-12-11): unmodulated FREQ / IMPED /
+    /// preset changes glide bit for bit; a reset snaps. The FREQ step starts
+    /// at 80 Hz so line 0 moves 356 samples (80 -> 45 Hz) and is still
+    /// gliding at the end of its block (ruling 8); IMPED and preset move the
+    /// lines by far less (at most 2205 samples long, the lines are short),
+    /// so those are checked by the per-block `gliding` flag.
+    @Test("Waveguide: unmodulated FREQ / IMPED / preset changes glide bit for bit")
+    func waveguideKnobTurnGlides() {
+        var p = Self.uiParams(delayType: 5)
+        p["dl_freq"] = 80; p["dl_impedance"] = 2; p["dl_preset"] = 1
+        var blocks = (0..<60).map { _ in Block(frames: 512) }
+        blocks[0].params = .some(p)
+        // FREQ back up at 39 (still gliding at 40), then a new FREQ with a
+        // reset at 40: the reset snaps over a running glide.
+        for (i, key, v) in [(10, "dl_freq", 45.0), (20, "dl_impedance", 3.5), (22, "dl_preset", 2),
+                            (39, "dl_freq", 80), (40, "dl_freq", 60), (50, "dl_freq", 100)] {
+            p[key] = v
+            blocks[i].params = .some(p)
+        }
+        blocks[40].reset = true
+        blocks[50].snapEpoch = 1  // a new snap epoch snaps
+        let input = D.input(for: blocks)
+        var slews: [[Float]] = [], gains: [[Float]] = []
+        let s = D.renderSwift(type: 5, blocks, input: input) { effect in
+            let w = effect as! WaveguideDelay
+            slews.append(w.debugSlewCurrents())
+            gains.append(w.debugLineGains())
+        }
+        let c = D.renderCpp(type: 5, blocks, input: input)
+        let cmp = TrackFXFidelity.compare(s, c.render)
+        #expect(cmp.bitIdentical, "Waveguide knob turns: \(cmp.peakDiffDB) dB")
+        #expect(D.engaged(s, input) && D.engaged(c.render, input))
+        func four(_ t: (Float, Float, Float, Float)) -> [Float] { [t.0, t.1, t.2, t.3] }
+        #expect(c.probes.map { four($0.slew).map(\.bitPattern) } == slews.map { $0.map(\.bitPattern) }, "slews")
+        #expect(c.probes.map { four($0.lineGain).map(\.bitPattern) } == gains.map { $0.map(\.bitPattern) }, "gains")
+        #expect(c.probes[10].gliding != 0 && c.probes[20].gliding != 0 && c.probes[22].gliding != 0,
+                "knob turns glide")
+        let before = slews[9][0], mid = slews[10][0], settled = slews[19][0]
+        #expect(before < mid && mid < settled, "line 0 still gliding at the end of block 10: \(before) \(mid) \(settled)")
+        #expect(c.probes[39].gliding != 0 && slews[39][0] > slews[38][0] - 400 && slews[39][0] < slews[38][0],
+                "FREQ 45 -> 80 still gliding at the end of block 39")
+        // The reset snaps onto the targets over that glide: no glide, the
+        // slews where the settled end lands.
+        #expect(c.probes[40].gliding == 0 && slews[40] == slews[49], "a reset snaps")
+        #expect(c.probes[50].gliding == 0 && slews[50] == slews[59] && slews[50] != slews[49],
+                "a new snap epoch snaps")
+        #expect(c.probes.last?.gliding == 0)
     }
 
     static func waveguideMod(_ i: Int) -> [ModTarget: Double] {

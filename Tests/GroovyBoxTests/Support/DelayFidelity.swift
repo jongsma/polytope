@@ -25,6 +25,11 @@ enum DelayFidelity {
         /// TripleBuffer flurry): each is `prepare`d against the previous
         /// publish, so the adopted config carries the newest bank.
         var flurry: [[String: Double]] = []
+        /// A new snap epoch carried by this block's `params` and every later
+        /// one (knob length glide, ruling 14): on both sides a changed epoch
+        /// marks the effect fresh at adoption (`markFresh` /
+        /// `gdsp_delay_update`).
+        var snapEpoch: UInt32? = nil
     }
 
     /// A C++ render plus the unit's probe after every block.
@@ -82,6 +87,7 @@ enum DelayFidelity {
         }
         var previous: [String: Double]?
         var prepared: AnyObject?
+        var epoch: UInt32 = 0, appliedEpoch: UInt32 = 0, epochSeen = false
         var out = Render(l: [], r: [], probes: [])
         var start = 0
         for b in blocks {
@@ -95,6 +101,10 @@ enum DelayFidelity {
                 if let fresh = Swift.type(of: effect).prepare(p, previous: previous, sampleRate: sampleRate) {
                     prepared = fresh
                 }
+                if let e = b.snapEpoch { epoch = e }
+                // DelayProcessor.applyAdopted: a new epoch marks the effect fresh.
+                if !epochSeen { epochSeen = true } else if epoch != appliedEpoch { effect.markFresh() }
+                appliedEpoch = epoch
                 effect.updateParams(p, prepared: prepared)
                 previous = p
             }
@@ -125,6 +135,7 @@ enum DelayFidelity {
         defer { for b in banks { gdsp_delay_bank_destroy(b) } }
         var previous: [String: Double]?
         var bank: OpaquePointer?
+        var epoch: UInt32 = 0
         var out = CppRender(render: Render(l: [], r: [], probes: []), probes: [])
         var start = 0
         for b in blocks {
@@ -140,7 +151,9 @@ enum DelayFidelity {
                     banks.append(fresh)
                     bank = fresh
                 }
+                if let e = b.snapEpoch { epoch = e }
                 var cp = GDSPDelayParams(type: type, params: p, bank: bank)
+                cp.snapEpoch = epoch
                 gdsp_delay_update(d, &cp)
                 if p != nil { previous = p }
             }

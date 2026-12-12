@@ -42,6 +42,12 @@ protocol DelayEffect: AnyObject {
     /// `prepare`, or carried forward). No allocation or free, and no
     /// reference to `params` or its keys is kept.
     func updateParams(_ params: [String: Double], prepared: AnyObject?)
+
+    /// Audio thread, at adoption: a new snap epoch (Play, a load) marks the
+    /// effect fresh, so its next block starts on the set lengths instead of
+    /// gliding (knob length glide, ruling 14). Sets only the fresh-start
+    /// sentinels; no allocation. No-op for an effect without length glides.
+    func markFresh()
 }
 
 extension DelayEffect {
@@ -52,6 +58,7 @@ extension DelayEffect {
     func updateParams(_ params: [String: Double], prepared: AnyObject?) {
         updateParams(params)
     }
+    func markFresh() {}
 }
 
 /// A delay lane's full state as the UI publishes it: the type, the effect
@@ -67,6 +74,9 @@ struct DelayConfig {
     /// adopted slot holds.
     var params: [String: Double]?
     var prepared: AnyObject?
+    /// Knob length glide (ruling 14): a value different from the one the
+    /// adopted effect last applied marks it fresh (`markFresh`).
+    var snapEpoch: UInt32 = 0
 }
 
 /// One track's delay on the Swift reference path
@@ -79,6 +89,14 @@ struct DelayConfig {
 /// thread renders (export snapshot, `reset`, standalone tests).
 class DelayProcessor {
     private let config = TripleBuffer(DelayConfig())
+    /// Writer side: the snap epoch every publish carries, and whether a
+    /// bump still waits for its publish (`bumpSnapEpoch`).
+    private var snapEpoch: UInt32 = 0
+    private var snapEpochPending = false
+    /// Reader side (audio thread): the effect whose epoch was last applied
+    /// and that epoch (`gdsp_delay_update`'s epochSeen / snapEpoch).
+    private var epochEffect: ObjectIdentifier?
+    private var appliedEpoch: UInt32 = 0
     /// The ramped input send (track FX bypass). It belongs to the processor,
     /// not the effect, so a type change keeps it. See `FXSendGate`.
     let sendGate = FXSendGate()
@@ -119,7 +137,7 @@ class DelayProcessor {
     /// params. Publishes; nothing changes for the same type.
     func updateType(_ newType: Int, sampleRate: Int) {
         guard newType != config.latest.type else { return }
-        config.publish(DelayConfig(type: newType,
+        publish(DelayConfig(type: newType,
                                    effect: Self.makeEffect(type: newType, sampleRate: sampleRate)))
     }
 
@@ -133,10 +151,10 @@ class DelayProcessor {
             let prepared = effect.flatMap {
                 Swift.type(of: $0).prepare(params, previous: nil, sampleRate: Const.sampleRate)
             }
-            config.publish(DelayConfig(type: newType, effect: effect, params: params,
+            publish(DelayConfig(type: newType, effect: effect, params: params,
                                        prepared: prepared))
         } else if params != latest.params {
-            config.publish(next(latest, params: params))
+            publish(next(latest, params: params))
         }
         setSendOpen(sendOpen)
     }
@@ -145,7 +163,7 @@ class DelayProcessor {
     func updateParams(_ params: [String: Double]) {
         let latest = config.latest
         guard latest.effect != nil, params != latest.params else { return }
-        config.publish(next(latest, params: params))
+        publish(next(latest, params: params))
     }
 
     /// `latest` with `params`, `prepare`d against the previous params; the
@@ -162,11 +180,42 @@ class DelayProcessor {
         return c
     }
 
+    /// UI thread: every publish carries the current snap epoch.
+    private func publish(_ c: DelayConfig) {
+        var c = c
+        c.snapEpoch = snapEpoch
+        snapEpochPending = false
+        config.publish(c)
+    }
+
+    /// UI thread (knob length glide, ruling 14): a new snap epoch for the
+    /// next publish. `publishPendingSnapEpoch` publishes it when nothing
+    /// else did, so the epoch always reaches the audio side.
+    func bumpSnapEpoch() {
+        snapEpoch &+= 1
+        snapEpochPending = true
+    }
+
+    /// UI thread: publish the latest config with the bumped epoch, unless a
+    /// publish since the bump already carried it.
+    func publishPendingSnapEpoch() {
+        guard snapEpochPending else { return }
+        publish(config.latest)
+    }
+
     /// Reader side: adopt the newest config and apply its params. Audio
-    /// thread (from `applyModulation`), or quiescent (`adoptPending`).
+    /// thread (from `applyModulation`), or quiescent (`adoptPending`). A
+    /// new snap epoch marks the effect fresh first (as `gdsp_delay_update`).
     private func applyAdopted() {
         let c = config.current
         guard let params = c.pointee.params, let effect = c.pointee.effect else { return }
+        let id = ObjectIdentifier(effect)
+        if epochEffect != id {
+            epochEffect = id
+        } else if c.pointee.snapEpoch != appliedEpoch {
+            effect.markFresh()
+        }
+        appliedEpoch = c.pointee.snapEpoch
         effect.updateParams(params, prepared: c.pointee.prepared)
     }
 

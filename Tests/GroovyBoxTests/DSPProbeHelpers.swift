@@ -303,3 +303,14 @@ func maxCurvatureSpikeRatio(_ x: [Float], halfWindow: Int = 32, floor: Float = 1
     }
     return worst
 }
+
+/// The largest second difference |x[n] - 2 x[n-1] + x[n-2]| of `x` (0 for
+/// fewer than 3 samples). An absolute click metric: a snapped read jumps
+/// the waveform and spikes it, a glide only bends the slope (knob length
+/// glide, ruling 1; compare it against the same render without the change).
+func maxSecondDifference(_ x: [Float]) -> Float {
+    guard x.count >= 3 else { return 0 }
+    var worst: Float = 0
+    for n in 2..<x.count { worst = max(worst, abs(x[n] - 2 * x[n - 1] + x[n - 2])) }
+    return worst
+}

@@ -92,6 +92,12 @@ class PlateReverb: ReverbEffect {
         tankApR = CircularBuffer(capacity: Int(Float(ReverbPrimes.plateAllpassLengths[7]) * 2.0 * sr / 44100) + 8)
     }
 
+    /// A new snap epoch (Play, a load): the next block starts on the set
+    /// lengths (knob length glide, ruling 14). Only the fresh-start sentinels.
+    func markFresh() {
+        cachedSize = -1
+    }
+
     func reset() {
         for i in 0..<4 { inputAllpass[i].clear() }
         tankL.clear(); tankR.clear()
@@ -148,9 +154,9 @@ class PlateReverb: ReverbEffect {
         // lengths are the glide targets and the slews below chase them.
         let fresh = cachedSize == -1 || sampleRate != cachedSampleRate
         if size != cachedSize || fresh {
-            // Snap only for a fresh start (no history to glide through) or an
-            // unmodulated knob turn (the reads jump exactly as before).
-            let snap = fresh || (off.size == 0 && sizeSlewsSettled())
+            // A SIZE turn (modulated or not) glides: the slews below chase the
+            // new lengths. Only a fresh start snaps (no history to glide through).
+            let snap = fresh
             cachedSize = size
             cachedSampleRate = sampleRate
             for i in 0..<4 {
