@@ -14,7 +14,7 @@ extension ManualPage {
 
     ## Session
 
-    The starting values of a blank pattern: at launch with On launch set to Blank pattern, and for File > New Pattern.
+    The starting values of a blank pattern: at launch with On launch set to Blank pattern, and for File > New Session.
 
     - **Default BPM**: the tempo, from 40 to 240. The default is 120.
     - **Groove**: the groove style: Straight, Swing 55%, Swing 65% or Shuffle. The default is Swing 65%.
@@ -33,7 +33,7 @@ extension ManualPage {
     ## Audio
 
     - **Sample rate**: Polytope plays and exports at 44,100 Hz. There is no output device choice yet; Polytope plays through the macOS sound output.
-    - **Safety-clip ceiling**: the limiter ceiling a new pattern starts with, from -3 to 0 dBFS, in steps of 0.1. The default is -0.3. A pattern whose ceiling you have set with the CEILING knob keeps its own value. See [Master bus](manual:master-bus).
+    - **Safety-clip ceiling**: the limiter ceiling a new session starts with, from -3 to 0 dBFS, in steps of 0.1. The default is -0.3. A session whose ceiling you have set with the CEILING knob keeps its own value. See [Master bus](manual:master-bus).
 
     ## Export
 

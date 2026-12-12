@@ -243,7 +243,7 @@ struct DelayWiringCppTests {
             Self.render(cleared, into: &sink)
             Self.render(twin, into: &sink)
         }
-        // Quiescent: no render runs between these calls (as at New Pattern).
+        // Quiescent: no render runs between these calls (as at New Session).
         cleared.engine.clearFXTails()
 
         /// Track lane `lane` of `engine`'s chain on 4 x 4096 frames of

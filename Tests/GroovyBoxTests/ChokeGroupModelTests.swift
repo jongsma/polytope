@@ -41,7 +41,7 @@ struct ChokeGroupModelTests {
         let p = prefs("new")
         engine.patternView.setChokeGroup(3, for: "hihat")
         engine.patternView.setChokeGroup(2, for: "kick")
-        engine.newPattern(preferences: p)
+        engine.newSession(preferences: p)
         #expect(groups(engine.patternView) == Self.defaultGroups)
     }
 

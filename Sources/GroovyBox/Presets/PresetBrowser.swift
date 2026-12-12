@@ -66,7 +66,7 @@ final class PresetBrowser {
     }
 
     /// Load `source`, asking first when the pattern changed since it was
-    /// loaded or saved. Init asks with the New Pattern alert.
+    /// loaded or saved. Init asks with the New Session alert.
     func choose(_ source: PresetSource, engine: SequencerEngine) {
         let load: @MainActor () -> Void = { [weak self] in
             if let failure = PresetLoader.load(source, into: engine, preferences: .shared) {
@@ -76,8 +76,8 @@ final class PresetBrowser {
         guard engine.hasUnsavedChanges else { load(); return }
         let presetName = engine.patternView.presetName
         let alert = source == .initPattern
-            ? NewPatternAlert.make(presetName: presetName)
-            : NewPatternAlert.makeLoad(presetName: presetName,
+            ? NewSessionAlert.make(presetName: presetName)
+            : NewSessionAlert.makeLoad(presetName: presetName,
                                        loading: PresetLoader.title(of: source))
         DiscardConfirmation.present(alert, onConfirm: load)
     }

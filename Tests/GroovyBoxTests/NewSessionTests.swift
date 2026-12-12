@@ -3,11 +3,11 @@ import AppKit
 import Foundation
 @testable import GroovyBox
 
-@Suite("New Pattern")
+@Suite("New Session")
 @MainActor
-struct NewPatternTests {
+struct NewSessionTests {
     private func prefs(_ name: String) -> Preferences {
-        Preferences.makeForTesting(suiteName: "NewPatternTests.\(name)")
+        Preferences.makeForTesting(suiteName: "NewSessionTests.\(name)")
     }
 
     @Test("blank lists every track, empty and Manual, with no names, colours or FX")
@@ -75,14 +75,14 @@ struct NewPatternTests {
     }
 
     @Test("New resets every envelope")
-    func newPatternResetsEnvelopes() {
+    func newSessionResetsEnvelopes() {
         let prefs = prefs("envReset")
         let e = launched(prefs)
         let bass = Const.tracks.firstIndex(of: "bass")!
         e.envelopes[2].trigger = 0
         e.envelopes[2].decayMs = 900
         e.envelopes[2].bindings = [LFOBinding(target: LFOTarget(trackIndex: bass, kind: .filterFreq))]
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
         #expect(e.persistedEnvelopeConfigs() == EnvelopePersistedConfig.defaults())
     }
 
@@ -188,7 +188,7 @@ struct NewPatternTests {
         #expect(cleared < 0.00003, "cleared render peak \(cleared) is above -90 dBFS")
     }
 
-    // MARK: - newPattern (Task 4)
+    // MARK: - newSession (Task 4)
 
     /// Every row of the spec's reset table set to a non-default value.
     static func dirty(_ engine: SequencerEngine) {
@@ -265,7 +265,7 @@ struct NewPatternTests {
         let a = launched(prefs)
         let b = launched(prefs)
         Self.dirty(b)
-        b.newPattern(preferences: prefs)
+        b.newSession(preferences: prefs)
 
         let ja = String(decoding: try GroovyPreset.from(patternView: a.patternView, engine: a).encode(), as: UTF8.self)
         let jb = String(decoding: try GroovyPreset.from(patternView: b.patternView, engine: b).encode(), as: UTF8.self)
@@ -299,7 +299,7 @@ struct NewPatternTests {
         Self.dirty(e)
         e.masterVolume = 0.42
         e.copyTrack("kick")
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
 
         #expect(e.patternView.bpm == 97)
         #expect(e.patternView.masterLength == 32)
@@ -343,7 +343,7 @@ struct NewPatternTests {
         #expect(e.patternHistory.canUndo)
         #expect(e.rollHistory.canPopPattern(track: "kick", pattern: 0))
         let before = Const.tracks.map { e.rollHistory.patternRevision(track: $0) }
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
         #expect(!e.patternView.masterFXBypassed)
         #expect(e.patternView.fxBypassedTracks.isEmpty)
         #expect(e.modAssign.assigning == nil)
@@ -362,7 +362,7 @@ struct NewPatternTests {
         let e = launched(prefs)
         e.isPlaying = true
         e.currentStep = 5
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
         #expect(!e.isPlaying)
         #expect(e.currentStep == -1)
     }
@@ -373,7 +373,7 @@ struct NewPatternTests {
         let e = launched(prefs)
         Self.dirty(e)
         let before = e.patternView.handoff.publishCountForTesting
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
         #expect(e.patternView.handoff.publishCountForTesting == before + 1)
     }
 
@@ -405,7 +405,7 @@ struct NewPatternTests {
         publisher.waitUntilIdle()
         let snare = Const.tracks.firstIndex(of: "snare")!
         #expect(e.streaming.lastSetups[snare].engine == WaveguideEngine().streamKind)
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
         publisher.waitUntilIdle()
         let setups = e.streaming.lastSetups
         for (i, t) in Const.tracks.enumerated() {
@@ -427,16 +427,16 @@ struct NewPatternTests {
         }
     }
 
-    // MARK: - File > New Pattern command
+    // MARK: - File > New Session command
 
     private func enabled(ready: Bool = true, modal: Bool = false, sheet: Bool = false) -> Bool {
-        FileCommands.newPatternEnabled(isReady: ready,
+        FileCommands.newSessionEnabled(isReady: ready,
                                        modalSessionRunning: modal,
                                        sheetIsOpen: sheet)
     }
 
-    @Test("New Pattern is disabled until ready and while a modal runs or a sheet is open")
-    func newPatternEnabledGating() {
+    @Test("New Session is disabled until ready and while a modal runs or a sheet is open")
+    func newSessionEnabledGating() {
         #expect(!enabled(ready: false))
         #expect(!enabled(modal: true))
         #expect(!enabled(sheet: true))
@@ -452,22 +452,22 @@ struct NewPatternTests {
         return w
     }
 
-    @Test("a key panel (the rename popover) does not block New Pattern; a modal does")
-    func newPatternBlocksPanelAndModal() {
+    @Test("a key panel (the rename popover) does not block New Session; a modal does")
+    func newSessionBlocksPanelAndModal() {
         let panel = window(NSPanel.self)
-        #expect(!FileCommands.newPatternBlocks(keyWindow: panel, mainWindow: nil,
+        #expect(!FileCommands.newSessionBlocks(keyWindow: panel, mainWindow: nil,
                                                modalSessionRunning: false))
-        #expect(!FileCommands.newPatternBlocks(keyWindow: nil, mainWindow: nil,
+        #expect(!FileCommands.newSessionBlocks(keyWindow: nil, mainWindow: nil,
                                                modalSessionRunning: false))
-        #expect(FileCommands.newPatternBlocks(keyWindow: panel, mainWindow: nil,
+        #expect(FileCommands.newSessionBlocks(keyWindow: panel, mainWindow: nil,
                                               modalSessionRunning: true))
     }
 
-    @Test("a sheet on the main window blocks New Pattern, whichever window is key")
-    func newPatternBlocksAttachedSheet() {
+    @Test("a sheet on the main window blocks New Session, whichever window is key")
+    func newSessionBlocksAttachedSheet() {
         let main = window(NSWindow.self)
         let other = window(NSWindow.self)
-        #expect(!FileCommands.newPatternBlocks(keyWindow: other, mainWindow: main,
+        #expect(!FileCommands.newSessionBlocks(keyWindow: other, mainWindow: main,
                                                modalSessionRunning: false))
         let sheet = window(NSWindow.self)
         // AppKit attaches a sheet only to a window on screen; park it far
@@ -481,33 +481,33 @@ struct NewPatternTests {
         }
         #expect(main.attachedSheet === sheet)
         // The Mixer is key while the Export sheet sits on the main window.
-        #expect(FileCommands.newPatternBlocks(keyWindow: other, mainWindow: main,
+        #expect(FileCommands.newSessionBlocks(keyWindow: other, mainWindow: main,
                                               modalSessionRunning: false))
         // The sheet itself is key.
-        #expect(FileCommands.newPatternBlocks(keyWindow: sheet, mainWindow: nil,
+        #expect(FileCommands.newSessionBlocks(keyWindow: sheet, mainWindow: nil,
                                               modalSessionRunning: false))
     }
 
-    @Test("the New Pattern alert's copy and buttons")
-    func newPatternAlertCopy() {
-        let generic = "This clears the steps, sounds, FX, LFOs, envelopes, mixer and master bus. "
-            + "Save first to keep this pattern."
-        #expect(NewPatternAlert.title == "Start a new pattern?")
-        #expect(NewPatternAlert.message(presetName: nil) == generic)
-        #expect(NewPatternAlert.message(presetName: "  ") == generic)
-        #expect(NewPatternAlert.message(presetName: "Dub 1")
-                == "This clears the steps, sounds, FX, LFOs, envelopes, mixer and master bus. "
+    @Test("the New Session alert's copy and buttons")
+    func newSessionAlertCopy() {
+        let generic = "This clears all 16 patterns and the song, the sounds, FX, LFOs, envelopes, mixer and master bus. "
+            + "Save first to keep this session."
+        #expect(NewSessionAlert.title == "Start a new session?")
+        #expect(NewSessionAlert.message(presetName: nil) == generic)
+        #expect(NewSessionAlert.message(presetName: "  ") == generic)
+        #expect(NewSessionAlert.message(presetName: "Dub 1")
+                == "This clears all 16 patterns and the song, the sounds, FX, LFOs, envelopes, mixer and master bus. "
                 + "Save first to keep \"Dub 1\".")
-        for text in [NewPatternAlert.title, generic, NewPatternAlert.message(presetName: "Dub 1")] {
+        for text in [NewSessionAlert.title, generic, NewSessionAlert.message(presetName: "Dub 1")] {
             #expect(!text.contains("!"))
             #expect(text.unicodeScalars.allSatisfy { $0.isASCII })
         }
 
-        let alert = NewPatternAlert.make(presetName: "Dub 1")
-        #expect(alert.messageText == NewPatternAlert.title)
-        #expect(alert.informativeText == NewPatternAlert.message(presetName: "Dub 1"))
+        let alert = NewSessionAlert.make(presetName: "Dub 1")
+        #expect(alert.messageText == NewSessionAlert.title)
+        #expect(alert.informativeText == NewSessionAlert.message(presetName: "Dub 1"))
         #expect(alert.alertStyle == .warning)
-        #expect(alert.buttons.map(\.title) == ["Cancel", "New Pattern"])
+        #expect(alert.buttons.map(\.title) == ["Cancel", "New Session"])
         #expect(alert.buttons.first?.keyEquivalent == "\r")
         #expect(alert.buttons.last?.keyEquivalent == "")
         #expect(alert.buttons.first?.hasDestructiveAction == false)

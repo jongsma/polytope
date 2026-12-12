@@ -46,20 +46,20 @@ struct FactoryPresetTests {
         #expect(Set(names).count == names.count)
     }
 
-    @Test("Init equals New Pattern")
-    func initEqualsNewPattern() throws {
+    @Test("Init equals New Session")
+    func initEqualsNewSession() throws {
         let p = prefs("init")
         let a = SequencerEngine()
         a.patternView.toggleCell(track: "kick", step: 0)
         #expect(PresetLoader.load(.initPattern, into: a, preferences: p) == nil)
         let b = SequencerEngine()
         b.patternView.toggleCell(track: "kick", step: 0)
-        b.newPattern(preferences: p)
+        b.newSession(preferences: p)
         let da = try #require(a.presetComparisonData())
         let db = try #require(b.presetComparisonData())
         #expect(da == db)
         // A second code path: the blank preset written to a file and
-        // opened, so "Init == blank preset == New Pattern" is not one
+        // opened, so "Init == blank preset == New Session" is not one
         // function compared with itself.
         let dir = tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -138,7 +138,7 @@ struct FactoryPresetTests {
     func userLoadEqualsOpen() throws {
         let dir = tempDir()
         let source = SequencerEngine()
-        source.newPattern(preferences: prefs("user"))
+        source.newSession(preferences: prefs("user"))
         source.patternView.toggleCell(track: "kick", step: 0)
         #expect(PresetFileIO.saveAsPreset(engine: source, name: "Mine", artist: "KJ", in: dir) == nil)
         let entry = try #require(PresetLibrary.list(in: dir).first)

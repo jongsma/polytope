@@ -15,7 +15,7 @@ extension FocusedValues {
 }
 
 /// Whether the keyboard shortcuts (Space, T, Cmd+R, Save as Preset) and the
-/// Edit menu forward to the responder chain, and whether File > New Pattern
+/// Edit menu forward to the responder chain, and whether File > New Session
 /// is blocked, kept observable so the menus' enabled state follows focus.
 /// The two gates differ only for a popover: `isForwarding` treats a key
 /// popover like any panel (today's rule,
@@ -48,18 +48,18 @@ final class ForwardingWatch {
     }
 
     /// Whether a modal session runs or a sheet is open, so File > New
-    /// Pattern is disabled (see `FileCommands.newPatternBlocks`). Unlike
+    /// Session is disabled (see `FileCommands.newSessionBlocks`). Unlike
     /// `isForwarding`, a text field being edited (even in a popover, whose
     /// window is a panel) does not set it.
-    private(set) var newPatternBlocked = false
+    private(set) var newSessionBlocked = false
 
     func refresh() {
         let now = PatternCommands.shortcutsForwardToResponderChain()
         if now != isForwarding { isForwarding = now }
         let edit = PatternCommands.forwardsToResponderChain()
         if edit != editMenuForwarding { editMenuForwarding = edit }
-        let blocked = FileCommands.newPatternBlocks()
-        if blocked != newPatternBlocked { newPatternBlocked = blocked }
+        let blocked = FileCommands.newSessionBlocks()
+        if blocked != newSessionBlocked { newSessionBlocked = blocked }
     }
 }
 

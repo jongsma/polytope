@@ -46,7 +46,7 @@ extension ManualPage {
     The limiter (**LIM**) stops the mix from going over a ceiling:
 
     - **DRIVE**: pushes the mix into the limiter, in dB, for a louder result.
-    - **CEILING**: the highest level the mix may reach, from -3 to 0 dB. A new pattern starts at the safety-clip ceiling set in [Preferences](manual:preferences).
+    - **CEILING**: the highest level the mix may reach, from -3 to 0 dB. A new session starts at the safety-clip ceiling set in [Preferences](manual:preferences).
 
     The two **GR** meters show how much the compressor and the limiter are turning the mix down right now. The lights fill from the top: the first in the accent colour for gentle reduction, then orange, then red for a lot.
 

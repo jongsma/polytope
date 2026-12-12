@@ -5,9 +5,9 @@ import Foundation
 // Each factory preset is the text of a .groovy file. To replace one, save
 // the pattern with Save (Cmd+S), open the file in a text editor and paste
 // its whole contents between the #""" markers; the name inside the file is
-// the name in the menu. Init is not a file: it is File > New Pattern.
+// the name in the menu. Init is not a file: it is File > New Session.
 //
-// The starters were made from the default kit of a fresh New Pattern, with
+// The starters were made from the default kit of a fresh New Session, with
 // manual steps and the Euclidean, Phase, Aksak and Drunk generators (and
 // track lengths for the polymeter).
 

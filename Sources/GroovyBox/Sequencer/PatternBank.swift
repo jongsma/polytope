@@ -232,7 +232,7 @@ extension SequencerPattern {
         return false
     }
 
-    /// New Pattern / Init (R9): select pattern 0 (the working copy goes
+    /// New Session / Init (R9): select pattern 0 (the working copy goes
     /// into the bank first, so pattern 1 keeps its rhythm), make patterns
     /// 2..16 empty at `trackLength` and drop the queue. The kit stays.
     mutating func resetBank(trackLength: Int) {

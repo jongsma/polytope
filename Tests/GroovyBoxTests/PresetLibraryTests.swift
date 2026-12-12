@@ -36,7 +36,7 @@ struct PresetLibraryTests {
         let dir = tempDir()
         let engine = SequencerEngine()
         // A bare engine has no knob params; start from a real session.
-        engine.newPattern(preferences: Preferences.makeForTesting(suiteName: "PresetLibraryTests.rt"))
+        engine.newSession(preferences: Preferences.makeForTesting(suiteName: "PresetLibraryTests.rt"))
         engine.patternView.toggleCell(track: "kick", step: 0)
         engine.patternView.toggleCell(track: "kick", step: 4)
         engine.setBPM(133)
@@ -224,7 +224,7 @@ struct PresetLibraryTests {
     func renameLoadedPresetRenamesSession() throws {
         let dir = tempDir()
         let engine = SequencerEngine()
-        engine.newPattern(preferences: Preferences.makeForTesting(suiteName: "PresetLibraryTests.rn"))
+        engine.newSession(preferences: Preferences.makeForTesting(suiteName: "PresetLibraryTests.rn"))
         #expect(PresetFileIO.saveAsPreset(engine: engine, name: "A", artist: nil, in: dir) == nil)
         #expect(!engine.hasUnsavedChanges)
         let entry = try #require(PresetLibrary.list(in: dir).first)

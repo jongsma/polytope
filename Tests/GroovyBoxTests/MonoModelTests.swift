@@ -126,11 +126,11 @@ struct MonoModelTests {
         #expect(monos(engine.patternView).isEmpty)
     }
 
-    @Test("File > New Pattern turns MONO off")
-    func newPatternClearsMono() {
+    @Test("File > New Session turns MONO off")
+    func newSessionClearsMono() {
         let engine = makeEngine()
         engine.patternView.setMono(true, for: "kick")
-        engine.newPattern(preferences: prefs("new"))
+        engine.newSession(preferences: prefs("new"))
         #expect(!engine.patternView.isMono("kick"))
     }
 }

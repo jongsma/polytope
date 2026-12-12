@@ -38,7 +38,7 @@ extension ManualPage {
     MONO is off by default, and then hits overlap: a hit keeps ringing while the next one starts. Overlapping tails are worth keeping; they phase against each other, which gives a pattern movement, for example after **Invert**.
 
     - On a Phase or Polyrhythm track, both halves count as one track: a hit of either half cuts what the other half is still playing. When both halves hit on the same step, both play.
-    - MONO plays the same in exports and is saved with the pattern. Undo turns it back, and File > New Pattern turns it off.
+    - MONO plays the same in exports and is saved with the pattern. Undo turns it back, and File > New Session turns it off.
     - The button lights up in the track's colour while it is on. The grid shows nothing extra.
 
     ## VELOCITY

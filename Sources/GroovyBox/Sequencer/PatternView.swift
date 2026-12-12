@@ -487,7 +487,7 @@ final class PatternView: @unchecked Sendable {
         publish()
     }
 
-    /// New Pattern / Init (S15): no rows, LOOP off, PATTERN mode, no row
+    /// New Session / Init (S15): no rows, LOOP off, PATTERN mode, no row
     /// selected. The row counter keeps growing. Publishes.
     func clearSong() {
         pending.song = .empty
@@ -533,7 +533,7 @@ final class PatternView: @unchecked Sendable {
         clearHeldIfRowChanged(from: heldRow)
     }
 
-    /// New Pattern / Init (R9): select pattern 1 (index 0; it keeps its
+    /// New Session / Init (R9): select pattern 1 (index 0; it keeps its
     /// rhythm), empty patterns 2..16 at the default track length, drop the
     /// queue and the held steps; clear the song and select PATTERN (S15).
     /// One publish.
@@ -1294,7 +1294,7 @@ final class PatternView: @unchecked Sendable {
     /// Manual rows at the default length, keep running; choke groups stay
     /// (R19). Resets the pattern bank first (R9: pattern 1 selected, 2..16
     /// empty), so the whole session is clear; one publish. Not an undo
-    /// step, like New Pattern (`SequencerEngine.clearAll` clears the
+    /// step, like New Session (`SequencerEngine.clearAll` clears the
     /// history with it).
     func clearAll() {
         batch {

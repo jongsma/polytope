@@ -3,7 +3,7 @@ import AVFoundation
 /// The audio device seam under `SequencerEngine.start()` / `stop()`: the
 /// app plays through `AVAudioEngineOutput`; tests set a `NullAudioOutput`
 /// (`SequencerEngine.audioOutputForTesting`) and drive `renderBlock`
-/// themselves, so the real start, stop and New Pattern paths run without
+/// themselves, so the real start, stop and New Session paths run without
 /// a device. UI thread only.
 protocol AudioOutput: AnyObject {
     /// Master volume, applied after the render callback (the mixer).

@@ -12,7 +12,7 @@ extension ManualPage {
 
     Drag a track's fader up or down to set its level; click anywhere on the fader to jump there. The readout under it shows the level in dB. The marks on the fader are at 0, -6 and -12 dB, and the fader goes up to about +3.5 dB above 0. Double-click the fader to set it back to 0 dB.
 
-    Levels are saved with the pattern. A new pattern starts every track at the gain set in [Preferences](manual:preferences).
+    Levels are saved with the pattern. A new session starts every track at the gain set in [Preferences](manual:preferences).
 
     ## Pan
 

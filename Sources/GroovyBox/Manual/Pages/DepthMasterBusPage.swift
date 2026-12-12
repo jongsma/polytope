@@ -174,7 +174,7 @@ extension ManualPage {
     ### What the knobs do
 
     - **DRIVE** (0 to 12 dB, default 0): more drive means more limiting and a louder, denser mix; the GR meter shows how much.
-    - **CEILING** (-3 to 0 dB): the most the limiter lets out. A new pattern starts at the safety-clip ceiling from [Preferences](manual:preferences), -0.3 dB unless you changed it. At 0 dB, the smoothing in a converter can still produce peaks a few tenths of a dB over between samples, which is why a slightly lower ceiling is safer.
+    - **CEILING** (-3 to 0 dB): the most the limiter lets out. A new session starts at the safety-clip ceiling from [Preferences](manual:preferences), -0.3 dB unless you changed it. At 0 dB, the smoothing in a converter can still produce peaks a few tenths of a dB over between samples, which is why a slightly lower ceiling is safer.
 
     ## The final clip
 

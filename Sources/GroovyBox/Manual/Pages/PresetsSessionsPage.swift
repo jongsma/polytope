@@ -8,10 +8,10 @@ extension ManualPage {
 
     The **PRESETS** menu, the stacked-squares button in the toolbar after Save, loads a whole pattern in one click, with no file dialog. The name of the loaded pattern shows in the window title.
 
-    - **Factory** starts with **Init**, which is the same clean slate as File > New Pattern, followed by a few starter patterns made with Polytope's own rhythm generators and default kit. Their names start with "Starter:". Factory presets cannot be changed or deleted.
+    - **Factory** starts with **Init**, which is the same clean slate as File > New Session, followed by a few starter patterns made with Polytope's own rhythm generators and default kit. Their names start with "Starter:". Factory presets cannot be changed or deleted.
     - **User** lists the presets you saved with Save as Preset, in alphabetical order, each with its artist after the name.
 
-    Choosing a preset replaces everything in the current pattern. If the pattern changed since it was loaded or saved, Polytope asks first ("Load ...?"); **Cancel** is the default, so Return and Escape keep your work. A pattern you have not changed is replaced without asking. After Polytope reopens your last pattern at launch, the first preset you load asks once, so you can save that pattern first. Loading a preset keeps playing, so you can audition presets in time; Init stops playback, as New Pattern does.
+    Choosing a preset replaces everything in the current pattern. If the pattern changed since it was loaded or saved, Polytope asks first ("Load ...?"); **Cancel** is the default, so Return and Escape keep your work. A pattern you have not changed is replaced without asking. After Polytope reopens your last pattern at launch, the first preset you load asks once, so you can save that pattern first. Loading a preset keeps playing, so you can audition presets in time; Init stops playback, as New Session does.
 
     ## Save as Preset
 
@@ -58,11 +58,11 @@ extension ManualPage {
 
     A **sound preset** is smaller: it holds one track's engine, knobs and effects, and you save and load it from the SOUND tab's Presets menu. Use sound presets to build a library of kicks, snares and basses to reuse across patterns, and pattern presets to keep whole songs. See [Sound](manual:sound).
 
-    ## New Pattern
+    ## New Session
 
-    **File > New Pattern** (**Cmd+N**) starts again from a blank pattern. Polytope first asks "Start a new pattern?", because this clears all 16 patterns and the song (and selects pattern 1), the sounds, effects, LFOs, envelopes, mixer and master bus. **Cancel** is the default, so Return and Escape both keep your work; click **New Pattern** to go ahead. **Init** in the PRESETS menu gives the same blank pattern, but asks only when the pattern changed since it was loaded or saved.
+    **File > New Session** (**Cmd+N**) starts again from a blank session. Polytope first asks "Start a new session?", because this clears all 16 patterns and the song (and selects pattern 1), the sounds, effects, LFOs, envelopes, mixer and master bus. **Cancel** is the default, so Return and Escape both keep your work; click **New Session** to go ahead. **Init** in the PRESETS menu gives the same blank session and asks the same question, but only when the session changed since it was loaded or saved.
 
-    The new pattern stops playback and starts from the defaults on the Session and Tracks tabs of [Preferences](manual:preferences), whatever the startup setting says. Your Preferences, the master volume and the copied track stay as they were. The undo history is cleared.
+    The new session stops playback and starts from the defaults on the Session and Tracks tabs of [Preferences](manual:preferences), whatever the startup setting says. Your Preferences, the master volume and the copied track stay as they were. The undo history is cleared.
 
     ## Undo and redo
 

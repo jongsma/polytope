@@ -80,6 +80,6 @@ extension ManualPage {
 
     ## Saving and starting again
 
-    The song is saved with the pattern preset and with the session, with its LOOP setting and the PATTERN / SONG choice. A file saved without a song opens with an empty song, in PATTERN mode. **File > New Pattern** clears the song. See [Presets and sessions](manual:presets-sessions).
+    The song is saved with the pattern preset and with the session, with its LOOP setting and the PATTERN / SONG choice. A file saved without a song opens with an empty song, in PATTERN mode. **File > New Session** clears the song. See [Presets and sessions](manual:presets-sessions).
     """#)
 }

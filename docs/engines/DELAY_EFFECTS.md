@@ -765,7 +765,7 @@ state: a slot without params still makes the unit borrow that slot's bank.
 The writer is the only thread that overwrites a slot, so units and banks
 are freed on the UI thread, and a lane always holds a newer slot's unit
 before an old one is freed. `adoptPending()` and `reset()` adopt while no
-thread renders (export snapshot, transport start, New Pattern, tests). An
+thread renders (export snapshot, transport start, New Session, tests). An
 export builds its own chain with fresh units and gates
 (`makeExportSnapshot`), so it never touches the live delay lines. No delay
 allocates, locks or frees on the audio thread (every C++ audio-thread

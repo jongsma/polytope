@@ -497,8 +497,8 @@ struct LiveRecorderTests {
         #expect(try AVAudioFile(forReading: url).length == 20 * 512)
     }
 
-    @Test("New Pattern while recording resumes playback and keeps the take")
-    func newPatternWhileRecordingKeepsTheTake() throws {
+    @Test("New Session while recording resumes playback and keeps the take")
+    func newSessionWhileRecordingKeepsTheTake() throws {
         #expect(SequencerEngine.resumesAfterReset(wasPlaying: true, recording: true))
         #expect(!SequencerEngine.resumesAfterReset(wasPlaying: true, recording: false))
         #expect(!SequencerEngine.resumesAfterReset(wasPlaying: false, recording: true))
@@ -524,7 +524,7 @@ struct LiveRecorderTests {
         for _ in 0..<4 { rig.render(frames: 256) }
         #expect(engine.recordingTap.capturedFrames == 4 * 256)
 
-        engine.newPattern(preferences: prefs)
+        engine.newSession(preferences: prefs)
         #expect(engine.isPlaying)
         #expect(output.isRunning)
         #expect(output.startCount == 2)
@@ -540,13 +540,13 @@ struct LiveRecorderTests {
         #expect(try AVAudioFile(forReading: url).length == 5 * 256)
         engine.stop()
 
-        // No take: New Pattern leaves the transport stopped, as before.
+        // No take: New Session leaves the transport stopped, as before.
         let plain = EngineRig { $0.setStep(track: "kick", step: 0, active: true) }
         plain.engine.audioOutputForTesting = NullAudioOutput()
         plain.engine.isReady = true
         plain.engine.start()
         #expect(plain.engine.isPlaying)
-        plain.engine.newPattern(preferences: prefs)
+        plain.engine.newSession(preferences: prefs)
         #expect(!plain.engine.isPlaying)
     }
 

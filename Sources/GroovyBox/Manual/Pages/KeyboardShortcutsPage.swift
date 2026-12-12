@@ -8,7 +8,7 @@ extension ManualPage {
 
     | Keys | Action |
     | --- | --- |
-    | Cmd+N | New Pattern: start again from a blank pattern, after asking |
+    | Cmd+N | New Session: start again from a blank session, after asking |
     | Cmd+O | Open a saved pattern |
     | Cmd+S | Save the pattern |
     | Option+Cmd+S | Save as Preset |

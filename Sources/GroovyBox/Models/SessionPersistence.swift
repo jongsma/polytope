@@ -54,7 +54,7 @@ enum SessionPersistence {
         // Bypass is never saved: every pattern load starts with all lanes live.
         // Before the push below, which reads the flags.
         engine.clearAllFXBypass()
-        // Every load (Open, restore, preset, New Pattern) ends hit picking.
+        // Every load (Open, restore, preset, New Session) ends hit picking.
         engine.modAssign.endHitPicking()
         // One publish for the load and its switch: while playing, the
         // loaded selected pattern plays from the next step boundary, the

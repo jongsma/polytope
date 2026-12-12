@@ -89,7 +89,7 @@ extension ManualPage {
 
     Sound knobs and the track filter follow each hit closely, within less than a millisecond. The other FX knobs (crush, stutter, delay and reverb) and the Mixer's level, pan and pan spread take one value per audio block, about 12 ms. A Sound knob that a voice reads only once, when the hit starts (such as an excite time), takes the envelope's level at that moment: the full peak with ATTACK at 0, and close to 0 with a longer attack.
 
-    Envelopes, their bindings and their picked hits are saved with the pattern. Older patterns open with all four envelopes off, and File > New Pattern switches them off and clears the picks. Exports play the envelopes as you hear them.
+    Envelopes, their bindings and their picked hits are saved with the pattern. Older patterns open with all four envelopes off, and File > New Session switches them off and clears the picks. Exports play the envelopes as you hear them.
 
     How the timing works: [Modulation](manual:depth-modulation)
 

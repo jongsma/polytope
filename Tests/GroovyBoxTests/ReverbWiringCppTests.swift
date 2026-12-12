@@ -221,7 +221,7 @@ struct ReverbWiringCppTests {
             W.render(cleared, into: &sink)
             W.render(twin, into: &sink)
         }
-        // Quiescent: no render runs between these calls (as at New Pattern).
+        // Quiescent: no render runs between these calls (as at New Session).
         cleared.engine.clearFXTails()
 
         /// Track lane `lane` of `engine`'s chain on 4096 frames of silence

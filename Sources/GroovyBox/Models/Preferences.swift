@@ -115,12 +115,12 @@ final class Preferences {
         }
     }
 
-    /// Default BPM for new patterns. Factory default: 120.
+    /// Default BPM for new sessions. Factory default: 120.
     var defaultBPM: Double {
         didSet { defaults.set(defaultBPM, forKey: Self.defaultBPMKey) }
     }
 
-    /// Default groove style label for new patterns. Factory default: "Swing 65%".
+    /// Default groove style label for new sessions. Factory default: "Swing 65%".
     var defaultGrooveStyle: String {
         didSet { defaults.set(defaultGrooveStyle, forKey: Self.defaultGrooveStyleKey) }
     }

@@ -75,12 +75,12 @@ struct PresetBaselineTests {
         #expect(!engine.hasUnsavedChanges)
     }
 
-    @Test("New Pattern sets the baseline")
-    func newPatternSetsBaseline() {
+    @Test("New Session sets the baseline")
+    func newSessionSetsBaseline() {
         let engine = opened("new")
         engine.patternView.toggleCell(track: "kick", step: 0)
         #expect(engine.hasUnsavedChanges)
-        engine.newPattern(preferences: prefs("new"))
+        engine.newSession(preferences: prefs("new"))
         #expect(!engine.hasUnsavedChanges)
     }
 

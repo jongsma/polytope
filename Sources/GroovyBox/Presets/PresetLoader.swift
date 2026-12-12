@@ -2,7 +2,7 @@ import Foundation
 
 /// Where a whole-pattern load in the PRESETS menu comes from.
 enum PresetSource: Equatable {
-    /// File > New Pattern.
+    /// File > New Session.
     case initPattern
     /// A compiled-in factory preset, by `FactoryPreset.id`.
     case factory(String)
@@ -10,7 +10,7 @@ enum PresetSource: Equatable {
     case user(URL)
 }
 
-/// Loads a `PresetSource` through the existing paths: Init is New Pattern,
+/// Loads a `PresetSource` through the existing paths: Init is New Session,
 /// a factory or user preset is File > Open of the same `.groovy` text. No
 /// confirmation here; the caller asks first when there are unsaved changes.
 @MainActor
@@ -21,7 +21,7 @@ enum PresetLoader {
                      preferences: Preferences) -> ExportFailure? {
         switch source {
         case .initPattern:
-            engine.newPattern(preferences: preferences)
+            engine.newSession(preferences: preferences)
             return nil
         case .factory(let id):
             guard let factory = FactoryPresets.preset(id: id) else {

@@ -382,9 +382,9 @@ struct SongEditingTests {
         #expect(pv.queuedPattern == 6)
     }
 
-    // MARK: - New Pattern / Init
+    // MARK: - New Session / Init
 
-    @Test func newPatternClearsSong() {
+    @Test func newSessionClearsSong() {
         let suite = "SongEditingTests.new"
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let prefs = Preferences.makeForTesting(suiteName: suite)
@@ -396,7 +396,7 @@ struct SongEditingTests {
         pv.setSongLoop(true)
         pv.setSongMode(true)
         pv.selectSongRow(ids[1])
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
         #expect(pv.pending.song == .empty)
         #expect(!pv.songMode)
         #expect(pv.selectedSongRow == nil)

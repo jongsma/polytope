@@ -21,7 +21,7 @@ extension ManualPage {
     | CLAP | Layered Transient |
     | BASS | Karplus Strong |
 
-    You can choose another starting engine per track in [Preferences](manual:preferences); it applies to new patterns.
+    You can choose another starting engine per track in [Preferences](manual:preferences); it applies to new sessions.
 
     ## Knobs
 

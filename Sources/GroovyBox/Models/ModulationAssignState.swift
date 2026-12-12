@@ -50,7 +50,7 @@ final class ModulationAssignState: @unchecked Sendable {
         pickingHits = env
     }
 
-    /// Close the hit-picking overlay (Done, Escape, New Pattern, a load, or
+    /// Close the hit-picking overlay (Done, Escape, New Session, a load, or
     /// the envelope leaving `.selectedHits`). No-op when not picking.
     func endHitPicking() {
         if pickingHits != nil { pickingHits = nil }

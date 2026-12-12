@@ -110,8 +110,8 @@ extension ManualPage {
     Choosing Phase takes the track's current pattern as the source. You can keep editing the source in the grid or in the **SOURCE** row of the mini step lane; the track stays a Phase track. The mini step lane also shows the shifted copy (labelled with its shift, such as +3 SHIFT) and the **RESULT**.
 
     - **OFFSET**: how many steps later the copy plays, from 0 to one less than the track length. At 0 the two stems play together.
-    - **PAN SPREAD**: places the source to the left and the copy to the right, from 0 (both centred) to 1 (fully apart). A new pattern starts at 0.6; you can change that starting value in [Preferences](manual:preferences).
-    - **TIMBRE DRIFT**: plays the copy with a slightly different sound: its knob settings are moved a little away from the track's. At 0 both stems sound the same. A new pattern starts at 0.15, also set in Preferences.
+    - **PAN SPREAD**: places the source to the left and the copy to the right, from 0 (both centred) to 1 (fully apart). A new session starts at 0.6; you can change that starting value in [Preferences](manual:preferences).
+    - **TIMBRE DRIFT**: plays the copy with a slightly different sound: its knob settings are moved a little away from the track's. At 0 both stems sound the same. A new session starts at 0.15, also set in Preferences.
     - **ROTATE**: moves the whole result later.
 
     The two stems take their stereo position from PAN SPREAD rather than from the track's pan.

@@ -83,6 +83,6 @@ extension ManualPage {
 
     ## Opening and starting again
 
-    **File > New Pattern** clears all 16 patterns, selects pattern 1 and stops playback. An old file saved before patterns existed opens as pattern 1, with the other 15 empty, and sounds the same as before. Opening a file while Polytope plays loads everything at once and plays the pattern that was selected in the file from the next step, so the music carries on without a gap. Selecting a pad is not an edit: it does not mark the session as changed.
+    **File > New Session** clears all 16 patterns, selects pattern 1 and stops playback. An old file saved before patterns existed opens as pattern 1, with the other 15 empty, and sounds the same as before. Opening a file while Polytope plays loads everything at once and plays the pattern that was selected in the file from the next step, so the music carries on without a gap. Selecting a pad is not an edit: it does not mark the session as changed.
     """#)
 }

@@ -108,7 +108,7 @@ extension ManualPage {
     - Press **Record** while it plays and recording starts at once.
     - Press **Record** again to end the take; the pattern keeps playing. Press **Stop** (Space) to end the take and playback together.
 
-    While a take records, the button turns red and shows how long it has run. Everything you do meanwhile is in the take: turning knobs, muting tracks, loading presets, Init and New Pattern. New Pattern stops the sound for a moment and starts again from the blank pattern, so the take has a hard cut there.
+    While a take records, the button turns red and shows how long it has run. Everything you do meanwhile is in the take: turning knobs, muting tracks, loading presets, Init and New Session. New Session stops the sound for a moment and starts again from the blank session, so the take has a hard cut there.
 
     The take ends exactly where you press Record or Stop. Echoes and reverb that ring on after that are heard in the room but are not in the file.
 

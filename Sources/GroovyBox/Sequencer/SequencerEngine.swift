@@ -690,14 +690,14 @@ final class SequencerEngine: @unchecked Sendable {
 
 #if DEBUG
     /// The audio device seam, for tests: set a `NullAudioOutput` to run
-    /// the real `start` / `stop` / `newPattern` without a device.
+    /// the real `start` / `stop` / `newSession` without a device.
     var audioOutputForTesting: AudioOutput {
         get { audioOutput }
         set { audioOutput = newValue }
     }
 #endif
 
-    /// Whether New Pattern / Init restarts playback after its reset: only
+    /// Whether New Session / Init restarts playback after its reset: only
     /// while a take is recording, so the take continues (live recording);
     /// otherwise the reset leaves the transport stopped, as before.
     static func resumesAfterReset(wasPlaying: Bool, recording: Bool) -> Bool {
@@ -705,7 +705,7 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Whether a take is recording, as the main actor sees it
-    /// (`LiveRecorder.isRecording`; set by the app). New Pattern / Init
+    /// (`LiveRecorder.isRecording`; set by the app). New Session / Init
     /// asks it, not the tap, so a take whose start is still queued counts.
     @ObservationIgnored var isRecordingTake: @MainActor () -> Bool = { false }
 
@@ -782,7 +782,7 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Init: clear every pattern (R9). Not an undo step, like New
-    /// Pattern: the history goes with the bank, since its entries belong
+    /// Session: the history goes with the bank, since its entries belong
     /// to patterns that no longer exist. The envelopes' selected hits in
     /// patterns 2..16 go with those patterns; pattern 1's stay, as Init
     /// kept them before multiple patterns (envelopes are kit).
@@ -888,14 +888,14 @@ final class SequencerEngine: @unchecked Sendable {
         return presetComparisonData() != baseline
     }
 
-    /// File > New: reset the session to a blank launch (the blank seed of
+    /// File > New Session: reset the session to a blank launch (the blank seed of
     /// `preferences`, Startup mode and the default preset ignored). Stops
     /// the transport, loads `GroovyPreset.blank` through the Open path in
     /// one `batch` (one publish, so the callback never plays a mix), then
     /// clears the histories and FX tails. Preferences, `masterVolume` and
     /// the clipboard are kept. UI thread only.
     @MainActor
-    func newPattern(preferences: Preferences) {
+    func newSession(preferences: Preferences) {
         let resume = Self.resumesAfterReset(wasPlaying: isPlaying, recording: isRecordingTake())
         if isPlaying { stop() }
         modAssign.cancel()
@@ -1799,7 +1799,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// Silence every FX tail: per-track and master stutter captures, and
     /// per-track delay and reverb internal state. Filters and the master
     /// bus chain are left alone. Call only while the render callback is not
-    /// running (stopped, as New Pattern does): this writes state the
+    /// running (stopped, as New Session does): this writes state the
     /// callback reads.
     func clearFXTails() {
         // Also resets every delay and reverb (`TrackDelay.reset`,

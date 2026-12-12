@@ -307,7 +307,7 @@ final class TrackFXChain: @unchecked Sendable {
         }
     }
 
-    /// New Pattern only (`SequencerEngine.clearFXTails`); quiescent: every
+    /// New Session only (`SequencerEngine.clearFXTails`); quiescent: every
     /// lane's stutter restarts its capture; crush is untouched; every delay
     /// and reverb adopts its pending config, clears its state and settles
     /// its send (`TrackDelay.reset`, `TrackReverb.reset`). Reference states

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// File menu: New Pattern (Cmd+N), which resets the session to a blank
+/// File menu: New Session (Cmd+N), which resets the session to a blank
 /// launch after a confirmation, Save as Preset (Option-Cmd-S), and
 /// Record / Stop Recording (Cmd+R). Replaces SwiftUI's "New Window": the app
 /// has one engine, so a second main window would only mirror the first.
@@ -13,17 +13,17 @@ struct FileCommands: Commands {
     private let watch = ForwardingWatch.shared
     @Environment(\.openWindow) private var openWindow
 
-    /// New Pattern is enabled once the engine is ready and while no modal
-    /// session runs and no sheet is open (`newPatternBlocks`). A text field
+    /// New Session is enabled once the engine is ready and while no modal
+    /// session runs and no sheet is open (`newSessionBlocks`). A text field
     /// being edited does not disable it: Cmd+N has no text-editing meaning,
     /// and the confirmation follows.
-    static func newPatternEnabled(isReady: Bool,
+    static func newSessionEnabled(isReady: Bool,
                                   modalSessionRunning: Bool,
                                   sheetIsOpen: Bool) -> Bool {
         isReady && !modalSessionRunning && !sheetIsOpen
     }
 
-    /// True when New Pattern must wait: a modal session runs (the Save /
+    /// True when New Session must wait: a modal session runs (the Save /
     /// Open panels and an app-modal alert all use `runModal`), the key
     /// window is a sheet (the Export sheet, the alert sheet), or the main
     /// window has a sheet attached (the Export sheet while the Mixer is
@@ -31,28 +31,28 @@ struct FileCommands: Commands {
     /// cases, which make the Edit menu or the shortcuts forward, a key panel
     /// does not block it: the track-rename popover's window is a panel.
     @MainActor
-    static func newPatternBlocks(keyWindow: NSWindow?,
+    static func newSessionBlocks(keyWindow: NSWindow?,
                                  mainWindow: NSWindow?,
                                  modalSessionRunning: Bool) -> Bool {
         let keyIsSheet = keyWindow.map { $0.isSheet || $0.sheetParent != nil } ?? false
         let mainHasSheet = mainWindow?.attachedSheet != nil
-        return !newPatternEnabled(isReady: true,
+        return !newSessionEnabled(isReady: true,
                                   modalSessionRunning: modalSessionRunning,
                                   sheetIsOpen: keyIsSheet || mainHasSheet)
     }
 
-    /// `newPatternBlocks` for the app's current state.
+    /// `newSessionBlocks` for the app's current state.
     @MainActor
-    static func newPatternBlocks() -> Bool {
-        newPatternBlocks(keyWindow: NSApp.keyWindow,
+    static func newSessionBlocks() -> Bool {
+        newSessionBlocks(keyWindow: NSApp.keyWindow,
                          mainWindow: WeakWindowRef.main.window,
                          modalSessionRunning: NSApp.modalWindow != nil)
     }
 
-    /// `newPatternEnabled` for the engine and the app's current state.
+    /// `newSessionEnabled` for the engine and the app's current state.
     @MainActor
-    func newPatternEnabled() -> Bool {
-        engine.isReady && !Self.newPatternBlocks()
+    func newSessionEnabled() -> Bool {
+        engine.isReady && !Self.newSessionBlocks()
     }
 
     /// Record (Cmd+R) is enabled once the engine is ready and while no
@@ -70,15 +70,19 @@ struct FileCommands: Commands {
         isRecording ? "Stop Recording" : "Record"
     }
 
+    /// The File menu item's title and shortcut.
+    static let newSessionTitle = "New Session"
+    static let newSessionShortcut = KeyboardShortcut("n", modifiers: .command)
+
     var body: some Commands {
-        let enabled = engine.isReady && !watch.newPatternBlocked
+        let enabled = engine.isReady && !watch.newSessionBlocked
         // Save as Preset also waits while a text field is edited or a
         // panel is key (`isForwarding`): it opens a sheet with its own field.
         let saveAsEnabled = enabled && !watch.isForwarding
 
         CommandGroup(replacing: .newItem) {
-            Button("New Pattern") { confirmAndRun() }
-                .keyboardShortcut("n", modifiers: .command)
+            Button(Self.newSessionTitle) { confirmAndRun() }
+                .keyboardShortcut(Self.newSessionShortcut)
                 .disabled(!enabled)
             Button("Save as Preset...") { requestSaveAsPreset() }
                 .keyboardShortcut("s", modifiers: [.command, .option])
@@ -95,11 +99,11 @@ struct FileCommands: Commands {
     /// even if the menu state lags.
     @MainActor
     private func confirmAndRun() {
-        guard newPatternEnabled() else { return }
-        let alert = NewPatternAlert.make(presetName: engine.patternView.presetName)
+        guard newSessionEnabled() else { return }
+        let alert = NewSessionAlert.make(presetName: engine.patternView.presetName)
         let engine = engine
         DiscardConfirmation.present(alert) {
-            engine.newPattern(preferences: .shared)
+            engine.newSession(preferences: .shared)
         }
     }
 
@@ -108,7 +112,7 @@ struct FileCommands: Commands {
     /// The enabled check repeats at click time.
     @MainActor
     private func requestSaveAsPreset() {
-        guard newPatternEnabled(), !PatternCommands.shortcutsForwardToResponderChain() else { return }
+        guard newSessionEnabled(), !PatternCommands.shortcutsForwardToResponderChain() else { return }
         if let window = WeakWindowRef.main.window, window.isVisible {
             window.makeKeyAndOrderFront(nil)
         } else if !WeakWindowRef.main.isOpen {
@@ -118,7 +122,7 @@ struct FileCommands: Commands {
     }
 }
 
-/// A destructive confirmation (New Pattern, loading a preset over changes,
+/// A destructive confirmation (New Session, loading a preset over changes,
 /// deleting a preset): a sheet on the main window when it is on screen,
 /// brought to the front so the sheet takes the keys, else app-modal.
 /// The second button confirms; Escape cancels.
@@ -137,7 +141,7 @@ enum DiscardConfirmation {
             if response == .alertSecondButtonReturn { onConfirm() }
         }
         if let window = WeakWindowRef.main.window, window.isVisible {
-            // Belt and braces: newPatternBlocks already covers this.
+            // Belt and braces: newSessionBlocks already covers this.
             guard window.attachedSheet == nil else { finish(.cancel); return }
             // Bring the main window forward so the sheet takes the keys
             // when the Mixer or LFO Routing window was key.
@@ -151,16 +155,16 @@ enum DiscardConfirmation {
     }
 }
 
-/// The New Pattern confirmation: Cancel (the default, Return) and New
-/// Pattern (destructive).
-enum NewPatternAlert {
-    static let title = "Start a new pattern?"
+/// The New Session confirmation: Cancel (the default, Return) and New
+/// Session (destructive). PRESETS > Init asks with it too.
+enum NewSessionAlert {
+    static let title = "Start a new session?"
 
     static func message(presetName: String?) -> String {
-        let lead = "This clears the steps, sounds, FX, LFOs, envelopes, mixer and master bus. "
+        let lead = "This clears all 16 patterns and the song, the sounds, FX, LFOs, envelopes, mixer and master bus. "
         let name = presetName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return name.isEmpty
-            ? lead + "Save first to keep this pattern."
+            ? lead + "Save first to keep this session."
             : lead + "Save first to keep \"\(name)\"."
     }
 
@@ -176,8 +180,8 @@ enum NewPatternAlert {
         // monitor in `DiscardConfirmation.present` restores it.
         let cancel = alert.addButton(withTitle: "Cancel")
         cancel.keyEquivalent = "\r"
-        let newPattern = alert.addButton(withTitle: "New Pattern")
-        newPattern.hasDestructiveAction = true
+        let newSession = alert.addButton(withTitle: "New Session")
+        newSession.hasDestructiveAction = true
         return alert
     }
 

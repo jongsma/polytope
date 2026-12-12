@@ -3,7 +3,7 @@ import Foundation
 @testable import GroovyBox
 import GroovyDSP
 
-/// Selecting, queuing, whole-pattern copy / paste / clear, New Pattern and
+/// Selecting, queuing, whole-pattern copy / paste / clear, New Session and
 /// the per-pattern roll history (multiple patterns, Task 4).
 @Suite("Pattern selection")
 @MainActor
@@ -256,9 +256,9 @@ struct PatternSelectionTests {
         #expect(pv.patternRhythm(0) == before)
     }
 
-    // MARK: - New Pattern / Init
+    // MARK: - New Session / Init
 
-    @Test func newPatternClearsAllSixteen() {
+    @Test func newSessionClearsAllSixteen() {
         let suite = "PatternSelectionTests.new"
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         let prefs = Preferences.makeForTesting(suiteName: suite)
@@ -271,7 +271,7 @@ struct PatternSelectionTests {
         Self.store(pv, 12, ["kick": [1]])
         pv.selectPattern(12)
         pv.queuePattern(3)
-        e.newPattern(preferences: prefs)
+        e.newSession(preferences: prefs)
         #expect(pv.selectedPattern == 0)
         #expect(pv.queuedPattern == -1)
         for i in 0..<Const.patternCount {

@@ -23,7 +23,7 @@ struct HitPickerTests {
         #expect(!state.isPickingHits)
     }
 
-    @Test("picking ends when its envelope leaves selected hits, on New Pattern and on load")
+    @Test("picking ends when its envelope leaves selected hits, on New Session and on load")
     func hitPickingEnds() {
         let engine = SequencerEngine()
         func pick() {
@@ -43,8 +43,8 @@ struct HitPickerTests {
         engine.setTriggerSource(envelope: 2, .none)
         #expect(engine.modAssign.pickingHits == nil, "None ends it")
         pick()
-        engine.newPattern(preferences: Preferences.makeForTesting(suiteName: "HitPickerTests.new"))
-        #expect(engine.modAssign.pickingHits == nil, "New Pattern ends it")
+        engine.newSession(preferences: Preferences.makeForTesting(suiteName: "HitPickerTests.new"))
+        #expect(engine.modAssign.pickingHits == nil, "New Session ends it")
         pick()
         // A preset whose ENV 3 is also on selected hits: loading still ends picking.
         let other = SequencerEngine()

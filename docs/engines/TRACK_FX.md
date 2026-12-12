@@ -171,7 +171,7 @@ through within about two loop lengths instead of latching forever.
   never reassigned, so the audio thread never reallocates.
 - Switching STUTTER off freezes the cycle where it is (the stage returns
   early); switching it back on resumes from that point. Starting the
-  transport does not reset it; New Pattern does (`clearFXTails`, which calls
+  transport does not reset it; New Session does (`clearFXTails`, which calls
   `gdsp_fx_clear_tails`).
 - An LFO or envelope route on LEN changes the loop length once per block
   (stepped, rounded, at least 1) without resetting the capture, so a

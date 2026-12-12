@@ -57,11 +57,11 @@ struct PresetArtistTests {
         #expect(saved.artist == "KJ")
     }
 
-    @Test("New Pattern clears the artist")
-    func newPatternClearsArtist() {
+    @Test("New Session clears the artist")
+    func newSessionClearsArtist() {
         let engine = SequencerEngine()
         engine.patternView.presetArtist = "KJ"
-        engine.newPattern(preferences: Preferences.makeForTesting(suiteName: "PresetArtist.new"))
+        engine.newSession(preferences: Preferences.makeForTesting(suiteName: "PresetArtist.new"))
         #expect(engine.patternView.presetArtist == nil)
     }
 

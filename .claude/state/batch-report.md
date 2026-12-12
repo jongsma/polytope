@@ -8,3 +8,10 @@ Rulings: the overload proof was a temporary edit, not a committed hook (the synt
 Note for you: the tightest case, "Waveguide screams switching top" (every filter switching MODEL at RES 20), runs at p99 about 23.5 %, about 2 points above the older figures and 1.5 points under the bar; the cause was not looked into. An item that adds filter cost may trip it.
 Gotchas checked: nothing new.
 No hand check.
+
+## New Session (2026-12-13)
+File > New Pattern is now File > New Session (Cmd+N, same behaviour). Its confirmation reads "Start a new session?" with a New Session button, and now says it clears all 16 patterns and the song. The manual, Preferences text, README and docs follow; shipped release notes keep the old name. A test scans the app's sources so the old name cannot come back. 3022 tests.
+Rulings: PRESETS > Init shares the dialog, so it also says New Session; the "Blank pattern" launch option keeps its name (it names the startup option); lowercase "a new pattern" stays where it means something else (a song row, a delay's taps).
+Decide later (optional): rename the "Blank pattern" launch option to "Blank session" so the manual uses one word.
+Gotchas checked: nothing new.
+Hand check: File menu shows New Session; Cmd+N asks "Start a new session?"; PRESETS > Init after an edit asks the same.

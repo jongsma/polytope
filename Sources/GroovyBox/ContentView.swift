@@ -392,7 +392,7 @@ struct ContentView: View {
         // Same check as the PRESETS menu: ask only when the pattern changed
         // since it was loaded or saved.
         guard engine.hasUnsavedChanges else { open(); return }
-        let alert = NewPatternAlert.makeLoad(presetName: engine.patternView.presetName,
+        let alert = NewSessionAlert.makeLoad(presetName: engine.patternView.presetName,
                                              loading: GroovyPreset.displayName(for: url))
         DiscardConfirmation.present(alert, onConfirm: open)
     }

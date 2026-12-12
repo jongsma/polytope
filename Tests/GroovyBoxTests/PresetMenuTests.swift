@@ -18,7 +18,7 @@ struct PresetMenuTests {
 
     @Test("the load alert's copy and buttons")
     func loadAlertCopy() {
-        let alert = NewPatternAlert.makeLoad(presetName: "Old", loading: "Starter: Breakbeat")
+        let alert = NewSessionAlert.makeLoad(presetName: "Old", loading: "Starter: Breakbeat")
         #expect(alert.messageText == "Load \"Starter: Breakbeat\"?")
         #expect(alert.informativeText
                 == "This replaces the steps, sounds, FX, LFOs, envelopes, mixer and master bus. Save first to keep \"Old\".")
@@ -28,15 +28,15 @@ struct PresetMenuTests {
         #expect(alert.buttons[1].hasDestructiveAction)
         #expect(!alert.buttons[0].hasDestructiveAction)
         #expect(alert.buttons[0].keyEquivalent == "\r")
-        let unnamed = NewPatternAlert.makeLoad(presetName: nil, loading: "Init")
+        let unnamed = NewSessionAlert.makeLoad(presetName: nil, loading: "Init")
         #expect(unnamed.informativeText.hasSuffix("Save first to keep this pattern."))
     }
 
-    @Test("the New Pattern alert is unchanged")
-    func newPatternAlertUnchanged() {
-        let alert = NewPatternAlert.make(presetName: nil)
-        #expect(alert.messageText == "Start a new pattern?")
-        #expect(alert.buttons.map(\.title) == ["Cancel", "New Pattern"])
+    @Test("the New Session alert")
+    func newSessionAlertUnchanged() {
+        let alert = NewSessionAlert.make(presetName: nil)
+        #expect(alert.messageText == "Start a new session?")
+        #expect(alert.buttons.map(\.title) == ["Cancel", "New Session"])
         #expect(alert.buttons[1].hasDestructiveAction)
         #expect(alert.buttons[0].keyEquivalent == "\r")
     }

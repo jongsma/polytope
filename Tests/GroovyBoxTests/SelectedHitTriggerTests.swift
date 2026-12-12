@@ -217,14 +217,14 @@ struct SelectedHitTriggerTests {
         #expect(notArray.hits == nil)
     }
 
-    @Test("New Pattern clears every selection")
-    func newPatternClearsSelections() {
+    @Test("New Session clears every selection")
+    func newSessionClearsSelections() {
         let engine = SequencerEngine()
         for env in engine.envelopes {
             env.selectedHits = [Self.hit(Self.kick, 0)]
             env.source = .selectedHits
         }
-        engine.newPattern(preferences: Preferences.makeForTesting(suiteName: "SelectedHitTriggerTests.new"))
+        engine.newSession(preferences: Preferences.makeForTesting(suiteName: "SelectedHitTriggerTests.new"))
         #expect(engine.envelopes.allSatisfy { $0.selectedHits.isEmpty && $0.source == .none })
         #expect(engine.persistedEnvelopeConfigs() == EnvelopePersistedConfig.defaults())
     }

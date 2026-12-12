@@ -1281,7 +1281,7 @@ struct AudioThreadSafetyTests {
             ui.reverbType = Double(reverbType)
         }
         rig.render(samples: 2 * rig.stepSamples)
-        // Quiescent: no render runs between these calls (as at New Pattern).
+        // Quiescent: no render runs between these calls (as at New Session).
         engine.clearFXTails()
         for block in 0..<4 {
             gdsp_malloc_counter_begin()
@@ -1694,12 +1694,12 @@ struct AudioThreadSafetyTests {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
         let engine = rig.engine
         rig.render(samples: 2 * rig.stepSamples)
-        NewPatternTests.dirty(engine)   // LFO with bindings, delay on, ...
+        NewSessionTests.dirty(engine)   // LFO with bindings, delay on, ...
         rig.render(samples: rig.stepSamples)
         engine.stop()
 
         let prefs = Preferences.makeForTesting(suiteName: "AudioThreadSafetyTests.new")
-        engine.newPattern(preferences: prefs)
+        engine.newSession(preferences: prefs)
         engine.setupPublisher?.waitUntilIdle()
         engine.patternView.setStep(track: Self.kick, step: 0, active: true)
         engine.patternView.setStep(track: "snare", step: 0, active: true)
@@ -2115,7 +2115,7 @@ struct AudioThreadSafetyTests {
     func clearFXTailsFirstBlockNoAlloc() {
         let rig = Self.crushStutterRig()
         rig.render(samples: 3 * rig.stepSamples)
-        // Quiescent: no render runs between these calls (as at New Pattern).
+        // Quiescent: no render runs between these calls (as at New Session).
         rig.engine.clearFXTails()
         for block in 0..<4 {
             gdsp_malloc_counter_begin()
@@ -2290,7 +2290,7 @@ struct AudioThreadSafetyTests {
         let rig = Self.delayRig()
         let peak0 = Self.countedBlocks(rig, 3 * rig.stepSamples / 512 + 1, "before reset")
         #expect(peak0 > 0.01)
-        // Quiescent: no render runs between these calls (as at New Pattern).
+        // Quiescent: no render runs between these calls (as at New Session).
         rig.engine.clearFXTails()
         _ = Self.countedBlocks(rig, 8, "after reset")
     }
@@ -2428,7 +2428,7 @@ struct AudioThreadSafetyTests {
         let rig = Self.reverbRig()
         let peak0 = Self.countedBlocks(rig, 3 * rig.stepSamples / 512 + 1, "before reset")
         #expect(peak0 > 0.01)
-        // Quiescent: no render runs between these calls (as at New Pattern).
+        // Quiescent: no render runs between these calls (as at New Session).
         rig.engine.clearFXTails()
         _ = Self.countedBlocks(rig, 8, "after reset")
         Self.expectReverbsRan(rig.engine.fxChain, "after reset")

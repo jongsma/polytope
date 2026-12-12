@@ -457,7 +457,7 @@ private struct AudioPreferences: View {
             } header: {
                 Text("Safety clip")
             } footer: {
-                Text("Initial limiter ceiling for new patterns. Each pattern's limiter remains user-controllable in the master FX panel.")
+                Text("Initial limiter ceiling for new sessions. Each session's limiter remains user-controllable in the master FX panel.")
             }
         }
         .formStyle(.grouped)

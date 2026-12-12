@@ -55,7 +55,7 @@ draws a fresh non-zero seed per LFO on the UI thread
 `tick` adopts a changed seed with a first held level, so block 1 of a play
 starts on a fresh level (not the previous play's last one) and every play
 draws new levels. Seed 0 means never seeded: no adoption draw. The seed is not
-persisted; New Pattern resets it to 0.
+persisted; New Session resets it to 0.
 
 **Rate** (`LFORateMode`, `LFO.swift:42`):
 
@@ -360,7 +360,7 @@ Clicking the custom-hits summary reopens it.
   bumps `refusedHitClicks`, and the banner's prompt flashes white and shakes
   (the flash only under Reduce Motion).
 - Picking and assign mode exclude each other. Picking ends on Done, Escape,
-  New Pattern, a preset load, or when the envelope leaves custom hits
+  New Session, a preset load, or when the envelope leaves custom hits
   (`publishEnvelopes`).
 - Toggling hits is not a pattern undo step; it marks the session edited.
 
@@ -445,7 +445,7 @@ not bit for bit. Delay, reverb and envelope routes start from rest.
 
 ---
 
-## Persistence and New Pattern
+## Persistence and New Session
 
 **Saved** (`.groovy` presets and the last-session file, `GroovyPreset`):
 
@@ -471,7 +471,7 @@ thread never plays half a load. Old pitch keys are migrated per engine before
 resolving; pre-2026-10-17 filter FREQ amounts are converted to the
 exponential knob law.
 
-**New Pattern** (`SequencerEngine.newPattern`, `SequencerEngine.swift:661`):
+**New Session** (`SequencerEngine.newSession`):
 cancels assign mode, loads `GroovyPreset.blank` (default LFOs: off, 1 Hz,
 sine, no bindings; four envelopes off), ends hit picking, and resets each
 LFO's running phase, S&H value, S&H generator and seed (0) and grid count to
