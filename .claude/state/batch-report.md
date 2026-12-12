@@ -15,3 +15,9 @@ Rulings: PRESETS > Init shares the dialog, so it also says New Session; the "Bla
 Decide later (optional): rename the "Blank pattern" launch option to "Blank session" so the manual uses one word.
 Gotchas checked: nothing new.
 Hand check: File menu shows New Session; Cmd+N asks "Start a new session?"; PRESETS > Init after an edit asks the same.
+
+## Manual: master length (2026-12-13)
+Answers your question. The Track page has a new "Master length" section: the longest track sets it; to change it, change the LENGTH of the longest track or make another track longer; there is no separate setting. The Patterns page no longer states the wrong rule (it said reset-at-master tracks decide it), and KEEP RUNNING / RESET AT MASTER now name the master length where they use it. Searching the manual for "master length" finds it. 3025 tests.
+Rulings: a sub-heading under LENGTH; the guard test checks sentences, so the correct Export "Full cycle" line is not flagged.
+Gotchas checked: nothing new.
+Hand check: Help > manual, search "master length".

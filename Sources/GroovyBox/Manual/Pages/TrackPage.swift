@@ -14,12 +14,16 @@ extension ManualPage {
     - A track whose rhythm comes from a generator is rewritten to fit the new length.
     - When any track is longer than 16 steps, page buttons appear above the grid. See [The step grid](manual:grid).
 
+    ### Master length
+
+    The longest track sets the pattern's master length: one pass of the pattern ends when the longest track ends, and that is where a queued pattern starts. To change the master length, change the LENGTH of the longest track, or make another track longer than it. There is no separate master length setting.
+
     ## KEEP RUNNING and RESET AT MASTER
 
     These two buttons choose how a shorter track loops:
 
-    - **KEEP RUNNING** loops the track at its own length, whatever the other tracks do. This is the default.
-    - **RESET AT MASTER** restarts the track at step 1 each time the longest track wraps. The track still loops at its own length in between, but it lines up with the rest of the pattern once per cycle of the longest track.
+    - **KEEP RUNNING** loops the track at its own length, whatever the master length (the length of the longest track) is. This is the default.
+    - **RESET AT MASTER** restarts the track at step 1 each time the pattern reaches its master length (the end of the longest track). The track still loops at its own length in between, but it lines up with the rest of the pattern once per cycle of the longest track.
 
     Use RESET AT MASTER when you want an odd-length figure to start on the downbeat of every bar.
 

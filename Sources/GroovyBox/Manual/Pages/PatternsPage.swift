@@ -45,7 +45,7 @@ extension ManualPage {
 
     ### Patterns of different lengths
 
-    A pattern ends when its master length ends: the longest track that resets at the master, or else the longest track. A 16-step pattern queued before a 12-step one plays all 16 steps first, then the 12-step pattern starts at once. Shorten the playing pattern while it plays and the switch happens at the new end.
+    A pattern ends when its longest track ends: that track's length is the pattern's master length (see [Track settings](manual:track)). When a 16-step pattern is playing and a 12-step one is queued, all 16 steps play first, then the 12-step pattern starts at once. Shorten the playing pattern while it plays and the switch happens at the new end.
 
     ### Editing the next pattern
 
