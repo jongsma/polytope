@@ -385,6 +385,20 @@ while the track name popover is open, after clicking a colour; Polytope >
 About Polytope and its Acknowledgements.
 ```
 
+### What to Test -- build 0.9.2 (10)
+
+Drafted 2026-12-12; same marketing version.
+
+```
+Build 10 moves every effect into Polytope's real-time audio core: CRUSH,
+STUTTER, the delays, the reverbs and the master bus. They should sound
+exactly as before; please tell me if anything sounds different, and report
+any dropouts or clicks.
+Also new: turning a delay or reverb length knob while a pattern plays
+(Per-Band BASE / SPREAD, Waveguide FREQ, reverb SIZE, Spring TENSION,
+PREDELAY) bends the sound briefly like tape instead of crackling.
+```
+
 ### Feedback email
 
 Not recorded here -- set it to whichever address you want testers writing to.

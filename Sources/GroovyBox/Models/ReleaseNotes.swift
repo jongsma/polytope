@@ -24,6 +24,27 @@ struct ReleaseNoteEntry: Equatable, Sendable {
 enum ReleaseNotes {
     static let all: [ReleaseNoteEntry] = [
         ReleaseNoteEntry(
+            build: BuildID(version: [0, 9, 2], build: 10),
+            date: "2026-12-12",
+            new: [],
+            changed: [
+                "All effects now run in Polytope's real-time audio core: CRUSH, STUTTER, the five delays, the six reverbs and the master bus. They sound the same as before, and they are the groundwork for Polytope as an AU and VST3 plugin.",
+                "Turning a delay or reverb length knob by hand no longer clicks. It now bends the sound briefly, like tape. This covers BASE and SPREAD, the Waveguide delay's FREQ, IMPED and preset, SIZE, TENSION and PREDELAY.",
+            ],
+            knownIssues: [
+                "Recording across File > New Pattern or Init can click at the switch.",
+                "Scanned with many SC MASSES, a high SC SIM SPEED and SC SHAPE Noise, on a Phase or Polyrhythm track with TIMBRE DRIFT: knob moves take about a tenth of a second to be heard.",
+            ],
+            comingNext: [
+                "Parameter locks: a knob value per step, picked on the grid the same way as envelope hits.",
+                "Envelope followers: modulation that follows a track's loudness.",
+                "Polytope as an AU and VST3 plugin, with patterns played from MIDI notes.",
+                "One window: the Mixer and LFO Routing inside the main window.",
+                "A new groove and shuffle engine.",
+                "Further out: MIDI in and out, iPad and microtonal tunings.",
+            ]
+        ),
+        ReleaseNoteEntry(
             build: BuildID(version: [0, 9, 2], build: 9),
             date: "2026-12-09",
             new: [
