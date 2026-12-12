@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 4.4)
 project(groovy_box)
 
-set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD 20)
 
 include_directories(Sources/GroovyDSP)
 include_directories(Sources/GroovyDSP/include)
