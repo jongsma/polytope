@@ -8,7 +8,7 @@ In the manual window, clicking a section in the sidebar (for example About this 
 
 ## Fix (one sensible way)
 
-Give the page content enough trailing space that any section, the last one included, can scroll to the top: a bottom spacer as tall as the visible detail height (read with a `GeometryReader` or `onGeometryChange` on the scroll view; no hard-coded height), so `scrollTo(..., anchor: .top)` always lands. Nothing else in the layout changes. A brief highlight of the target heading is not part of this item.
+Give the page content enough trailing space that any section, the last one included, can scroll to the top: a bottom spacer only as tall as the last scroll target needs to reach the top, `max(0, visible height - (page height - last target top))` and 0 for a page without targets (measured with `onGeometryChange`; no hard-coded height), so a long page gets no extra space, so `scrollTo(..., anchor: .top)` always lands. Nothing else in the layout changes. A brief highlight of the target heading is not part of this item.
 
 ## Done when
 

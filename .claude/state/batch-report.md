@@ -21,3 +21,9 @@ Answers your question. The Track page has a new "Master length" section: the lon
 Rulings: a sub-heading under LENGTH; the guard test checks sentences, so the correct Export "Full cycle" line is not flagged.
 Gotchas checked: nothing new.
 Hand check: Help > manual, search "master length".
+
+## Manual: section links on short pages (2026-12-13)
+Fixes your report. Clicking a section in the manual sidebar now brings its heading to the top also on a page shorter than the window (About this manual > What's New stayed put before). Each page gets only the blank space its last section needs to reach the top, so long pages are unchanged and the end of a page is never a blank screen. 3030 tests.
+Rulings: tested in a real window (like the control bar test); the space is computed from the last section's position, not a fixed window height (a first version left a blank screen at the end of every page; the review caught it).
+Gotchas checked: nothing new.
+Hand check: Help > manual > About this manual, click each section; also press End on a long page (no blank screen).

@@ -11,6 +11,34 @@ struct ManualWindow: View {
     /// The last scroll request carried out, so a page shown again from the
     /// sidebar starts at its top instead of repeating an old request.
     @State private var handledToken: Int?
+    /// The page view's visible height, the page's height (padding
+    /// included) and the top of its last scroll target in the page, all
+    /// measured. They size the trailing space under a page: just enough
+    /// that a jump can bring the last target to the top, even on a page
+    /// shorter than the window, and no more.
+    @State private var visibleHeight: CGFloat = 0
+    @State private var pageHeight: CGFloat = 0
+    @State private var lastTargetTop: CGFloat = 0
+
+    /// The page's coordinate space, for the last target's top.
+    private nonisolated static let pageSpace = "manualPage"
+
+    /// Index of the last block a jump can scroll to: a heading with its own
+    /// `{#anchor}` or a section heading. Nil when the page has none.
+    static func lastTargetIndex(_ page: ManualPage, sectionIDs: [Int: String]) -> Int? {
+        page.blocks.indices.last { i in
+            if sectionIDs[i] != nil { return true }
+            if case .heading(_, _, let anchor?) = page.blocks[i] { return !anchor.isEmpty }
+            return false
+        }
+    }
+
+    /// The trailing space: what the last target lacks below it to reach
+    /// the top of the visible area; 0 for a page without targets.
+    static func trailingSpace(visible: CGFloat, page: CGFloat, lastTargetTop: CGFloat?) -> CGFloat {
+        guard let lastTargetTop else { return 0 }
+        return max(0, visible - (page - lastTargetTop))
+    }
 
     var body: some View {
         @Bindable var navigator = navigator
@@ -109,17 +137,37 @@ struct ManualWindow: View {
             ScrollView {
                 if let page = navigator.page {
                     let sectionIDs = page.sectionIDsByBlock
-                    VStack(alignment: .leading, spacing: 12) {
-                        ForEach(Array(page.blocks.enumerated()), id: \.offset) { offset, block in
-                            ManualBlockView(block: block, sectionID: sectionIDs[offset])
+                    let lastTarget = Self.lastTargetIndex(page, sectionIDs: sectionIDs)
+                    VStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(Array(page.blocks.enumerated()), id: \.offset) { offset, block in
+                                if offset == lastTarget {
+                                    ManualBlockView(block: block, sectionID: sectionIDs[offset])
+                                        .onGeometryChange(for: CGFloat.self) {
+                                            $0.frame(in: .named(Self.pageSpace)).minY
+                                        } action: { lastTargetTop = $0 }
+                                } else {
+                                    ManualBlockView(block: block, sectionID: sectionIDs[offset])
+                                }
+                            }
                         }
+                        .frame(maxWidth: 680, alignment: .leading)
+                        .padding(24)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .coordinateSpace(.named(Self.pageSpace))
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+                        .id(page.id)
+                        // Outside the measured page, so it never feeds back
+                        // into the heights it is computed from.
+                        Color.clear
+                            .frame(height: Self.trailingSpace(
+                                visible: visibleHeight, page: pageHeight,
+                                lastTargetTop: lastTarget == nil ? nil : lastTargetTop))
+                            .accessibilityHidden(true)
                     }
-                    .frame(maxWidth: 680, alignment: .leading)
-                    .padding(24)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .id(page.id)
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visibleHeight = $0 }
             .id(navigator.pageID)
             .onChange(of: navigator.scrollRequest) { _, request in
                 scroll(proxy, to: request)
