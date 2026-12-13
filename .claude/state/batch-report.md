@@ -27,3 +27,10 @@ Fixes your report. Clicking a section in the manual sidebar now brings its headi
 Rulings: tested in a real window (like the control bar test); the space is computed from the last section's position, not a fixed window height (a first version left a blank screen at the end of every page; the review caught it).
 Gotchas checked: nothing new.
 Hand check: Help > manual > About this manual, click each section; also press End on a long page (no blank screen).
+
+## Scanned Noise: first note faster (2026-12-13)
+Scanned with the Noise exciter (heavy, with drift) now gets its first sound after a knob change in about 20 ms instead of 90 (4 notes: 37 ms instead of 115). The first publish uses a quick estimate of the per-seed levels; the exact calibration follows a moment later, exactly as before. Exports and session loads always use the exact one. 3032 tests.
+Rulings: the quick estimate is only for Scanned Noise and never cached; with drift the two halves calibrate on two cores; the final sound is unchanged.
+Trade-off for your ear: during a fast drag, hits on seeds 2-4 before the exact calibration lands can be up to about 3 dB uneven (only with SC NONLIN around the middle; elsewhere under 1 dB). A cheaper fix is measured (1.2 dB) if you hear it.
+Gotchas checked: nothing new.
+Hand check: a Scanned heavy Noise bass with drift on a busy pattern; drag SC NONLIN around the middle; listen for hit-to-hit level jumps while dragging, and that the sound responds quickly.

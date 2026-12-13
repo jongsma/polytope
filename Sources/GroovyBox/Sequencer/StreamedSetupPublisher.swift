@@ -23,7 +23,10 @@ import GroovyDSP
 /// `StreamedEngines.reusesSeedScales`), so it renders only the reference
 /// note and the playing notes; phase 2
 /// recomputes them, so the final setup is unchanged. An engine switch,
-/// drift change or menu change misses the cache.
+/// drift change or menu change misses the cache. The Noise exciter never
+/// reuses; its phase 1 publishes coarse scales (the pre-saturation ratio,
+/// `StreamedEngines.coarsensSeedScales`) that are never cached, and phase 2
+/// the exact ones.
 ///
 /// A track whose engine does not stream (`streamKind == 0`, only test
 /// fixtures now) has its setup cleared and plays nothing.
@@ -47,6 +50,15 @@ final class StreamedSetupPublisher: @unchecked Sendable {
     private var scaleReuses = 0
     var scaleReusesForTesting: Int {
         get { lock.withLock { scaleReuses } }
+    }
+    /// Published phase-1 setups that carried coarse scales (tests).
+    private var scaleCoarse = 0
+    var scaleCoarseForTesting: Int {
+        get { lock.withLock { scaleCoarse } }
+    }
+    /// The cached exact scales of `name` (tests).
+    func cachedScalesForTesting(_ name: String) -> StreamedEngines.SeedScales? {
+        lock.withLock { scaleCache[name]?.scales }
     }
 
     /// Streaming voice pool the setups are published into. Set once before
@@ -184,17 +196,23 @@ final class StreamedSetupPublisher: @unchecked Sendable {
                 // they match (see the class comment); phase 2 never does.
                 let reuse = notes != nil && StreamedEngines.reusesSeedScales(track.engine, params: params)
                     ? cachedScales(name, engine: track.engine, drift: drift, params: params) : nil
+                // Scanned Noise phase 1 publishes coarse scales instead;
+                // phase 2 makes them exact (2026-12-12 Noise latency).
+                let coarse = notes != nil && reuse == nil
+                    && StreamedEngines.coarsensSeedScales(track.engine, params: params)
                 // nil: a newer invalidation superseded this one mid-way.
                 guard let setup = StreamedEngines.setup(engine: track.engine, params: params, drift: drift,
                                                         trackName: name, notes: notes, isStale: stale,
-                                                        reuseScales: reuse)
+                                                        reuseScales: reuse, coarseScales: coarse)
                 else { return }
                 let published: Bool = lock.withLock {
                     // A newer invalidation superseded this one while calibrating.
                     guard generation[name, default: 0] == gen else { return false }
                     streaming?.publish(track: index, setup: setup)
                     if reuse != nil { scaleReuses += 1 }
-                    if reuse == nil {
+                    if coarse { scaleCoarse += 1 }
+                    // Only exact scales are cached (coarse ones never are).
+                    if reuse == nil && !coarse {
                         scaleCache[name] = Self.cacheEntry(engine: track.engine, drift: drift, setup: setup)
                     }
                     return true

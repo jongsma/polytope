@@ -210,22 +210,164 @@ struct CalibrationPriorityTests {
         #expect(Self.bytes(log[0].setup.base) == Self.bytes(want.base))
     }
 
-    @Test("the Noise exciter never reuses the scales")
+    // Coarse scales are never cached (ruling 2), but phase 2 overwrites the
+    // cache with exact ones, so no observable state can show the guard;
+    // the cache check below only pins the end state.
+    @Test("the Noise exciter never reuses the scales: coarse phase 1, exact phase 2")
     func noiseShapeRecalibratesScales() throws {
         let (track, index) = try Self.scannedTrack(drift: true)
         let user = Self.noise.merging(["sc_brightness": 0.9]) { $1 }
         // Noise to Noise: same engine, drift and menus, still no reuse.
-        let (log, reuses) = Self.publishLog(first: track, start: Self.noise, second: track, user: user,
-                                            index: index)
+        let streaming = StreamingVoices(sampleRate: Const.sampleRate)
+        let publisher = StreamedSetupPublisher()
+        publisher.streaming = streaming
+        publisher.publishAll(tracks: [track], userParams: [track.name: Self.noise])
+        streaming.logPublishesForTesting = true
+        publisher.invalidate(track: track, userParams: user)
+        publisher.waitUntilIdle()
+        let log = streaming.publishLogForTesting.filter { $0.track == index }
         try #require(log.count == 2)
-        #expect(reuses == 0)
+        #expect(publisher.scaleReusesForTesting == 0)
+        #expect(publisher.scaleCoarseForTesting == 1)
         let start = Self.fullScanned(track, Self.noise)
         let want = Self.fullScanned(track, user)
         try #require(Self.bytes(want.seedScale) != Self.bytes(start.seedScale),
                      "the knob must move the Noise scales, or the test proves nothing")
-        #expect(Self.bytes(log[0].setup.seedScale) == Self.bytes(want.seedScale))
-        #expect(Self.bytes(log[0].setup.seedScaleDrifted) == Self.bytes(want.seedScaleDrifted))
+        var p = track.engine.defaultParams
+        for (k, v) in user { p[k] = v }
+        let coarse = StreamedEngines.seedScales(engine: track.engine, params: p, drift: track.timbreDrift,
+                                                trackName: track.name, coarse: true)
+        let exact = StreamedEngines.seedScales(of: want)
+        try #require(coarse != exact, "coarse must differ from exact, or the test cannot tell them apart")
+        #expect(StreamedEngines.seedScales(of: log[0].setup) == coarse)
+        #expect(Self.bytes(log[0].setup.base) == Self.bytes(want.base))
+        #expect(Self.bytes(log[0].setup.drifted) == Self.bytes(want.drifted))
+        #expect(Self.floats(log[0].setup.gain)[Self.e1] == Self.floats(want.gain)[Self.e1])
+        #expect(Self.floats(log[0].setup.gainDrifted)[Self.e1] == Self.floats(want.gainDrifted)[Self.e1])
+        // The two-thread coarse path fills every field as the serial
+        // phase 1 does (same notes, exact scales aside). Scanned prepares
+        // no aux (every slot 1), so the aux checks pin the copy, not which
+        // half it came from; the gain checks do that (filling gainDrifted
+        // from the base half goes red).
+        let serial = try #require(StreamedEngines.setup(engine: track.engine, params: p, drift: track.timbreDrift,
+                                                        trackName: track.name, notes: [Self.e1],
+                                                        isStale: nil, coarseScales: false))
+        #expect(Self.bytes(log[0].setup.gain) == Self.bytes(serial.gain))
+        #expect(Self.bytes(log[0].setup.gainDrifted) == Self.bytes(serial.gainDrifted))
+        #expect(Self.bytes(log[0].setup.aux) == Self.bytes(serial.aux))
+        #expect(Self.bytes(log[0].setup.auxDrifted) == Self.bytes(serial.auxDrifted))
+        #expect(Self.bytes(log[0].setup.auxSeeds) == Self.bytes(serial.auxSeeds))
+        #expect(Self.bytes(log[0].setup.auxSeedsDrifted) == Self.bytes(serial.auxSeedsDrifted))
+        #expect(Self.bytes(log[0].setup.noteHz) == Self.bytes(serial.noteHz))
         #expect(Self.bytes(log[1].setup) == Self.bytes(want))
+        #expect(publisher.cachedScalesForTesting(track.name) == exact)
+    }
+
+    /// Phase 1's coarse Noise scales (the pre-saturation ratio) against
+    /// the exact ones, over the 5-point grid of each continuous knob,
+    /// defaults and heavy, drift 0.15. Not held to 0.5 dB (phase 2 makes
+    /// them exact; the level bar is the final publish): printed, and
+    /// bounded at 6 dB so a regression shows. Measured 2026-12-13: see
+    /// the plan's As built.
+    @Test("coarse Noise scales stay near the exact ones across each Scanned knob's range",
+          arguments: scannedContinuousKeys)
+    func coarseScalesBounded(key: String) throws {
+        let engine = ScannedEngine()
+        let range = try #require(engine.paramRanges[key])
+        var heavy = engine.defaultParams
+        heavy["sc_masses"] = 128
+        heavy["sc_sim_speed"] = 4
+        var worst = 0.0
+        for b in [engine.defaultParams, heavy] {
+            var base = b
+            base["sc_shape"] = Double(StreamedEngines.scannedNoiseShape)
+            #expect(StreamedEngines.coarsensSeedScales(engine, params: base))
+            for t in [0, 0.25, 0.5, 0.75, 1.0] {
+                var p = base
+                p[key] = range.lowerBound + t * (range.upperBound - range.lowerBound)
+                let c = StreamedEngines.seedScales(engine: engine, params: p, drift: 0.15, trackName: "bass",
+                                                   coarse: true)
+                let e = StreamedEngines.seedScales(engine: engine, params: p, drift: 0.15, trackName: "bass")
+                for k in 1..<Int(GDSP_SEED_BANK) {
+                    for (x, y) in [(c.base[k], e.base[k]), (c.drifted[k], e.drifted[k])] {
+                        let d = abs(20 * log10(Double(x) / Double(y)))
+                        worst = d.isNaN ? .infinity : max(worst, d)
+                    }
+                }
+            }
+        }
+        print(String(format: "COARSE %@: worst %.3f dB", key, worst))
+        // The coarse guess must miss somewhere, or the grid proves nothing
+        // (measured 3.02 dB on sc_nonlin).
+        if key == "sc_nonlin" { #expect(worst > 1, "sc_nonlin: coarse equals exact, the check is vacuous") }
+        #expect(worst <= 6, "\(key): coarse scale error \(worst) dB")
+    }
+
+    /// The scale is latched per voice at trigger, so the phase-2 publish
+    /// (same base params, exact scales) cannot step a sounding hit: a seed
+    /// k >= 1 hit started under phase 1 renders bit-identically with or
+    /// without phase 2 landing mid-hit; the next hit of that seed takes the
+    /// exact scale.
+    @Test("phase 2 never steps a sounding voice; the next hit takes the exact scale")
+    func phaseTwoNeverStepsASoundingVoice() throws {
+        let (track, index) = try Self.scannedTrack(drift: false)
+        var p = track.engine.defaultParams
+        for (k, v) in Self.noise { p[k] = v }
+        p["sc_brightness"] = 0.9
+        let phase1 = try #require(StreamedEngines.setup(engine: track.engine, params: p, drift: 0,
+                                                        trackName: track.name, notes: [Self.e1],
+                                                        isStale: nil, coarseScales: true))
+        let phase2 = StreamedEngines.setup(engine: track.engine, params: p, drift: 0, trackName: track.name)
+        let k = try #require((1..<Int(GDSP_SEED_BANK)).first {
+            Self.floats(phase1.seedScale)[$0] != Self.floats(phase2.seedScale)[$0]
+        }, "some seed's coarse scale must differ from the exact one")
+        // 90 blocks (46080 frames) outlast a 1 s Scanned hit, so each
+        // earlier hit has ended before the next trigger and the measured
+        // output holds only the measured hit.
+        let blocks = 90, frames = 512, swapAt = 20
+        /// The track's hits take seeds 0, 1, 2, 3, 0, 1, ...; each hit rings
+        /// out fully before the next, which is seed k either way (trigger
+        /// k, or trigger k + 4 with `after`). `swap` publishes phase 2 at
+        /// block `swapAt` of the measured hit, or with `after` before
+        /// trigger 1.
+        func hit(swap: Bool, after: Bool) -> [Float] {
+            let v = StreamingVoices(sampleRate: Const.sampleRate)
+            v.publish(track: index, setup: phase1)
+            var out: [Float] = []
+            let triggers = after ? k + 4 : k
+            for n in 0...triggers {
+                v.beginBlock()
+                v.addTrigger(track: index, offset: 0, noteIndex: Self.e1, velocity: 1, gain: 1,
+                             pan: 0, panRole: 0, stemB: 0)
+                let measured = n == triggers
+                for b in 0..<blocks {
+                    if b > 0 { v.beginBlock() }
+                    if swap && ((after && n == 1) || (!after && measured && b == swapAt)) {
+                        v.publish(track: index, setup: phase2)
+                    }
+                    v.render(frames: frames, synthOffsets: nil, offsetStride: 0, offsetEngines: nil, ramps: [])
+                    if measured { out += Array(UnsafeBufferPointer(start: v.output(track: index, channel: 0),
+                                                                    count: frames)) }
+                }
+            }
+            return out
+        }
+        let plain = hit(swap: false, after: false)
+        try #require(plain.contains { abs($0) > 1e-3 }, "the hit must be audible")
+        #expect(hit(swap: true, after: false) == plain, "phase 2 changed a sounding voice")
+        // After the swap, seed k again: the exact scale changes the level.
+        let exactHit = hit(swap: true, after: true)
+        let coarseHit = hit(swap: false, after: true)
+        func rms(_ x: [Float]) -> Double { (x.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(x.count)).squareRoot() }
+        #expect(rms(exactHit) > 1e-3 && rms(coarseHit) > 1e-3)
+        // Only the measured hit sounds (earlier tails ended), so the level
+        // difference is that hit's scale.
+        let tail = blocks * frames - 1024
+        // Every hit is as long as this one, so the earlier ones ended too.
+        #expect(exactHit[tail...].allSatisfy { $0 == 0 } && coarseHit[tail...].allSatisfy { $0 == 0 },
+                "the measured hit must end inside the window")
+        let ratio = 20 * log10(rms(exactHit) / rms(coarseHit))
+        #expect(abs(ratio) > 0.01, "the exact scale must change the hit's level (\(ratio) dB)")
     }
 
     @Test("an engine switch recalibrates the scales in phase 1")

@@ -894,18 +894,25 @@ or x0.45, or x1.4 on DualOscNoise) to line up with the rest of the kit.
   (`calibrationLatency`, asserted at 50 ms): Waveguide 12.5 ms (26.8 ms with
   drift); Scanned at 128 masses and sim speed 4 with drift, 16.6 ms for one
   playing note and 44.1 ms for four; the same Scanned setting with the
-  Noise exciter about 95 ms and 125 ms.
-  An approximate phase-1 Noise scale was tried (fix batch 0.9.2 (7), worst
-  `|20 log10(approx / exact)|` over the Noise grid of every continuous knob,
-  defaults and heavy, drift 0.15 and 0, against the 0.5 dB bar): the
-  output-RMS ratio over a short window misses on `sc_nonlin` (5.8 dB at
-  0.5 s, 4.4 dB over the whole hit, 1.4 dB with one correction step), the
-  pre-saturation ratio over the whole hit misses by 3.0 dB, and the exact
-  algorithm run on a window holds 0.5 dB only from about 0.8 s (0.30 dB),
-  where it saves about 6 % (86 / 107 ms against 91 / 117 ms). Even free
-  scales leave the four-note case at about 51 ms. So phase 1 still computes
-  them exactly; the two Noise cases in `calibrationLatency` are measured,
-  not asserted (release, worst of 9: 90.8 ms and 116.7 ms).
+  Noise exciter about 95 ms and 125 ms then (see below for today's).
+  An approximate phase-1 Noise scale was tried (fix batch 0.9.2 (7)) and
+  none held 0.5 dB in phase 1 (the pre-saturation ratio misses by 3.0 dB on
+  `sc_nonlin`; short windows did worse or saved little). Since 2026-12-13
+  (plan `docs/plans/2026-12-12-scanned-noise-latency-plan.md`) the Noise
+  phase 1 publishes coarse scales on purpose
+  (`StreamedEngines.coarsensSeedScales`): the pre-saturation RMS ratio, the
+  first guess of the scale step, without its refinement renders, and with
+  drift the base and drifted halves calibrate on two threads. Phase 2
+  computes the exact scales, so the final setup still equals a one-shot
+  calibration; coarse scales are never cached. Each voice latches its gain
+  and seed scale at trigger, so the phase-2 publish changes no sounding hit,
+  only the hits after it (`phaseTwoNeverStepsASoundingVoice`). Coarse error
+  against exact, worst over the Noise grid of each continuous knob
+  (defaults and heavy, drift 0.15): 3.02 dB on `sc_nonlin`, 0.99 dB on
+  `sc_drive`, under 0.5 dB on the rest (`coarseScalesBounded`). Release
+  drag-to-first-publish, Scanned heavy drift Noise: 19.8 ms at one playing note and
+  37.3 ms at four (median of three runs, worst of 9 each)
+  (asserted at 50 / 70 ms; was 90 / 116 ms).
 - **Chokes and MONO.** Pass 1 queues chokes as events at the hit's sample
   (`StreamingVoices.addChoke`); a choked voice fades over 180 samples
   (`kChokeFade`) from that sample, and a voice that has not sounded yet in

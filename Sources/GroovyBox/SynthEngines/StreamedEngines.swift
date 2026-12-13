@@ -259,6 +259,17 @@ enum StreamedEngines {
         return Int(value("sc_shape", engine: engine, params: params).rounded(.down)) != scannedNoiseShape
     }
 
+    /// Whether the publisher's phase 1 publishes coarse seed scales
+    /// (2026-12-12 Scanned Noise latency): exactly the Scanned shapes that
+    /// do not reuse (the Noise exciter). Phase 1 keeps the pre-saturation
+    /// RMS ratio, the first guess of the scale step, and skips its
+    /// refinement renders; phase 2 computes the exact scales. Each voice
+    /// latches its scale at trigger, so the phase-2 publish changes no
+    /// sounding hit, only the hits after it.
+    static func coarsensSeedScales(_ engine: any SynthEngine, params: [String: Double]) -> Bool {
+        engine.streamKind == Int32(GDSP_ENGINE_SCANNED) && !reusesSeedScales(engine, params: params)
+    }
+
     /// The seed scales a setup carries.
     static func seedScales(of setup: GDSPTrackSetup) -> SeedScales {
         SeedScales(base: Array(floats(setup.seedScale)), drifted: Array(floats(setup.seedScaleDrifted)))
@@ -271,16 +282,17 @@ enum StreamedEngines {
 
     /// The seed scales `setup` would compute for these inputs, without the
     /// per-note gains and aux: only the reference-note stats render and the
-    /// scale step. Equal to `seedScales(of: setup(...))`.
+    /// scale step. Equal to `seedScales(of: setup(...))`. `coarse`: the
+    /// phase-1 coarse scales instead (no refinement).
     static func seedScales(engine: any SynthEngine, params: [String: Double], drift: Float,
-                           trackName: String) -> SeedScales {
+                           trackName: String, coarse: Bool = false) -> SeedScales {
         let kind = engine.streamKind
         guard kind != Int32(GDSP_ENGINE_NONE) else { return seedScales(of: GDSPTrackSetup()) }
         let (base, drifted) = paramPair(engine: engine, params: params, drift: drift, trackName: trackName)
         let c = Calibration(kind: kind, trackName: trackName)
         func one(_ p: GDSPParams) -> [Float] {
             let r = c.refStats(p)
-            return c.scales(p, gain: r.gain, rms0: r.rms0, stale: { false }) ?? []
+            return c.scales(p, gain: r.gain, rms0: r.rms0, refine: !coarse, stale: { false }) ?? []
         }
         let sc = one(base)
         let scd = drift > 0 ? one(drifted) : sc
@@ -373,8 +385,10 @@ enum StreamedEngines {
         /// seed with the same pre-saturation RMS (an engine without noise)
         /// and whenever a level is not positive. Asks `stale` before every
         /// seed k >= 1 in both passes (the stats and the refinement) and
-        /// returns nil as soon as it fires.
-        func scales(_ p: GDSPParams, gain g0: Float, rms0: Float, stale: () -> Bool) -> [Float]? {
+        /// returns nil as soon as it fires. `refine` false (phase-1 coarse
+        /// scales) keeps the first guess and skips the refinement pass.
+        func scales(_ p: GDSPParams, gain g0: Float, rms0: Float, refine: Bool = true,
+                    stale: () -> Bool) -> [Float]? {
             var q = p
             var pre: [Float] = [rms0]
             for k in 1..<bank {
@@ -384,6 +398,11 @@ enum StreamedEngines {
                 pre.append(r)
             }
             guard pre[0] > 0, pre[0].isFinite, g0 > 0, g0.isFinite else { return [Float](repeating: 1, count: bank) }
+            if !refine {
+                return [1] + (1..<bank).map { k in
+                    pre[k] > 0 && pre[k].isFinite && pre[k] != pre[0] ? pre[0] / pre[k] : 1
+                }
+            }
             var target: Double?
             var out: [Float] = [1]
             for k in 1..<bank {
@@ -445,9 +464,18 @@ enum StreamedEngines {
     /// `notes == nil` (`publishAll`, phase 2) it is ignored: the final
     /// setup always has fresh scales. Ignored too when an array is not
     /// `GDSP_SEED_BANK` long.
+    ///
+    /// `coarseScales` (phase 1 only, `coarsensSeedScales`): with `notes`
+    /// non-nil and no usable `reuseScales`, the seed scales are the
+    /// pre-saturation RMS ratio without the refinement renders. Ignored
+    /// with `notes == nil`: the final setup always has exact scales. With
+    /// drift a coarse setup computes its base and drifted halves on two
+    /// threads, so `isStale` must then be safe to call concurrently (the
+    /// publisher's is a lock-guarded read).
     static func setup(engine: any SynthEngine, params: [String: Double],
                       drift: Float, trackName: String, notes: Set<Int>?,
-                      isStale: (() -> Bool)?, reuseScales: SeedScales? = nil) -> GDSPTrackSetup? {
+                      isStale: (() -> Bool)?, reuseScales: SeedScales? = nil,
+                      coarseScales: Bool = false) -> GDSPTrackSetup? {
         func stale() -> Bool { isStale?() ?? false }
         var s = GDSPTrackSetup()
         let kind = engine.streamKind
@@ -464,6 +492,7 @@ enum StreamedEngines {
         let reuse = notes == nil ? nil : reuseScales.flatMap {
             $0.base.count == bank && $0.drifted.count == bank ? $0 : nil
         }
+        let refine = !(coarseScales && notes != nil && reuse == nil)
 
         /// Tonal: one calibration per note. Percussion: one calibration
         /// for every note slot (spec "Calibration by kind"). The reference
@@ -502,13 +531,48 @@ enum StreamedEngines {
             _ = gdsp_prepare(kind, &q, seed, sr, &a)
             return a
         }
+        if !refine && drift > 0 {
+            // Coarse phase 1 with drift: the base and drifted halves are
+            // independent (caller-owned state in every C call), so they
+            // run on two threads. Same values as the serial path.
+            func half(_ p: GDSPParams) -> (gains: [Float], aux: [[Float]], scales: [Float])? {
+                guard !stale(), let r = gains(p) else { return nil }
+                let a = (0..<bank).map { aux(p, seeds[$0]) }
+                guard !stale(), let sc = c.scales(p, gain: r.gains[refIndex], rms0: r.rms0, refine: false,
+                                                  stale: stale) else { return nil }
+                return (r.gains, a, sc)
+            }
+            let halves = UnsafeMutableBufferPointer<(gains: [Float], aux: [[Float]], scales: [Float])?>
+                .allocate(capacity: 2)
+            halves.initialize(repeating: nil)
+            defer {
+                _ = halves.deinitialize()
+                halves.deallocate()
+            }
+            let pair = [s.base, s.drifted]
+            // Each iteration writes only its own slot; `isStale` is the
+            // publisher's lock-guarded check (safe from two threads).
+            nonisolated(unsafe) let run = half, out = halves
+            DispatchQueue.concurrentPerform(iterations: 2) { out[$0] = run(pair[$0]) }
+            guard !stale(), let hb = halves[0], let hd = halves[1] else { return nil }
+            fill(&s.gain, hb.gains)
+            fill(&s.gainDrifted, hd.gains)
+            fill(&s.aux, hb.aux[0])
+            fill(&s.auxDrifted, hd.aux[0])
+            fill(&s.auxSeeds, hb.aux[1...].flatMap { $0 })
+            fill(&s.auxSeedsDrifted, hd.aux[1...].flatMap { $0 })
+            fill(&s.seedScale, hb.scales)
+            fill(&s.seedScaleDrifted, hd.scales)
+            return s
+        }
         guard !stale(), let base = gains(s.base) else { return nil }
         let g = base.gains
         let a = (0..<bank).map { aux(s.base, seeds[$0]) }
         guard !stale() else { return nil }
         let sc: [Float]
         if let reuse { sc = reuse.base } else {
-            guard let fresh = c.scales(s.base, gain: g[refIndex], rms0: base.rms0, stale: stale) else { return nil }
+            guard let fresh = c.scales(s.base, gain: g[refIndex], rms0: base.rms0, refine: refine,
+                                       stale: stale) else { return nil }
             sc = fresh
         }
         guard !stale() else { return nil }
@@ -524,7 +588,7 @@ enum StreamedEngines {
         if drift > 0 {
             if let reuse { scd = reuse.drifted } else {
                 guard let fresh = c.scales(s.drifted, gain: gd[refIndex], rms0: driftedGains.rms0,
-                                           stale: stale) else { return nil }
+                                           refine: refine, stale: stale) else { return nil }
                 scd = fresh
             }
         }
