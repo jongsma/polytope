@@ -3,18 +3,39 @@ import Foundation
 import GroovyDSP
 @testable import GroovyBox
 
-/// `TrackFXChain` (FX to C++ item 1, Task 5): the Swift wrapper over the C++
-/// lanes, with the Swift `FXProcessor` reachable per instance through
-/// `referenceMode`.
+/// `TrackFXChain`: the Swift wrapper over the C++ lanes, its renders pinned
+/// by the `trackfx` fixtures (post-migration clean-up A).
 @Suite("Track FX chain")
 struct TrackFXChainTests {
-    typealias F = TrackFXFidelity
+    typealias F = TrackFXRender
 
     /// Every field away from its default (and every Bool on).
     static let busy = FXControls(
         filterOn: true, filterType: 2, filterFreq: 3456, filterRes: 7.5, filterDrive: 0.4,
         filterModel: 1, filterSlope: 1, filterBass: 0.25, filterVoice: 1,
         crushOn: true, crushRate: 5, crushBits: 7, stutterOn: true, stutterLen: 3)
+
+    /// A chain render accumulated as `l + r` per block (C++ path) against
+    /// its `trackfx` fixture (post-migration clean-up A).
+    static func expectChainFixture(_ label: String, unit: String, cpp: [Float],
+                                   schedule: FixtureSchedule, frames: [Int], input: (l: [Float], r: [Float]),
+                                   notes: String, type: Int? = nil,
+                                   extra: [(name: String, samples: [Float])] = [],
+                                   function: String = #function, sourceLocation: SourceLocation = #_sourceLocation) {
+        let c = F.deinterleave(cpp, frames: frames)
+        Fixture.expect("trackfx", F.fixtureKey(function, label), l: c.l, r: c.r,
+                       made: schedule.made(unit: unit, type: type, sampleRate: F.sr, input: input, notes: notes),
+                       extra: extra, input: input, sourceLocation: sourceLocation)
+    }
+
+    /// `expectChainFixture` with the schedule and frames a `ScheduleLog`
+    /// recorded while the render ran.
+    static func expectChainFixture(_ label: String, unit: String, cpp: [Float], log: ScheduleLog,
+                                   input: (l: [Float], r: [Float]), notes: String, type: Int? = nil,
+                                   function: String = #function, sourceLocation: SourceLocation = #_sourceLocation) {
+        expectChainFixture(label, unit: unit, cpp: cpp, schedule: log.schedule, frames: log.frames,
+                           input: input, notes: notes, type: type, function: function, sourceLocation: sourceLocation)
+    }
 
     @Test func controlsRoundTrip() {
         let defaults = FXState().controls
@@ -44,60 +65,62 @@ struct TrackFXChainTests {
         #expect(q.model == 1 && q.type == 2 && q.slope == 1 && q.voice == 1)
     }
 
-    /// The master lane ignores a modulation row (pass 4 has none), on both
-    /// the C++ and the reference path; a track lane with the same row moves.
+    /// The master lane ignores a modulation row (pass 4 has none); a track
+    /// lane with the same row moves.
     @Test func masterLaneIgnoresModulation() {
         let master = TrackFXChain.masterLane
-        let table = F.table([.filterFreq: 0.4, .filterRes: 0.3, .crushBits: -0.5,
-                             .crushRate: 0.4, .stutterLen: 0.5])
+        let rowMods: [ModTarget: Double] = [.filterFreq: 0.4, .filterRes: 0.3, .crushBits: -0.5,
+                                            .crushRate: 0.4, .stutterLen: 0.5]
+        let table = F.table(rowMods)
         let row = table.fxRow(track: 0)
         let input = F.input(frames: 512 * 12, seed: 0x3A57)
+        let log = ScheduleLog()
         let voices = StreamingVoices(sampleRate: F.sr)
-        var outputs: [[Float]] = []
-        for reference in [false, true] {
-            for lane in [master, 1] {
-                var outs: [[Float]] = []
-                for useRow in [true, false] {
-                    let chain = TrackFXChain(sampleRate: F.sr)
-                    chain.referenceMode = reference
-                    chain.adopt(lane: lane, Self.busy)
-                    var out: [Float] = []
-                    for b in 0..<12 {
-                        var l = Array(input.l[(b * 512)..<((b + 1) * 512)])
-                        var r = Array(input.r[(b * 512)..<((b + 1) * 512)])
-                        chain.process(lane: lane, left: &l, right: &r, count: 512, stepSamples: 300,
-                                      modulation: useRow ? row : nil, voices: voices)
-                        out += l + r
-                    }
-                    outs.append(out)
+        var masterOut: [Float] = []
+        for lane in [master, 1] {
+            var outs: [[Float]] = []
+            for useRow in [true, false] {
+                let chain = TrackFXChain(sampleRate: F.sr)
+                chain.adopt(lane: lane, Self.busy)
+                let recording = lane == master && useRow
+                if recording { log.adopt(FixtureCanon.controls(Self.busy), settings: FixtureCanon.fields(Self.busy)) }
+                var out: [Float] = []
+                for b in 0..<12 {
+                    if recording { log.block(frames: 512, mod: "step=300;" + FixtureCanon.mod(rowMods)) }
+                    var l = Array(input.l[(b * 512)..<((b + 1) * 512)])
+                    var r = Array(input.r[(b * 512)..<((b + 1) * 512)])
+                    chain.process(lane: lane, left: &l, right: &r, count: 512, stepSamples: 300,
+                                  modulation: useRow ? row : nil, voices: voices)
+                    out += l + r
                 }
-                let label = "reference \(reference) lane \(lane)"
-                #expect(outs[0].contains { $0 != 0 }, "\(label) audible")
-                if lane == master {
-                    #expect(outs[0].map(\.bitPattern) == outs[1].map(\.bitPattern), "\(label)")
-                    outputs.append(outs[0])
-                } else {
-                    // Not vacuous: the row does move a track lane.
-                    #expect(outs[0].map(\.bitPattern) != outs[1].map(\.bitPattern), "\(label)")
-                }
+                outs.append(out)
+            }
+            let label = "lane \(lane)"
+            #expect(outs[0].contains { $0 != 0 }, "\(label) audible")
+            if lane == master {
+                #expect(outs[0].map(\.bitPattern) == outs[1].map(\.bitPattern), "\(label)")
+                masterOut = outs[0]
+            } else {
+                // Not vacuous: the row does move a track lane.
+                #expect(outs[0].map(\.bitPattern) != outs[1].map(\.bitPattern), "\(label)")
             }
         }
-        // Both paths agree on the master lane.
-        #expect(outputs.count == 2 && outputs[0].map(\.bitPattern) == outputs[1].map(\.bitPattern))
+        Self.expectChainFixture("master", unit: "trackfx-lane", cpp: masterOut, log: log,
+                                input: input,
+                                notes: "master lane, busy controls, step 300, a modulation row it ignores",
+                                type: master)
         withExtendedLifetime(table) {}
         withExtendedLifetime(voices) {}
     }
 
     @Test func badLaneProbeReportsDefaults() {
         let chain = TrackFXChain(sampleRate: F.sr)
-        let fresh = FXAudioSnapshot(FXState())
+        let fresh = FXAudioSnapshot(controls: .defaults)
         for lane in [-1, TrackFXChain.laneCount, Int.max] {
             #expect(chain.probe(lane: lane) == fresh)
             #expect(chain.cppProbe(lane: lane) == fresh)
             #expect(chain.controls(lane: lane) == FXState().controls)
         }
-        chain.referenceMode = true
-        #expect(chain.probe(lane: -1) == fresh)
     }
 
     /// One lane's schedule: per block (frames, controls to adopt, offsets,
@@ -133,56 +156,40 @@ struct TrackFXChainTests {
 
     @Test func referenceAndCppAgreeOnEveryLane() {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        ref.referenceMode = true
-        #expect(ref.referenceMode && !cpp.referenceMode)
         let voices = StreamingVoices(sampleRate: F.sr)
         for lane in 0..<TrackFXChain.laneCount {
             let steps = Self.schedule(lane: lane)
             let input = F.input(frames: steps.reduce(0) { $0 + $1.frames }, seed: UInt64(lane + 11))
-            var outC: [Float] = [], outR: [Float] = []
+            var outC: [Float] = []
             var start = 0
-            for (b, s) in steps.enumerated() {
+            let log = ScheduleLog()
+            for s in steps {
                 if let c = s.controls {
                     cpp.adopt(lane: lane, c)
-                    ref.adopt(lane: lane, c)
+                    log.adopt(FixtureCanon.controls(c), settings: FixtureCanon.fields(c))
                 }
                 if s.clearTails {
                     cpp.clearTails()
-                    ref.clearTails()
+                    log.flag("clearTails")
                 }
+                log.block(frames: s.frames, mod: "step=300;" + FixtureCanon.mod(s.mod))
                 let table = F.table(s.mod)
                 let row = lane == TrackFXChain.masterLane ? nil : table.fxRow(track: 0)
                 var lc = Array(input.l[start..<(start + s.frames)]), rc = Array(input.r[start..<(start + s.frames)])
-                var lr = lc, rr = rc
                 cpp.process(lane: lane, left: &lc, right: &rc, count: s.frames, stepSamples: 300,
-                            modulation: row, voices: voices)
-                ref.process(lane: lane, left: &lr, right: &rr, count: s.frames, stepSamples: 300,
                             modulation: row, voices: voices)
                 withExtendedLifetime(table) {}
                 outC += lc + rc
-                outR += lr + rr
-                #expect(cpp.probe(lane: lane) == ref.probe(lane: lane), "lane \(lane) block \(b)")
                 start += s.frames
             }
-            #expect(outC.map(\.bitPattern) == outR.map(\.bitPattern), "lane \(lane) output")
+            Self.expectChainFixture("lane\(lane)", unit: "trackfx-lane", cpp: outC, log: log,
+                                    input: input, notes: "chain lane \(lane), voices attached", type: lane)
             #expect(outC.contains { $0 != 0 }, "lane \(lane) audible")
-            // Not vacuous: the reference side ran the Swift FX, the C++ side moved.
-            let refCpp = ref.cppProbe(lane: lane)
-            #expect(refCpp.crushCounter == 0 && refCpp.stutterCaptureCount == 0)
+            // Not vacuous: the C++ side moved.
             #expect(cpp.cppProbe(lane: lane) == cpp.probe(lane: lane))
             #expect(input.l.prefix(1000).map(\.bitPattern) != Array(outC.prefix(1000)).map(\.bitPattern))
         }
         withExtendedLifetime(voices) {}
-    }
-
-    @Test func referenceModeOffDropsTheSwiftStates() {
-        let chain = TrackFXChain(sampleRate: F.sr)
-        chain.adopt(lane: 2, Self.busy)
-        chain.referenceMode = true
-        #expect(chain.probe(lane: 2).controls == Self.busy)
-        chain.referenceMode = false
-        #expect(chain.probe(lane: 2) == chain.cppProbe(lane: 2))
     }
 
     @Test func borrowedBankOutlivesNothing() {
@@ -213,6 +220,43 @@ struct TrackFXChainTests {
         c.stutterLen = 9
         chain.adopt(lane: 0, &c)
         #expect(chain.controls(lane: 0).stutterLen == 9)
+    }
+
+    /// Adopting a new stutter LEN restarts the capture; re-adopting the same
+    /// LEN keeps it (`gdsp_fx_adopt_controls`, ruling 53).
+    @Test func stutterResetsOnNewLen() {
+        let chain = TrackFXChain(sampleRate: F.sr)
+        var c = FXState().controls
+        c.stutterOn = true
+        c.stutterLen = 3
+        chain.adopt(lane: 2, c)
+        // 3 steps of 400 samples: 1200 captured, then the loop plays on.
+        var l = F.input(frames: 1024, seed: 7).l, r = l
+        for _ in 0..<2 {
+            chain.process(lane: 2, left: &l, right: &r, count: 1024, stepSamples: 400,
+                          modulation: nil, voices: nil)
+        }
+        let before = chain.probe(lane: 2)
+        #expect(before.stutterCaptureCount == 1200)
+        #expect(before.stutterCaptured)
+        #expect(before.stutterPos > 0)
+
+        // Same LEN (another field changed): the stutter state stays.
+        c.crushOn = true
+        chain.adopt(lane: 2, c)
+        let same = chain.probe(lane: 2)
+        #expect(same.stutterCaptureCount == before.stutterCaptureCount)
+        #expect(same.stutterPos == before.stutterPos)
+        #expect(same.stutterCaptured == before.stutterCaptured)
+
+        // Another LEN: the capture restarts.
+        c.stutterLen = 2
+        chain.adopt(lane: 2, c)
+        let reset = chain.probe(lane: 2)
+        #expect(reset.stutterCaptureCount == 0)
+        #expect(reset.stutterPos == 0)
+        #expect(!reset.stutterCaptured)
+        #expect(reset.controls.stutterLen == 2)
     }
 
     @Test func cppPathDoesNotAllocate() {
@@ -278,8 +322,7 @@ extension TrackFXChainTests {
         return f
     }
 
-    /// Each type's Swift `?? default` per key (the `updateParams` of each
-    /// `DelayEffect`).
+    /// Each type's default per key when the dict lacks it.
     static let delayDefaults: [Int: [String: Double]] = [
         1: ["dl_mix": 0.5, "dl_sync": 0, "dl_div": 5, "dl_bpm": 120, "dl_feedback": 0.4, "dl_time": 60,
             "dl_steps": 16, "dl_taps": 5, "dl_decay": 0.75, "dl_filter": 6000],
@@ -375,16 +418,25 @@ extension TrackFXChainTests {
 
     /// Renders the delay schedules of lanes 0-5 through `chain` (filter
     /// and crush adopted first). `delays: false` configures no delay.
+    /// One lane's render, with the schedule and input it actually used.
+    struct LaneRender {
+        var out: [Float]
+        var log: ScheduleLog
+        var input: (l: [Float], r: [Float])
+    }
+
     static func renderDelays(_ chain: TrackFXChain, delays: Bool = true,
-                             configureFirst: (() -> Void)? = nil) -> [[Float]] {
+                             configureFirst: (() -> Void)? = nil) -> [LaneRender] {
         let voices = StreamingVoices(sampleRate: F.sr)
         defer { withExtendedLifetime(voices) {} }
-        var outs: [[Float]] = []
+        var outs: [LaneRender] = []
         for lane in 0..<Int(GDSP_MAX_TRACKS) {
             let steps = Self.delaySchedule(lane: lane)
             let input = F.input(frames: steps.reduce(0) { $0 + $1.frames }, seed: UInt64(lane + 0x51))
-            chain.adopt(lane: lane, F.controls { $0.filterOn = true; $0.filterFreq = 4000; $0.crushOn = true
-                $0.crushBits = 12 })
+            let log = ScheduleLog()
+            let controls = F.controls { $0.filterOn = true; $0.filterFreq = 4000; $0.crushOn = true; $0.crushBits = 12 }
+            chain.adopt(lane: lane, controls)
+            log.adopt(FixtureCanon.controls(controls))
             var out: [Float] = []
             var start = 0
             var sendOpen = true
@@ -392,10 +444,14 @@ extension TrackFXChainTests {
                 if let o = s.send { sendOpen = o }
                 if delays, let c = s.config {
                     chain.delays[lane].configure(type: c.type, params: c.params, sendOpen: sendOpen)
+                    log.adopt("type=\(c.type){" + FixtureCanon.params(c.params) + "};send=\(sendOpen)",
+                              settings: c.params)
                 } else if delays, s.send != nil {
                     chain.delays[lane].setSendOpen(sendOpen)
+                    log.flag("send=\(sendOpen)")
                 }
-                if s.clearTails { chain.clearTails() }
+                if s.clearTails { chain.clearTails(); log.flag("clearTails") }
+                log.block(frames: s.frames, mod: "step=5513;" + FixtureCanon.mod(s.mod))
                 let table = F.table(s.mod)
                 var l = Array(input.l[start..<(start + s.frames)]), r = Array(input.r[start..<(start + s.frames)])
                 chain.process(lane: lane, left: &l, right: &r, count: s.frames, stepSamples: 5513,
@@ -404,155 +460,142 @@ extension TrackFXChainTests {
                 out += l + r
                 start += s.frames
             }
-            outs.append(out)
+            outs.append(LaneRender(out: out, log: log, input: input))
         }
         return outs
     }
 
     @Test func referenceAndCppDelaysAgree() {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        ref.referenceMode = true
         let off = TrackFXChain(sampleRate: F.sr)
-        let c = Self.renderDelays(cpp)
-        let r = Self.renderDelays(ref)
-        let dry = Self.renderDelays(off, delays: false)
+        let cr = Self.renderDelays(cpp)
+        let c = cr.map(\.out)
+        let dry = Self.renderDelays(off, delays: false).map(\.out)
         for lane in 0..<Int(GDSP_MAX_TRACKS) {
             #expect(c[lane].contains { $0 != 0 }, "lane \(lane) audible")
-            #expect(c[lane].map(\.bitPattern) == r[lane].map(\.bitPattern), "lane \(lane): C++ and reference differ")
+            Self.expectChainFixture("lane\(lane)", unit: "delay-lane", cpp: c[lane], log: cr[lane].log,
+                                    input: cr[lane].input, notes: "lane \(lane): filter 4000 and crush 12 bits first",
+                                    type: lane)
             var peak: Float = 0
             for i in c[lane].indices { peak = max(peak, abs(c[lane][i] - dry[lane][i])) }
             #expect(20 * log10(Double(peak)) > -40, "lane \(lane): the delay engaged")
-            // Not vacuous: the reference chain's C++ stage never ran.
-            #expect(ref.delayProbe(lane: lane).processedFrames == 0, "lane \(lane): reference ran C++")
             #expect(cpp.delayProbe(lane: lane).processedFrames > 0, "lane \(lane): C++ never ran")
             #expect(cpp.delays[lane].probe().type == Int32(Self.delaySchedule(lane: lane)[40].config!.type))
         }
     }
 
-    /// Reference mode turned on after the delays were configured builds
-    /// each reference from the latest publish and send target.
+    /// Delays configured (lane 0: Per-Band with the send closed; lane 1:
+    /// BBD by `updateType` alone) before rendering, the send opened at
+    /// block 20.
     @Test func referenceBuiltFromLatestPublish() {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        for chain in [cpp, ref] {
-            chain.delays[0].configure(type: 3, params: Self.delayParams(3) { $0.dlBands = 4 }, sendOpen: false)
-            chain.delays[1].updateType(2, sampleRate: Const.sampleRate)
-        }
-        ref.referenceMode = true
-        #expect(ref.delays[0].reference?.type == 3 && ref.delays[0].reference?.sendTarget == 0)
-        #expect(ref.delays[1].reference?.type == 2 && ref.delays[1].reference?.sendTarget == 1)
+        let logs = [ScheduleLog(), ScheduleLog()]
+        let perBand = Self.delayParams(3) { $0.dlBands = 4 }
+        cpp.delays[0].configure(type: 3, params: perBand, sendOpen: false)
+        cpp.delays[1].updateType(2, sampleRate: Const.sampleRate)
+        logs[0].adopt("type=3{" + FixtureCanon.params(perBand) + "};send=false", settings: perBand)
+        logs[1].adopt("updateType 2")
         let input = F.input(frames: 512 * 40, seed: 0x77)
         for lane in 0..<2 {
-            var outs: [[Float]] = []
-            for chain in [cpp, ref] {
-                var out: [Float] = []
-                for b in 0..<40 {
-                    if b == 20 { chain.delays[lane].setSendOpen(true) }
-                    var l = Array(input.l[(b * 512)..<((b + 1) * 512)])
-                    var r = Array(input.r[(b * 512)..<((b + 1) * 512)])
-                    chain.process(lane: lane, left: &l, right: &r, count: 512, stepSamples: 5513,
-                                  modulation: nil, voices: nil)
-                    out += l + r
-                }
-                outs.append(out)
+            let log = logs[lane]
+            var out: [Float] = []
+            for b in 0..<40 {
+                if b == 20 { cpp.delays[lane].setSendOpen(true); log.flag("send=true") }
+                out += Self.renderBlock(cpp, lane: lane, input, block: b, log: log)
             }
-            #expect(outs[0].map(\.bitPattern) == outs[1].map(\.bitPattern), "lane \(lane)")
-            #expect(input.l.prefix(512 * 30).map(\.bitPattern) != Array(outs[0].prefix(512 * 30)).map(\.bitPattern))
+            Self.expectChainFixture("lane\(lane)", unit: "delay-lane", cpp: out, log: logs[lane],
+                                    input: input,
+                                    notes: "delays configured before reference mode", type: lane)
+            #expect(input.l.prefix(512 * 30).map(\.bitPattern) != Array(out.prefix(512 * 30)).map(\.bitPattern))
         }
-        ref.referenceMode = false
-        #expect(ref.delays[0].reference == nil)
     }
 
-    /// Reference mode turned on after the reverbs were configured builds
-    /// each reference from the latest publish and send target (lane 0:
-    /// FDN with params and the send closed; lane 1: Spring by
-    /// `updateType` alone); every later publish reaches both sides: a
-    /// params publish at block 10, a type switch on lane 1 at 15 (and its
-    /// params at 25), the send flipped at 20, and on lane 0 the send
+    /// Reverbs configured before rendering (lane 0: FDN with params and
+    /// the send closed; lane 1: Spring by `updateType` alone), then later
+    /// publishes: params at block 10, a type switch on lane 1 at 15 (and
+    /// its params at 25), the send flipped at 20, and on lane 0 the send
     /// closed and settled at 30 (quiescent, between blocks).
     @Test func referenceBuiltFromLatestPublishReverb() {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        for chain in [cpp, ref] {
-            chain.reverbs[0].configure(type: 1, params: Self.reverbParams(1) { $0.rvMix = 0.7 }, sendOpen: false)
-            chain.reverbs[1].updateType(2, sampleRate: Const.sampleRate)
-        }
-        ref.referenceMode = true
-        #expect(ref.reverbs[0].reference?.type == 1 && ref.reverbs[0].reference?.sendTarget == 0)
-        #expect(ref.reverbs[1].reference?.type == 2 && ref.reverbs[1].reference?.sendTarget == 1)
+        let logs = [ScheduleLog(), ScheduleLog()]
+        let fdn = Self.reverbParams(1) { $0.rvMix = 0.7 }
+        cpp.reverbs[0].configure(type: 1, params: fdn, sendOpen: false)
+        cpp.reverbs[1].updateType(2, sampleRate: Const.sampleRate)
+        logs[0].adopt("type=1{" + FixtureCanon.params(fdn) + "};send=false", settings: fdn)
+        logs[1].adopt("updateType 2")
         let input = F.input(frames: 512 * 40, seed: 0x7A)
         for lane in 0..<2 {
-            var outs: [[Float]] = []
-            for chain in [cpp, ref] {
-                let rv = chain.reverbs[lane]
-                var out: [Float] = []
-                for b in 0..<40 {
-                    if b == 10 {
-                        rv.updateParams(Self.reverbParams(lane == 0 ? 1 : 2) { $0.rvMix = 0.9; $0.rvDecay = 2.5 })
-                    }
-                    if b == 15 && lane == 1 { rv.updateType(5, sampleRate: Const.sampleRate) }
-                    if b == 20 { rv.setSendOpen(lane == 0) }
-                    if b == 25 && lane == 1 { rv.updateParams(Self.reverbParams(5) { $0.rvMix = 0.8 }) }
-                    if b == 30 && lane == 0 {
-                        rv.setSendOpen(false)
-                        rv.settle()
-                    }
-                    out += Self.renderBlock(chain, lane: lane, input, block: b)
+            let rv = cpp.reverbs[lane]
+            let log = logs[lane]
+            var out: [Float] = []
+            for b in 0..<40 {
+                if b == 10 {
+                    let p = Self.reverbParams(lane == 0 ? 1 : 2) { $0.rvMix = 0.9; $0.rvDecay = 2.5 }
+                    rv.updateParams(p)
+                    log.adopt("params{" + FixtureCanon.params(p) + "}", settings: p)
                 }
-                outs.append(out)
+                if b == 15 && lane == 1 { rv.updateType(5, sampleRate: Const.sampleRate); log.adopt("updateType 5") }
+                if b == 20 { rv.setSendOpen(lane == 0); log.flag("send=\(lane == 0)") }
+                if b == 25 && lane == 1 {
+                    let p = Self.reverbParams(5) { $0.rvMix = 0.8 }
+                    rv.updateParams(p)
+                    log.adopt("params{" + FixtureCanon.params(p) + "}", settings: p)
+                }
+                if b == 30 && lane == 0 {
+                    rv.setSendOpen(false)
+                    rv.settle()
+                    log.flag("send=false,settle")
+                }
+                out += Self.renderBlock(cpp, lane: lane, input, block: b, log: log)
             }
-            #expect(outs[0].contains { $0 != 0 }, "lane \(lane) audible")
-            #expect(Self.bits(outs[0]) == Self.bits(outs[1]), "lane \(lane): C++ and reference differ")
+            #expect(out.contains { $0 != 0 }, "lane \(lane) audible")
+            Self.expectChainFixture("lane\(lane)", unit: "reverb-lane", cpp: out, log: logs[lane],
+                                    input: input,
+                                    notes: "reverbs configured before reference mode", type: lane)
             var dry: [Float] = []
             for b in 0..<40 {
                 dry += Array(input.l[(b * 512)..<((b + 1) * 512)]) + Array(input.r[(b * 512)..<((b + 1) * 512)])
             }
-            #expect(Self.bits(outs[0]) != Self.bits(dry), "lane \(lane): the reverb engaged")
-            #expect(ref.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane): reference ran C++")
+            #expect(Self.bits(out) != Self.bits(dry), "lane \(lane): the reverb engaged")
             #expect(cpp.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane): C++ never ran")
         }
-        #expect(cpp.reverbs[1].probe().type == 5 && ref.reverbs[1].reference?.type == 5)
-        ref.referenceMode = false
-        #expect(ref.reverbs[0].reference == nil)
+        #expect(cpp.reverbs[1].probe().type == 5)
     }
 
-    /// A send closed and settled before reference mode turns on: the Swift
-    /// reference gate starts settled closed too (`setReference`'s late
-    /// settle), so both sides start dry and agree when the send reopens.
+    /// A send closed and settled before the first block: the lane starts
+    /// dry and engages when the send reopens.
     @Test func referenceAfterSettledClosedSend() {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        for chain in [cpp, ref] {
-            chain.reverbs[2].configure(type: 3, params: Self.reverbParams(3) { $0.rvMix = 0.8 }, sendOpen: true)
-            chain.reverbs[2].setSendOpen(false)
-            chain.reverbs[2].settle()
-        }
-        ref.referenceMode = true
-        #expect(ref.reverbs[2].sendGain == 0 && cpp.reverbs[2].sendGain == 0, "both gates settled closed")
+        let log = ScheduleLog()
+        let diffusion = Self.reverbParams(3) { $0.rvMix = 0.8 }
+        cpp.reverbs[2].configure(type: 3, params: diffusion, sendOpen: true)
+        cpp.reverbs[2].setSendOpen(false)
+        cpp.reverbs[2].settle()
+        log.adopt("type=3{" + FixtureCanon.params(diffusion) + "};send=true", settings: diffusion)
+        log.flag("send=false,settle")
+        #expect(cpp.reverbs[2].sendGain == 0, "the gate settled closed")
         let input = F.input(frames: 512 * 30, seed: 0x5E)
-        var outs: [[Float]] = []
-        for chain in [cpp, ref] {
-            var out: [Float] = []
-            for b in 0..<30 {
-                if b == 15 { chain.reverbs[2].setSendOpen(true) }
-                out += Self.renderBlock(chain, lane: 2, input, block: b)
-            }
-            outs.append(out)
+        var out: [Float] = []
+        for b in 0..<30 {
+            if b == 15 { cpp.reverbs[2].setSendOpen(true); log.flag("send=true") }
+            out += Self.renderBlock(cpp, lane: 2, input, block: b, log: log)
         }
-        #expect(outs[0].contains { $0 != 0 })
-        #expect(Self.bits(outs[0]) == Self.bits(outs[1]), "C++ and reference differ")
+        #expect(out.contains { $0 != 0 })
+        Self.expectChainFixture("lane2", unit: "reverb-lane", cpp: out, log: log,
+                                input: input,
+                                notes: "a send settled closed before reference mode", type: 2)
         // The reopened send engaged the reverb.
         let dry15 = Array(input.l[(25 * 512)..<(26 * 512)]) + Array(input.r[(25 * 512)..<(26 * 512)])
-        #expect(Self.bits(Array(outs[0][(25 * 1024)..<(26 * 1024)])) != Self.bits(dry15), "the reverb engaged")
-        #expect(ref.reverbProbe(lane: 2).processedFrames == 0)
+        #expect(Self.bits(Array(out[(25 * 1024)..<(26 * 1024)])) != Self.bits(dry15), "the reverb engaged")
         #expect(cpp.reverbProbe(lane: 2).processedFrames > 0)
     }
 
     static func renderBlock(_ chain: TrackFXChain, lane: Int, _ input: (l: [Float], r: [Float]), block b: Int,
-                            frames: Int = 512) -> [Float] {
-        var l = Array(input.l[(b * frames)..<((b + 1) * frames)])
-        var r = Array(input.r[(b * frames)..<((b + 1) * frames)])
+                            frames: Int = 512, log: ScheduleLog? = nil) -> [Float] {
+        let range = (b * frames)..<((b + 1) * frames)
+        log?.block(frames: frames, mod: ScheduleLog.silence(input.l[range], input.r[range]) + "step=5513")
+        var l = Array(input.l[range])
+        var r = Array(input.r[range])
         chain.process(lane: lane, left: &l, right: &r, count: frames, stepSamples: 5513,
                       modulation: nil, voices: nil)
         return l + r
@@ -585,14 +628,11 @@ extension TrackFXChainTests {
     }
 
     /// bands 2 -> 4 -> 3 published between two `process` calls, then the
-    /// rest of 70 blocks, through `TrackDelay` and a reference-mode twin
-    /// (same publishes). `midTail`: the flurry lands after the input stops,
-    /// so the borrowed bank holds a ringing tail.
+    /// rest of 70 blocks, through `TrackDelay`. `midTail`: the flurry lands
+    /// after the input stops, so the borrowed bank holds a ringing tail.
     @Test("a band-count flurry keeps every borrowed bank alive", arguments: [false, true])
     func bandFlurryKeepsBankAlive(midTail: Bool) {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        ref.referenceMode = true
         let lane = 3
         var input = F.input(frames: 512 * 70, seed: 0xBA)
         if midTail {
@@ -600,74 +640,73 @@ extension TrackFXChainTests {
         }
         let base = Self.delayParams(3) { $0.dlBands = 4; $0.dlFeedback = 0.8; $0.dlMix = 0.9 }
         let flurryAt = midTail ? 25 : 10
-        var outs: [[Float]] = [[], []]
-        // C++ side: is the 2- / 4-band flurry bank alive at each checkpoint?
+        var out: [Float] = []
+        // Is the 2- / 4-band flurry bank alive at each checkpoint?
         var alive2: [Bool] = [], alive4: [Bool] = []
         weak var bank2: DelayBank?
         weak var bank4: DelayBank?
-        for (side, chain) in [cpp, ref].enumerated() {
-            let d = chain.delays[lane]
-            let checks = side == 0
-            d.configure(type: 3, params: base, sendOpen: true)
-            for b in 0..<70 {
-                // Weak: the test must not keep the borrowed bank alive itself.
-                weak var held: DelayBank?
-                if b == flurryAt {
-                    held = d.adoptedBankForTesting
-                    if checks { #expect(held?.bands == 4, "the lane borrows the 4-band bank") }
-                    var p = base
-                    p["dl_bands"] = 2
-                    d.updateParams(p)
-                    if checks { bank2 = d.latestBankForTesting }
-                    p["dl_bands"] = 4
-                    d.updateParams(p)
-                    if checks {
-                        bank4 = d.latestBankForTesting
-                        #expect(bank2 != nil && bank4 != nil && bank4 !== held)
-                        alive2.append(bank2 != nil)
-                    }
-                    p["dl_bands"] = 3
-                    d.updateParams(p)
-                    if checks {
-                        alive2.append(bank2 != nil)
-                        alive4.append(bank4 != nil)
-                        // The lane's adopted bank (front slot) is still owned.
-                        #expect(held != nil && d.adoptedBankForTesting === held)
-                        #expect(d.probe().bank == UnsafeRawPointer(held?.handle))
-                    }
-                }
-                outs[side] += Self.renderBlock(chain, lane: lane, input, block: b)
-                if b == flurryAt {
-                    if checks {
-                        // Adopted the 3-band publish: unit, slot and C struct agree.
-                        let adopted = d.adoptedBankForTesting
-                        #expect(adopted?.bands == 3)
-                        #expect(d.probe().bank == UnsafeRawPointer(adopted?.handle))
-                        #expect(d.adoptedCParamsForTesting.bank == adopted?.handle)
-                        #expect(d.probe().bandCount == 3)
-                        alive4.append(bank4 != nil)
-                    }
-                    var q = base
-                    q["dl_bands"] = 3
-                    q["dl_mix"] = 0.85
-                    d.updateParams(q)
-                    if checks { alive4.append(bank4 != nil) }
-                    q["dl_mix"] = 0.9
-                    d.updateParams(q)
-                    if checks { #expect(d.latestBankForTesting === d.adoptedBankForTesting) }
-                }
+        let log = ScheduleLog()
+        let d = cpp.delays[lane]
+        func publish(_ p: [String: Double]) {
+            d.updateParams(p)
+            log.adopt("params{" + FixtureCanon.params(p) + "}", settings: p)
+        }
+        d.configure(type: 3, params: base, sendOpen: true)
+        log.adopt("type=3{" + FixtureCanon.params(base) + "};send=true", settings: base)
+        for b in 0..<70 {
+            // Weak: the test must not keep the borrowed bank alive itself.
+            weak var held: DelayBank?
+            if b == flurryAt {
+                held = d.adoptedBankForTesting
+                #expect(held?.bands == 4, "the lane borrows the 4-band bank")
+                var p = base
+                p["dl_bands"] = 2
+                publish(p)
+                bank2 = d.latestBankForTesting
+                p["dl_bands"] = 4
+                publish(p)
+                bank4 = d.latestBankForTesting
+                #expect(bank2 != nil && bank4 != nil && bank4 !== held)
+                alive2.append(bank2 != nil)
+                p["dl_bands"] = 3
+                publish(p)
+                alive2.append(bank2 != nil)
+                alive4.append(bank4 != nil)
+                // The lane's adopted bank (front slot) is still owned.
+                #expect(held != nil && d.adoptedBankForTesting === held)
+                #expect(d.probe().bank == UnsafeRawPointer(held?.handle))
+            }
+            out += Self.renderBlock(cpp, lane: lane, input, block: b, log: log)
+            if b == flurryAt {
+                // Adopted the 3-band publish: unit, slot and C struct agree.
+                let adopted = d.adoptedBankForTesting
+                #expect(adopted?.bands == 3)
+                #expect(d.probe().bank == UnsafeRawPointer(adopted?.handle))
+                #expect(d.adoptedCParamsForTesting.bank == adopted?.handle)
+                #expect(d.probe().bandCount == 3)
+                alive4.append(bank4 != nil)
+                var q = base
+                q["dl_bands"] = 3
+                q["dl_mix"] = 0.85
+                publish(q)
+                alive4.append(bank4 != nil)
+                q["dl_mix"] = 0.9
+                publish(q)
+                #expect(d.latestBankForTesting === d.adoptedBankForTesting)
             }
         }
         // Freed only by the writer's later publishes, never by the reader.
         #expect(alive2 == [true, false], "2-band bank: alive until the third publish overwrites its slot")
         #expect(alive4 == [true, true, false], "4-band bank: alive until a later publish overwrites its slot")
-        #expect(outs[0].map(\.bitPattern) == outs[1].map(\.bitPattern), "C++ and reference twin differ")
-        #expect(cpp.delayProbe(lane: lane).processedFrames > 0 && ref.delayProbe(lane: lane).processedFrames == 0)
+        Self.expectChainFixture("midTail\(midTail)", unit: "delay-lane", cpp: out, log: log,
+                                input: input,
+                                notes: "a band-count flurry, lane 3", type: lane)
+        #expect(cpp.delayProbe(lane: lane).processedFrames > 0)
         if midTail {
             // The input stops at block 20: the borrowed 4-band bank still
             // rings in the blocks right before the flurry at 25 (the new
-            // bank starts empty, as Swift's fresh PerBandBank does).
-            let tail = outs[0][(2 * 512 * 23)..<(2 * 512 * 25)]
+            // bank starts empty).
+            let tail = out[(2 * 512 * 23)..<(2 * 512 * 25)]
             #expect(tail.contains { abs($0) > 1e-3 }, "the borrowed bank holds a tail at the flurry")
         }
     }
@@ -682,14 +721,13 @@ extension TrackFXChainTests {
     /// writer's side, and the unit must not still point at it.
     @Test func nilParamsSlotsCarryTheBank() {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        ref.referenceMode = true
         let input = F.input(frames: 512 * 30, seed: 0x4B)
         let p = Self.delayParams(3) { $0.dlBands = 4; $0.dlFeedback = 0.8 }
         cpp.delays[0].configure(type: 3, params: p, sendOpen: true)
-        ref.delays[0].configure(type: 3, params: p, sendOpen: true)
+        let log = ScheduleLog()
+        log.adopt("type=3{" + FixtureCanon.params(p) + "};send=true", settings: p)
         let d = cpp.delays[0]
-        var c: [Float] = [], r: [Float] = []
+        var c: [Float] = []
         weak var bank: DelayBank?
         weak var bank4: DelayBank?
         weak var bank2: DelayBank?
@@ -698,7 +736,7 @@ extension TrackFXChainTests {
             if b == 5 {
                 bank = d.adoptedBankForTesting
                 #expect(bank?.bands == 4)
-                for _ in 0..<4 { d.republishWithoutParamsForTesting() }
+                for _ in 0..<4 { d.republishWithoutParamsForTesting(); log.adopt("republish without params") }
                 #expect(d.latestBankForTesting === bank)
             }
             if b == 15 {
@@ -708,14 +746,14 @@ extension TrackFXChainTests {
                 var two = p
                 two["dl_bands"] = 2
                 d.updateParams(two)
-                ref.delays[0].updateParams(two)
+                log.adopt("params{" + FixtureCanon.params(two) + "}", settings: two)
                 bank2 = d.latestBankForTesting
                 #expect(bank2?.bands == 2)
                 d.republishWithoutParamsForTesting()
+                log.adopt("republish without params")
                 #expect(d.latestBankForTesting === bank2)
             }
-            c += Self.renderBlock(cpp, lane: 0, input, block: b)
-            r += Self.renderBlock(ref, lane: 0, input, block: b)
+            c += Self.renderBlock(cpp, lane: 0, input, block: b, log: log)
             if b == 5 {
                 #expect(d.adoptedCParamsForTesting.hasParams == 0)
                 #expect(bank != nil, "the borrowed bank was freed")
@@ -735,7 +773,7 @@ extension TrackFXChainTests {
                     q["dl_bands"] = 2
                     q["dl_mix"] = mix
                     d.updateParams(q)
-                    ref.delays[0].updateParams(q)
+                    log.adopt("params{" + FixtureCanon.params(q) + "}", settings: q)
                 }
                 #expect(bank4 == nil, "the 4-band bank outlived its last slot")
                 #expect(bank2 != nil)
@@ -744,9 +782,11 @@ extension TrackFXChainTests {
             }
         }
         #expect(d.probe().bank == UnsafeRawPointer(d.adoptedBankForTesting?.handle))
-        #expect(c.map(\.bitPattern) == r.map(\.bitPattern))
+        Self.expectChainFixture("lane0", unit: "delay-lane", cpp: c, log: log,
+                                input: input,
+                                notes: "nil-params slots carry the bank", type: 0)
         #expect(input.l.prefix(512 * 20).map(\.bitPattern) != Array(c.prefix(512 * 20)).map(\.bitPattern))
-        #expect(cpp.delayProbe(lane: 0).processedFrames > 0 && ref.delayProbe(lane: 0).processedFrames == 0)
+        #expect(cpp.delayProbe(lane: 0).processedFrames > 0)
     }
 
     @Test func bankCarriedForward() {
@@ -780,14 +820,11 @@ extension TrackFXChainTests {
         let chain = TrackFXChain(sampleRate: F.sr)
         let d = chain.delays[0]
         let p = Self.delayParams(2) { $0.dlTime = 333 }
-        let dp = DelayProcessor()
         for open in [true, false] {
             d.configure(type: 2, params: p, sendOpen: open)
-            dp.configure(type: 2, params: p, sendOpen: open)
             d.adoptPending()
-            dp.adoptPending()
-            #expect(d.longestDelaySamples == dp.longestDelaySamples, "open \(open)")
-            #expect(d.sendTarget == dp.sendTarget)
+            #expect(d.sendTarget == (open ? 1 : 0), "open \(open)")
+            if open { #expect(d.longestDelaySamples > 0, "open: the delay's longest line") }
         }
         #expect(d.longestDelaySamples == 0)
         d.reset()
@@ -835,7 +872,7 @@ extension TrackFXChainTests {
 
 extension TrackFXChainTests {
     static func reverbParams(_ type: Int, _ edit: (inout TrackFXUIState) -> Void = { _ in }) -> [String: Double] {
-        ReverbFidelity.defaults(type: type, edit)
+        ReverbRender.defaults(type: type, edit)
     }
 
     static func sameBytes(_ a: GDSPReverbParams, _ b: GDSPReverbParams) -> Bool {
@@ -918,17 +955,21 @@ extension TrackFXChainTests {
     /// Renders the reverb schedules of lanes 0-5 through `chain` with
     /// `process(lane:)` (filter, crush and a delay on even lanes first).
     /// `reverbs: false` configures no reverb.
-    static func renderReverbs(_ chain: TrackFXChain, reverbs: Bool = true) -> [[Float]] {
+    static func renderReverbs(_ chain: TrackFXChain, reverbs: Bool = true) -> [LaneRender] {
         let voices = StreamingVoices(sampleRate: F.sr)
         defer { withExtendedLifetime(voices) {} }
-        var outs: [[Float]] = []
+        var outs: [LaneRender] = []
         for lane in 0..<Int(GDSP_MAX_TRACKS) {
             let steps = Self.reverbSchedule(lane: lane)
             let input = F.input(frames: steps.reduce(0) { $0 + $1.frames }, seed: UInt64(lane + 0x71))
-            chain.adopt(lane: lane, F.controls { $0.filterOn = true; $0.filterFreq = 5000; $0.crushOn = true
-                $0.crushBits = 12 })
+            let log = ScheduleLog()
+            var fed: (l: [Float], r: [Float]) = ([], [])
+            let controls = F.controls { $0.filterOn = true; $0.filterFreq = 5000; $0.crushOn = true; $0.crushBits = 12 }
+            chain.adopt(lane: lane, controls)
+            log.adopt(FixtureCanon.controls(controls))
             if lane % 2 == 0 {
                 chain.delays[lane].configure(type: 1, params: Self.delayParams(1), sendOpen: true)
+                log.adopt("delay type=1{" + FixtureCanon.params(Self.delayParams(1)) + "}")
             }
             var out: [Float] = []
             var start = 0
@@ -937,60 +978,69 @@ extension TrackFXChainTests {
                 if let o = s.send { sendOpen = o }
                 if reverbs, let c = s.config {
                     chain.reverbs[lane].configure(type: c.type, params: c.params, sendOpen: sendOpen)
+                    log.adopt("type=\(c.type){" + FixtureCanon.params(c.params) + "};send=\(sendOpen)",
+                              settings: c.params)
                 } else if reverbs, s.send != nil {
                     chain.reverbs[lane].setSendOpen(sendOpen)
+                    log.flag("send=\(sendOpen)")
                 }
-                if s.clearTails { chain.clearTails() }
+                if s.clearTails { chain.clearTails(); log.flag("clearTails") }
                 let table = F.table(s.mod)
                 var l = Array(input.l[start..<(start + s.frames)]), r = Array(input.r[start..<(start + s.frames)])
                 // Input stops 10 blocks before the switch so the tail rings alone.
                 if (30..<40).contains(b) { l = l.map { _ in 0 }; r = r.map { _ in 0 } }
+                fed.l += l
+                fed.r += r
+                log.block(frames: s.frames, mod: ScheduleLog.silence(l[...], r[...]) + "step=5513;" + FixtureCanon.mod(s.mod))
                 chain.process(lane: lane, left: &l, right: &r, count: s.frames, stepSamples: 5513,
                               modulation: table.fxRow(track: 0), voices: voices)
                 withExtendedLifetime(table) {}
                 out += l + r
                 start += s.frames
             }
-            outs.append(out)
+            outs.append(LaneRender(out: out, log: log, input: fed))
         }
         return outs
     }
 
     @Test func referenceAndCppReverbsAgree() {
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        ref.referenceMode = true
         let off = TrackFXChain(sampleRate: F.sr)
-        let c = Self.renderReverbs(cpp)
-        let r = Self.renderReverbs(ref)
-        let dry = Self.renderReverbs(off, reverbs: false)
+        let cr = Self.renderReverbs(cpp)
+        let c = cr.map(\.out)
+        let dry = Self.renderReverbs(off, reverbs: false).map(\.out)
         for lane in 0..<Int(GDSP_MAX_TRACKS) {
             #expect(c[lane].contains { $0 != 0 }, "lane \(lane) audible")
-            #expect(Self.bits(c[lane]) == Self.bits(r[lane]), "lane \(lane): C++ and reference differ")
+            Self.expectChainFixture("lane\(lane)", unit: "reverb-lane", cpp: c[lane], log: cr[lane].log,
+                                    input: cr[lane].input, notes: "lane \(lane): filter, crush, a delay on even lanes; "
+                                        + "input silent in blocks 30-39", type: lane)
             var peak: Float = 0
             for i in c[lane].indices { peak = max(peak, abs(c[lane][i] - dry[lane][i])) }
             #expect(20 * log10(Double(peak)) > -40, "lane \(lane): the reverb engaged")
-            #expect(ref.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane): reference ran C++")
             #expect(cpp.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane): C++ never ran")
             #expect(cpp.reverbs[lane].probe().type == Int32((lane + 1) % 6 + 1))
-            #expect(cpp.reverbs[lane].sendGain == ref.reverbs[lane].sendGain)
         }
     }
 
-    /// `process(lane:)` on a track lane runs the reverb after the delay,
-    /// on both paths (ruling 19), through both overloads.
+    /// `process(lane:)` on a track lane runs the reverb after the delay
+    /// (ruling 19), through both overloads.
     @Test func processLaneRunsReverb() {
         let input = F.input(frames: 512 * 30, seed: 0x5151)
         var outs: [[Float]] = []
-        for (mode, pointers) in [(false, false), (true, false), (false, true), (true, true), (nil, false)] as [(Bool?, Bool)] {
+        let log = ScheduleLog()
+        for (reverb, pointers) in [(true, false), (true, true), (false, false)] {
             let chain = TrackFXChain(sampleRate: F.sr)
+            let l0 = reverb && !pointers ? log : nil
             chain.delays[2].configure(type: 2, params: Self.delayParams(2), sendOpen: true)
-            if mode != nil {
-                chain.reverbs[2].configure(type: 5, params: Self.reverbParams(5) { $0.rvMix = 0.7 }, sendOpen: true)
+            l0?.adopt("delay type=2{" + FixtureCanon.params(Self.delayParams(2)) + "}")
+            if reverb {
+                let plate = Self.reverbParams(5) { $0.rvMix = 0.7 }
+                chain.reverbs[2].configure(type: 5, params: plate, sendOpen: true)
+                l0?.adopt("reverb type=5{" + FixtureCanon.params(plate) + "}", settings: plate)
             }
-            chain.referenceMode = mode ?? false
             var out: [Float] = []
             for b in 0..<30 {
+                l0?.block(frames: 512, mod: "step=5513")
                 var l = Array(input.l[(b * 512)..<((b + 1) * 512)])
                 var r = Array(input.r[(b * 512)..<((b + 1) * 512)])
                 if pointers {
@@ -1006,14 +1056,16 @@ extension TrackFXChainTests {
                 }
                 out += l + r
             }
-            if mode == true { #expect(chain.reverbProbe(lane: 2).processedFrames == 0) }
-            if mode == false { #expect(chain.reverbProbe(lane: 2).processedFrames == 512 * 30) }
+            if reverb { #expect(chain.reverbProbe(lane: 2).processedFrames == 512 * 30) }
             outs.append(out)
         }
         #expect(outs[0].contains { $0 != 0 })
-        for i in 1..<4 { #expect(Self.bits(outs[0]) == Self.bits(outs[i]), "variant \(i)") }
+        #expect(Self.bits(outs[0]) == Self.bits(outs[1]), "the pointer overload")
+        Self.expectChainFixture("lane2", unit: "reverb-lane", cpp: outs[0], log: log,
+                                input: input,
+                                notes: "process(lane:) runs the reverb after the delay", type: 2)
         var peak: Float = 0
-        for i in outs[0].indices { peak = max(peak, abs(outs[0][i] - outs[4][i])) }
+        for i in outs[0].indices { peak = max(peak, abs(outs[0][i] - outs[2][i])) }
         #expect(20 * log10(Double(peak)) > -40, "the reverb engaged")
     }
 
@@ -1022,6 +1074,9 @@ extension TrackFXChainTests {
         var masterR: [Float] = []
         var lanes: [[Float]] = Array(repeating: [], count: 6)
         var peaks: [Float] = []
+        /// The schedule and the per-lane input the render actually used.
+        var log = ScheduleLog()
+        var fed: [(l: [Float], r: [Float])] = Array(repeating: ([], []), count: 6)
     }
 
     /// Six lanes with FX, delays and reverbs (`reverbs: false`: none)
@@ -1036,31 +1091,54 @@ extension TrackFXChainTests {
         let sizes = [512, 300, 1, 4096, 64, 512]
         let total = (0..<60).reduce(0) { $0 + sizes[$1 % sizes.count] }
         let inputs = (0..<6).map { F.input(frames: total, seed: 0x3300 + UInt64($0)) }
-        for t in 0..<6 {
-            chain.adopt(lane: t, F.controls { $0.filterOn = t % 2 == 0; $0.filterFreq = 3000 + Float(t) * 200
-                $0.crushOn = t == 3; $0.crushBits = 8; $0.stutterOn = t == 1; $0.stutterLen = 2 })
-            if t % 3 != 2 { chain.delays[t].configure(type: t % 5 + 1, params: Self.delayParams(t % 5 + 1), sendOpen: true) }
-            if reverbs { chain.reverbs[t].configure(type: t + 1, params: Self.reverbParams(t + 1), sendOpen: true) }
-        }
         var out = Pass3Render()
+        let log = out.log
+        log.adopt("tracks=\(trackCount);mask=\(sumMask.map { "\($0)" } ?? "nil")")
+        for t in 0..<6 {
+            let controls = F.controls { $0.filterOn = t % 2 == 0; $0.filterFreq = 3000 + Float(t) * 200
+                $0.crushOn = t == 3; $0.crushBits = 8; $0.stutterOn = t == 1; $0.stutterLen = 2 }
+            chain.adopt(lane: t, controls)
+            log.adopt("lane \(t) " + FixtureCanon.controls(controls))
+            if t % 3 != 2 {
+                chain.delays[t].configure(type: t % 5 + 1, params: Self.delayParams(t % 5 + 1), sendOpen: true)
+                log.adopt("lane \(t) delay type=\(t % 5 + 1){" + FixtureCanon.params(Self.delayParams(t % 5 + 1)) + "}")
+            }
+            if reverbs {
+                chain.reverbs[t].configure(type: t + 1, params: Self.reverbParams(t + 1), sendOpen: true)
+                log.adopt("lane \(t) reverb type=\(t + 1){" + FixtureCanon.params(Self.reverbParams(t + 1)) + "}")
+            }
+        }
         var start = 0
         for b in 0..<60 {
             let n = sizes[b % sizes.count]
-            if reverbs, b == 20 { chain.reverbs[1].setSendOpen(false) }
-            if reverbs, b == 30 { chain.reverbs[1].setSendOpen(true); chain.reverbs[4].configure(type: 6, params: Self.reverbParams(6), sendOpen: true) }
+            if reverbs, b == 20 { chain.reverbs[1].setSendOpen(false); log.flag("lane 1 send=false") }
+            if reverbs, b == 30 {
+                chain.reverbs[1].setSendOpen(true)
+                chain.reverbs[4].configure(type: 6, params: Self.reverbParams(6), sendOpen: true)
+                log.flag("lane 1 send=true")
+                log.adopt("lane 4 reverb type=6{" + FixtureCanon.params(Self.reverbParams(6)) + "}")
+            }
             let table = ModOffsetTable(trackCount: 6)
+            var rows: [String] = []
+            var silent = true
             for t in 0..<6 {
                 let x = Double(b) * 0.37 + Double(t)
-                table.set(0.2 * sin(x), track: t, target: .rvMix)
-                table.set(0.1 * cos(x), track: t, target: .rvSize)
-                table.set(0.1 * sin(0.7 * x), track: t, target: .rvTone)
-                table.set(0.1 * cos(x), track: t, target: .dlMix)
+                let mods: [ModTarget: Double] = [.rvMix: 0.2 * sin(x), .rvSize: 0.1 * cos(x),
+                                                 .rvTone: 0.1 * sin(0.7 * x), .dlMix: 0.1 * cos(x)]
+                for (target, v) in mods { table.set(v, track: t, target: target) }
+                rows.append(FixtureCanon.mod(mods))
                 // Inputs after block 45 are silent: the tails ring alone.
                 for i in 0..<n {
                     buffers.left(t)[i] = b < 45 ? inputs[t].l[start + i] : 0
                     buffers.right(t)[i] = b < 45 ? inputs[t].r[start + i] : 0
                 }
+                let fedL = Array(UnsafeBufferPointer(start: buffers.left(t).baseAddress, count: n))
+                let fedR = Array(UnsafeBufferPointer(start: buffers.right(t).baseAddress, count: n))
+                out.fed[t].l += fedL
+                out.fed[t].r += fedR
+                if ScheduleLog.silence(fedL[...], fedR[...]).isEmpty { silent = false }
             }
+            log.block(frames: n, mod: (silent ? "silence;" : "") + "step=5513;" + rows.joined(separator: "|"))
             chain.processTracks(buffers, trackCount: trackCount, master: master,
                                 frames: n, stepSamples: 5513, modTable: table, voices: voices,
                                 sumMask: sumMask, meter: meter)
@@ -1078,27 +1156,35 @@ extension TrackFXChainTests {
         return out
     }
 
-    @Test("processTracks: C++ and reference agree", arguments: [0, 1, 2, 3])
+    @Test("processTracks: the master sum, peaks and lanes match their fixtures", arguments: [0, 1, 2, 3])
     func processTracksReferenceAgrees(maskCase: Int) {
         let masks: [[Bool]?] = [nil, [true, false, true, false, true, true], [true, false, true],
                                 [true, true, false, true, true, false]]
         let mask = masks[maskCase]
         let trackCount = maskCase == 2 ? 4 : 6
         let cpp = TrackFXChain(sampleRate: F.sr)
-        let ref = TrackFXChain(sampleRate: F.sr)
-        ref.referenceMode = true
         let off = TrackFXChain(sampleRate: F.sr)
         let c = Self.renderPass3(cpp, sumMask: mask, trackCount: trackCount)
-        let r = Self.renderPass3(ref, sumMask: mask, trackCount: trackCount)
         let d = Self.renderPass3(off, reverbs: false, sumMask: mask, trackCount: trackCount)
         #expect(c.masterL.contains { $0 != 0 })
-        #expect(Self.bits(c.masterL) == Self.bits(r.masterL), "master L")
-        #expect(Self.bits(c.masterR) == Self.bits(r.masterR), "master R")
-        #expect(Self.bits(c.peaks) == Self.bits(r.peaks), "peaks")
         #expect(Self.bits(c.masterL) != Self.bits(d.masterL), "reverbs change the mix")
+        do {
+            let input = (l: c.fed.flatMap(\.l), r: c.fed.flatMap(\.r))
+            let frames = c.log.frames
+            let sched = c.log.schedule
+            // Ruling 37: the master sum and the meter peaks are captured; each
+            // lane is kept as its exact hash only.
+            var lanes: [(name: String, samples: [Float])] = []
+            for t in 0..<trackCount {
+                let lc = F.deinterleave(c.lanes[t], frames: frames)
+                lanes += [("lane\(t).l", lc.l), ("lane\(t).r", lc.r)]
+            }
+            Fixture.expect("trackfx", F.fixtureKey(#function, "mask\(maskCase)"), l: c.masterL, r: c.masterR,
+                           made: sched.made(unit: "pass3", type: nil, sampleRate: F.sr, input: input,
+                                            notes: "six lanes, mask case \(maskCase), track count \(trackCount)"),
+                           extra: [("peaks", c.peaks)], hashOnly: lanes)
+        }
         for t in 0..<trackCount {
-            #expect(Self.bits(c.lanes[t]) == Self.bits(r.lanes[t]), "lane \(t)")
-            #expect(ref.reverbProbe(lane: t).processedFrames == 0, "lane \(t): reference ran C++")
             #expect(cpp.reverbProbe(lane: t).processedFrames > 0, "lane \(t): C++ never ran")
         }
         // Masked lanes keep their tail out of the master: the master equals
@@ -1170,29 +1256,26 @@ extension TrackFXChainTests {
         let meter = MeterState()
         for i in 2..<6 { meter.writePeak(index: i, value: 7) }
         let table = ModOffsetTable(trackCount: 6)
-        for reference in [false, true] {
-            chain.referenceMode = reference
-            for (frames, masterLen) in [(1000, 300), (1000, 100)] {
-                // A second, spare master lane right after lane 0's left and
-                // right lanes: a write past `masterLen` (the master clamp
-                // dropped) lands there.
-                let master = TrackBuffers(tracks: 2, capacity: masterLen)
-                for t in 0..<2 {
-                    master.left(t).update(repeating: 9)
-                    master.right(t).update(repeating: 9)
-                }
-                chain.processTracks(buffers, trackCount: 6, master: master, frames: frames,
-                                    stepSamples: 5513, modTable: table, voices: nil, sumMask: nil, meter: meter)
-                let n = min(256, masterLen)
-                let masterL = master.left(0), masterR = master.right(0)
-                #expect(masterL.prefix(n).contains { $0 != 9 }, "reference \(reference): master written")
-                #expect(masterL.dropFirst(n).allSatisfy { $0 == 9 }, "reference \(reference): only the clamped range")
-                #expect(masterR.dropFirst(n).allSatisfy { $0 == 9 })
-                #expect(master.left(1).allSatisfy { $0 == 9 } && master.right(1).allSatisfy { $0 == 9 },
-                        "reference \(reference), master \(masterLen): a write past the master capacity")
-                for i in 2..<6 { #expect(meter.readPeak(index: i) == 7, "meter \(i) untouched") }
-                #expect(meter.readPeak(index: 0) > 0)
+        for (frames, masterLen) in [(1000, 300), (1000, 100)] {
+            // A second, spare master lane right after lane 0's left and
+            // right lanes: a write past `masterLen` (the master clamp
+            // dropped) lands there.
+            let master = TrackBuffers(tracks: 2, capacity: masterLen)
+            for t in 0..<2 {
+                master.left(t).update(repeating: 9)
+                master.right(t).update(repeating: 9)
             }
+            chain.processTracks(buffers, trackCount: 6, master: master, frames: frames,
+                                stepSamples: 5513, modTable: table, voices: nil, sumMask: nil, meter: meter)
+            let n = min(256, masterLen)
+            let masterL = master.left(0), masterR = master.right(0)
+            #expect(masterL.prefix(n).contains { $0 != 9 }, "master written")
+            #expect(masterL.dropFirst(n).allSatisfy { $0 == 9 }, "only the clamped range")
+            #expect(masterR.dropFirst(n).allSatisfy { $0 == 9 })
+            #expect(master.left(1).allSatisfy { $0 == 9 } && master.right(1).allSatisfy { $0 == 9 },
+                    "master \(masterLen): a write past the master capacity")
+            for i in 2..<6 { #expect(meter.readPeak(index: i) == 7, "meter \(i) untouched") }
+            #expect(meter.readPeak(index: 0) > 0)
         }
         withExtendedLifetime(table) {}
     }

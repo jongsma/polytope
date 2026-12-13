@@ -4,9 +4,10 @@
 // The C++ reverbs (FX to C++ item 3): one unit per reverb type behind the
 // opaque GDSPReverb, dispatched by a switch on the type id (no virtual
 // calls, unions or function pointers, as VoiceSet). Only the selected
-// type's state exists (plan ruling 1). Each unit is a line-for-line port of
-// its Swift ReverbEffect (DSP/*Reverb.swift), the reference the fidelity
-// tests compare against bit for bit. The units reuse the delays'
+// type's state exists (plan ruling 1). Each unit was ported line for line,
+// bit for bit, from its Swift ReverbEffect (deleted in post-migration
+// clean-up A); the stored `reverb` and `reverb-lane` fixtures pin it. The
+// units reuse the delays'
 // primitives (DelayCore.h: CircBuf, Slew, Ramp; plan ruling 12).
 
 namespace gdsp::reverb {

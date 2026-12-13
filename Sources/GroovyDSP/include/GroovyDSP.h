@@ -522,9 +522,10 @@ int64_t gdsp_rec_captured_frames(const GDSPRecorder *r) GDSP_NONBLOCKING;
 /* ---- Track FX chain (ABI 15, FX to C++ item 1) ----
    One object holds GDSP_FX_LANES lanes: the tracks, then the master at
    GDSP_FX_MASTER_LANE. Each lane runs FILTER -> CRUSH -> STUTTER in place,
-   a port of the Swift FXProcessor (the reference the fidelity tests
-   compare against). The chain owns the filter bank (gdsp_fx_filter_bank
-   lends it; one filter channel per lane). */
+   ported from the Swift FXProcessor (no Swift renders it since
+   post-migration clean-up A; the stored `trackfx` fixtures pin it). The
+   chain owns the filter bank (gdsp_fx_filter_bank lends it; one filter
+   channel per lane). */
 enum { GDSP_FX_LANES = GDSP_MAX_TRACKS + 1, GDSP_FX_MASTER_LANE = GDSP_MAX_TRACKS };
 /* ModTarget indices of the FX targets this chain reads (pinned by a Swift
    test; the filter ones are GDSP_MODTARGET_FILTER_* above). */
@@ -588,9 +589,11 @@ void gdsp_fx_filter_targets(const GDSPFXControls *c, const double *modRow,
 
 
 /* ---- Send gate (ABI 15, FX to C++ item 1) ----
-   A port of the Swift FXSendGate: a 5 ms ramped input send in front of a
-   delay or reverb, out = E(g * x) + (1 - g) * x. Item 2 embeds it in each
-   lane; until then this standalone API is for the fidelity tests. */
+   Ported from the former Swift FXSendGate (deleted in post-migration
+   clean-up A; the stored `sendgate` fixtures pin it): a 5 ms ramped input
+   send in front of a delay or reverb, out = E(g * x) + (1 - g) * x. Every
+   track lane embeds two (delay and reverb); this standalone API is for
+   the tests (the `sendgate` fixtures, the golden ramps). */
 typedef struct GDSPSendGate GDSPSendGate;
 /* Setup only. `capacity` (frames per call) is clamped to GDSP_MAX_FRAMES,
    the fixed scratch. Starts open and settled. */
@@ -609,11 +612,12 @@ void gdsp_sendgate_end(GDSPSendGate *g, float *left, float *right, int32_t frame
 /* Quiescent (or the audio thread): snaps the gain onto the target. */
 void gdsp_sendgate_settle(GDSPSendGate *g) GDSP_NONBLOCKING;
 /* ---- Delays (ABI 16, FX to C++ item 2) ----
-   Each delay type is a C++ unit behind one opaque GDSPDelay (a port of the
-   Swift DelayEffect of that type, which stays as the reference the fidelity
-   tests compare against bit for bit). A unit is created off the audio
-   thread for one type and sample rate; Swift publishes GDSPDelayParams
-   (full state) and the audio thread applies them at adoption. */
+   Each delay type is a C++ unit behind one opaque GDSPDelay (ported bit for
+   bit from the Swift DelayEffect of that type, deleted in post-migration
+   clean-up A; the stored `delay` fixtures pin it). A unit is created off
+   the audio thread for one type and sample rate; Swift publishes
+   GDSPDelayParams (full state) and the audio thread applies them at
+   adoption. */
 enum { GDSP_DELAY_OFF = 0, GDSP_DELAY_EUCLIDEAN = 1, GDSP_DELAY_BBD = 2,
        GDSP_DELAY_PERBAND = 3, GDSP_DELAY_PITCH = 4, GDSP_DELAY_WAVEGUIDE = 5 };
 /* ModTarget indices of the delay targets (pinned by a Swift test). */
@@ -709,8 +713,9 @@ double gdsp_delay_modulated_ms(double baseMs, int32_t sync, double div, double b
 
 /* ---- Delay lane wiring (ABI 16, FX to C++ item 2) ----
    Each track lane of a GDSPTrackFX runs FILTER -> CRUSH -> STUTTER -> gated
-   DELAY (DelayProcessor.process): the lane borrows a GDSPDelay (owned on
-   the Swift side) and owns its send gate (5 ms ramp, starts open). A
+   DELAY (as the former Swift DelayProcessor.process): the lane borrows a
+   GDSPDelay (owned on the Swift side) and owns its send gate (5 ms ramp,
+   starts open). A
    borrowed unit, and the Per-Band GDSPDelayBank a unit borrows from
    GDSPDelayParams.bank, is freed only off the audio thread, and never
    while a lane still holds it: adopt NULL or the new unit (with its own
@@ -736,12 +741,12 @@ int32_t gdsp_fx_delay_longest(const GDSPTrackFX *fx, int32_t lane, int32_t sampl
 void gdsp_fx_delay_probe(const GDSPTrackFX *fx, int32_t lane, GDSPDelayProbe *out);
 
 /* ---- Reverbs (ABI 17, FX to C++ item 3) ----
-   Each reverb type is a C++ unit behind one opaque GDSPReverb (a port of
-   the Swift ReverbEffect of that type, which stays as the reference the
-   fidelity tests compare against bit for bit). A unit is created off the
-   audio thread for one type and sample rate; Swift publishes
-   GDSPReverbParams (full state) and the audio thread applies them at
-   adoption. */
+   Each reverb type is a C++ unit behind one opaque GDSPReverb (ported bit
+   for bit from the Swift ReverbEffect of that type, deleted in
+   post-migration clean-up A; the stored `reverb` fixtures pin it). A unit
+   is created off the audio thread for one type and sample rate; Swift
+   publishes GDSPReverbParams (full state) and the audio thread applies
+   them at adoption. */
 enum { GDSP_REVERB_OFF = 0, GDSP_REVERB_FDN = 1, GDSP_REVERB_SPRING = 2, GDSP_REVERB_DIFFUSION = 3,
        GDSP_REVERB_GRANULAR = 4, GDSP_REVERB_PLATE = 5, GDSP_REVERB_MODAL = 6 };
 /* ModTarget indices of the reverb targets (pinned by a Swift test). */
@@ -865,8 +870,9 @@ typedef struct {
 void gdsp_fx_process_tracks(GDSPTrackFX *fx, const GDSPFXTracksBlock *b) GDSP_NONBLOCKING;
 
 /* ---- Portable soft clip (ABI 18, FX to C++ item 4) ----
-   The master soft clip's portable tanh (cephes style, no libm), written
-   identically to the Swift PortableTanh so both agree bit for bit. */
+   The master soft clip's portable tanh (cephes style, no libm), once
+   written identically to a Swift PortableTanh (deleted in post-migration
+   clean-up A); pinned by a golden table and the `release-tanh` fixtures. */
 float gdsp_portable_tanh(float x) GDSP_NONBLOCKING;
 /* Pin only; x in [0, 18] (outside: undefined). */
 float gdsp_portable_exp(float x) GDSP_NONBLOCKING;
@@ -877,11 +883,12 @@ float gdsp_soft_clip_ceiling(void) GDSP_NONBLOCKING;
 
 /* ---- Master bus (ABI 18, FX to C++ item 4) ----
    The master chain's stages run in one C++ unit (GDSPMasterUnit): the
-   stages in chain order, at most GDSP_MASTER_MAX_STAGES, each a port of its
-   Swift MasterBusEffect (the reference the fidelity tests compare against
-   bit for bit), dispatched by a switch on the stage type. A unit is built
-   off the audio thread for one chain and sample rate; an unknown type, or
-   one not ported yet, is a NONE stage that passes audio through. */
+   stages in chain order, at most GDSP_MASTER_MAX_STAGES, each ported bit for
+   bit from its Swift MasterBusEffect (deleted in post-migration clean-up A;
+   the stored `master-stage` fixtures pin it), dispatched by a switch on the
+   stage type. A unit is built off the audio thread for one chain and
+   sample rate; an unknown type, or one not ported yet, is a NONE stage that
+   passes audio through. */
 enum { GDSP_MASTER_NONE = 0, GDSP_MASTER_COMPRESSOR = 1, GDSP_MASTER_TAPE = 2, GDSP_MASTER_TRANSFORMER = 3,
        GDSP_MASTER_VALVE = 4, GDSP_MASTER_CONSOLE = 5, GDSP_MASTER_LIMITER = 6 };
 enum { GDSP_MASTER_MAX_STAGES = 8 };
@@ -939,7 +946,7 @@ int32_t gdsp_master_unit_rate(const GDSPMasterUnit *u);
 /* Audio thread. Stage out of range or NULL: no-op. */
 void gdsp_master_unit_update(GDSPMasterUnit *u, int32_t stage, const GDSPMasterParams *p) GDSP_NONBLOCKING;
 void gdsp_master_unit_reset(GDSPMasterUnit *u, int32_t stage) GDSP_NONBLOCKING;
-/* One stage, ignoring bypass (the stage-level fidelity tests). */
+/* One stage, ignoring bypass (the stage-level tests and `master-stage` fixtures). */
 void gdsp_master_unit_process(GDSPMasterUnit *u, int32_t stage, float *left, float *right,
                               int32_t frames) GDSP_NONBLOCKING;
 /* Tests (quiescent): zeros for a stage out of range. */
@@ -967,9 +974,8 @@ void gdsp_master_bus_destroy(GDSPMasterBus *b);
    keeps `unit` between blocks, so the unit must outlive the next adopt that
    replaces it: free a unit only after a block has adopted its successor.
    Every reader acquire that returns a new config must be followed by this
-   adopt before the next gdsp_master_bus_process, and a chain running its
-   Swift reference path (referenceMode) must adopt with a NULL unit, so the
-   bus never holds a unit its owner may free. */
+   adopt before the next gdsp_master_bus_process, so the bus never holds a
+   unit its owner may free. */
 void gdsp_master_bus_adopt(GDSPMasterBus *b, GDSPMasterUnit *unit, const GDSPMasterConfig *c) GDSP_NONBLOCKING;
 /* Audio thread: every stage of the adopted unit whose applied bypass is
    off, in order, in place. NULL bus, unit or buffers, or frames <= 0: no-op. */
@@ -989,7 +995,7 @@ void gdsp_master_bus_probe(const GDSPMasterBus *b, GDSPMasterBusProbe *out);
 /* ---- Pass 4 (ABI 18, FX to C++ item 4) ----
    One block of the render callback's pass 4, in today's order: the master
    lane's FILTER -> CRUSH -> STUTTER (through `fx`'s GDSP_FX_MASTER_LANE;
-   skipped when `fx` is NULL, the reference path runs the lane itself),
+   skipped when `fx` is NULL),
    the bus (gdsp_master_bus_process, as adopted), the portable soft clip on
    both channels, the per-channel peaks of |x| after it (NaN ignored), and
    the copy of each channel to its device buffer when non-NULL. The sum of
@@ -1001,8 +1007,8 @@ void gdsp_master_bus_probe(const GDSPMasterBus *b, GDSPMasterBusProbe *out);
    `outL` / `outR` may alias `masterL` / `masterR` (the copy is then a
    no-op).
    The peaks ignore NaN (max of |x| from 0), so on a block with a NaN in
-   the master they may differ from the Swift reference's vDSP_maxmgv
-   (ruling 16): reference comparisons skip the meters on NaN blocks. */
+   the master they may differ from vDSP_maxmgv (ruling 16), which the
+   former Swift pass 4 used. */
 typedef struct {
     int32_t frames, stepSamples;
     float *masterL, *masterR;   /* in place: master lane FX (unless fx NULL), chain, soft clip */

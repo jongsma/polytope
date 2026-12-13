@@ -5,9 +5,10 @@
 #include "SwiftBiquad.h"
 
 // The C++ master bus (FX to C++ item 4): the stages of one chain in one
-// unit (GDSPMasterUnit, plan ruling 1), in chain order, each a line-for-line
-// port of its Swift MasterBusEffect (DSP/<Effect>.swift), the reference the
-// fidelity tests compare against bit for bit. Dispatch is a switch on the
+// unit (GDSPMasterUnit, plan ruling 1), in chain order, each ported line
+// for line, bit for bit, from its Swift MasterBusEffect (deleted in
+// post-migration clean-up A; the stored `master-stage`, `master-chain` and
+// `pass4` fixtures pin them). Dispatch is a switch on the
 // stage type (no virtual calls, unions or function pointers, as VoiceSet and
 // the reverbs). All storage is allocated at create, off the audio thread.
 //

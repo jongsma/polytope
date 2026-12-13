@@ -3,7 +3,7 @@ import GroovyDSP
 
 /// Owner of one C++ master unit (`GDSPMasterUnit`, FX to C++ item 4,
 /// ruling 2): the stages of one `MasterBusChain` chain, built off the audio
-/// thread from the effects' stage types at the chain's rate.
+/// thread from the stages' kinds at the chain's rate.
 ///
 /// Held in `MasterBusChain.Config.unit` and carried forward by every edit
 /// of the same chain, so the TripleBuffer release rule frees it on the
@@ -21,8 +21,8 @@ final class MasterChainUnit {
     /// Setup only (allocates every stage's storage). At most
     /// `GDSP_MASTER_MAX_STAGES` stages (the rest are dropped by C++; the
     /// chain never publishes more).
-    init(effects: [MasterBusEffect], sampleRate: Int) {
-        let types = effects.map(\.stageType)
+    init(stages: [MasterStage], sampleRate: Int) {
+        let types = stages.map(\.stageType)
         // gdsp_master_unit_create never returns NULL (ruling 25).
         handle = types.withUnsafeBufferPointer {
             gdsp_master_unit_create($0.baseAddress, Int32(clamping: types.count), Int32(clamping: sampleRate))!

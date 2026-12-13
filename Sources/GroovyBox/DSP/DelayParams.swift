@@ -3,12 +3,11 @@ import GroovyDSP
 
 /// The C delay config (FX to C++ item 2, ruling 3): every key the delay of
 /// `type` reads, as the dictionary's Double, a missing key replaced by that
-/// type's Swift `?? default` (the `updateParams` of each `DelayEffect`), so
-/// C++ never sees "missing"; the C++ unit applies the clamps. `params ==
-/// nil` publishes `hasParams = 0` (nothing applied, as `DelayConfig.params
-/// == nil`). For Euclidean the struct carries the tap pattern of the clamped
-/// steps / taps (`EuclideanDelay.layoutKey`), built here on the UI thread
-/// (ruling 4). Built off the audio thread only (it allocates).
+/// type's default (ported from the former Swift `updateParams`), so C++
+/// never sees "missing"; the C++ unit applies the clamps. `params == nil`
+/// publishes `hasParams = 0` (nothing applied). For Euclidean the struct
+/// carries the tap pattern of the clamped steps / taps, built here on the
+/// UI thread (ruling 4). Built off the audio thread only (it allocates).
 extension GDSPDelayParams {
     init(type: Int, params: [String: Double]?, bank: OpaquePointer? = nil) {
         self.init()
@@ -22,14 +21,14 @@ extension GDSPDelayParams {
         div = v("dl_div", 5)
         bpm = v("dl_bpm", 120)
         switch type {
-        case 1:  // EuclideanDelay.readParams
+        case 1:  // Euclidean
             feedback = v("dl_feedback", 0.4)
             time = v("dl_time", 60)
             steps = v("dl_steps", 16)
             taps = v("dl_taps", 5)
             decay = v("dl_decay", 0.75)
             filter = v("dl_filter", 6000)
-        case 2:  // BBDDelay.updateParams
+        case 2:  // BBD
             feedback = v("dl_feedback", 0.5)
             time = v("dl_time", 200)
             chip = v("dl_chip", 0)
@@ -37,20 +36,20 @@ extension GDSPDelayParams {
             tone = v("dl_tone", 0.5)
             lfoRate = v("dl_lfo_rate", 0)
             lfoDepth = v("dl_lfo_depth", 0)
-        case 3:  // PerBandDelay.updateParams
+        case 3:  // Per-Band
             feedback = v("dl_feedback", 0.4)
             bands = v("dl_bands", 3)
             base = v("dl_base", 80)
             spread = v("dl_spread", 120)
             tilt = v("dl_tilt", 0.85)
             filter = v("dl_filter", 5000)
-        case 4:  // PitchShiftDelay.updateParams
+        case 4:  // Pitch-Shift
             feedback = v("dl_feedback", 0.5)
             time = v("dl_time", 200)
             shift = v("dl_shift", 0)
             grain = v("dl_grain", 60)
             filter = v("dl_filter", 12000)
-        case 5:  // WaveguideDelay.updateParams (it never reads dl_feedback)
+        case 5:  // Waveguide (it never reads dl_feedback)
             freq = v("dl_freq", 440)
             preset = v("dl_preset", 1)
             loss = v("dl_loss", 0.93)
@@ -60,9 +59,8 @@ extension GDSPDelayParams {
             break
         }
         if type == 1 {
-            // `EuclideanDelay.layoutKey` without its trap: a NaN or huge
-            // steps / taps (a corrupt preset) clamps here, where Swift's
-            // `Int(_:)` would trap (C++ clamps the same way).
+            // A NaN or huge steps / taps (a corrupt preset) clamps here,
+            // where Swift's `Int(_:)` would trap (C++ clamps the same way).
             let s = max(4, min(32, Self.saturatingInt(steps)))
             let t = max(1, min(16, Self.saturatingInt(taps)))
             let generated = EuclideanGenerator(k: t, n: s).generate()

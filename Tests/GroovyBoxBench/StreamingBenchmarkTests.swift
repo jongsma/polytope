@@ -566,8 +566,8 @@ struct StreamingBenchmarkTests {
     }
 
     /// The soft clip alone (FX to C++ item 4, Task 2; ruling 9): ns per
-    /// sample of the vForce `vvtanhf` + `vDSP_vsmul` it replaced, the Swift
-    /// and the C++ portable soft clip, and the clamped 7/6 Pade of JUCE's
+    /// sample of the vForce `vvtanhf` + `vDSP_vsmul` it replaced, the C++
+    /// portable soft clip, and the clamped 7/6 Pade of JUCE's
     /// `FastMathApproximations::tanh` (test only: the Task 16 Step 3
     /// fallback), each over a 4096-sample buffer of seeded input (peak
     /// about 2) refilled before every pass, 20 000 passes. Prints
@@ -603,7 +603,6 @@ struct StreamingBenchmarkTests {
                 var c = ceiling
                 vDSP_vsmul(buf, 1, &c, buf, 1, vDSP_Length(n))
             }),
-            ("portable Swift", { PortableTanh.softClip(buf, count: n) }),
             ("portable C++", { gdsp_soft_clip(buf, Int32(n)) }),
             ("pade 7/6", { for i in 0..<n { buf[i] = pade(buf[i]) * ceiling } }),
         ]
@@ -622,13 +621,12 @@ struct StreamingBenchmarkTests {
             print(String(format: "BENCH softclip %@ %.3f ns/sample", name, ns))
         }
         #expect(sink.isFinite)
-        // The release loops (vectorised) agree bit for bit on this buffer.
+        // The release loop (vectorised) agrees bit for bit with the scalar
+        // portable tanh on this buffer.
         source.withUnsafeBufferPointer { buf.update(from: $0.baseAddress!, count: n) }
         gdsp_soft_clip(buf, Int32(n))
-        let cpp = Array(UnsafeBufferPointer(start: buf, count: n))
-        source.withUnsafeBufferPointer { buf.update(from: $0.baseAddress!, count: n) }
-        PortableTanh.softClip(buf, count: n)
-        #expect((0..<n).allSatisfy { buf[$0].bitPattern == cpp[$0].bitPattern }, "release soft clips differ")
+        #expect((0..<n).allSatisfy { buf[$0].bitPattern == (gdsp_portable_tanh(source[$0]) * ceiling).bitPattern },
+                "the release soft clip differs from the scalar portable tanh")
     }
 
     /// Calibration latency (A9, plan review 5): a real
@@ -800,14 +798,19 @@ struct StreamingBenchmarkTests {
                      name, steady, ramp, steady / ramp))
     }
 
-    /// The PITCH delay (`PitchShiftDelay`, C++): six stereo instances on a
+    /// The PITCH delay (`gdsp_delay_*` of type PITCH, driven directly;
+    /// post-migration clean-up A, ruling 31): six stereo instances on a
     /// deterministic 512-frame stream (220 Hz sine plus noise, an impulse
     /// every 2 s), thread CPU per block for all six. The six start
     /// together, so they splice in the same blocks: the max is that spike.
     /// GRAIN 20 is the UI minimum (most splices). The mean must stay
-    /// within 1.5x the v0.9 clean-ups baseline ("PITCH grain N (new)",
-    /// `docs/plans/2026-11-05-v09-cleanups-plan.md`), a generous ceiling
-    /// against machine noise; the gate still compares the numbers by hand.
+    /// within 1.5x the baseline, a generous ceiling against machine noise;
+    /// the gate still compares the numbers by hand. Baseline: the mean of
+    /// three release runs (post-migration clean-up A, Task 9, ruling 31;
+    /// "As built" in `docs/plans/2026-12-12-post-migration-cleanup-a-plan.md`).
+    /// The move to `gdsp_delay_*` is neutral (both harnesses end in
+    /// `gdsp_pitchshift_process` and measure the same); the new constant
+    /// absorbs drift since v0.9 that predates that move.
     @Test("PITCH delay: C++", arguments: [60.0, 20.0])
     func pitchShiftCpp(grain: Double) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
@@ -822,8 +825,10 @@ struct StreamingBenchmarkTests {
             let noise = Float(Int32(truncatingIfNeeded: rng >> 32)) / Float(Int32.max) * 0.05
             return 0.3 * sin(2 * .pi * 220 * Float(i) / Float(sr)) + noise + (i == 0 ? 0.9 : 0)
         }
-        let effects: [any DelayEffect] = (0..<6).map { _ in PitchShiftDelay(sampleRate: sr) }
-        for e in effects { e.updateParams(params) }
+        let units = (0..<6).map { _ in gdsp_delay_create(Int32(GDSP_DELAY_PITCH), Int32(sr))! }
+        defer { for u in units { gdsp_delay_destroy(u) } }
+        var cp = GDSPDelayParams(type: Int(GDSP_DELAY_PITCH), params: params, bank: nil)
+        for u in units { gdsp_delay_update(u, &cp) }
         var ls = [[Float]](repeating: [Float](repeating: 0, count: Self.frames), count: 6)
         var rs = ls
         var ms: [Double] = []
@@ -834,7 +839,11 @@ struct StreamingBenchmarkTests {
             }
             let c0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             for t in 0..<6 {
-                effects[t].process(left: &ls[t], right: &rs[t], frameCount: Self.frames, sampleRate: sr)
+                ls[t].withUnsafeMutableBufferPointer { l in
+                    rs[t].withUnsafeMutableBufferPointer { r in
+                        gdsp_delay_process(units[t], l.baseAddress, r.baseAddress, Int32(Self.frames))
+                    }
+                }
             }
             let c1 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             if block >= Self.warmupBlocks { ms.append(Double(c1 - c0) / 1e6) }
@@ -843,7 +852,7 @@ struct StreamingBenchmarkTests {
         let mean = ms.reduce(0, +) / Double(ms.count)
         print(String(format: "BENCH PITCH grain %.0f mean %.4f / p99 %.4f / max %.4f ms",
                      grain, mean, sorted[Int(Double(sorted.count) * 0.99)], sorted.last ?? 0))
-        let baseline = grain == 20 ? 0.0795 : 0.0516
+        let baseline = grain == 20 ? 0.0843 : 0.0562
         #expect(mean <= 1.5 * baseline, "PITCH grain \(grain) mean \(mean) ms over 1.5x the \(baseline) ms baseline")
     }
 }

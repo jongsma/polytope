@@ -1,27 +1,21 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
 @Suite("Reverb Tests")
 struct ReverbTests {
 
-    @Test("ReverbPrimes tables are non-empty")
-    func primesTablesExist() {
-        #expect(ReverbPrimes.fdnBaseLengths.count == 8)
-        #expect(ReverbPrimes.diffusionCombLengths.count == 4)
-        #expect(ReverbPrimes.diffusionAllpassLengths.count == 2)
-        #expect(ReverbPrimes.springAllpassLengths.count == 3)
-        #expect(ReverbPrimes.plateAllpassLengths.count == 8)
-    }
-
-    @Test("ReverbProcessor type 0 is passthrough")
+    @Test("a track reverb lane of type 0 is passthrough")
     func processorPassthrough() {
-        let proc = ReverbProcessor()
+        let chain = TrackFXChain(sampleRate: 44100)
+        #expect(chain.reverbs[0].type == 0)
         var left: [Float] = [0.5, -0.3, 0.8]
         var right: [Float] = [0.2, -0.6, 0.4]
         let origL = left
         let origR = right
-        proc.process(left: &left, right: &right, frameCount: 3, sampleRate: 44100)
+        chain.process(lane: 0, left: &left, right: &right, count: 3,
+                      stepSamples: 5512, modulation: nil, voices: nil)
         for i in 0..<3 {
             #expect(left[i] == origL[i])
             #expect(right[i] == origR[i])
@@ -32,7 +26,7 @@ struct ReverbTests {
 
     @Test("FDN reverb produces decaying tail")
     func fdnProducesTail() {
-        let rv = FDNReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_FDN), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -50,7 +44,7 @@ struct ReverbTests {
 
     @Test("FDN mix=0 is dry signal")
     func fdnDryMix() {
-        let rv = FDNReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_FDN), sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 1024)
         var right: [Float] = Array(repeating: 0.5, count: 1024)
         let params: [String: Double] = [
@@ -68,7 +62,7 @@ struct ReverbTests {
 
     @Test("FDN no NaN at extreme settings")
     func fdnNoNaN() {
-        let rv = FDNReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_FDN), sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -86,7 +80,7 @@ struct ReverbTests {
 
     @Test("Spring reverb produces decaying tail")
     func springProducesTail() {
-        let rv = SpringReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -103,7 +97,7 @@ struct ReverbTests {
 
     @Test("Spring no NaN at extreme settings")
     func springNoNaN() {
-        let rv = SpringReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 5, -5, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -122,7 +116,7 @@ struct ReverbTests {
     @Test("DRIVE knob changes character, not just level")
     func driveChangesCharacter() {
         func renderUnitRMS(drive: Double) -> [Float] {
-            let rv = SpringReverb(sampleRate: 44100)
+            let rv = CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100)
             var l = renderSine(freq: 220, amp: 0.5, seconds: 1)
             var r = l
             let p: [String: Double] = [
@@ -146,7 +140,7 @@ struct ReverbTests {
 
     @Test("Asymmetric input produces energy in both wet channels")
     func stereoSymmetry() {
-        let rv = SpringReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0  // left-only impulse
@@ -167,7 +161,7 @@ struct ReverbTests {
 
     @Test("Diffusion reverb produces decaying tail")
     func diffusionProducesTail() {
-        let rv = DiffusionReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_DIFFUSION), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -185,7 +179,7 @@ struct ReverbTests {
 
     @Test("Diffusion no NaN at extreme settings")
     func diffusionNoNaN() {
-        let rv = DiffusionReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_DIFFUSION), sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 5, -5, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -203,7 +197,7 @@ struct ReverbTests {
 
     @Test("Granular reverb produces tail")
     func granularProducesTail() {
-        let rv = GranularReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_GRANULAR), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         // Use a short burst so grains have content to grab
@@ -221,7 +215,7 @@ struct ReverbTests {
 
     @Test("Granular no NaN at extreme settings")
     func granularNoNaN() {
-        let rv = GranularReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_GRANULAR), sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.9, count: 4096)
         var right = left
         let params: [String: Double] = [
@@ -238,7 +232,7 @@ struct ReverbTests {
 
     @Test("Plate reverb produces decaying tail")
     func plateProducesTail() {
-        let rv = PlateReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_PLATE), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -256,7 +250,7 @@ struct ReverbTests {
 
     @Test("Plate no NaN at extreme settings")
     func plateNoNaN() {
-        let rv = PlateReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_PLATE), sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 5, -5, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -274,7 +268,7 @@ struct ReverbTests {
 
     @Test("Modal reverb produces decaying resonance")
     func modalProducesResonance() {
-        let rv = ModalReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -291,8 +285,8 @@ struct ReverbTests {
 
     @Test("Modal different presets produce different output")
     func modalPresetsDiffer() {
-        let rv0 = ModalReverb(sampleRate: 44100)
-        let rv3 = ModalReverb(sampleRate: 44100)
+        let rv0 = CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100)
+        let rv3 = CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100)
         var l0 = [Float](repeating: 0, count: 22050)
         var r0 = [Float](repeating: 0, count: 22050)
         var l3 = [Float](repeating: 0, count: 22050)
@@ -319,7 +313,7 @@ struct ReverbTests {
 
     @Test("Modal no NaN at extreme settings")
     func modalNoNaN() {
-        let rv = ModalReverb(sampleRate: 44100)
+        let rv = CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.9, count: 4096)
         var right = left
         let params: [String: Double] = [

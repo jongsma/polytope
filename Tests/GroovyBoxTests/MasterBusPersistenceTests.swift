@@ -40,10 +40,10 @@ struct MasterBusPersistenceTests {
         return source
     }
 
-    private func bypassed<T: MasterBusEffect>(_ engine: SequencerEngine, _ type: T.Type) -> Bool? {
-        // The effects' fields follow the chain once it adopts (no render here).
+    private func bypassed(_ engine: SequencerEngine, _ kind: MasterStage.Kind) -> Bool? {
+        // The descriptors' bypass follows the chain once it adopts (no render here).
         engine.masterBusChain.adoptPending()
-        return engine.masterBusChain.effects.first { $0 is T }?.bypass
+        return engine.masterBusChain.effects.first { $0.kind == kind }?.bypass
     }
 
     @Test("dynamics and analog stages survive session save and restore")
@@ -62,11 +62,11 @@ struct MasterBusPersistenceTests {
 
         // The chain the transport builds plays the loaded stage state.
         target.prepareTransport(limiterCeiling: -0.3)
-        #expect(bypassed(target, BusCompressor.self) == true)
-        #expect(bypassed(target, TapeMachine.self) == false)
-        #expect(bypassed(target, TransformerSaturation.self) == false)
-        #expect(bypassed(target, ValveAmplifier.self) == false)
-        #expect(bypassed(target, ConsoleBusAccumulation.self) == false)
+        #expect(bypassed(target, .compressor) == true)
+        #expect(bypassed(target, .tape) == false)
+        #expect(bypassed(target, .transformer) == false)
+        #expect(bypassed(target, .valve) == false)
+        #expect(bypassed(target, .console) == false)
     }
 
     @Test("a .groovy preset round-trips the master bus through JSON")
@@ -140,9 +140,9 @@ struct MasterBusPersistenceTests {
         #expect(target.dynamicsParamsCache["lim_ceiling"] == nil)
         #expect(MasterAnalogUIState(fromParams: target.analogParamsCache) == MasterAnalogUIState())
         target.prepareTransport(limiterCeiling: -0.3)
-        #expect(bypassed(target, BusCompressor.self) == false)
-        #expect(bypassed(target, TapeMachine.self) == true)
-        #expect(bypassed(target, ValveAmplifier.self) == true)
+        #expect(bypassed(target, .compressor) == false)
+        #expect(bypassed(target, .tape) == true)
+        #expect(bypassed(target, .valve) == true)
     }
 
     @Test("out-of-range master bus values are clamped on load")
@@ -239,7 +239,7 @@ struct MasterBusPanelCeilingTests {
 
     @Test("the TUBE menu covers the valve's tube table")
     func tubeMenuCoversTubeTable() {
-        #expect(ValveSection.tubeOptions.map(\.tag) == (0..<ValveAmplifier.tubeCount).map(Double.init))
+        #expect(ValveSection.tubeOptions.map(\.tag) == (0..<MasterStage.valveTubeCount).map(Double.init))
     }
 
     @Test("a chosen tube is saved with the preset and plays after load")
@@ -255,8 +255,22 @@ struct MasterBusPanelCeilingTests {
         #expect(MasterAnalogUIState(fromParams: target.analogParamsCache).valveTube == 3)
         target.prepareTransport(limiterCeiling: -0.3)
         target.masterBusChain.adoptPending()
-        let valve = target.masterBusChain.effects.first { $0 is ValveAmplifier } as? ValveAmplifier
-        #expect(valve?.tubeIndex == 3)
+        let valve = try #require(target.masterBusChain.effects.firstIndex { $0.kind == .valve })
+        #expect(target.masterBusChain.stageProbe(valve).preset == 3)
+    }
+
+    @Test("an out-of-range tube clamps to the last tube in the chain")
+    func outOfRangeTubeClamps() throws {
+        let engine = SequencerEngine()
+        var a = MasterAnalogUIState()
+        a.valveBypass = false
+        var params = a.toParams()
+        params["valve_tube"] = 99
+        engine.setAnalogParams(params)
+        engine.prepareTransport(limiterCeiling: -0.3)
+        engine.masterBusChain.adoptPending()
+        let valve = try #require(engine.masterBusChain.effects.firstIndex { $0.kind == .valve })
+        #expect(engine.masterBusChain.stageProbe(valve).preset == MasterStage.valveTubeCount - 1)
     }
 
     @Test("bypassing DYNAMICS hides only the compressor half")

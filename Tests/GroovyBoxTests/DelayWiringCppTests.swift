@@ -5,8 +5,8 @@ import GroovyDSP
 
 /// FX to C++ item 2, Task 9: the delays run in the C++ track-FX lanes of
 /// the live engine and of every export. Live playback through the C++
-/// lanes equals the Swift reference (`setFXReferenceForTesting`) bit for
-/// bit across a type switch, a bypass and a band change; an export never
+/// lanes is pinned by its `engine` fixture across a type switch, a bypass
+/// and a band change; an export never
 /// touches the live delay lines or gates; `clearFXTails` silences every
 /// delay; an export equals playback.
 @Suite("Delay wiring (C++ lanes)")
@@ -27,12 +27,11 @@ struct DelayWiringCppTests {
         engine.applyTrackFX(index: index(track))
     }
 
-    /// A rig on the guard pattern; `reference` renders the Swift reference
-    /// FX. With `delays`, the five delay tracks get their types (Per-Band
-    /// at 4 bands, every delay at MIX 0.6, feedback 0.5) and two LFOs move
-    /// `dlMix`, `dlTime`, `dlBase` and `dlFreq`; without, the same LFOs
-    /// and no delays.
-    static func makeRig(reference: Bool, delays: Bool = true) -> EngineRig {
+    /// A rig on the guard pattern. With `delays`, the five delay tracks get
+    /// their types (Per-Band at 4 bands, every delay at MIX 0.6, feedback
+    /// 0.5) and two LFOs move `dlMix`, `dlTime`, `dlBase` and `dlFreq`;
+    /// without, the same LFOs and no delays.
+    static func makeRig(delays: Bool = true) -> EngineRig {
         let pattern = CleanupRenderIdentityTests.guardPattern()
         let rig = EngineRig { pv in
             for track in pattern.tracks {
@@ -42,7 +41,6 @@ struct DelayWiringCppTests {
             }
         }
         let engine = rig.engine
-        if reference { engine.setFXReferenceForTesting(true) }
         if delays {
             for (track, type) in delayTracks {
                 var s = engine.patternView.trackFX(track)
@@ -90,7 +88,7 @@ struct DelayWiringCppTests {
 
     static func peak(_ x: [Float]) -> Float { x.reduce(0) { max($0, abs($1)) } }
 
-    /// Bit identity by bit pattern (as `TrackFXFidelity.compare`): Float
+    /// Bit identity by bit pattern (as `TrackFXRender.compare`): Float
     /// `==` would call 0 and -0 equal and NaN unequal to itself.
     static func bitIdentical(_ a: [Float], _ b: [Float]) -> Bool {
         a.count == b.count && zip(a, b).allSatisfy { $0.bitPattern == $1.bitPattern }
@@ -105,93 +103,89 @@ struct DelayWiringCppTests {
     /// send closes, the tail rings) and at 160 reopened, at 200 the snare's
     /// Per-Band goes from 4 to 2 bands.
     static func liveScript(_ rig: EngineRig, delays: Bool = true) -> (l: [Float], r: [Float]) {
+        var schedule = FixtureSchedule()
+        return liveScript(rig, delays: delays, schedule: &schedule)
+    }
+
+    /// `liveScript`, recording the `engine` fixture schedule it ran.
+    static func liveScript(_ rig: EngineRig, delays: Bool = true, schedule: inout FixtureSchedule)
+        -> (l: [Float], r: [Float]) {
         let engine = rig.engine
         var out: (l: [Float], r: [Float]) = ([], [])
+        schedule = FixtureSchedule()
         for block in 0..<300 {
+            var flags = ""
             if delays {
                 switch block {
-                case 60: editFX(engine, "kick") { $0.delayType = 5 }
-                case 100: engine.setFXBypassed(true, scope: .track("hihat"))
-                case 160: engine.setFXBypassed(false, scope: .track("hihat"))
-                case 200: editFX(engine, "snare") { $0.dlBands = 2 }
+                case 60: editFX(engine, "kick") { $0.delayType = 5 }; flags = "kick delayType=5"
+                case 100: engine.setFXBypassed(true, scope: .track("hihat")); flags = "bypass hihat"
+                case 160: engine.setFXBypassed(false, scope: .track("hihat")); flags = "unbypass hihat"
+                case 200: editFX(engine, "snare") { $0.dlBands = 2 }; flags = "snare dlBands=2"
                 default: break
                 }
             }
+            schedule.block(frames: 512, adopts: block == 0 ? "DelayWiringCppTests.makeRig delays=\(delays)" : nil,
+                           flags: flags)
             render(rig, into: &out)
             engine.pollAudioThread()
         }
         return out
     }
 
-    @Test("live delays through the C++ lanes equal the Swift reference bit for bit")
+    @Test("live delays through the C++ lanes match the engine fixture")
     func liveDelaysMatchReference() {
-        let cppRig = Self.makeRig(reference: false)
-        let refRig = Self.makeRig(reference: true)
-        let cpp = Self.liveScript(cppRig)
-        let ref = Self.liveScript(refRig)
+        let cppRig = Self.makeRig()
+        var schedule = FixtureSchedule()
+        let cpp = Self.liveScript(cppRig, schedule: &schedule)
+        EngineFixture.expectLive("liveDelaysMatchReference/live", cpp: cpp, schedule: schedule,
+                                 description: "live delays: a type switch, a bypass, a band change")
         #expect(Self.peak(cpp.l) > 0.01 && Self.peak(cpp.r) > 0.01, "audible")
-        let db = Self.peakDiffDB(cpp, ref)
-        print("DelayWiringCpp live script: peak diff \(db) dB")
-        #expect(db <= -120, "\(db) dB against the Swift reference")
-        #expect(Self.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
 
-        // Non-vacuity: the reference engine's C++ delay stages never ran,
-        // the C++ engine's ran on every delay lane; the delays change the
-        // render.
+        // Non-vacuity: the C++ delay ran on every delay lane; the delays
+        // change the render.
         for (track, _) in Self.delayTracks {
             let lane = Self.index(track)
-            #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0,
-                    "\(track): the reference engine's C++ delay ran")
             #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0,
                     "\(track): the C++ delay never ran")
         }
         #expect(cppRig.engine.fxChain.delays[Self.index("kick")].adoptedTypeForTesting == 5)
         #expect(cppRig.engine.fxChain.delays[Self.index("snare")].probe().bandCount == 2)
-        let off = Self.liveScript(Self.makeRig(reference: false, delays: false), delays: false)
+        let off = Self.liveScript(Self.makeRig(delays: false), delays: false)
         let offDB = Self.peakDiffDB(cpp, off)
         #expect(offDB > -40, "the delays change the render by only \(offDB) dB")
     }
 
-    @Test("a reference set after prepareTransport with a bypassed lane equals the C++ rig")
+    @Test("a delay lane bypassed before prepareTransport and reopened mid-play matches the engine fixture")
     func lateReferenceWithBypassedLane() {
-        /// A C++ rig with the hihat bypassed before `prepareTransport`, so
-        /// its C++ send gate is settled closed; `late` then switches to the
-        /// Swift reference after that, as a test may.
-        func rig(late: Bool) -> EngineRig {
-            let r = Self.makeRig(reference: false)
-            r.engine.setFXBypassed(true, scope: .track("hihat"))
-            r.engine.prepareTransport(limiterCeiling: nil)
-            if late { r.engine.setFXReferenceForTesting(true) }
-            return r
-        }
-        let cppRig = rig(late: false)
-        let refRig = rig(late: true)
+        // The hihat bypassed before `prepareTransport`, so its C++ send gate
+        // is settled closed.
+        let cppRig = Self.makeRig()
+        cppRig.engine.setFXBypassed(true, scope: .track("hihat"))
+        cppRig.engine.prepareTransport(limiterCeiling: nil)
         let lane = Self.index("hihat")
         #expect(cppRig.engine.fxChain.delayProbe(lane: lane).sendCurrent == 0, "C++ gate settled closed")
-        #expect(refRig.engine.fxChain.delays[lane].sendGain == 0, "reference gate settled closed")
         var cpp: (l: [Float], r: [Float]) = ([], [])
-        var ref: (l: [Float], r: [Float]) = ([], [])
+        var schedule = FixtureSchedule()
         for block in 0..<200 {
-            // Reopen mid-play: the tail and the gate ramp are compared too.
+            // Reopen mid-play: the tail and the gate ramp are pinned too.
             if block == 120 {
                 cppRig.engine.setFXBypassed(false, scope: .track("hihat"))
-                refRig.engine.setFXBypassed(false, scope: .track("hihat"))
             }
+            schedule.block(frames: 512, adopts: block == 0 ? "delay rig, hihat bypassed before prepareTransport" : nil,
+                           flags: block == 120 ? "unbypass hihat" : "")
             Self.render(cppRig, into: &cpp)
-            Self.render(refRig, into: &ref)
         }
+        EngineFixture.expectLive("lateReferenceWithBypassedLane/delays", cpp: cpp, schedule: schedule,
+                                 description: "a bypassed delay lane reopened mid-play")
         #expect(Self.peak(cpp.l) > 0.01, "audible")
-        let db = Self.peakDiffDB(cpp, ref)
-        #expect(Self.bitIdentical(cpp, ref), "late reference vs C++ \(db) dB")
-        // Non-vacuity: the reference's C++ delay never ran, the C++ rig's did.
-        #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0)
+        // Non-vacuity: the C++ delay ran.
         #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0)
     }
 
     @Test("an export with RING OUT mid-play leaves the live delay lines and gates alone")
     func exportLeavesLiveDelaysAlone() {
-        let a = Self.makeRig(reference: false)
-        let b = Self.makeRig(reference: false)
+        let a = Self.makeRig()
+        let b = Self.makeRig()
         var outA: (l: [Float], r: [Float]) = ([], [])
         var outB: (l: [Float], r: [Float]) = ([], [])
         for block in 0..<120 {
@@ -235,8 +229,8 @@ struct DelayWiringCppTests {
 
     @Test("after clearFXTails every delay outputs silence for silent input")
     func clearFXTailsSilencesDelays() {
-        let cleared = Self.makeRig(reference: false)
-        let twin = Self.makeRig(reference: false)
+        let cleared = Self.makeRig()
+        let twin = Self.makeRig()
         var sink: (l: [Float], r: [Float]) = ([], [])
         // 150 callbacks: past the clap's step 12 (about block 129).
         for _ in 0..<150 {
@@ -272,7 +266,7 @@ struct DelayWiringCppTests {
 
     @Test("an export with every delay type equals playback from Play, RING OUT tail included")
     func exportEqualsPlayback() {
-        let rig = Self.makeRig(reference: false)
+        let rig = Self.makeRig()
         let engine = rig.engine
         let N = 16 * SequencerPosition.stepSamples(bpm: engine.patternView.pending.bpm)
         let snap = engine.makeExportSnapshot(dry: false)

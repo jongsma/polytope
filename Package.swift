@@ -35,6 +35,9 @@ let testTargets: [Target] = benchOnly ? [
         name: "GroovyBoxTests",
         dependencies: ["GroovyBox", "GroovyDSP"],
         path: "Tests/GroovyBoxTests",
+        // The stored C++ renders: read and written through #filePath
+        // (FixtureIO), never as resources.
+        exclude: ["Fixtures"],
         swiftSettings: swiftTestOpt
     ),
     .testTarget(

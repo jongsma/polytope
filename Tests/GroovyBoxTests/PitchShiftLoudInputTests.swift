@@ -1,5 +1,6 @@
 import Testing
 import Foundation
+import GroovyDSP
 @testable import GroovyBox
 
 /// Loud input below the runaway range (review of batch feedback 2, Task 1):
@@ -36,7 +37,7 @@ struct PitchShiftLoudInputTests {
 
     @Test("full-scale input at FDBK <= 0.95 is bit-identical to the pre-runaway engine", arguments: cases)
     func loudInputBitExact(_ c: Case) {
-        let e = PitchShiftDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100)
         e.updateParams(c.params)
         let out = driveDelayModulated(e, signal: Self.loudSignal(), offsets: { _ in [] })
         let fp = fingerprint(out)

@@ -569,8 +569,7 @@ private func sequencerRenderChunk(
     // One C++ call (`gdsp_master_process` via `processPass4`): the master
     // lane's FILTER -> CRUSH -> STUTTER, the master bus, the portable soft
     // clip times `Const.softClipCeiling`, the master peaks into the meter
-    // and the copy to the device buffers. In `referenceMode` (tests) the
-    // chain runs the same steps in Swift.
+    // and the copy to the device buffers.
     masterBusChain.processPass4(master: masterBuffers, frames: frameCount, stepSamples: position.stepSamples,
                                 fxChain: fxChain, outLeft: leftPtr, outRight: rightPtr, meter: meterState)
 }

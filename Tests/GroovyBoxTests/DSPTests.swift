@@ -213,30 +213,4 @@ struct DSPTests {
         let rms = sqrt(tail.map { $0 * $0 }.reduce(0, +) / Float(tail.count))
         #expect(rms > 1.0, "High shelf should boost 10kHz above unity")
     }
-
-    @Test("EnvelopeFollower tracks amplitude")
-    func envelopeFollowerTracks() {
-        var env = EnvelopeFollower()
-        let attack = envCoeff(timeMs: 1, sampleRate: 44100)
-        let release = envCoeff(timeMs: 100, sampleRate: 44100)
-        for _ in 0..<1000 {
-            _ = env.process(1.0, attackCoeff: attack, releaseCoeff: release)
-        }
-        #expect(env.state > 0.9, "Envelope should rise toward 1.0")
-    }
-
-    @Test("EnvelopeFollower release is slower than attack")
-    func envelopeFollowerReleaseSlow() {
-        var env = EnvelopeFollower()
-        let attack = envCoeff(timeMs: 1, sampleRate: 44100)
-        let release = envCoeff(timeMs: 100, sampleRate: 44100)
-        for _ in 0..<500 {
-            _ = env.process(1.0, attackCoeff: attack, releaseCoeff: release)
-        }
-        let peak = env.state
-        for _ in 0..<500 {
-            _ = env.process(0.0, attackCoeff: attack, releaseCoeff: release)
-        }
-        #expect(env.state > 0.1 * peak, "Release should be slower than attack")
-    }
 }

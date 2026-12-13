@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
 // MARK: - Modal + Granular calibration (Task 7)
 //
@@ -16,7 +17,7 @@ struct ModalGranularTests {
 
     // ---- shared probes ---------------------------------------------------
 
-    private func wetImpulse(_ engine: ReverbEffect,
+    private func wetImpulse(_ engine: CppReverb,
                             params: [String: Double],
                             seconds: Float = 4.0,
                             sampleRate: Int = 44100) -> [Float] {
@@ -30,7 +31,7 @@ struct ModalGranularTests {
     }
 
     /// Run a sustained sine through wet-only and return left output.
-    private func wetSine(_ engine: ReverbEffect,
+    private func wetSine(_ engine: CppReverb,
                          params: [String: Double],
                          freq: Float, amp: Float, seconds: Float,
                          sampleRate: Int = 44100) -> [Float] {
@@ -167,7 +168,7 @@ struct ModalGranularTests {
         return cov / (va * vb).squareRoot()
     }
 
-    private func driveStereo(_ engine: ReverbEffect,
+    private func driveStereo(_ engine: CppReverb,
                              signalL: [Float], signalR: [Float],
                              blockSize: Int = 512, sampleRate: Int = 44100) -> ([Float], [Float]) {
         let n = min(signalL.count, signalR.count)
@@ -212,7 +213,7 @@ struct ModalGranularTests {
         p["rv_tone"] = 200
         p["rv_damping"] = 0.0
         p["rv_inharm"] = 0.0
-        let wet = wetImpulse(ModalReverb(sampleRate: 44100), params: p, seconds: 12.0)
+        let wet = wetImpulse(CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100), params: p, seconds: 12.0)
         let t60 = measureT60Bandpass(wet, centerHz: 200)
         #expect(t60 > 1.4 && t60 < 2.6,
                 "Modal T60 (label 2 s) measured \(t60) s, want 2.0 +-30%")
@@ -226,9 +227,9 @@ struct ModalGranularTests {
         var p = modalDefaults
         p["rv_inharm"] = 0.0
         p["rv_damping"] = 0.0
-        let bright = wetImpulse(ModalReverb(sampleRate: 44100), params: p, seconds: 3.0)
+        let bright = wetImpulse(CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100), params: p, seconds: 3.0)
         p["rv_damping"] = 1.0
-        let dark = wetImpulse(ModalReverb(sampleRate: 44100), params: p, seconds: 3.0)
+        let dark = wetImpulse(CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100), params: p, seconds: 3.0)
 
         let fundBright = bandEnergy(bright, lo: 150, hi: 260)
         let fundDark = bandEnergy(dark, lo: 150, hi: 260)
@@ -247,7 +248,7 @@ struct ModalGranularTests {
         // Red: per-mode impulse gain ~1/(sr*T60) with fixed *30 makeup -> impulse
         // wet -43.2 dB (inaudible on percussion). Fix: per-mode normalization so
         // ring-out is decay-invariant and percussion-audible.
-        let wet = wetImpulse(ModalReverb(sampleRate: 44100), params: modalDefaults, seconds: 4.0)
+        let wet = wetImpulse(CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100), params: modalDefaults, seconds: 4.0)
         // Peak of the tail (skip the first 5 ms transient).
         let start = Int(0.005 * 44100)
         var peak: Float = 0
@@ -264,7 +265,7 @@ struct ModalGranularTests {
         func wetRMS(drive: Double) -> Float {
             var p = modalDefaults
             p["rv_drive"] = drive
-            let wet = wetSine(ModalReverb(sampleRate: 44100), params: p,
+            let wet = wetSine(CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100), params: p,
                               freq: 200, amp: 0.3, seconds: 1.5)
             let start = 44100 / 2
             var sumSq: Float = 0
@@ -282,7 +283,7 @@ struct ModalGranularTests {
         // The big voicing change must not make a sustained tone at a resonance
         // pin the soft-clip rail. -9 dBFS sine (amp 0.355) at the fundamental.
         let p = modalDefaults
-        let wet = wetSine(ModalReverb(sampleRate: 44100), params: p,
+        let wet = wetSine(CppReverb(type: Int(GDSP_REVERB_MODAL), sampleRate: 44100), params: p,
                           freq: 200, amp: 0.355, seconds: 2.0)
         var peak: Float = 0
         for v in wet { peak = max(peak, abs(v)) }
@@ -303,7 +304,7 @@ struct ModalGranularTests {
         var p = granularDefaults
         p["rv_pitch"] = 0
         p["rv_spread"] = 0.0  // mono, deterministic
-        let wet = wetSine(GranularReverb(sampleRate: 44100), params: p,
+        let wet = wetSine(CppReverb(type: Int(GDSP_REVERB_GRANULAR), sampleRate: 44100), params: p,
                           freq: 440, amp: 0.4, seconds: 2.0)
         // Compare 440 vs 880 dominance in the tail.
         let dom = dominantFreq(wet, candidates: [220, 440, 880])
@@ -317,7 +318,7 @@ struct ModalGranularTests {
         var p = granularDefaults
         p["rv_pitch"] = -12
         p["rv_spread"] = 0.0
-        let wet = wetSine(GranularReverb(sampleRate: 44100), params: p,
+        let wet = wetSine(CppReverb(type: Int(GDSP_REVERB_GRANULAR), sampleRate: 44100), params: p,
                           freq: 440, amp: 0.4, seconds: 2.0)
         let dom = dominantFreq(wet, candidates: [220, 440, 880])
         #expect(dom == 220,
@@ -334,7 +335,7 @@ struct ModalGranularTests {
             // Short burst then silence; measure the late tail.
             var pp = p
             pp["rv_mix"] = 1.0
-            let engine = GranularReverb(sampleRate: 44100)
+            let engine = CppReverb(type: Int(GDSP_REVERB_GRANULAR), sampleRate: 44100)
             engine.updateParams(pp)
             let n = Int(2.5 * 44100)
             var sig = [Float](repeating: 0, count: n)
@@ -361,7 +362,7 @@ struct ModalGranularTests {
             var p = granularDefaults
             p["rv_spread"] = spread
             p["rv_mix"] = 1.0
-            let engine = GranularReverb(sampleRate: 44100)
+            let engine = CppReverb(type: Int(GDSP_REVERB_GRANULAR), sampleRate: 44100)
             engine.updateParams(p)
             let n = Int(2.0 * 44100)
             var sig = [Float](repeating: 0, count: n)
@@ -388,7 +389,7 @@ struct ModalGranularTests {
             var p = granularDefaults
             p["rv_density"] = density
             p["rv_spread"] = 0.0
-            let wet = wetSine(GranularReverb(sampleRate: 44100), params: p,
+            let wet = wetSine(CppReverb(type: Int(GDSP_REVERB_GRANULAR), sampleRate: 44100), params: p,
                               freq: 440, amp: 0.4, seconds: 2.0)
             let start = 44100 / 2
             var sumSq: Float = 0

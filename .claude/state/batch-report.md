@@ -34,3 +34,9 @@ Rulings: the quick estimate is only for Scanned Noise and never cached; with dri
 Trade-off for your ear: during a fast drag, hits on seeds 2-4 before the exact calibration lands can be up to about 3 dB uneven (only with SC NONLIN around the middle; elsewhere under 1 dB). A cheaper fix is measured (1.2 dB) if you hear it.
 Gotchas checked: nothing new.
 Hand check: a Scanned heavy Noise bass with drift on a busy pattern; drag SC NONLIN around the middle; listen for hit-to-hit level jumps while dragging, and that the sound responds quickly.
+
+## Post-migration clean-up A: Swift FX reference removed (2026-12-13)
+The Swift copies of every effect are gone (about 8,600 lines of app code). They were only kept so tests could compare the C++ against them; instead, the tests now compare against stored C++ renders ("fixtures", 3141 entries, 6.5 MB) recorded while the C++ still matched the Swift exactly. No sound change: the C++ is untouched except comments, every whole-app hash is unchanged, all 225 release fixtures match bit for bit. CPU unchanged (median +0.08 % over 50 cases; one case that looked 3.4 % slower was run order, faster in 4 of 4 reversed pairs). 3062 tests. A dump comparer and written steps let clean-up B re-record and measure each fix.
+Rulings: 54 (in the plan). Ones for you: the fixture size cap is 10 MB, not the "few MB" of the spec (ruling 35; total 6.5 MB, could be shrunk later); two small witness tests (Transformer flux over the knee, Console slew 1.0) are dropped because C++ exposes no probe for them, their sound stays pinned by fixtures (ruling 49).
+Gotchas: added "a test must not clear process-wide test state"; benchmark gotcha extended with the reversed-order rerun.
+Hand check: none needed (no sound change); the batch test covers it.

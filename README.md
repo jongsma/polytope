@@ -279,8 +279,8 @@ polytope/
 │       ├── SynthEngines/       Swift reference engines (SynthEngine protocol, registry) and
 │       │                       StreamedEngines (param mapping and calibration for the C++ core)
 │       ├── RhythmGenerators/   Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk, Fibonacci, Cellular
-│       ├── DSP/                Swift DSP: the reference for the C++ FX (delays, reverbs, master-bus
-│       │                       stages), LFO, shared primitives
+│       ├── DSP/                Swift DSP: primitives of the Swift reference engines, LFO, the FX
+│       │                       params and master-stage descriptors (the FX themselves are C++)
 │       ├── Models/             presets, sessions, preferences, modulation (LFO targets, envelopes,
 │       │                       assign mode), undo history, release notes, parameter units
 │       ├── Presets/            preset browser, user library, loader, Factory/ starter patterns
@@ -296,7 +296,8 @@ polytope/
 │           ├── Routing/             LFO Routing window: LFOs, envelopes, bindings (Cmd+Shift+L)
 │           └── Manual/              manual window and the "?" help buttons
 ├── Tests/
-│   ├── GroovyBoxTests/         the test suite (Swift Testing, ~220 files); map in docs/testing.md
+│   ├── GroovyBoxTests/         the test suite (Swift Testing, ~220 files) and Fixtures/ (stored C++ FX
+│   │                           renders); map in docs/testing.md
 │   └── GroovyBoxBench/         release-only CPU benchmark (GROOVY_BENCH=1)
 ├── docs/
 │   ├── engines/                as-built references: engines, rhythms, track FX, filters, delays,

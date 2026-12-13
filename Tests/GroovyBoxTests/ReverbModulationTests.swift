@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import GroovyBox
+import GroovyDSP
 
 @Suite("Reverb modulation")
 struct ReverbModulationTests {
@@ -8,18 +9,12 @@ struct ReverbModulationTests {
     static let sine = renderSine(freq: 220, amp: 0.5, seconds: 3, sr: 44100)
     static let clickThreshold: Float = 0.1
 
-    static func make(_ type: Int) -> ReverbEffect {
-        switch type {
-        case 1: return FDNReverb(sampleRate: 44100)
-        case 2: return SpringReverb(sampleRate: 44100)
-        case 3: return DiffusionReverb(sampleRate: 44100)
-        case 4: return GranularReverb(sampleRate: 44100)
-        case 5: return PlateReverb(sampleRate: 44100)
-        default: return ModalReverb(sampleRate: 44100)
-        }
+    /// The C++ unit of `type` (1...5; anything else Modal).
+    static func make(_ type: Int) -> CppReverb {
+        CppReverb(type: (1...5).contains(type) ? type : Int(GDSP_REVERB_MODAL), sampleRate: 44100)
     }
 
-    static func configured(_ type: Int, mix: Double = 1) -> ReverbEffect {
+    static func configured(_ type: Int, mix: Double = 1) -> CppReverb {
         let e = make(type)
         var p = TrackFXUIState()
         p.reverbType = Double(type)
@@ -27,6 +22,10 @@ struct ReverbModulationTests {
         e.updateParams(p.reverbParams)
         return e
     }
+
+    /// The length slews' rate limit, samples per sample (C++ `Slew::kMaxStep`
+    /// in `DelayCore.h`).
+    static let maxStepPerSample: Float = 0.5
 
     @Test("line-length sweeps have no clicks", arguments: [
         (1, ModTarget.rvPredelay),
@@ -45,11 +44,11 @@ struct ReverbModulationTests {
     /// (shipped glide jumps 0.12-0.46). These cases use the level-independent
     /// `maxCurvatureSpikeRatio` (halfWindow 64) as a "reads actually use
     /// the slews" check; the slew rate itself is pinned by `slewStructure`
-    /// above and by the SlewedLength unit tests.
+    /// above.
     ///
     /// Calibration (4 Hz full-depth rvSize / rvTension, 220 Hz sine at amp 0.5, 1 s
     /// settle dropped). k = geometric mean of shipped and no-glide
-    /// (`SlewedLength.maxStepPerSample` = 1e9):
+    /// (the slew rate limit set to 1e9):
     ///   type   shipped  no glide    k   one read left on integer
     ///   FDN       30.2     1317    199  tap 0: 1966 / line 7: 79 (missed;
     ///                                    pinned by slewStructure)
@@ -106,7 +105,7 @@ struct ReverbModulationTests {
         #expect(ratio < k, "\(target) on \(type): curvature spike ratio \(ratio)")
     }
 
-    /// Wet/dry MIX ramps per sample across the block (`BlockRamp`). Stepped
+    /// Wet/dry MIX ramps per sample across the block (C++ `Ramp`, `DelayCore.h`). Stepped
     /// once per 512-frame block, a 4 Hz full-depth sweep from base 0.5
     /// jumps the output 0.14-0.35 at every block edge (mutant: per-block
     /// mix); ramped, the sweep stays at the clean-sine level. Numbers in
@@ -121,7 +120,7 @@ struct ReverbModulationTests {
     }
 
     /// A held +0.5 MIX offset that stops must glide back to the base over
-    /// one block (BlockRamp's trailing glide), not step 0.5 at once.
+    /// one block (the C++ `Ramp`'s trailing glide), not step 0.5 at once.
     @Test("mix returns to base after modulation stops (no click)", arguments: [1, 2, 3, 4, 5, 6])
     func mixReturnsToBase(type: Int) {
         let out = driveReverbModulated(Self.configured(type, mix: 0.5), signal: Self.sine,
@@ -130,8 +129,8 @@ struct ReverbModulationTests {
         #expect(jump < Self.clickThreshold, "type \(type): jump \(jump)")
     }
 
-    /// A16: the non-MIX `BlockRamp`s (each mapped to its target through
-    /// the effect's `applyModulation` and `beginBlock(modulated:)`):
+    /// A16: the non-MIX C++ `Ramp`s (each mapped to its target by the
+    /// reverb unit's modulation step):
     /// Granular density norm (DENSITY) and feedback (DECAY), Modal drive,
     /// Spring feedback (DECAY), tone and drive, Plate tank feedback
     /// (DECAY). A held +0.5 offset that stops glides back over one block.
@@ -157,52 +156,31 @@ struct ReverbModulationTests {
         #expect(jump < Self.clickThreshold, "\(target) on \(type): jump \(jump)")
     }
 
-    /// The effect's non-MIX ramps ramped last block (`debugRampedTargets`).
-    static func rampedTargets(_ e: ReverbEffect) -> Bool {
-        if let r = e as? GranularReverb { return r.debugRampedTargets }
-        if let r = e as? ModalReverb { return r.debugRampedTargets }
-        if let r = e as? SpringReverb { return r.debugRampedTargets }
-        if let r = e as? PlateReverb { return r.debugRampedTargets }
-        return false
+    /// The unit's non-MIX ramps ramped last block (the probe's
+    /// `rampedTargets`, the Swift `debugRampedTargets`; 0 on FDN and
+    /// Diffusion, which have none).
+    static func rampedTargets(_ e: CppReverb) -> Bool {
+        e.probe.rampedTargets != 0
     }
 
     /// Test-only slew snapshot (current lengths, unmodulated integer
-    /// targets) for the reverbs whose SIZE / PREDELAY glide.
-    static func slewSnapshot(_ e: ReverbEffect) -> (currents: [Float], targets: [Float]) {
-        var c: [Float] = [], t: [Float] = []
-        if let r = e as? FDNReverb { r.debugSlews(currents: &c, targets: &t) }
-        if let r = e as? DiffusionReverb { r.debugSlews(currents: &c, targets: &t) }
-        if let r = e as? PlateReverb { r.debugSlews(currents: &c, targets: &t) }
-        if let r = e as? SpringReverb { r.debugSlews(currents: &c, targets: &t) }
+    /// targets) for the reverbs whose SIZE / PREDELAY glide: the probe's
+    /// `slewCount` slews in the Swift `debugSlews` order.
+    static func slewSnapshot(_ e: CppReverb) -> (currents: [Float], targets: [Float]) {
+        var p = e.probe
+        let n = Int(p.slewCount)
+        let c = withUnsafeBytes(of: &p.slewCurrent) { Array($0.bindMemory(to: Float.self).prefix(n)) }
+        let t = withUnsafeBytes(of: &p.slewTarget) { Array($0.bindMemory(to: Float.self).prefix(n)) }
         return (c, t)
     }
 
-    /// A14: a sample-rate change is a fresh start: after one block at the
-    /// new rate every slew sits on its new target, also while modulated.
-    @Test("a sample-rate change snaps the slews", arguments: [1, 3, 5, 2])
-    func sampleRateChangeSnaps(type: Int) {
-        let e = Self.configured(type)
-        let target: ModTarget = type == 2 ? .rvTension : .rvSize
-        let table = ModOffsetTable(trackCount: 1)
-        func block(_ sr: Int, _ b: Int) {
-            table.zero()
-            table.set(0.3, track: 0, target: target)
-            e.applyModulation(table.modulation(track: 0))
-            var l = Array(Self.sine[(b * 512)..<((b + 1) * 512)]); var r = l
-            e.process(left: &l, right: &r, frameCount: 512, sampleRate: sr)
-        }
-        for b in 0..<20 { block(44100, b) }
-        let before = Self.slewSnapshot(e)
-        block(48000, 20)
-        let snap = Self.slewSnapshot(e)
-        #expect(!snap.currents.isEmpty)
-        #expect(snap.targets != before.targets, "type \(type): the targets moved with the rate")
-        #expect(snap.currents == snap.targets, "type \(type): \(snap.currents) vs \(snap.targets)")
-    }
+    // "a sample-rate change snaps the slews" (A14) is gone: a C++ unit
+    // renders at the rate it was created for (a rate change builds a new
+    // unit, plan ruling 4), so there is no in-place rate change to snap.
 
     /// Structural guard on the glide wiring: under a full-depth 4 Hz sweep,
     /// processed one sample per block, no slew moves more than
-    /// `SlewedLength.maxStepPerSample` per sample (a quarter of it for
+    /// `maxStepPerSample` per sample (a quarter of it for
     /// Spring, whose 4 stages sit in series); once the offsets return
     /// to zero, every slew lands exactly on the integer length the
     /// unmodulated path reads (so the reverb returns to its bit-identical
@@ -242,7 +220,7 @@ struct ReverbModulationTests {
             }
             prev = now
         }
-        let bound = type == 2 ? SlewedLength.maxStepPerSample / 4 : SlewedLength.maxStepPerSample
+        let bound = type == 2 ? Self.maxStepPerSample / 4 : Self.maxStepPerSample
         #expect(worst <= bound + 1e-3, "\(target) on \(type): step \(worst)")
         // Every glided read must actually move: PREDELAY drives only FDN's
         // last slot, SIZE drives all the others.

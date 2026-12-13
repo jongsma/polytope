@@ -4,9 +4,9 @@
 // The C++ delays (FX to C++ item 2): one unit per delay type behind the
 // opaque GDSPDelay, dispatched by a switch on the type id (no virtual
 // calls, unions or function pointers, as VoiceSet). Only the selected
-// type's state exists (plan ruling 1). Each unit is a line-for-line port of
-// its Swift DelayEffect (DSP/*Delay.swift), the reference the fidelity
-// tests compare against bit for bit.
+// type's state exists (plan ruling 1). Each unit was ported line for line,
+// bit for bit, from its Swift DelayEffect (deleted in post-migration
+// clean-up A); the stored `delay` and `delay-lane` fixtures pin it.
 
 namespace gdsp::delay {
 

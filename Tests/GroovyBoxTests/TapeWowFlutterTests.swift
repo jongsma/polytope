@@ -2,7 +2,7 @@ import Testing
 import Foundation
 @testable import GroovyBox
 
-// Helper: measure peak instantaneous pitch deviation of a sine through TapeMachine.
+// Helper: measure peak instantaneous pitch deviation of a sine through the tape stage.
 //
 // Pitch deviation is estimated from positive-going zero-crossing intervals.
 // Consecutive crossings are grouped into windows of `periodsPerWindow` periods;
@@ -86,7 +86,7 @@ struct TapeWowFlutterTests {
             "tape_speed": 1
         ]
 
-        let tape = TapeMachine(sampleRate: Int(sr))
+        let tape = CppMasterStage.tape(sampleRate: Int(sr))
         tape.updateParams(params)
 
         let nominalHz: Float = 1000
@@ -140,7 +140,7 @@ struct TapeWowFlutterTests {
             "tape_speed": 1
         ]
 
-        let tape = TapeMachine(sampleRate: Int(sr))
+        let tape = CppMasterStage.tape(sampleRate: Int(sr))
         tape.updateParams(params)
 
         let nominalHz: Float = 1000
@@ -201,7 +201,7 @@ struct TapeWowFlutterTests {
         let skipSamples = Int(sr * 0.5)
 
         // Quiet input: amplitude 0.1
-        let tapeQuiet = TapeMachine(sampleRate: Int(sr))
+        let tapeQuiet = CppMasterStage.tape(sampleRate: Int(sr))
         tapeQuiet.updateParams(baseParams)
         var leftQ = [Float](repeating: 0, count: n)
         var rightQ = leftQ
@@ -213,7 +213,7 @@ struct TapeWowFlutterTests {
                           frameCount: n, sampleRate: Int(sr))
 
         // Loud input: amplitude 0.8
-        let tapeLoud = TapeMachine(sampleRate: Int(sr))
+        let tapeLoud = CppMasterStage.tape(sampleRate: Int(sr))
         tapeLoud.updateParams(baseParams)
         var leftL = [Float](repeating: 0, count: n)
         var rightL = leftL
@@ -259,7 +259,7 @@ struct TapeWowFlutterTests {
                 "tape_mix": 1.0,
                 "tape_speed": Double(speed)
             ]
-            let tape = TapeMachine(sampleRate: Int(sr))
+            let tape = CppMasterStage.tape(sampleRate: Int(sr))
             tape.updateParams(params)
             let n = Int(sr * durationSecs)
             var left = [Float](repeating: 0, count: n)
@@ -305,7 +305,7 @@ struct TapeWowFlutterTests {
                 "tape_speed": Double(speed)
             ]
 
-            let tape = TapeMachine(sampleRate: Int(sr))
+            let tape = CppMasterStage.tape(sampleRate: Int(sr))
             tape.updateParams(params)
 
             var left = makeSine(nominalHz: nominalHz, sampleRate: sr, durationSecs: durationSecs)
@@ -356,14 +356,14 @@ struct TapeWowFlutterTests {
         ]
 
         // Instance A
-        let tapeA = TapeMachine(sampleRate: sr)
+        let tapeA = CppMasterStage.tape(sampleRate: sr)
         tapeA.updateParams(params)
         var leftA = [Float](repeating: 0, count: n)
         var rightA = [Float](repeating: 0, count: n)
         tapeA.process(left: &leftA, right: &rightA, frameCount: n, sampleRate: sr)
 
         // Instance B -- same fresh state, same params, same zero input
-        let tapeB = TapeMachine(sampleRate: sr)
+        let tapeB = CppMasterStage.tape(sampleRate: sr)
         tapeB.updateParams(params)
         var leftB = [Float](repeating: 0, count: n)
         var rightB = [Float](repeating: 0, count: n)
@@ -388,7 +388,7 @@ struct TapeWowFlutterTests {
         var paramsNoNoise = params
         paramsNoNoise["tape_noise"] = 0.0
 
-        let tapeC = TapeMachine(sampleRate: sr)
+        let tapeC = CppMasterStage.tape(sampleRate: sr)
         tapeC.updateParams(paramsNoNoise)
         var leftC = [Float](repeating: 0, count: n)
         var rightC = [Float](repeating: 0, count: n)

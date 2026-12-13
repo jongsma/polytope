@@ -5,8 +5,9 @@ using namespace gdsp;
 using namespace gdsp::delay;
 
 // The delay frame: the C API, the type dispatch, DelayDivision and the
-// PITCH wrapper (PitchShiftDelay.swift). Every float expression mirrors the
-// Swift source operation for operation (-ffp-contract=off, the same libm).
+// PITCH wrapper (ported from PitchShiftDelay.swift). Every float expression
+// was ported from the Swift source operation for operation
+// (-ffp-contract=off, the same libm); the `delay` fixtures pin it.
 
 namespace gdsp::delay {
 

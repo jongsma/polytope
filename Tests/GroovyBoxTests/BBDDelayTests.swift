@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
 // MARK: - BBD Delay Calibration Tests
 //
@@ -62,7 +63,7 @@ struct BBDDelayTests {
         var right = [Float](repeating: 0, count: nSamples)
         left[0] = 1.0; right[0] = 1.0
 
-        let engine = BBDDelay(sampleRate: sampleRate)
+        let engine = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: sampleRate)
         engine.updateParams([
             "dl_chip": Double(chip),
             "dl_time": delayMs,
@@ -178,7 +179,7 @@ struct BBDDelayTests {
                                     seconds: Float(nSamples) / Float(sr),
                                     sr: Float(sr))
 
-        let engine = BBDDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: sr)
         engine.updateParams([
             "dl_chip": 0,
             "dl_time": 50,
@@ -242,7 +243,7 @@ struct BBDDelayTests {
         for drive in drives {
             var left = sine
             var right = [Float](repeating: 0, count: sine.count)
-            let engine = BBDDelay(sampleRate: sr)
+            let engine = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: sr)
             engine.updateParams([
                 "dl_chip": 0,
                 "dl_time": 100,
@@ -286,7 +287,7 @@ struct BBDDelayTests {
         for drive in drives {
             var left = sine
             var right = [Float](repeating: 0, count: sine.count)
-            let engine = BBDDelay(sampleRate: sr)
+            let engine = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: sr)
             engine.updateParams([
                 "dl_chip": 3,
                 "dl_time": 100,
@@ -327,7 +328,7 @@ struct BBDDelayTests {
         var left = sine
         var right = [Float](repeating: 0, count: sine.count)
 
-        let engine = BBDDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: sr)
         engine.updateParams([
             "dl_chip": 3,
             "dl_time": 100,
@@ -379,7 +380,7 @@ struct BBDDelayTests {
 
         var left = sine
         var right = [Float](repeating: 0, count: sine.count)
-        let engine = BBDDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: sr)
         engine.updateParams([
             "dl_chip": 1,        // MN3205, 2048 stages
             "dl_time": 200,      // f_clock = 2048 / 0.2 = 10240 Hz
@@ -429,7 +430,7 @@ struct BBDDelayTests {
         func runBBD(delayMs: Double) -> [Float] {
             var left = mixed
             var right = [Float](repeating: 0, count: nSamples)
-            let engine = BBDDelay(sampleRate: sr)
+            let engine = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: sr)
             engine.updateParams([
                 "dl_chip": 0,
                 "dl_time": delayMs,
@@ -483,7 +484,7 @@ struct BBDDelayTests {
     // loop sits near -110 dB before its losses).
     @Test("FDBK 0.9 at DRIVE 3 dies below -90 dB within 30 s", arguments: [0, 1, 2, 3])
     func feedbackDiesAway(chip: Int) {
-        let e = BBDDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: 44100)
         e.updateParams(["dl_chip": Double(chip), "dl_time": 250, "dl_feedback": 0.9,
                         "dl_drive": 3, "dl_tone": 0.5, "dl_lfo_rate": 0, "dl_lfo_depth": 0, "dl_mix": 1])
         var sig = [Float](repeating: 0, count: 44100 * 30)

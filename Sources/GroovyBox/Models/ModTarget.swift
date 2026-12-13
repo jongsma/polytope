@@ -76,6 +76,10 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
     static let delayTypeNames = ["Off", "Euclidean", "BBD", "Per-Band", "Pitch-Shift", "Waveguide"]
     static let reverbTypeNames = ["Off", "FDN", "Spring", "Diffusion", "Granular", "Plate", "Modal"]
 
+    /// Pitch-Shift delay FDBK cap (the knob's top). Above 1 the loop runs
+    /// away into a bounded wash; the C++ unit clamps to the same literal.
+    static let pitchMaxFeedback = 1.2
+
     /// Targets whose audio path is wired. The picker hides the rest.
     static let implemented: Set<ModTarget> = Set(allCases)
 
@@ -160,7 +164,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
             return .stepped
         case .dlTime, .dlBase, .dlSpread, .dlFreq, .rvSize, .rvPredelay, .rvTension:
             // rvSize is line-length for Diffusion / FDN / Plate; Granular
-            // treats it as a spawn range (continuous), see GranularReverb.
+            // treats it as a spawn range (continuous), see `ReverbGranular.cpp`.
             return .lineLength
         default:
             return .continuous
@@ -241,7 +245,7 @@ enum ModTarget: String, CaseIterable, Codable, Sendable {
             switch delayType {
             case 1, 2: return ModKnob(0...0.9)
             case 3: return ModKnob(0...0.85)
-            case 4: return ModKnob(0...PitchShiftDelay.maxFeedback)
+            case 4: return ModKnob(0...ModTarget.pitchMaxFeedback)
             default: return nil
             }
         case .dlTime:

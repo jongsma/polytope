@@ -180,12 +180,13 @@ GDSPMasterBus *gdsp_master_bus_create(void) { return new GDSPMasterBus(); }
 
 void gdsp_master_bus_destroy(GDSPMasterBus *b) { delete b; }
 
-// A line-for-line port of MasterBusChain.applyAdopted: a new chain copies
+// Ported line for line from the former Swift MasterBusChain.applyAdopted:
+// a new chain copies
 // the reset counts without resetting (fresh stages start clean); params go
 // to every stage when the dict is not empty; each stage's bypass comes from
 // the config, or for a stage past a shorter bypass array stays as applied
-// (ruling 24: Swift keeps the effect's own flag, which on the same chain is
-// the applied one; a new chain starts from false); a stage whose reset
+// (ruling 24: the Swift kept the effect's own flag, which on the same chain
+// is the applied one; a new chain starts from false); a stage whose reset
 // count moved within the same chain resets after its params.
 void gdsp_master_bus_adopt(GDSPMasterBus *b, GDSPMasterUnit *unit, const GDSPMasterConfig *c) GDSP_NONBLOCKING {
     if (!b || !c) { return; }
@@ -207,10 +208,10 @@ void gdsp_master_bus_adopt(GDSPMasterBus *b, GDSPMasterUnit *unit, const GDSPMas
         }
     }
     if (!unit) {
-        // No unit (the owner's reference mode): follow the config's bypass
-        // and reset counts without resetting anything, so a later adopt of
-        // the same chain's unit (reference mode switched off) sees no
-        // moved reset count and applies no spurious reset.
+        // No unit (a NULL unit; the former Swift reference mode adopted one):
+        // follow the config's bypass and reset counts without resetting
+        // anything, so a later adopt of the same chain's unit sees no moved
+        // reset count and applies no spurious reset.
         for (int32_t i = 0; i < bypassCount; ++i) { b->appliedBypass[i] = c->bypass[i] != 0 ? 1 : 0; }
         for (int32_t i = 0; i < resetGenCount; ++i) { b->appliedResetGen[i] = c->resetGen[i]; }
         return;

@@ -149,7 +149,7 @@ struct PipelineTests {
 
     @Test("Pipeline dynamics chain is active and reduces output")
     func outputBounded() {
-        // The BusLimiter is a soft-knee envelope follower, not a hard clipper.
+        // The limiter stage is a soft-knee envelope follower, not a hard clipper.
         // This test verifies the dynamics chain is wired in and processing audio
         // by checking that a bypassed chain produces higher peaks than an active one.
         var pattern = SequencerPattern()
@@ -203,13 +203,13 @@ struct PipelineTests {
         }
 
         let bypassedChain = MasterBusChain()
-        bypassedChain.effects = [BusCompressor(), BusLimiter()]
+        bypassedChain.effects = [.compressor(), .limiter()]
         bypassedChain.edit { c in
             for i in c.bypass.indices { c.setBypass(true, at: i, resetOnEnable: false) }
         }
 
         let activeChain = MasterBusChain()
-        activeChain.effects = [BusCompressor(), BusLimiter()]
+        activeChain.effects = [.compressor(), .limiter()]
 
         let bypassedPeak = runBlocks(chain: bypassedChain, blocks: 5)
         let activePeak = runBlocks(chain: activeChain, blocks: 5)

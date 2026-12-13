@@ -41,8 +41,8 @@ final class ExportSnapshot: @unchecked Sendable {
     let setups: [GDSPTrackSetup]
     /// A fresh track-FX chain: per-track and master filter / crush /
     /// stutter from the UI state, lane and master bypass applied
-    /// (`FXState.bypassed()`), adopted; its filter channels primed.
-    /// `referenceMode` copied from the engine (tests). Its track lanes'
+    /// (`FXState.bypassed()`), adopted; its filter channels primed. Its
+    /// track lanes'
     /// delays and reverbs (`fxChain.delays`, `fxChain.reverbs`): type and
     /// params from the UI state, send open unless the lane is bypassed,
     /// adopted, gate settled.
@@ -51,8 +51,7 @@ final class ExportSnapshot: @unchecked Sendable {
     var trackFX: [FXControls] { fxChain.trackControls }
     /// The master lane's adopted controls.
     var masterFX: FXControls { fxChain.controls(lane: TrackFXChain.masterLane) }
-    /// A fresh master bus with the live chain's effects, params and bypass,
-    /// and its `referenceMode` (tests).
+    /// A fresh master bus with the live chain's effects, params and bypass.
     let masterBusChain: MasterBusChain
     /// The chain's filter bank, primed to `trackFX` / `masterFX`.
     var filterBank: FilterBank { fxChain.filterBank }
@@ -147,14 +146,9 @@ extension SequencerEngine {
         let chain: MasterBusChain
         if dry {
             chain = MasterBusChain()
-            chain.referenceMode = masterBusChain.referenceMode || chain.referenceMode
         } else {
             let ceiling = MainActor.assumeIsolated { Preferences.shared.safetyClipCeiling }
             chain = makeMasterBusChain(preferenceLimiterCeiling: ceiling)
-            // The live chain's mode (tests; FX to C++ item 4), before the
-            // adoption so both sides adopt in it. A chain created under the
-            // DEBUG legacy seam starts in reference mode and keeps it.
-            chain.referenceMode = masterBusChain.referenceMode || chain.referenceMode
             // Adopt now (nothing renders this chain yet), so the export
             // starts with its params and bypass applied.
             chain.adoptPending()
@@ -172,10 +166,6 @@ extension SequencerEngine {
         }
         bank.prime(channel: FilterBank.masterChannel,
                    params: FXProcessor.filterParams(controls: master, modulation: nil))
-        // Reference mode before the delays and reverbs are configured, so
-        // a reference chain's Swift delays and reverbs get every configure
-        // too (item 2 ruling 9).
-        fxChain.referenceMode = fxReferenceForTesting
         // The lanes' own delays and reverbs (fresh units and gates; the
         // live lanes are never touched). Adopt before anything reads them
         // (RING OUT reads `longestDelaySamples` and `predelaySamples`);

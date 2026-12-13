@@ -20,8 +20,8 @@ struct PitchShiftRunawayTests {
         return x
     }
 
-    static func make(time: Double, shift: Double, grain: Double, feedback: Double) -> PitchShiftDelay {
-        let e = PitchShiftDelay(sampleRate: sr)
+    static func make(time: Double, shift: Double, grain: Double, feedback: Double) -> CppDelay {
+        let e = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: sr)
         e.updateParams(["dl_time": time, "dl_shift": shift, "dl_grain": grain, "dl_feedback": feedback,
                         "dl_filter": 20000, "dl_mix": 1])
         return e
@@ -61,7 +61,12 @@ struct PitchShiftRunawayTests {
 
     @Test("the C++ cap is 1.2: FDBK 5.0 renders as 1.2")
     func capIsOnePointTwo() {
-        #expect(PitchShiftDelay.maxFeedback == 1.2)
+        var lo = 0.0, hi = 0.0, curve = 0.0
+        var stepped: Int32 = 0
+        #expect(gdsp_fx_knob_typed(Int32(GDSP_MODTARGET_DL_FEEDBACK), Int32(GDSP_DELAY_PITCH), 0,
+                                   &lo, &hi, &curve, &stepped) == 1)
+        #expect(hi == 1.2)
+        #expect(ModTarget.pitchMaxFeedback == hi, "the Swift knob cap is the C++ cap")
         let x = Self.burst(seconds: 3)
         func render(_ fb: Float) -> [Float] {
             let p = gdsp_pitchshift_create(Int32(Self.sr))!
@@ -112,10 +117,10 @@ struct PitchShiftRunawayTests {
 
     @Test("Euclidean, Per-Band and BBD clamp the shared FDBK to their own maximum")
     func otherTypesClampSharedFeedback() {
-        let cases: [(name: String, make: () -> any DelayEffect, cap: Double)] = [
-            ("Euclidean", { EuclideanDelay(sampleRate: 44100) }, 0.9),
-            ("PerBand", { PerBandDelay(sampleRate: 44100) }, 0.85),
-            ("BBD", { BBDDelay(sampleRate: 44100) }, 0.9),
+        let cases: [(name: String, make: () -> CppDelay, cap: Double)] = [
+            ("Euclidean", { CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: 44100) }, 0.9),
+            ("PerBand", { CppDelay(type: Int(GDSP_DELAY_PERBAND), sampleRate: 44100) }, 0.85),
+            ("BBD", { CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: 44100) }, 0.9),
         ]
         for c in cases {
             func render(_ fb: Double) -> [Float] {
@@ -132,8 +137,8 @@ struct PitchShiftRunawayTests {
     /// Renders a 50 Hz sine at 0.2 for 4 s, FDBK per 512-sample block
     /// (`hard`: the hard-blend mutant).
     static func crossingRender(hard: Bool = false, _ feedback: (Int) -> Double) -> [Float] {
-        let e = PitchShiftDelay(sampleRate: sr)
-        if hard { gdsp_debug_pitchshift_hard_blends(e.handleForTesting, 1) }
+        let e = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: sr)
+        if hard { gdsp_debug_pitchshift_hard_blends(e.pitchShift, 1) }
         let x = renderSine(freq: 50, amp: 0.2, seconds: 4)
         var out = [Float](repeating: 0, count: x.count)
         var pos = 0, block = 0

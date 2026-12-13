@@ -36,7 +36,7 @@ struct MasterBusParamTests {
 
     // MARK: - Bug 1: partial dict must not reset unrelated params
 
-    // Design note: for STATEFUL effects (Tape, Transformer, Valve, ConsoleBus) a
+    // Design note: for STATEFUL effects (Tape, Transformer, Valve, Console) a
     // before/after comparison on the same instance would conflate filter memory
     // advancing two renders' worth vs the param reset.  Instead we use TWO
     // fresh instances that receive the SAME param sequence:
@@ -47,7 +47,7 @@ struct MasterBusParamTests {
     // If partial dict is harmless, both renders are identical (maxDiff == 0).
     // Against unfixed code the partial dict resets fields, so renders differ.
     //
-    // For the purely stateless effects (BusCompressor and BusLimiter), both the
+    // For the purely stateless effects (compressor and limiter), both the
     // stateful approach and the two-instance approach produce the same result;
     // we use two instances for uniformity.
 
@@ -68,7 +68,7 @@ struct MasterBusParamTests {
         let unrelatedDict: [String: Double] = ["tape_drive": 2.0, "tape_mix": 0.9]
 
         // Reference: full dict only.
-        let ref = BusCompressor()
+        let ref = CppMasterStage.compressor()
         ref.updateParams(fullDict)
         var refL = [Float](repeating: 0.9, count: 8192)
         var refR = [Float](repeating: 0.9, count: 8192)
@@ -76,7 +76,7 @@ struct MasterBusParamTests {
         let refPeak = refL[4096...].max() ?? 0
 
         // Subject: full dict then the unrelated partial dict.
-        let sub = BusCompressor()
+        let sub = CppMasterStage.compressor()
         sub.updateParams(fullDict)
         sub.updateParams(unrelatedDict)  // must NOT reset threshold/ratio/etc.
         var subL = [Float](repeating: 0.9, count: 8192)
@@ -102,14 +102,14 @@ struct MasterBusParamTests {
             "comp_threshold": -12, "comp_ratio": 4
         ]
 
-        let ref = BusLimiter()
+        let ref = CppMasterStage.limiter()
         ref.updateParams(fullDict)
         var refL = [Float](repeating: 0.9, count: 8192)
         var refR = [Float](repeating: 0.9, count: 8192)
         ref.process(left: &refL, right: &refR, frameCount: 8192, sampleRate: 44100)
         let refPeak = refL[4096...].max() ?? 0
 
-        let sub = BusLimiter()
+        let sub = CppMasterStage.limiter()
         sub.updateParams(fullDict)
         sub.updateParams(unrelatedDict)   // must NOT reset ceiling to -0.3
         var subL = [Float](repeating: 0.9, count: 8192)
@@ -141,14 +141,14 @@ struct MasterBusParamTests {
         ]
 
         // Reference render.
-        let ref = TapeMachine(sampleRate: 44100)
+        let ref = CppMasterStage.tape(sampleRate: 44100)
         ref.updateParams(fullDict)
         var refL = sine440(n: 4096)
         var refR = refL
         ref.process(left: &refL, right: &refR, frameCount: 4096, sampleRate: 44100)
 
         // Subject: same full dict then the unrelated partial.
-        let sub = TapeMachine(sampleRate: 44100)
+        let sub = CppMasterStage.tape(sampleRate: 44100)
         sub.updateParams(fullDict)
         sub.updateParams(unrelatedDict) // must NOT reset drive/mix/etc.
         var subL = sine440(n: 4096)
@@ -176,13 +176,13 @@ struct MasterBusParamTests {
         // Unrelated: tape keys.
         let unrelatedDict: [String: Double] = ["tape_drive": 2.0, "tape_mix": 0.9]
 
-        let ref = TransformerSaturation(sampleRate: 44100)
+        let ref = CppMasterStage.transformer(sampleRate: 44100)
         ref.updateParams(fullDict)
         var refL = sine440(n: 4096)
         var refR = refL
         ref.process(left: &refL, right: &refR, frameCount: 4096, sampleRate: 44100)
 
-        let sub = TransformerSaturation(sampleRate: 44100)
+        let sub = CppMasterStage.transformer(sampleRate: 44100)
         sub.updateParams(fullDict)
         sub.updateParams(unrelatedDict)  // must NOT reset drive/sat/mix
         var subL = sine440(n: 4096)
@@ -207,13 +207,13 @@ struct MasterBusParamTests {
         // Unrelated: bus keys.
         let unrelatedDict: [String: Double] = ["bus_slew": 0.9, "bus_drive": 1.1]
 
-        let ref = ValveAmplifier(sampleRate: 44100)
+        let ref = CppMasterStage.valve(sampleRate: 44100)
         ref.updateParams(fullDict)
         var refL = sine440(n: 4096)
         var refR = refL
         ref.process(left: &refL, right: &refR, frameCount: 4096, sampleRate: 44100)
 
-        let sub = ValveAmplifier(sampleRate: 44100)
+        let sub = CppMasterStage.valve(sampleRate: 44100)
         sub.updateParams(fullDict)
         sub.updateParams(unrelatedDict)  // must NOT reset drive/mix
         var subL = sine440(n: 4096)
@@ -238,13 +238,13 @@ struct MasterBusParamTests {
         // Unrelated: valve keys.
         let unrelatedDict: [String: Double] = ["valve_drive": 3.0, "valve_mix": 0.8]
 
-        let ref = ConsoleBusAccumulation(sampleRate: 44100)
+        let ref = CppMasterStage.console(sampleRate: 44100)
         ref.updateParams(fullDict)
         var refL = sine440(n: 4096)
         var refR = refL
         ref.process(left: &refL, right: &refR, frameCount: 4096, sampleRate: 44100)
 
-        let sub = ConsoleBusAccumulation(sampleRate: 44100)
+        let sub = CppMasterStage.console(sampleRate: 44100)
         sub.updateParams(fullDict)
         sub.updateParams(unrelatedDict)  // must NOT reset drive/mix/slew
         var subL = sine440(n: 4096)
@@ -318,7 +318,7 @@ struct MasterBusParamTests {
 
         // Rebuild must have applied the cached tape_bypass=false flag.
         let tapeBypassedAfterRebuild = engine.masterBusChain.effects
-            .first { $0 is TapeMachine }?.bypass ?? true
+            .first { $0.kind == .tape }?.bypass ?? true
         #expect(!tapeBypassedAfterRebuild,
                 "After rebuild, tape bypass must reflect cached flag (false = enabled)")
 
@@ -333,7 +333,7 @@ struct MasterBusParamTests {
         // Bypass reference: temporarily force tape off to capture a dry pass.
         var bypassL = src
         var bypassR = src
-        let tapeIndex = engine.masterBusChain.effects.firstIndex { $0 is TapeMachine }!
+        let tapeIndex = engine.masterBusChain.effects.firstIndex { $0.kind == .tape }!
         engine.masterBusChain.edit { $0.setBypass(true, at: tapeIndex, resetOnEnable: false) }
         engine.masterBusChain.process(left: &bypassL, right: &bypassR,
                                        frameCount: n, sampleRate: 44100)
@@ -355,7 +355,7 @@ struct MasterBusParamTests {
         // Also verify compressor is enabled.  No dynamics were pushed, so the
         // rebuild uses the constructor default (bypass = false).
         let compBypassed = engine.masterBusChain.effects
-            .first { $0 is BusCompressor }?.bypass ?? true
+            .first { $0.kind == .compressor }?.bypass ?? true
         #expect(!compBypassed,
                 "After rebuild, compressor must use its constructor default (enabled)")
     }

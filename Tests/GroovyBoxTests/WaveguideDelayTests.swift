@@ -1,8 +1,9 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
-// Task 5 (2026-06-12 delay/reverb audit) -- WaveguideDelay rebuild.
+// Task 5 (2026-06-12 delay/reverb audit) -- Waveguide delay rebuild.
 //
 // Red baselines (measured against parent 14035f8's M = I - r*J junction).
 // "RED" = verified failing on parent; "pins" = guards new behavior but the
@@ -30,7 +31,7 @@ import Testing
 @Suite("Waveguide Delay Tests")
 struct WaveguideDelayTests {
 
-    // dl_loss knob -> decay seconds mapping (mirrors WaveguideDelay.process):
+    // dl_loss knob -> decay seconds mapping (mirrors the C++ Waveguide unit):
     //   position = (loss - 0.8) / 0.1999 ; decay = 0.1 * 100^position
     // Invert to find the knob value for a target T60.
     private func lossForDecay(_ seconds: Double) -> Double {
@@ -39,7 +40,7 @@ struct WaveguideDelayTests {
     }
 
     // Render an impulse through the engine and return the wet tail (mix 1).
-    private func ring(_ engine: WaveguideDelay, seconds: Float = 3.0,
+    private func ring(_ engine: CppDelay, seconds: Float = 3.0,
                       sampleRate: Int = 44100) -> [Float] {
         let n = Int(Float(sampleRate) * seconds)
         var sig = [Float](repeating: 0, count: n)
@@ -51,7 +52,7 @@ struct WaveguideDelayTests {
     // is steadily energized -- short high-frequency lines decay too fast after a
     // single impulse to resolve a clean spectral peak, so resonance/tuning probes
     // use sustained excitation (the resonances still sit at the modal frequencies).
-    private func ringNoise(_ engine: WaveguideDelay, seconds: Float = 2.0,
+    private func ringNoise(_ engine: CppDelay, seconds: Float = 2.0,
                            sampleRate: Int = 44100) -> [Float] {
         let n = Int(Float(sampleRate) * seconds)
         var sig = [Float](repeating: 0, count: n)
@@ -91,7 +92,7 @@ struct WaveguideDelayTests {
 
     @Test("DECAY knob sets T60 at default impedance")
     func decayKnobWorksAtDefaultImpedance() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         let targetT60: Float = 3.17
         engine.updateParams([
             "dl_freq": 220, "dl_preset": 1, "dl_loss": lossForDecay(Double(targetT60)),
@@ -106,7 +107,7 @@ struct WaveguideDelayTests {
 
     @Test("DECAY drag mid-ring keeps the tail alive")
     func decayDragKeepsTail() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         engine.updateParams([
             "dl_freq": 220, "dl_preset": 1, "dl_loss": lossForDecay(3.0),
             "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0
@@ -173,7 +174,7 @@ struct WaveguideDelayTests {
 
     @Test("Fifth second pair rings at 1.5 x FREQ within 15 cents")
     func tuningAccuracy() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         // Fifth preset ratios [1, 1.5, 2, 3]; line 1 at FREQ*1.5.
         // FREQ 1500 -> line 1 resonance target 2250 Hz.
         engine.updateParams([
@@ -203,25 +204,25 @@ struct WaveguideDelayTests {
 
     @Test("pairRoot at IMPED 1 is one loop through both lines")
     func pairRootSeriesAtUnitImpedance() {
-        let x = WaveguideDelay.pairRoot(impedance: 1, ratioA: 1, ratioB: 3)
+        let x = gdsp_delay_waveguide_pair_root(1, 1, 3)
         #expect(abs(x - 0.75) < 1e-6, "Fifth pair at Z 1: \(x)")
-        let u = WaveguideDelay.pairRoot(impedance: 1, ratioA: 1, ratioB: 1.006)
+        let u = gdsp_delay_waveguide_pair_root(1, 1, 1.006)
         #expect(abs(u - 1 / (1 + 1 / 1.006)) < 1e-6, "Unison pair at Z 1: \(u)")
     }
 
     @Test("pairRoot known values and bracket")
     func pairRootKnownValues() {
-        let z2 = WaveguideDelay.pairRoot(impedance: 2, ratioA: 1, ratioB: 3)
+        let z2 = gdsp_delay_waveguide_pair_root(2, 1, 3)
         #expect((0.82...0.84).contains(z2), "Fifth pair at Z 2: \(z2)")
-        let z4 = WaveguideDelay.pairRoot(impedance: 4, ratioA: 1, ratioB: 3)
+        let z4 = gdsp_delay_waveguide_pair_root(4, 1, 3)
         #expect((0.89...0.91).contains(z4), "Fifth pair at Z 4: \(z4)")
-        #expect(WaveguideDelay.pairRoot(impedance: 2, ratioA: 1.5, ratioB: 1.5) == 0.5)
+        #expect(gdsp_delay_waveguide_pair_root(2, 1.5, 1.5) == 0.5)
         for (a, b) in [(1.5, 2.0), (1.003, 0.997)] {
             let q = a / b
             let lo = min(0.5, 0.5 / q)
             let hi = min(max(0.5, 0.5 / q), 1.0)
             for z in [1.0, 2.0, 4.0] {
-                let x = WaveguideDelay.pairRoot(impedance: z, ratioA: a, ratioB: b)
+                let x = gdsp_delay_waveguide_pair_root(z, a, b)
                 #expect(lo < x && x < hi, "(\(a), \(b)) Z \(z): \(x) outside (\(lo), \(hi))")
                 #expect(abs(pairF(x, z: z, a: a, b: b)) < 1e-6, "(\(a), \(b)) Z \(z): residual")
             }
@@ -233,7 +234,7 @@ struct WaveguideDelayTests {
     ])
     func ringsAtFreq(preset: Int, imped: Double) {
         for freq: Float in [220, 440] {
-            let engine = WaveguideDelay(sampleRate: 44100)
+            let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
             engine.updateParams([
                 "dl_freq": Double(freq), "dl_preset": Double(preset), "dl_impedance": imped,
                 "dl_loss": lossForDecay(2.0), "dl_drive": 1, "dl_mix": 1
@@ -258,7 +259,7 @@ struct WaveguideDelayTests {
         for preset in 0..<4 {
             for imped in [1.0, 4.0] {
                 for freq in [40.0, 2000.0] {
-                    let engine = WaveguideDelay(sampleRate: 44100)
+                    let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
                     engine.updateParams([
                         "dl_freq": freq, "dl_preset": Double(preset), "dl_impedance": imped,
                         "dl_loss": lossForDecay(2.0), "dl_drive": 1, "dl_mix": 1
@@ -274,7 +275,7 @@ struct WaveguideDelayTests {
 
     @Test("Unison beats: at least 2 distinct resonance peaks above 1 kHz")
     func unisonBeatsAboveOneKilohertz() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         // Unison ratios [1, 1.003, 0.997, 1.006] at FREQ 2000.
         engine.updateParams([
             "dl_freq": 2000, "dl_preset": 0, "dl_loss": lossForDecay(2.0),
@@ -317,12 +318,12 @@ struct WaveguideDelayTests {
     /// wet -1.6 dB vs dry -9.0 dB, unchanged from inputGain 2.0 to 0.8).
     /// This FREQ restores the old pair-0 line lengths, so the probes keep
     /// measuring the off-resonance level they were calibrated on.
-    static let offResonanceFreq = 220 * WaveguideDelay.pairRoot(impedance: 2, ratioA: 1, ratioB: 3)
+    static let offResonanceFreq = 220 * gdsp_delay_waveguide_pair_root(2, 1, 3)
 
     @Test("DRIVE keeps wet level flat across the knob")
     func driveLevelFlat() {
         func wetRms(drive: Double) -> Float {
-            let engine = WaveguideDelay(sampleRate: 44100)
+            let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
             engine.updateParams([
                 "dl_freq": Self.offResonanceFreq, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
                 "dl_impedance": 2.0, "dl_drive": drive, "dl_mix": 1.0
@@ -344,7 +345,7 @@ struct WaveguideDelayTests {
 
     @Test("Wet level matches dry at mix 1, default drive")
     func wetMatchesDry() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         engine.updateParams([
             "dl_freq": Self.offResonanceFreq, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
             "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0
@@ -364,7 +365,7 @@ struct WaveguideDelayTests {
     @Test("Custom preset differs from Fifth")
     func customDiffersFromFifth() {
         func render(preset: Double) -> [Float] {
-            let engine = WaveguideDelay(sampleRate: 44100)
+            let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
             engine.updateParams([
                 "dl_freq": 220, "dl_preset": preset, "dl_loss": 0.995,
                 "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0
@@ -383,7 +384,7 @@ struct WaveguideDelayTests {
 
     @Test("Wet tail is stereo (L != R)")
     func wetIsStereo() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         engine.updateParams([
             "dl_freq": 220, "dl_preset": 0, "dl_loss": lossForDecay(2.0),
             "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0
@@ -404,7 +405,7 @@ struct WaveguideDelayTests {
 
     @Test("Mono sum is level-compatible (no hard combing)")
     func monoCompatible() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         engine.updateParams([
             "dl_freq": 220, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
             "dl_impedance": 2.0, "dl_drive": 1.0, "dl_mix": 1.0
@@ -431,7 +432,7 @@ struct WaveguideDelayTests {
 
     @Test("Ring-out terminates within 1.5x labeled T60")
     func ringoutTerminates() {
-        let engine = WaveguideDelay(sampleRate: 44100)
+        let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         let labeledT60 = 2.0
         engine.updateParams([
             "dl_freq": 220, "dl_preset": 2, "dl_loss": lossForDecay(labeledT60),
@@ -456,7 +457,7 @@ struct WaveguideDelayTests {
     @Test("Impedance still changes character (1 vs 4)")
     func impedanceChangesCharacter() {
         func render(_ z: Double) -> [Float] {
-            let engine = WaveguideDelay(sampleRate: 44100)
+            let engine = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
             engine.updateParams([
                 "dl_freq": 220, "dl_preset": 1, "dl_loss": lossForDecay(2.0),
                 "dl_impedance": z, "dl_drive": 1.0, "dl_mix": 1.0

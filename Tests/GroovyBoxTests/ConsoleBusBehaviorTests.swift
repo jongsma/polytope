@@ -44,7 +44,7 @@ struct ConsoleBusBehaviorTests {
     /// applied on top of the neutral params. Returns the left channel.
     private func renderBus(_ input: [Float],
                            overrides: [String: Double]) -> [Float] {
-        let bus = ConsoleBusAccumulation(sampleRate: sr)
+        let bus = CppMasterStage.console(sampleRate: sr)
         var params = neutral
         for (k, v) in overrides { params[k] = v }
         bus.updateParams(params)
@@ -203,7 +203,7 @@ struct ConsoleBusBehaviorTests {
 
     @Test("air gain step 1.5 -> 6.0 between blocks: boundary delta < 5x natural")
     func airKnobChangeNoClick() {
-        let bus = ConsoleBusAccumulation(sampleRate: sr)
+        let bus = CppMasterStage.console(sampleRate: sr)
         var params = neutral
         params["bus_air_gain"] = 1.5
         bus.updateParams(params)
@@ -256,7 +256,7 @@ struct ConsoleBusBehaviorTests {
                      + 0.2 * sin(2 * .pi * 880 * t)
                      + 0.15 * sin(2 * .pi * 3000 * t)
         }
-        let bus = ConsoleBusAccumulation(sampleRate: sr)
+        let bus = CppMasterStage.console(sampleRate: sr)
         bus.updateParams(bus.defaultParams)
         var l = input
         var r = input

@@ -9,8 +9,9 @@ using namespace gdsp::master;
 // 1e-4 snap, the linear forms recomputed only on samples where the dB
 // values moved, the finiteness-guarded sidechain (clamped to 8.0), the
 // 0.1 ms / 50 ms envelope, the 3 dB soft knee and the brickwall clamp.
-// Bit-identical to the Swift reference (-ffp-contract=off, the same libm:
-// expf, log10f and pow(10, x) written as Swift writes them).
+// Bit-identical to the Swift original when ported, pinned since by the
+// `master-stage` fixtures (-ffp-contract=off, the same libm: expf, log10f
+// and pow(10, x) written as Swift wrote them).
 
 namespace gdsp::master {
 

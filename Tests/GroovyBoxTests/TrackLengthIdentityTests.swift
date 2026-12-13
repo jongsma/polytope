@@ -119,10 +119,8 @@ struct TrackLengthIdentityTests {
         return engine.patternView.pending
     }
 
-    /// `pin`: the test's name for its `HashPin` (FX to C++ item 4 re-record).
     static func run(_ name: String, _ json: Data, steps: Int, output: OfflineRender.Output,
-                    mix: UInt64 = 0, stems: [String: UInt64] = [:], pin: String,
-                    oldMix: UInt64? = nil, oldStems: [String: UInt64] = [:]) throws {
+                    mix: UInt64 = 0, stems: [String: UInt64] = [:]) throws {
         let p = try loadedPattern(json)
         #expect(p.masterLength == steps)
         func render() -> [StereoBuffer] {
@@ -130,8 +128,6 @@ struct TrackLengthIdentityTests {
                                      steps: steps, dry: false, tail: .ringOut, output: output)
         }
         let b = render()
-        HashPin.expectLegacyDifference(pin, new: b, oldHash: oldMix, oldHashes: oldStems,
-                                       legacy: HashPin.legacy { render() })
         CleanupRenderIdentityTests.expectAudible(name, b)
         if output == .mix {
             CleanupRenderIdentityTests.check(name, b, mix)
@@ -157,15 +153,14 @@ struct TrackLengthIdentityTests {
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func old16Mix() throws {
         try Self.run("old16 mix", Self.old16(), steps: 16, output: .mix,
-                      mix: 0xc487_ace0_0098_a2e7, pin: "TrackLengthIdentityTests.old16Mix",
-                      oldMix: 0x722a_470d_1030_289a)
+                      mix: 0xc487_ace0_0098_a2e7)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func old16Stems() throws {
         try Self.run("old16 stems", Self.old16(), steps: 16, output: .stems,
                       stems: [
@@ -175,26 +170,18 @@ struct TrackLengthIdentityTests {
             "openhat": 0x76e8_0ac9_03d7_6ec5,
             "clap": 0x742a_fafd_5f1b_2de2,
             "bass": 0x0295_7dfe_d239_2ce5,
-        ], pin: "TrackLengthIdentityTests.old16Stems", oldStems: [
-            "kick": 0xc2b8_af49_e60a_717d,
-            "snare": 0x1deb_1ac3_cb7b_65f1,
-            "hihat": 0x9917_8cf2_ab36_97d5,
-            "openhat": 0xa502_5ad5_b12b_5075,
-            "clap": 0x50f5_5d69_0ee1_098a,
-            "bass": 0xbbab_48b5_c594_bb09,
         ])
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func old32Mix() throws {
         try Self.run("old32 mix", Self.old32(), steps: 32, output: .mix,
-                      mix: 0xb79e_fa33_bae5_4175, pin: "TrackLengthIdentityTests.old32Mix",
-                      oldMix: 0x903c_7db5_40c8_2711)
+                      mix: 0xb79e_fa33_bae5_4175)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func old32Stems() throws {
         try Self.run("old32 stems", Self.old32(), steps: 32, output: .stems,
                       stems: [
@@ -204,13 +191,6 @@ struct TrackLengthIdentityTests {
             "openhat": 0xa893_b720_83c7_cdd9,
             "clap": 0x77db_3d86_e922_6821,
             "bass": 0xd246_10d0_9803_3f25,
-        ], pin: "TrackLengthIdentityTests.old32Stems", oldStems: [
-            "kick": 0x674e_e8d0_d69b_4265,
-            "snare": 0x9959_5a74_c66f_594d,
-            "hihat": 0x7fe8_38d3_e390_79e5,
-            "openhat": 0xca21_0bcc_187b_2621,
-            "clap": 0x7b06_8413_4209_926d,
-            "bass": 0x05a1_7281_e1cd_2a4d,
         ])
     }
 }

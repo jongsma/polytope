@@ -32,7 +32,7 @@ struct ValveHarmonicsTests {
     /// (applied on top of defaults). Returns the left channel.
     private func renderValve(freq: Float = 200, amp: Float, seconds: Float = 1.0,
                              overrides: [String: Double]) -> [Float] {
-        let valve = ValveAmplifier(sampleRate: sr)
+        let valve = CppMasterStage.valve(sampleRate: sr)
         var params = valve.defaultParams
         for (k, v) in overrides { params[k] = v }
         valve.updateParams(params)
@@ -122,7 +122,7 @@ struct ValveHarmonicsTests {
         // 30 ms sag attack: the first 5 ms of the burst should pass nearly
         // un-sagged, then the gain blooms down over the sustained tail.
         func renderBurst(sagAmt: Double) -> [Float] {
-            let valve = ValveAmplifier(sampleRate: sr)
+            let valve = CppMasterStage.valve(sampleRate: sr)
             var params = valve.defaultParams
             params["valve_bias"] = 0.7        // off-center: the old curve's
             params["valve_sag_amt"] = sagAmt  // standing DC pre-charged here
@@ -220,7 +220,7 @@ struct ValveHarmonicsTests {
         // + makeup + headroom tanh: -55.2 dB. Threshold -50 dB sits ~5 dB
         // inside the achieved value and ~11 dB below the red baseline. (4x, not
         // 2x: at 12 kHz the curve's harmonics exceed the 2x clean band -- 2x
-        // alone gave only ~-23 dB; see WaveshaperOversampler4x.)
+        // alone gave only ~-23 dB; see `Oversampler4x` in GroovyDSP.)
         let out = renderValve(freq: 12000, amp: 0.8, seconds: 0.5, overrides: [
             "valve_drive": 4.0, "valve_bias": 0.5, "valve_even": 0.0,
             "valve_sag_amt": 0.0, "valve_out_gain": 1.0, "valve_mix": 1.0,
@@ -269,27 +269,6 @@ struct ValveHarmonicsTests {
     }
 
     // MARK: 8. Dry path is delay-compensated for the oversampler latency
-
-    /// Guard test: assert that the hard-coded dry-delay ring buffer length in
-    /// ValveAmplifier exactly matches WaveshaperOversampler4x.groupDelaySamples.
-    ///
-    /// ValveAmplifier stores `dryLineL/R` as `[Float]` arrays of length
-    /// `WaveshaperOversampler4x.groupDelaySamples` (referenced via the static
-    /// constant `dryDelay`).  If the FIR tap count in WaveshaperOversampler.swift
-    /// changes (e.g. a longer halfband), `groupDelaySamples` updates automatically.
-    /// This test ensures the dry-delay buffer stays in sync rather than drifting
-    /// to a stale hard-coded literal.
-    ///
-    /// Implementation: ValveAmplifier exposes `dryDelayLength` as an internal
-    /// `@testable` property so we can check the buffer size headlessly.
-    @Test("Valve dry-delay length matches oversampler group delay constant")
-    func valveGroupDelayMatchesHardcode() {
-        let valve = ValveAmplifier(sampleRate: 44100)
-        let actual = valve.dryDelayLength
-        let expected = WaveshaperOversampler4x.groupDelaySamples
-        #expect(actual == expected,
-                "dryDelayLength \(actual) must equal groupDelaySamples \(expected)")
-    }
 
     @Test("Default-mix response is comb-free at 1 kHz AND 5 kHz")
     func valveDelayCompensatedAtDefaultMix() {

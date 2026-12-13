@@ -56,18 +56,19 @@ struct ModOffsetTableTests {
     func stutterLenModulation() {
         // stepSamples 100, LEN 4 -> 400-sample loop; offset +1 -> LEN 16 -> 1600.
         func run(offset: Double) -> [Float] {
-            var st = FXState()
-            st.stutterOn = true
-            st.stutterLen = 4
+            var controls = FXControls.defaults
+            controls.stutterOn = true
+            controls.stutterLen = 4
             var l = (0..<1000).map { Float($0) }
             var r = l
             let table = ModOffsetTable(trackCount: 1)
-            let bank = FilterBank(sampleRate: 44100)
+            let chain = TrackFXChain(sampleRate: 44100)
+            chain.adopt(lane: 0, controls)
             table.set(offset, track: 0, target: .stutterLen)
             let m = table.modulation(track: 0)
-            FXProcessor.process(left: &l, right: &r, count: 1000, state: &st, stepSamples: 100,
-                                filter: bank, channel: 0,
-                                modulation: m.hasAnyOffset ? m : nil)
+            chain.process(lane: 0, left: &l, right: &r, count: 1000, stepSamples: 100,
+                          modulation: m.hasAnyOffset ? table.fxRow(track: 0) : nil, voices: nil)
+            withExtendedLifetime(table) {}
             return l
         }
         #expect(run(offset: 0)[464] == 64)   // replaying the captured loop
@@ -76,14 +77,15 @@ struct ModOffsetTableTests {
 
     @Test("stutterLen offset with stutter off leaves audio untouched")
     func stutterOffUntouched() {
-        var st = FXState()
         var l = (0..<256).map { Float($0) }
         var r = l
         let table = ModOffsetTable(trackCount: 1)
         table.set(1, track: 0, target: .stutterLen)
-        FXProcessor.process(left: &l, right: &r, count: 256, state: &st, stepSamples: 100,
-                            filter: FilterBank(sampleRate: 44100), channel: 0,
-                            modulation: table.modulation(track: 0))
+        let chain = TrackFXChain(sampleRate: 44100)
+        chain.adopt(lane: 0, FXControls.defaults)
+        chain.process(lane: 0, left: &l, right: &r, count: 256, stepSamples: 100,
+                      modulation: table.fxRow(track: 0), voices: nil)
+        withExtendedLifetime(table) {}
         #expect(l == (0..<256).map { Float($0) })
     }
 }

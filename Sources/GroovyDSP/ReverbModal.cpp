@@ -13,7 +13,8 @@ using namespace gdsp::reverb;
 // MIX ramp. The resonators use the shared Swift-exact biquad (SwiftBiquad.h,
 // item 4 ruling 12; item 3 ruling 11: kSwiftPi, swiftMin / swiftMax, zero
 // coefficients at init as BiquadFilter()), not DSPCore.h's Biquad. Bit-identical to the Swift
-// reference (-ffp-contract=off, the same libm).
+// original when ported (-ffp-contract=off, the same libm); the `reverb`
+// fixtures pin it.
 
 namespace gdsp::reverb {
 
@@ -111,8 +112,8 @@ void rebuildBank(ModalUnit &u, float sampleRate, int32_t preset, double tone, fl
         // sinf in about 1.3% of arguments) would move modeGain once alpha
         // can pass 1/80. Today it cannot (DECAY >= 0.3 s keeps alpha below
         // about 0.0063, so impulseMakeup is always the 80 cap), but a wider
-        // range would expose it. Pinned by ReverbFidelityTests "Modal: the
-        // mode gains match".
+        // range would expose it. Pinned by ReverbFixtureTests "Modal: the
+        // mode gains match their table fixture".
         const float w0 = 2 * kSwiftPi * swiftMin(freq, sampleRate * 0.45f) / sampleRate;
         const float alpha = swiftMax(std::sin(w0) / (2 * q), 1e-4f);
         const float impulseMakeup = swiftMin(1.0f / alpha, 80.0f);

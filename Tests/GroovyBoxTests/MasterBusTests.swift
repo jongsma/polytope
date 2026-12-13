@@ -6,6 +6,15 @@ import GroovyDSP
 @Suite("Master Bus Tests")
 struct MasterBusTests {
 
+    /// A one-stage chain (C++ path) holding `effect` as a bypassed
+    /// descriptor: the bus skips a bypassed stage.
+    static func bypassedChain(_ effect: MasterStage) -> MasterBusChain {
+        let chain = MasterBusChain()
+        effect.bypass = true
+        chain.effects = [effect]
+        return chain
+    }
+
     @Test("Empty chain is passthrough")
     func emptyChainPassthrough() {
         let chain = MasterBusChain()
@@ -20,28 +29,9 @@ struct MasterBusTests {
         }
     }
 
-    @Test("Bypassed effect is skipped")
-    func bypassedEffectSkipped() {
-        // A test double has no C++ stage (a NONE passthrough): reference
-        // mode runs the Swift effect (FX to C++ item 4, ruling 6).
-        let chain = MasterBusChain()
-        chain.referenceMode = true
-        let effect = TestGainEffect(gain: 0.5)
-        effect.bypass = true
-        chain.effects = [effect]
-        var left: [Float] = [1.0, 1.0]
-        var right: [Float] = [1.0, 1.0]
-        chain.process(left: &left, right: &right, frameCount: 2, sampleRate: 44100)
-        #expect(left[0] == 1.0, "Bypassed effect should not modify signal")
-        // Control: un-bypassed, the Swift effect runs.
-        chain.edit { $0.setBypass(false, at: 0, resetOnEnable: false) }
-        chain.process(left: &left, right: &right, frameCount: 2, sampleRate: 44100)
-        #expect(left[0] == 0.5, "the reference chain runs the test double")
-    }
-
     @Test("Compressor at ratio 1:1 is passthrough")
     func compressorUnityRatio() {
-        let comp = BusCompressor()
+        let comp = CppMasterStage.compressor()
         var left: [Float] = Array(repeating: 0.5, count: 1024)
         var right: [Float] = Array(repeating: 0.5, count: 1024)
         let params: [String: Double] = [
@@ -58,7 +48,7 @@ struct MasterBusTests {
 
     @Test("Compressor reduces gain above threshold")
     func compressorReducesGain() {
-        let comp = BusCompressor()
+        let comp = CppMasterStage.compressor()
         var left: [Float] = Array(repeating: 0.9, count: 4096)
         var right: [Float] = Array(repeating: 0.9, count: 4096)
         let params: [String: Double] = [
@@ -84,14 +74,14 @@ struct MasterBusTests {
             "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
             "comp_release": 100, "comp_makeup": 0, "comp_mix": 1.0
         ]
-        let comp4 = BusCompressor()
+        let comp4 = CppMasterStage.compressor()
         var l4: [Float] = Array(repeating: 0.9, count: 4096)
         var r4: [Float] = Array(repeating: 0.9, count: 4096)
         comp4.updateParams(params4)
         comp4.process(left: &l4, right: &r4, frameCount: 4096,
                       sampleRate: 44100)
 
-        let comp20 = BusCompressor()
+        let comp20 = CppMasterStage.compressor()
         var l20: [Float] = Array(repeating: 0.9, count: 4096)
         var r20: [Float] = Array(repeating: 0.9, count: 4096)
         comp20.updateParams(params20)
@@ -113,14 +103,14 @@ struct MasterBusTests {
             "comp_threshold": -12, "comp_ratio": 20, "comp_attack": 0.1,
             "comp_release": 100, "comp_makeup": 0, "comp_mix": 0.5
         ]
-        let compFull = BusCompressor()
+        let compFull = CppMasterStage.compressor()
         var lFull: [Float] = Array(repeating: 0.9, count: 4096)
         var rFull: [Float] = Array(repeating: 0.9, count: 4096)
         compFull.updateParams(paramsFull)
         compFull.process(left: &lFull, right: &rFull, frameCount: 4096,
                          sampleRate: 44100)
 
-        let compHalf = BusCompressor()
+        let compHalf = CppMasterStage.compressor()
         var lHalf: [Float] = Array(repeating: 0.9, count: 4096)
         var rHalf: [Float] = Array(repeating: 0.9, count: 4096)
         compHalf.updateParams(paramsHalf)
@@ -134,7 +124,7 @@ struct MasterBusTests {
 
     @Test("Makeup gain compensates for reduction")
     func compressorMakeupGain() {
-        let comp = BusCompressor()
+        let comp = CppMasterStage.compressor()
         var left: [Float] = Array(repeating: 0.9, count: 4096)
         var right: [Float] = Array(repeating: 0.9, count: 4096)
         let params: [String: Double] = [
@@ -150,7 +140,7 @@ struct MasterBusTests {
 
     @Test("Limiter clamps peaks at ceiling")
     func limiterClampsPeaks() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         var left: [Float] = Array(repeating: 0.95, count: 4096)
         var right: [Float] = Array(repeating: 0.95, count: 4096)
         let params: [String: Double] = ["lim_ceiling": -1]
@@ -165,7 +155,7 @@ struct MasterBusTests {
 
     @Test("Limiter is transparent below ceiling")
     func limiterTransparentBelowCeiling() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         var left: [Float] = Array(repeating: 0.3, count: 1024)
         var right: [Float] = Array(repeating: 0.3, count: 1024)
         let params: [String: Double] = ["lim_ceiling": -0.3]
@@ -181,7 +171,7 @@ struct MasterBusTests {
     @Test("Full chain: compressor + limiter produces bounded output")
     func fullChainBounded() {
         let chain = MasterBusChain()
-        chain.effects = [BusCompressor(), BusLimiter()]
+        chain.effects = [.compressor(), .limiter()]
         chain.updateParams([
             "comp_threshold": -12, "comp_ratio": 4, "comp_attack": 0.1,
             "comp_release": 100, "comp_makeup": 6, "comp_mix": 1.0,
@@ -205,9 +195,9 @@ struct MasterBusTests {
     @Test("Chain bypass produces passthrough")
     func chainBypassPassthrough() {
         let chain = MasterBusChain()
-        let comp = BusCompressor()
+        let comp = MasterStage.compressor()
         comp.bypass = true
-        let lim = BusLimiter()
+        let lim = MasterStage.limiter()
         lim.bypass = true
         chain.effects = [comp, lim]
         var left: [Float] = [0.5, -0.3, 0.8, -0.9]
@@ -223,7 +213,7 @@ struct MasterBusTests {
 
     @Test("No NaN or Inf at extreme settings")
     func limiterNoNaN() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         var left: [Float] = [0, 1, -1, 0.0001, -0.0001, 10, -10]
         var right = left
         let params: [String: Double] = ["lim_ceiling": -3]
@@ -235,7 +225,7 @@ struct MasterBusTests {
     }
     @Test("TapeMachine produces output at defaults")
     func tapeMachineDefaults() {
-        let tape = TapeMachine(sampleRate: 44100)
+        let tape = CppMasterStage.tape(sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 4096)
         var right: [Float] = Array(repeating: 0.5, count: 4096)
         let params: [String: Double] = [
@@ -254,8 +244,8 @@ struct MasterBusTests {
 
     @Test("TapeMachine bypass is passthrough")
     func tapeMachineBypass() {
-        let tape = TapeMachine(sampleRate: 44100)
-        tape.bypass = true
+        // A stage's bypass lives in the chain (the C++ bus skips it).
+        let tape = Self.bypassedChain(.tape())
         var left: [Float] = [0.5, -0.3, 0.8, -0.9]
         var right: [Float] = [0.2, -0.6, 0.4, -0.1]
         let origL = left
@@ -272,7 +262,7 @@ struct MasterBusTests {
     // nominal 256-sample read offset), so MIX blends two aligned copies.
     @Test("TapeMachine mix=0 is the dry signal, 255 samples late")
     func tapeMachineDryMix() {
-        let tape = TapeMachine(sampleRate: 44100)
+        let tape = CppMasterStage.tape(sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 1024)
         var right: [Float] = Array(repeating: 0.5, count: 1024)
         let params: [String: Double] = [
@@ -295,14 +285,13 @@ struct MasterBusTests {
     @Test("TapeMachine at MIX 0.5 gives one aligned impulse peak")
     func tapeHalfMixSinglePeak() {
         func render(mix: Double) -> [Float] {
-            let tape = TapeMachine(sampleRate: 44100)
+            let tape = CppMasterStage.tape(sampleRate: 44100)
             var params = tape.defaultParams
             params["tape_flutter"] = 0
             params["tape_wow"] = 0
             params["tape_noise"] = 0
             params["tape_mix"] = mix
             tape.updateParams(params)
-            tape.bypass = false
             let n = 4096
             var left = [Float](repeating: 0, count: n)
             var right = [Float](repeating: 0, count: n)
@@ -336,7 +325,7 @@ struct MasterBusTests {
     // Re-enabling TAPE must not replay dry audio from before the bypass.
     @Test("TapeMachine reset clears the dry delay line")
     func resetClearsDryLine() {
-        let tape = TapeMachine(sampleRate: 44100)
+        let tape = CppMasterStage.tape(sampleRate: 44100)
         var params = tape.defaultParams
         params["tape_mix"] = 0
         tape.updateParams(params)
@@ -354,7 +343,7 @@ struct MasterBusTests {
 
     @Test("TapeMachine no NaN at extreme settings")
     func tapeMachineNoNaN() {
-        let tape = TapeMachine(sampleRate: 44100)
+        let tape = CppMasterStage.tape(sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -370,7 +359,7 @@ struct MasterBusTests {
 
     @Test("TransformerSaturation produces output")
     func transformerDefaults() {
-        let xform = TransformerSaturation(sampleRate: 44100)
+        let xform = CppMasterStage.transformer(sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 4096)
         var right: [Float] = Array(repeating: 0.5, count: 4096)
         let params: [String: Double] = [
@@ -388,8 +377,8 @@ struct MasterBusTests {
 
     @Test("TransformerSaturation bypass is passthrough")
     func transformerBypass() {
-        let xform = TransformerSaturation(sampleRate: 44100)
-        xform.bypass = true
+        // A stage's bypass lives in the chain (the C++ bus skips it).
+        let xform = Self.bypassedChain(.transformer())
         var left: [Float] = [0.5, -0.3, 0.8, -0.9]
         var right: [Float] = [0.2, -0.6, 0.4, -0.1]
         let origL = left
@@ -400,7 +389,7 @@ struct MasterBusTests {
 
     @Test("TransformerSaturation no NaN at extreme settings")
     func transformerNoNaN() {
-        let xform = TransformerSaturation(sampleRate: 44100)
+        let xform = CppMasterStage.transformer(sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -416,7 +405,7 @@ struct MasterBusTests {
 
     @Test("ValveAmplifier produces output")
     func valveDefaults() {
-        let valve = ValveAmplifier(sampleRate: 44100)
+        let valve = CppMasterStage.valve(sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 4096)
         var right: [Float] = Array(repeating: 0.5, count: 4096)
         let params: [String: Double] = [
@@ -434,8 +423,8 @@ struct MasterBusTests {
 
     @Test("ValveAmplifier bypass is passthrough")
     func valveBypass() {
-        let valve = ValveAmplifier(sampleRate: 44100)
-        valve.bypass = true
+        // A stage's bypass lives in the chain (the C++ bus skips it).
+        let valve = Self.bypassedChain(.valve())
         var left: [Float] = [0.5, -0.3, 0.8, -0.9]
         var right: [Float] = [0.2, -0.6, 0.4, -0.1]
         let origL = left
@@ -446,7 +435,7 @@ struct MasterBusTests {
 
     @Test("ValveAmplifier plate sag reduces sustained gain")
     func valveSagReduces() {
-        let valve = ValveAmplifier(sampleRate: 44100)
+        let valve = CppMasterStage.valve(sampleRate: 44100)
         var left = [Float](repeating: 0.9, count: 8192)
         var right = left
         let params: [String: Double] = [
@@ -464,7 +453,7 @@ struct MasterBusTests {
 
     @Test("ValveAmplifier no NaN at extreme settings")
     func valveNoNaN() {
-        let valve = ValveAmplifier(sampleRate: 44100)
+        let valve = CppMasterStage.valve(sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -480,7 +469,7 @@ struct MasterBusTests {
 
     @Test("ConsoleBus produces output")
     func consoleBusDefaults() {
-        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        let bus = CppMasterStage.console(sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 4096)
         var right: [Float] = Array(repeating: 0.5, count: 4096)
         let params: [String: Double] = [
@@ -498,8 +487,8 @@ struct MasterBusTests {
 
     @Test("ConsoleBus bypass is passthrough")
     func consoleBusBypass() {
-        let bus = ConsoleBusAccumulation(sampleRate: 44100)
-        bus.bypass = true
+        // A stage's bypass lives in the chain (the C++ bus skips it).
+        let bus = Self.bypassedChain(.console())
         var left: [Float] = [0.5, -0.3, 0.8, -0.9]
         var right: [Float] = [0.2, -0.6, 0.4, -0.1]
         let origL = left
@@ -518,7 +507,7 @@ struct MasterBusTests {
         // bound: maxDelta = 0.009/(1 - 0.85) = 0.06 FS/sample at 32
         // channels; the downstream saturator and guard only ever reduce
         // deltas further.
-        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        let bus = CppMasterStage.console(sampleRate: 44100)
         var left: [Float] = [0, 0, 0, 1, 1, 1, -1, -1]
         var right = left
         let params: [String: Double] = [
@@ -542,7 +531,7 @@ struct MasterBusTests {
 
     @Test("ConsoleBus no NaN at extreme settings")
     func consoleBusNoNaN() {
-        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+        let bus = CppMasterStage.console(sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
         var right = left
         let params: [String: Double] = [
@@ -575,7 +564,7 @@ struct MasterBusTests {
         var tapeL = bypassL
         var tapeR = bypassR
 
-        let tape = TapeMachine(sampleRate: sr)
+        let tape = CppMasterStage.tape(sampleRate: sr)
         tape.updateParams(tape.defaultParams)
         tape.process(left: &tapeL, right: &tapeR, frameCount: n, sampleRate: sr)
 
@@ -590,7 +579,7 @@ struct MasterBusTests {
         // This multi-tone sine reads mildly HOT (+1.06 dB at makeup 1.70),
         // and that is correct. Tape is a LEVEL-DEPENDENT saturator: the makeup
         // gain (1.70) is calibrated for typical drum-PROGRAM level (see
-        // tapeLevelNeutralProgram and the makeup comment in TapeMachine.swift),
+        // tapeLevelNeutralProgram and the makeup comment in MasterTape.cpp),
         // where a solo kick loses ~4-5 dB and broadband program sits near or
         // slightly above bypass. This quiet, low-crest multi-tone sine sits in
         // the saturator's quieter/more-linear region, so the program-calibrated
@@ -637,7 +626,7 @@ struct MasterBusTests {
         //   all program fixture wet-only peaks < 0.82 -- +-0.98 clamp dormant.
         // The rejected makeup 2.0 had broadband fixture peaks near 0.98 and
         // fired the safety clamp on dense program; 1.70 keeps all individual
-        // program fixtures clip-clean. See the makeup comment in TapeMachine.swift.
+        // program fixtures clip-clean. See the makeup comment in MasterTape.cpp.
         //
         // A2 (2026-11-03): the figures above were measured with the dry path
         // 255 samples ahead of the wet, so at MIX 0.85 dry and wet combed.
@@ -702,7 +691,7 @@ struct MasterBusTests {
 
         func render(_ src: [Float]) -> [Float] {
             var l = src; var r = src
-            let tape = TapeMachine(sampleRate: sr)
+            let tape = CppMasterStage.tape(sampleRate: sr)
             var p = tape.defaultParams
             p["tape_noise"] = 0  // exclude noise from the RMS measurement
             tape.updateParams(p)
@@ -762,7 +751,7 @@ struct MasterBusTests {
         }
 
         func renderAt(drive: Double) -> [Float] {
-            let tape = TapeMachine(sampleRate: sr)
+            let tape = CppMasterStage.tape(sampleRate: sr)
             var params = tape.defaultParams
             params["tape_drive"] = drive
             tape.updateParams(params)
@@ -794,7 +783,7 @@ struct MasterBusTests {
         left[0] = 1.0
         right[0] = 1.0
 
-        let tape = TapeMachine(sampleRate: sr)
+        let tape = CppMasterStage.tape(sampleRate: sr)
         tape.updateParams(tape.defaultParams)
         tape.process(left: &left, right: &right, frameCount: n, sampleRate: sr)
 
@@ -820,7 +809,7 @@ struct MasterBusTests {
             srcL[i] = 0.3 * sin(2 * .pi * 440 * t)
         }
         func renderAt(bias: Double) -> [Float] {
-            let v = ValveAmplifier(sampleRate: sr)
+            let v = CppMasterStage.valve(sampleRate: sr)
             var params = v.defaultParams
             params["valve_bias"] = bias
             v.updateParams(params)
@@ -858,7 +847,7 @@ struct MasterBusTests {
             srcL[i] = 0.3 * sin(2 * .pi * 440 * t)
         }
         func renderRMS(sag: Double) -> Float {
-            let v = ValveAmplifier(sampleRate: sr)
+            let v = CppMasterStage.valve(sampleRate: sr)
             var params = v.defaultParams
             params["valve_sag_amt"] = sag
             v.updateParams(params)
@@ -887,7 +876,7 @@ struct MasterBusTests {
             srcL[i] = 0.3 * sin(2 * .pi * 440 * t)
         }
         func renderAt(even: Double) -> [Float] {
-            let v = ValveAmplifier(sampleRate: sr)
+            let v = CppMasterStage.valve(sampleRate: sr)
             var params = v.defaultParams
             params["valve_even"] = even
             v.updateParams(params)
@@ -920,7 +909,7 @@ struct MasterBusTests {
             srcL[i] = 0.4 * sin(2 * .pi * 60 * t) + 0.2 * sin(2 * .pi * 440 * t)
         }
         func renderAt(core: Double) -> [Float] {
-            let x = TransformerSaturation(sampleRate: sr)
+            let x = CppMasterStage.transformer(sampleRate: sr)
             var params = x.defaultParams
             params["xform_core"] = core
             params["xform_drive"] = 2.5  // push it a little so preset coloration surfaces
@@ -961,7 +950,7 @@ struct MasterBusTests {
         let n = 4410
         for coreInt in 0...3 {
             let core = Double(coreInt)
-            let x = TransformerSaturation(sampleRate: sr)
+            let x = CppMasterStage.transformer(sampleRate: sr)
             var params = x.defaultParams
             params["xform_core"] = core
             params["xform_drive"] = 4.0
@@ -983,7 +972,7 @@ struct MasterBusTests {
 
     @Test("Limiter gainReductionDb is zero when below ceiling")
     func limiterGainReductionZeroBelowCeiling() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         var left: [Float] = Array(repeating: 0.3, count: 1024)
         var right: [Float] = Array(repeating: 0.3, count: 1024)
         lim.updateParams(["lim_ceiling": -3.0])
@@ -994,7 +983,7 @@ struct MasterBusTests {
 
     @Test("Limiter gainReductionDb is positive when reducing")
     func limiterGainReductionPositiveAboveCeiling() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         var left: [Float] = Array(repeating: 0.95, count: 8192)
         var right: [Float] = Array(repeating: 0.95, count: 8192)
         // Ceiling at -6 dB (linear ~0.501). Input 0.95 is well above.
@@ -1009,7 +998,7 @@ struct MasterBusTests {
 
     @Test("Limiter gainReductionDb decays after transient")
     func limiterGainReductionRecoversAfterSilence() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         // First buffer: hot signal, reduction should occur
         var left: [Float] = Array(repeating: 0.95, count: 4096)
         var right: [Float] = Array(repeating: 0.95, count: 4096)
@@ -1032,7 +1021,7 @@ struct MasterBusTests {
 
     @Test("Limiter drive=0 leaves a quiet signal untouched")
     func limiterDriveZeroIsTransparent() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         var left: [Float] = Array(repeating: 0.3, count: 1024)
         var right: [Float] = Array(repeating: 0.3, count: 1024)
         lim.updateParams(["lim_ceiling": -3.0, "lim_drive": 0])
@@ -1048,7 +1037,7 @@ struct MasterBusTests {
 
     @Test("Limiter drive engages reduction on previously-quiet input")
     func limiterDriveEngagesReduction() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         // 0.3 linear is roughly -10.5 dBFS. With ceiling -3 dB and no drive,
         // signal sits well below ceiling and limiter is asleep.
         var left: [Float] = Array(repeating: 0.3, count: 8192)
@@ -1063,7 +1052,7 @@ struct MasterBusTests {
 
     @Test("Limiter drive caps output near ceiling")
     func limiterDriveOutputStaysNearCeiling() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         var left: [Float] = Array(repeating: 0.5, count: 8192)
         var right: [Float] = Array(repeating: 0.5, count: 8192)
         lim.updateParams(["lim_ceiling": -6.0, "lim_drive": 12])
@@ -1112,7 +1101,7 @@ struct MasterBusTests {
         }
 
         func renderWith(releaseMs: Double) -> [Float] {
-            let comp = BusCompressor()
+            let comp = CppMasterStage.compressor()
             comp.updateParams([
                 "comp_threshold": -12, "comp_ratio": 8,
                 "comp_attack": 3, "comp_release": releaseMs,
@@ -1173,7 +1162,7 @@ struct MasterBusTests {
         }
 
         // (a) Single n-sample call.
-        let comp1 = BusCompressor()
+        let comp1 = CppMasterStage.compressor()
         comp1.updateParams(params)
         var l1 = makeSine()
         var r1 = makeSine()
@@ -1195,7 +1184,7 @@ struct MasterBusTests {
         // (b) 30 sequential 1000-sample calls on a second instance must
         // produce output matching the single-call output within 1e-5 max
         // difference -- chunked processing must be transparent.
-        let comp2 = BusCompressor()
+        let comp2 = CppMasterStage.compressor()
         comp2.updateParams(params)
         var l2 = makeSine()
         var r2 = makeSine()
@@ -1226,12 +1215,12 @@ struct MasterBusTests {
     /// config so the stage builds up envelope / filter / flux / sag tail state.
     /// Returns the effect plus the keys to drive it active (bypass off, full wet,
     /// no noise where applicable for a deterministic floor).
-    private static func makeResetCases() -> [(name: String, effect: MasterBusEffect, params: [String: Double])] {
-        let comp = BusCompressor()
-        let tape = TapeMachine(sampleRate: 44100)
-        let xform = TransformerSaturation(sampleRate: 44100)
-        let valve = ValveAmplifier(sampleRate: 44100)
-        let bus = ConsoleBusAccumulation(sampleRate: 44100)
+    private static func makeResetCases() -> [(name: String, effect: CppMasterStage, params: [String: Double])] {
+        let comp = CppMasterStage.compressor()
+        let tape = CppMasterStage.tape(sampleRate: 44100)
+        let xform = CppMasterStage.transformer(sampleRate: 44100)
+        let valve = CppMasterStage.valve(sampleRate: 44100)
+        let bus = CppMasterStage.console(sampleRate: 44100)
         return [
             ("Compressor", comp, ["comp_threshold": -30, "comp_ratio": 12,
                                   "comp_attack": 1, "comp_release": 0, "comp_mix": 1.0]),
@@ -1316,49 +1305,24 @@ struct MasterBusTests {
     }
 }
 
-class TestGainEffect: MasterBusEffect {
-    let name = "TestGain"
-    var bypass = false
-    let bypassParamKey: String? = nil
-    let defaultBypassed = false
-    var defaultParams: [String: Double] { [:] }
-    let gain: Float
-
-    init(gain: Float) { self.gain = gain }
-
-    func reset() {}   // memoryless -- no state to clear
-
-    func updateParams(_ params: [String: Double]) {}
-
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int) {
-        for i in 0..<frameCount {
-            left[i] *= gain
-            right[i] *= gain
-        }
-    }
-}
-
 // MARK: - Pointer buffers through the scratch pair (FX to C++ item 4, ruling 23)
 
 extension MasterBusTests {
-    /// Six stages with their hot settings and a bypass reset mid-run, C++
-    /// or reference (the Swift chain through the scratch pair).
-    static func hotChain(reference: Bool = false) -> MasterBusChain {
+    /// Six stages with their hot settings (C++ path).
+    static func hotChain() -> MasterBusChain {
         let chain = MasterBusChain()
-        chain.referenceMode = reference
-        chain.effects = MasterChainFidelityTests.sixStages()
-        chain.updateParams(MasterChainFidelityTests.hotParams)
+        chain.effects = MasterChainFixtureTests.sixStages()
+        chain.updateParams(MasterChainFixtureTests.hotParams)
         return chain
     }
 
     @Test("process(leftPointer:) equals the array path bit for bit, chunked past GDSP_MAX_FRAMES",
-          arguments: [1, 221, 512, 4096, 5000], [true, false])
-    func pointerPathEqualsArrayPath(size: Int, reference: Bool) {
-        let arrays = Self.hotChain(reference: reference), pointers = Self.hotChain(reference: reference)
+          arguments: [1, 221, 512, 4096, 5000])
+    func pointerPathEqualsArrayPath(size: Int) {
+        let arrays = Self.hotChain(), pointers = Self.hotChain()
         let cap = Int(GDSP_MAX_FRAMES)
         let blocks = max(4, 20_000 / size)
-        let input = MasterFidelity.hot(frames: blocks * size)
+        let input = MasterRender.hot(frames: blocks * size)
         var a: [Float] = [], p: [Float] = []
         // 64 sentinel frames past `size` in each lane: a write past
         // `frameCount` lands there.
@@ -1370,8 +1334,8 @@ extension MasterBusTests {
         for b in 0..<blocks {
             if b == blocks / 2 {
                 for c in [arrays, pointers] {
-                    c.edit { $0.setBypass(true, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
-                    c.edit { $0.setBypass(false, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
+                    c.edit { $0.setBypass(true, at: MasterChainFixtureTests.valveIdx, resetOnEnable: true) }
+                    c.edit { $0.setBypass(false, at: MasterChainFixtureTests.valveIdx, resetOnEnable: true) }
                 }
             }
             let range = (b * size)..<((b + 1) * size)
@@ -1400,21 +1364,21 @@ extension MasterBusTests {
             }
         }
         #expect(a.contains { abs($0) > 0.01 }, "audible")
-        #expect(a.map(\.bitPattern) == p.map(\.bitPattern), "size \(size), reference \(reference): pointer path differs")
+        #expect(a.map(\.bitPattern) == p.map(\.bitPattern), "size \(size): pointer path differs")
         #expect(buf.left(0)[size...].allSatisfy { $0 == sentinel } && buf.right(0)[size...].allSatisfy { $0 == sentinel },
-                "size \(size), reference \(reference): a write past frameCount")
+                "size \(size): a write past frameCount")
     }
 
     /// Counted from the first, adopting call of a fresh chain, with
     /// 5000-frame calls (chunked past `GDSP_MAX_FRAMES`) before and after
     /// the 512-frame ones, the last after a fresh publish (a second
     /// adoption, with a valve reset).
-    @Test("process(leftPointer:) allocates nothing", arguments: [true, false])
-    func pointerPathDoesNotAllocate(reference: Bool) {
-        let chain = Self.hotChain(reference: reference)
+    @Test("process(leftPointer:) allocates nothing")
+    func pointerPathDoesNotAllocate() {
+        let chain = Self.hotChain()
         let big = 5000
         let buf = TrackBuffers(tracks: 1, capacity: big)
-        let input = MasterFidelity.hot(frames: big)
+        let input = MasterRender.hot(frames: big)
         let l = buf.left(0).baseAddress!, r = buf.right(0).baseAddress!
         var mallocs = 0
         input.l.withUnsafeBufferPointer { sl in
@@ -1428,8 +1392,8 @@ extension MasterBusTests {
                 run(big)
                 for _ in 0..<50 { run(512) }
                 mallocs = Int(gdsp_malloc_counter_end())
-                chain.edit { $0.setBypass(true, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
-                chain.edit { $0.setBypass(false, at: MasterChainFidelityTests.valveIdx, resetOnEnable: true) }
+                chain.edit { $0.setBypass(true, at: MasterChainFixtureTests.valveIdx, resetOnEnable: true) }
+                chain.edit { $0.setBypass(false, at: MasterChainFixtureTests.valveIdx, resetOnEnable: true) }
                 gdsp_malloc_counter_begin()
                 run(big)
                 mallocs += Int(gdsp_malloc_counter_end())

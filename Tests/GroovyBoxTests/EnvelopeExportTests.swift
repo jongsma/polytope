@@ -57,8 +57,8 @@ struct EnvelopeExportTests {
             let n = min(512, samples - done)
             rig.render(frames: n)
             let b = rig.engine.testTrackBuffer(track, frames: n)
-            l += b.l.map { PortableTanh.tanh($0) * Const.softClipCeiling }
-            r += b.r.map { PortableTanh.tanh($0) * Const.softClipCeiling }
+            l += b.l.map { gdsp_portable_tanh($0) * Const.softClipCeiling }
+            r += b.r.map { gdsp_portable_tanh($0) * Const.softClipCeiling }
             done += n
         }
         return (l, r)

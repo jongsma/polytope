@@ -5,9 +5,8 @@ import GroovyDSP
 
 /// The C++ track-FX chain wired into passes 3 and 4 (FX to C++ item 1,
 /// Task 6): the live engine renders filter, crush and stutter through
-/// `TrackFXChain`, bit-identical to the Swift reference path
-/// (`setFXReferenceForTesting`), an export runs its own chain, and
-/// `clearFXTails` restarts every lane's stutter.
+/// `TrackFXChain`, pinned by its `engine` fixture; an export runs its own
+/// chain, and `clearFXTails` restarts every lane's stutter.
 @Suite("Track FX wiring")
 @MainActor
 struct TrackFXWiringTests {
@@ -30,8 +29,7 @@ struct TrackFXWiringTests {
     /// (crush only) and the master, an LFO on the kick's crushBits and the
     /// hihat's stutterLen, a filter on the snare moved by a trigger
     /// envelope from the kick (the `voices != NULL` filter branch).
-    /// `reference`: the chain renders the Swift FX.
-    static func rig(fx: Bool = true, reference: Bool = false) -> EngineRig {
+    static func rig(fx: Bool = true) -> EngineRig {
         let rig = O.makeRig(hits: guardHits) { e in
             O.editFX(e, "snare") {
                 $0.filterOn = true; $0.filterType = 0; $0.filterFreq = 1200; $0.filterRes = 4
@@ -63,7 +61,6 @@ struct TrackFXWiringTests {
             }
             e.resolveSynthSlots()
         }
-        rig.engine.setFXReferenceForTesting(reference)
         return rig
     }
 
@@ -71,16 +68,27 @@ struct TrackFXWiringTests {
     /// a hihat LEN change at 50, the snare lane bypassed at 80 and back
     /// at 120.
     static func play(_ rig: EngineRig, blocks: Int = 200) -> (l: [Float], r: [Float]) {
+        var schedule = FixtureSchedule()
+        return play(rig, blocks: blocks, schedule: &schedule)
+    }
+
+    /// `play`, recording the `engine` fixture schedule it ran (one block
+    /// per callback, each edit a flag).
+    static func play(_ rig: EngineRig, blocks: Int = 200, schedule: inout FixtureSchedule) -> (l: [Float], r: [Float]) {
         var l: [Float] = [], r: [Float] = []
+        schedule = FixtureSchedule()
         for b in 0..<blocks {
+            var flags = ""
             switch b {
             case 50:
                 O.editFX(rig.engine, "hihat") { $0.stutterLen = 4 }
                 rig.engine.applyTrackFX(index: hihat)
-            case 80: rig.engine.setFXBypassed(true, scope: .track("snare"))
-            case 120: rig.engine.setFXBypassed(false, scope: .track("snare"))
+                flags = "hihat stutterLen=4"
+            case 80: rig.engine.setFXBypassed(true, scope: .track("snare")); flags = "bypass snare"
+            case 120: rig.engine.setFXBypassed(false, scope: .track("snare")); flags = "unbypass snare"
             default: break
             }
+            schedule.block(frames: 512, adopts: b == 0 ? "TrackFXWiringTests.rig" : nil, flags: flags)
             rig.render(frames: 512)
             l += UnsafeBufferPointer(start: rig.left, count: 512)
             r += UnsafeBufferPointer(start: rig.right, count: 512)
@@ -92,27 +100,18 @@ struct TrackFXWiringTests {
         p.crushCounter != 0 || p.stutterCaptureCount != 0 || p.stutterCaptured
     }
 
-    static func untouched(_ p: FXAudioSnapshot) -> Bool {
-        p.crushCounter == 0 && p.stutterCaptureCount == 0 && !p.stutterCaptured && p.stutterPos == 0
-    }
-
-    @Test("live crush and stutter through the C++ chain equal the Swift reference bit for bit")
+    @Test("live crush and stutter through the C++ chain match the engine fixture")
     func liveCrushStutterMatchesReference() {
         let cppRig = Self.rig()
-        let refRig = Self.rig(reference: true)
-        #expect(!cppRig.engine.fxChain.referenceMode && refRig.engine.fxChain.referenceMode)
-        let cpp = Self.play(cppRig)
-        let ref = Self.play(refRig)
+        var schedule = FixtureSchedule()
+        let cpp = Self.play(cppRig, schedule: &schedule)
+        EngineFixture.expectLive("liveCrushStutterMatchesReference/live", cpp: cpp, schedule: schedule,
+                                 description: "live crush and stutter, a stutter edit and a snare bypass")
         #expect(O.peak(cpp.l[...]) > 0.01, "the render is silent")
-        let diff = max(O.maxDiff(cpp.l, ref.l), O.maxDiff(cpp.r, ref.r))
-        #expect(cpp.l == ref.l && cpp.r == ref.r, "C++ against the Swift reference: max diff \(diff)")
 
-        // Non-vacuity (a): the reference rig really ran the Swift FX (its
-        // C++ lanes never moved), the C++ rig's lanes did.
+        // Non-vacuity (a): the C++ lanes really moved.
         for lane in [Self.snare, Self.hihat, Self.master] {
-            #expect(Self.untouched(refRig.engine.fxChain.cppProbe(lane: lane)), "reference lane \(lane)")
             #expect(Self.moved(cppRig.engine.fxChain.cppProbe(lane: lane)), "C++ lane \(lane)")
-            #expect(Self.moved(refRig.engine.fxChain.probe(lane: lane)), "reference Swift lane \(lane)")
         }
         // (b): the FX really engaged.
         let off = Self.play(Self.rig(fx: false))

@@ -5,9 +5,10 @@
 #include "include/GroovyDSP.h"
 
 // The portable tanh of the master soft clip (FX to C++ item 4, ruling 9),
-// written identically to the Swift PortableTanh (DSP/PortableTanh.swift) so
-// the two agree bit for bit on any platform: no libm, no Apple routine,
-// every constant a bit pattern. cephes tanhf / expf:
+// once written identically to a Swift PortableTanh (deleted in
+// post-migration clean-up A). Portable, so it gives the same bits on any
+// platform: no libm, no Apple routine, every constant a bit pattern.
+// cephes tanhf / expf:
 //
 //   |x| < 0.625        ((((c4 z + c3) z + c2) z + c1) z + c0) * z * a + a, z = a * a
 //   0.625 <= |x| < 9   1 - 2 / (e + 1), e = portableExp(2 |x|)
@@ -16,7 +17,8 @@
 // the sign of x restored from its sign bit (-0 stays -0, odd bit for bit),
 // NaN returns the input. Branch-free (every path computed, then selected)
 // so the soft-clip loop vectorises; the exp argument is clamped to [0, 18]
-// first, NaN to 0. Pinned by PortableTanhTests.
+// first, NaN to 0. Pinned by PortableTanhTests (a golden table) and the
+// `release-tanh` fixtures.
 
 namespace gdsp {
 

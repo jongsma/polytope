@@ -79,7 +79,7 @@ struct SongPresetTests {
         #expect(pv.selectedSongRow == pv.pending.song.rows.first?.id)
     }
 
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func oldFileOpensWithEmptySongInPatternMode() throws {
         let preset = try GroovyPreset.decode(from: TrackLengthIdentityTests.old16())
         #expect(preset.song == nil && preset.songMode == nil)
@@ -97,9 +97,6 @@ struct SongPresetTests {
         let b = render()
         CleanupRenderIdentityTests.expectAudible("old16 over a song session", b)
         CleanupRenderIdentityTests.check("old16 over a song session", b, 0xc487_ace0_0098_a2e7)
-        HashPin.expectLegacyDifference("SongPresetTests.oldFileOpensWithEmptySongInPatternMode", new: b,
-                                       oldHash: 0x722a_470d_1030_289a,
-                                       legacy: HashPin.legacy { render() })
 
         // A plain session saves no song at all.
         let plain = SequencerEngine()

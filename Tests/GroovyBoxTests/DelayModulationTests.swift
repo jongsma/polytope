@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import GroovyBox
+import GroovyDSP
 
 @Suite("Delay modulation")
 struct DelayModulationTests {
@@ -16,23 +17,9 @@ struct DelayModulationTests {
     static let waveguideSweepInput = renderSine(freq: 220, amp: 0.1, seconds: 3, sr: 44100)
     static let waveguideSpikeLimit: Float = 150
 
-    static func makeDelay(_ type: Int) -> any DelayEffect {
-        switch type {
-        case 1: return EuclideanDelay(sampleRate: 44100)
-        case 2: return BBDDelay(sampleRate: 44100)
-        case 3: return PerBandDelay(sampleRate: 44100)
-        case 4: return PitchShiftDelay(sampleRate: 44100)
-        default: return WaveguideDelay(sampleRate: 44100)
-        }
-    }
-
-    @Test("SlewedLength moves at most maxStepPerSample and settles exactly")
-    func slewBasics() {
-        var s = SlewedLength(100)
-        #expect(s.next(toward: 200) == 100.5)
-        for _ in 0..<1000 { _ = s.next(toward: 200) }
-        #expect(s.current == 200)
-        #expect(s.isSettled(at: 200))
+    /// The C++ unit of `type` (1...4; anything else Waveguide).
+    static func makeDelay(_ type: Int) -> CppDelay {
+        CppDelay(type: (1...4).contains(type) ? type : Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
     }
 
     @Test("time sweep has no clicks", arguments: [1, 2, 4])
@@ -118,7 +105,7 @@ struct DelayModulationTests {
         #expect(ratio < Self.pitchDrumSpikeLimit, "\(target): spike ratio \(ratio)")
     }
 
-    /// Wet/dry MIX ramps per sample across the block (`BlockRamp`). Stepped
+    /// Wet/dry MIX ramps per sample across the block (C++ `Ramp`, `DelayCore.h`). Stepped
     /// once per 512-frame block, a 4 Hz full-depth sweep from base 0.5
     /// jumps the output 0.19-0.35 at every block edge (mutant: per-block
     /// mix); ramped, the sweep stays at the clean-sine level. Numbers in
@@ -136,7 +123,7 @@ struct DelayModulationTests {
     }
 
     /// A held +0.5 MIX offset that stops must glide back to the base over
-    /// one block (BlockRamp's trailing glide), not step 0.5 at once.
+    /// one block (the C++ `Ramp`'s trailing glide), not step 0.5 at once.
     @Test("mix returns to base after modulation stops (no click)", arguments: [1, 2, 3, 4, 5])
     func mixReturnsToBase(type: Int) {
         let e = Self.makeDelay(type)
@@ -152,12 +139,12 @@ struct DelayModulationTests {
 
     @Test("synced division modulation steps the division and glides")
     func syncedDivision() {
-        let e = BBDDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: 44100)
         var p = TrackFXUIState()
         p.delayType = 2; p.dlSyncBBD = true; p.dlDivBBD = 5; p.dlFeedback = 0; p.dlMix = 1
         e.updateParams(p.delayParams(bpm: 120))
         let still = driveDelayModulated(e, signal: Self.sine, offsets: { _ in [] })
-        let e2 = BBDDelay(sampleRate: 44100)
+        let e2 = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: 44100)
         e2.updateParams(p.delayParams(bpm: 120))
         let moved = driveDelayModulated(e2, signal: Self.sine, offsets: sineOffsets(.dlDivBBD))
         #expect(still != moved)
@@ -184,7 +171,7 @@ struct DelayModulationTests {
 
     @Test("slew returns to base after modulation stops (no click)")
     func slewReturnsToBaseAfterModulationStops() {
-        let e = PitchShiftDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100)
         var p = TrackFXUIState()
         p.delayType = 4; p.dlFeedback = 0; p.dlMix = 1; p.dlShift = 0
         e.updateParams(p.delayParams(bpm: 120))
@@ -200,7 +187,7 @@ struct DelayModulationTests {
     /// ends within 2 s.
     @Test("Euclidean TIME returns to base after modulation stops (no click)")
     func euclidTimeReturnsToBase() {
-        let e = EuclideanDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: 44100)
         var p = TrackFXUIState()
         p.delayType = 1; p.dlFeedback = 0; p.dlMix = 1
         e.updateParams(p.delayParams(bpm: 120))
@@ -217,7 +204,7 @@ struct DelayModulationTests {
             var l = Array(signal[pos..<end]); var r = l
             e.process(left: &l, right: &r, frameCount: end - pos, sampleRate: 44100)
             out.replaceSubrange(pos..<end, with: l)
-            glidingAt.append(e.debugGliding)
+            glidingAt.append(e.gliding)
             pos = end; block += 1
         }
         #expect(glidingAt[85], "TIME +1 must be gliding while held")
@@ -231,10 +218,10 @@ struct DelayModulationTests {
 
     /// Euclidean at feedback 0, mix 1 on `Self.sine`, a constant TIME
     /// offset of 0.3 on every block; `changes[block]` are applied through
-    /// the live path (`updateParams(_:prepared:)` with `prepare`) before
-    /// that block. Returns the output.
+    /// the live path (a full params publish, the tap layout built from the
+    /// new steps / taps) before that block. Returns the output.
     static func euclidUnderTimeMod(blockSize: Int, changes: [Int: (inout TrackFXUIState) -> Void]) -> [Float] {
-        let e = EuclideanDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: 44100)
         var p = TrackFXUIState()
         p.delayType = 1; p.dlFeedback = 0; p.dlMix = 1
         var params = p.delayParams(bpm: 120)
@@ -247,8 +234,7 @@ struct DelayModulationTests {
             if let change = changes[block] {
                 change(&p)
                 let next = p.delayParams(bpm: 120)
-                let layout = EuclideanDelay.prepare(next, previous: params, sampleRate: 44100)
-                e.updateParams(next, prepared: layout)
+                e.updateParams(next)
                 params = next
             }
             let end = min(pos + blockSize, signal.count)
@@ -288,12 +274,12 @@ struct DelayModulationTests {
 
     @Test("Waveguide delay line gains follow the slewed reads (A13)")
     func waveguideGainsFollowSlew() {
-        let e = WaveguideDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         var p = TrackFXUIState()
         p.delayType = 5; p.dlFeedback = 0; p.dlMix = 1
         e.updateParams(p.delayParams(bpm: 120))
         func expected(_ c: [Float]) -> [Float] {
-            let decay = Float(e.debugDecaySeconds())
+            let decay = Float(e.decaySeconds)
             return c.map { exp(-6.908 * ($0 / Float(44100)) / decay) }
         }
         let table = ModOffsetTable(trackCount: 1)
@@ -307,31 +293,37 @@ struct DelayModulationTests {
             e.applyModulation(table.modulation(track: 0))
             var l = Array(Self.waveguideSweepInput[(b * 512)..<((b + 1) * 512)]); var r = l
             e.process(left: &l, right: &r, frameCount: 512, sampleRate: 44100)
-            let gains = e.debugLineGains()
+            let gains = e.lineGains
             if b >= 1 && b < 20 {
-                #expect(gains == expected(e.debugSlewCurrents()), "block \(b): unmodulated gains")
+                #expect(gains == expected(e.slewCurrents), "block \(b): unmodulated gains")
             }
             if b >= 20 {
                 #expect(gains == expected(prevCurrents), "block \(b): gains from the slews at block start")
-                if prevCurrents != e.debugSlewCurrents() { sawGlide = true }
+                if prevCurrents != e.slewCurrents { sawGlide = true }
             }
-            prevCurrents = e.debugSlewCurrents()
+            prevCurrents = e.slewCurrents
         }
         #expect(sawGlide, "the reads were still gliding")
     }
 
     @Test("binding survives a delay type switch")
     func bindingSurvivesTypeSwitch() {
-        let proc = DelayProcessor()
+        // A track delay lane: the modulation row is the lane's, so it
+        // outlives the unit swap.
+        let chain = TrackFXChain(sampleRate: 44100)
+        let proc = chain.delays[0]
         proc.updateType(1, sampleRate: 44100)
         let table = ModOffsetTable(trackCount: 1)
         table.set(0.5, track: 0, target: .dlDecay)  // Euclidean-only target
-        proc.applyModulation(table.modulation(track: 0))
+        var l0 = [Float](repeating: 0.1, count: 512), r0 = l0
+        chain.process(lane: 0, left: &l0, right: &r0, count: 512, stepSamples: 5512,
+                      modulation: table.fxRow(track: 0), voices: nil)
         proc.updateType(2, sampleRate: 44100)        // BBD ignores dlDecay
-        proc.applyModulation(table.modulation(track: 0))
         var l = [Float](repeating: 0.1, count: 512), r = l
-        proc.process(left: &l, right: &r, frameCount: 512, sampleRate: 44100)
+        chain.process(lane: 0, left: &l, right: &r, count: 512, stepSamples: 5512,
+                      modulation: table.fxRow(track: 0), voices: nil)
         #expect(l.allSatisfy { $0.isFinite })
+        withExtendedLifetime(table) {}
     }
 
     /// The probe settings `targetIsAudible` runs each delay type at. BBD:

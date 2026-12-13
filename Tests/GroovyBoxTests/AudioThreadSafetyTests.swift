@@ -1212,9 +1212,8 @@ struct AudioThreadSafetyTests {
         let snap = engine.makeExportSnapshot(dry: false)
 
         let ui = engine.patternView.trackFX(Self.kick)
-        let ref = DelayProcessor()
-        ref.configure(type: 1, params: ui.delayParams(bpm: engine.patternView.bpm), sendOpen: true)
-        ref.adoptPending()
+        let ref = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: Const.sampleRate)
+        ref.updateParams(ui.delayParams(bpm: engine.patternView.bpm))
         #expect(ref.longestDelaySamples > 0)
         #expect(snap.fxChain.delays[Self.kickIndex].longestDelaySamples == ref.longestDelaySamples)
     }
@@ -1415,13 +1414,12 @@ struct AudioThreadSafetyTests {
         var zl = [Float](repeating: 0, count: 256), zr = [Float](repeating: 0, count: 256)
         engine.masterBusChain.process(left: &zl, right: &zr, frameCount: 256, sampleRate: Const.sampleRate)
         // The live tape is the adopted C++ unit's tape stage (FX to C++
-        // item 4, Task 13); the Swift reference below is bit identical to a
-        // fresh C++ stage (MasterFidelityTests).
+        // item 4, Task 13); the reference below is a fresh C++ tape stage.
         let chain = engine.masterBusChain
-        let tapeIdx = Int32(chain.adoptedEffectsForTesting.firstIndex { $0 is TapeMachine }!)
+        let tapeIdx = Int32(chain.adoptedEffectsForTesting.firstIndex { $0.kind == .tape }!)
         let unit = chain.adoptedUnitForTesting!
 
-        let ref = TapeMachine(sampleRate: Const.sampleRate)
+        let ref = CppMasterStage.tape(sampleRate: Const.sampleRate)
         ref.updateParams(engine.dynamicsParamsCache.merging(engine.analogParamsCache) { _, new in new })
         ref.reset()
         var rl = [Float](repeating: 0, count: 256), rr = [Float](repeating: 0, count: 256)
@@ -1455,29 +1453,70 @@ struct AudioThreadSafetyTests {
         let rig = EngineRig { $0.setStep(track: Self.kick, step: 0, active: true) }
         let engine = rig.engine
         let chain = engine.masterBusChain
-        // The Swift effects' fields are the reference path's (FX to C++
-        // item 4, Task 13); the C++ path is checked below and in
-        // `rebuildWhilePlayingSwapsUnit`.
-        chain.referenceMode = true
+        // The C++ path: the adopted config's unit holds the compressor
+        // stage, and its C params are what the bus applied (post-migration
+        // clean-up A; the Swift stage fields are gone).
         rig.render(samples: rig.stepSamples)
-        func adoptedComp() -> BusCompressor? {
-            chain.adoptedEffectsForTesting.first { $0 is BusCompressor } as? BusCompressor
+        func adoptedUnit() -> MasterChainUnit? {
+            guard let u = chain.adoptedUnitForTesting,
+                  u.types.contains(Int32(GDSP_MASTER_COMPRESSOR)) else { return nil }
+            return u
         }
-        let old = adoptedComp()
-        let oldThreshold = old?.thresholdForTesting
+        /// The adopted config's compressor threshold, nil when not present.
+        func adoptedThreshold() -> Double? {
+            let c = chain.adoptedConfigForTesting.c
+            let k = Int(GDSP_MP_COMP_THRESHOLD)
+            guard c.params.present & (UInt64(1) << UInt64(k)) != 0 else { return nil }
+            return withUnsafeBytes(of: c.params.v) { $0.bindMemory(to: Double.self)[k] }
+        }
+        let old = adoptedUnit()
+        let oldThreshold = adoptedThreshold()
         #expect(old != nil)
         #expect(oldThreshold != -24)
         engine.setDynamicsParams(["comp_threshold": -24])
         engine.rebuildMasterChain(preferenceLimiterCeiling: -0.3)
         // Not rendered yet: the audio side still plays the old compressor,
         // untouched by the UI thread.
-        #expect(adoptedComp() === old, "the audio side adopts only when it renders")
-        #expect(adoptedComp()?.thresholdForTesting == oldThreshold,
+        #expect(adoptedUnit() === old, "the audio side adopts only when it renders")
+        #expect(adoptedThreshold() == oldThreshold,
                 "the UI thread must not write the playing compressor")
         rig.render(frames: 256)
-        let comp = adoptedComp()
+        let comp = adoptedUnit()
         #expect(comp != nil && comp! !== old, "the rebuild must install a new compressor")
-        #expect(comp?.thresholdForTesting == -24)
+        #expect(adoptedThreshold() == -24)
+
+        // Behaviour: the installed compressor stage, reset and fed one loud
+        // block, meters the same gain reduction as a fresh C++ compressor
+        // with the pushed params (threshold -24), and not the old one's.
+        guard let comp, let compIdx = comp.types.firstIndex(of: Int32(GDSP_MASTER_COMPRESSOR)) else { return }
+        let pushed = engine.dynamicsParamsCache
+        #expect(pushed["comp_threshold"] == -24)
+        let n = 512
+        let input = (0..<n).map { Float(0.9 * sin(2 * Double.pi * 110 * Double($0) / Double(Const.sampleRate))) }
+        gdsp_master_unit_reset(comp.handle, Int32(compIdx))
+        var liveL = input, liveR = input
+        liveL.withUnsafeMutableBufferPointer { l in
+            liveR.withUnsafeMutableBufferPointer { r in
+                gdsp_master_unit_process(comp.handle, Int32(compIdx), l.baseAddress, r.baseAddress, Int32(n))
+            }
+        }
+        let liveGR = comp.gainReduction(type: Int32(GDSP_MASTER_COMPRESSOR))
+        func referenceGR(_ params: [String: Double]) -> Float {
+            let ref = CppMasterStage.compressor(sampleRate: Const.sampleRate)
+            ref.updateParams(params)
+            ref.reset()
+            var l = input, r = input
+            ref.process(left: &l, right: &r, frameCount: n, sampleRate: Const.sampleRate)
+            return ref.gainReductionDb
+        }
+        let expectedGR = referenceGR(pushed)
+        #expect(expectedGR > 0, "the reference compressor engages: \(expectedGR) dB")
+        #expect(liveGR.bitPattern == expectedGR.bitPattern,
+                "installed compressor GR \(liveGR) dB, reference at threshold -24 \(expectedGR) dB")
+        if let oldThreshold {
+            let oldGR = referenceGR(pushed.merging(["comp_threshold": oldThreshold]) { $1 })
+            #expect(oldGR != expectedGR, "control: the old threshold meters the same GR; the check is vacuous")
+        }
     }
 
     @Test("a rebuild while playing: the C++ bus swaps units only when it renders, with the pushed params")
@@ -2481,7 +2520,7 @@ struct AudioThreadSafetyTests {
     /// first block, `MasterWiringCppTests.makeRig`). Nothing rendered.
     @MainActor
     static func masterRig() -> EngineRig {
-        let rig = MasterWiringCppTests.makeRig(reference: false)
+        let rig = MasterWiringCppTests.makeRig()
         #expect(rig.engine.masterBusChain.busProbe().processedFrames == 0, "the master rig rendered early")
         return rig
     }

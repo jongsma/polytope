@@ -6,8 +6,9 @@ using namespace gdsp;
 using namespace gdsp::fx;
 
 // The per-lane FILTER -> CRUSH -> STUTTER chain. Every float expression
-// mirrors the Swift FXProcessor operation for operation (-ffp-contract=off,
-// the same libm), so the lane is bit-identical to the Swift reference.
+// was ported from the Swift FXProcessor operation for operation
+// (-ffp-contract=off, the same libm), bit-identical to it; the Swift render
+// is deleted and the stored `trackfx` fixtures pin the lane.
 
 namespace {
 
@@ -440,7 +441,8 @@ extern "C" int32_t gdsp_fx_stutter_capacity(const GDSPTrackFX *fx) { return fx ?
 extern "C" void gdsp_fx_adopt_controls(GDSPTrackFX *fx, int32_t lane, const GDSPFXControls *c) GDSP_NONBLOCKING {
     if (!fx || !c || !validLane(lane)) { return; }
     Lane &L = fx->lane[lane];
-    // FXState.applyControls: a LEN change restarts the capture.
+    // As the former Swift FXState.applyControls: a LEN change restarts the
+    // capture.
     if (c->stutterLen != L.c.stutterLen) {
         L.captured = false;
         L.captureCount = 0;

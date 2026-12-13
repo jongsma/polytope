@@ -3,8 +3,9 @@
 #include "SendGate.h"
 
 // The C++ track-FX chain (FX to C++ item 1): per lane FILTER -> CRUSH ->
-// STUTTER, a port of the Swift FXProcessor (Sequencer/FXState.swift), which
-// stays as the reference the fidelity tests compare against bit for bit.
+// STUTTER, ported bit for bit from the Swift FXProcessor
+// (Sequencer/FXState.swift), whose render was deleted in post-migration
+// clean-up A; the stored `trackfx` fixtures pin the lane.
 
 namespace gdsp::fx {
 

@@ -9,8 +9,8 @@ using namespace gdsp::delay;
 // retuned by `pairRoot` so its lowest mode lands on FREQ x the preset
 // ratio, the read-offset glides, per-line RT60 gains from the block-start
 // slews, the HF damper, the normalised drive, the DC block and the MIX
-// ramp. Bit-identical to the Swift reference (-ffp-contract=off, the same
-// libm).
+// ramp. Bit-identical to the Swift original when ported (-ffp-contract=off,
+// the same libm); the `delay` fixtures pin it.
 
 namespace gdsp::delay {
 

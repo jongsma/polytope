@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
 // MARK: - Reverb calibration (Task 6: FDN / Diffusion / Plate)
 //
@@ -22,7 +23,7 @@ struct ReverbCalibrationTests {
 
     /// Render an impulse (or supplied signal) through a reverb wet-only
     /// (mix forced to 1) and return the left wet output.
-    private func wetImpulse(_ engine: ReverbEffect,
+    private func wetImpulse(_ engine: CppReverb,
                             params: [String: Double],
                             seconds: Float = 4.0,
                             sampleRate: Int = 44100) -> [Float] {
@@ -36,7 +37,7 @@ struct ReverbCalibrationTests {
     }
 
     /// Stereo wet impulse: returns (L, R) with mix forced to 1.
-    private func wetImpulseStereo(_ engine: ReverbEffect,
+    private func wetImpulseStereo(_ engine: CppReverb,
                                   params: [String: Double],
                                   seconds: Float = 4.0,
                                   sampleRate: Int = 44100) -> ([Float], [Float]) {
@@ -51,7 +52,7 @@ struct ReverbCalibrationTests {
     }
 
     /// Wet-only RMS of a reverb driven by white noise (deterministic seed).
-    private func wetNoiseRMS(_ engine: ReverbEffect,
+    private func wetNoiseRMS(_ engine: CppReverb,
                              params: [String: Double],
                              seconds: Float = 1.0,
                              sampleRate: Int = 44100) -> Float {
@@ -252,9 +253,9 @@ struct ReverbCalibrationTests {
         var p = plateDefaults
         p["rv_decay"] = 4.0  // long tail so the damping filter has time to act
         p["rv_damping"] = 0.0
-        let bright = wetImpulse(PlateReverb(sampleRate: 44100), params: p)
+        let bright = wetImpulse(CppReverb(type: Int(GDSP_REVERB_PLATE), sampleRate: 44100), params: p)
         p["rv_damping"] = 1.0
-        let dark = wetImpulse(PlateReverb(sampleRate: 44100), params: p)
+        let dark = wetImpulse(CppReverb(type: Int(GDSP_REVERB_PLATE), sampleRate: 44100), params: p)
         let hfBright = hfIndex(bright)
         let hfDark = hfIndex(dark)
         #expect(hfDark < hfBright,
@@ -271,7 +272,7 @@ struct ReverbCalibrationTests {
         var p = plateDefaults
         p["rv_decay"] = 2.0
         p["rv_damping"] = 0.35
-        let wet = wetImpulse(PlateReverb(sampleRate: 44100), params: p, seconds: 6.0)
+        let wet = wetImpulse(CppReverb(type: Int(GDSP_REVERB_PLATE), sampleRate: 44100), params: p, seconds: 6.0)
         let t60 = measureT60Bandpass(wet)
         #expect(t60 > 1.4 && t60 < 2.6,
                 "Plate T60 (label 2 s, damp 0.35) measured \(t60) s, want 2.0 +-30%")
@@ -289,7 +290,7 @@ struct ReverbCalibrationTests {
             var p = plateDefaults
             p["rv_size"] = 2.0
             p["rv_mod"] = mod
-            let wet = wetImpulse(PlateReverb(sampleRate: 44100), params: p, seconds: 3.0)
+            let wet = wetImpulse(CppReverb(type: Int(GDSP_REVERB_PLATE), sampleRate: 44100), params: p, seconds: 3.0)
             // Late tail (after 1 s).
             let start = 44100
             var sumSq: Float = 0
@@ -309,7 +310,7 @@ struct ReverbCalibrationTests {
         // Red baseline (audit): wet written identically to L and R, corr 1.000
         // (dual mono). After two decorrelated output taps, corr drops below 0.9
         // while staying mono-compatible.
-        let (l, r) = wetImpulseStereo(DiffusionReverb(sampleRate: 44100),
+        let (l, r) = wetImpulseStereo(CppReverb(type: Int(GDSP_REVERB_DIFFUSION), sampleRate: 44100),
                                       params: diffusionDefaults, seconds: 3.0)
         let corr = interchannelCorr(l, r)
         #expect(corr < 0.9, "Diffusion tail L/R correlation \(corr) must be < 0.9")
@@ -322,9 +323,9 @@ struct ReverbCalibrationTests {
         // Red baseline (audit): wet-only RMS FDN -4.8 / Plate -5.2 / Diffusion
         // -10.0 dB -- ~5 dB span; switching type jumped loudness 5 dB. After
         // Diffusion wet makeup (~x1.8), the three sit within +-3 dB.
-        let fdn = wetNoiseRMS(FDNReverb(sampleRate: 44100), params: fdnDefaults)
-        let plate = wetNoiseRMS(PlateReverb(sampleRate: 44100), params: plateDefaults)
-        let diff = wetNoiseRMS(DiffusionReverb(sampleRate: 44100), params: diffusionDefaults)
+        let fdn = wetNoiseRMS(CppReverb(type: Int(GDSP_REVERB_FDN), sampleRate: 44100), params: fdnDefaults)
+        let plate = wetNoiseRMS(CppReverb(type: Int(GDSP_REVERB_PLATE), sampleRate: 44100), params: plateDefaults)
+        let diff = wetNoiseRMS(CppReverb(type: Int(GDSP_REVERB_DIFFUSION), sampleRate: 44100), params: diffusionDefaults)
         let dbFDN = 20 * log10(max(fdn, 1e-12))
         let dbPlate = 20 * log10(max(plate, 1e-12))
         let dbDiff = 20 * log10(max(diff, 1e-12))
@@ -355,9 +356,9 @@ struct ReverbCalibrationTests {
     func toneIsAudible() {
         var p = springDefaults
         p["rv_tone"] = 0.0
-        let dark = wetImpulse(SpringReverb(sampleRate: 44100), params: p, seconds: 2.0)
+        let dark = wetImpulse(CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100), params: p, seconds: 2.0)
         p["rv_tone"] = 1.0
-        let bright = wetImpulse(SpringReverb(sampleRate: 44100), params: p, seconds: 2.0)
+        let bright = wetImpulse(CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100), params: p, seconds: 2.0)
         var diff: Float = 0
         for i in 0..<min(dark.count, bright.count) { diff += abs(dark[i] - bright[i]) }
         #expect(diff > 1.0, "TONE 0 vs 1 must differ (was bit-identical); sum-abs-diff \(diff)")
@@ -374,9 +375,9 @@ struct ReverbCalibrationTests {
         var p = springDefaults
         p["rv_decay"] = 4.0
         p["rv_damping"] = 0.0
-        let bright = wetImpulse(SpringReverb(sampleRate: 44100), params: p, seconds: 3.0)
+        let bright = wetImpulse(CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100), params: p, seconds: 3.0)
         p["rv_damping"] = 1.0
-        let dark = wetImpulse(SpringReverb(sampleRate: 44100), params: p, seconds: 3.0)
+        let dark = wetImpulse(CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100), params: p, seconds: 3.0)
         let hfBright = hfIndex(bright)
         let hfDark = hfIndex(dark)
         #expect(hfDark < hfBright,
@@ -390,7 +391,7 @@ struct ReverbCalibrationTests {
         p["rv_decay"] = 2.0
         // Measure near the spring's mid band (400 Hz survives the damping LP, so
         // this reflects the feedback-loop decay time rather than HF damping).
-        let wet = wetImpulse(SpringReverb(sampleRate: 44100), params: p, seconds: 8.0)
+        let wet = wetImpulse(CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100), params: p, seconds: 8.0)
         let t60 = measureT60Bandpass(wet, centerHz: 400)
         #expect(t60 > 1.2 && t60 < 2.8,
                 "Spring T60 (label 2 s) measured \(t60) s, want 2.0 +-40%")
@@ -409,7 +410,7 @@ struct ReverbCalibrationTests {
             var p = springDefaults
             p["rv_drive"] = d
             p["rv_mix"] = 1
-            let e = SpringReverb(sampleRate: 44100)
+            let e = CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100)
             e.updateParams(p)
             let out = driveReverbModulated(e, signal: sine, offsets: { _ in [] })
             levels.append(rmsDb(Array(out[22050..<88200])))
@@ -420,7 +421,7 @@ struct ReverbCalibrationTests {
 
     @Test("Spring DRIVE makeup is exactly 1 at the default 1.2")
     func springMakeupIsOneAtDefault() {
-        #expect(SpringReverb.driveMakeup(1.2) == 1)
+        #expect(gdsp_reverb_spring_drive_makeup(1.2) == 1)
     }
 
     @Test("Spring BOUNCE preserves energy: b 0.5 tail within 6 dB of b 0")
@@ -438,7 +439,7 @@ struct ReverbCalibrationTests {
             p["rv_bounce"] = bounce
             p["rv_decay"] = 4.0   // tail well above the noise floor at 2 s
             p["rv_mix"] = 1.0
-            let engine = SpringReverb(sampleRate: 44100)
+            let engine = CppReverb(type: Int(GDSP_REVERB_SPRING), sampleRate: 44100)
             engine.updateParams(p)
             let n = Int(3.0 * 44100)
             var sl = [Float](repeating: 0, count: n)
@@ -458,67 +459,21 @@ struct ReverbCalibrationTests {
                 "BOUNCE 0.5 tail (\(db5) dB) must be within 6 dB of BOUNCE 0 (\(db0) dB)")
     }
 
-    // ====================================================================
-    // MARK: - Diffusion per-comb modulation phases (Task 1, fx-followups)
-    //
-    // Red baseline (shared-phase version, pre-fix):
-    //   A single `modPhase` accumulator feeds all 4 combs, so
-    //   `modOffset` is identical for every comb at every instant.
-    //   Sampling per-comb offsets via `testHook_combModOffsets` returns
-    //   [k, k, k, k] -- all equal. The test below is trivially red
-    //   against the shared-phase implementation.
-    //
-    //   After fix (4 independent phase accumulators staggered by 0.25
-    //   cycle each), the offsets differ at almost every instant when
-    //   MOD > 0.
-    // ====================================================================
-
-    @Test("Diffusion per-comb modulation phases are independent (not all equal)")
-    func diffusionPerCombModDecorrelated() {
-        // Red: shared modOffset -> all 4 offsets identical; hook returns [k,k,k,k].
-        let engine = DiffusionReverb(sampleRate: 44100)
-        var p = diffusionDefaults
-        p["rv_mod"] = 1.0  // max MOD so modDepth=4 gives large, clearly non-zero offsets
-        p["rv_mix"] = 0.5
-        engine.updateParams(p)
-
-        // Warm for ~0.5 s so phases advance well past their initial values.
-        let warmSamples = Int(0.5 * 44100.0)
-        var warmL = [Float](repeating: 0.1, count: warmSamples)
-        var warmR = [Float](repeating: 0.1, count: warmSamples)
-        engine.process(left: &warmL, right: &warmR,
-                       frameCount: warmSamples, sampleRate: 44100)
-
-        // Sample per-comb offsets at 3 instants (~200 ms apart).
-        // Require that at least one instant shows non-equal offsets.
-        // At 0.3 Hz with 0.25-cycle stagger each comb lags the previous
-        // by ~0.83 s, giving distinct sin() values.
-        var foundDifferent = false
-        for _ in 0..<3 {
-            var probeL = [Float](repeating: 0.05, count: 8820)  // ~200 ms
-            var probeR = [Float](repeating: 0.05, count: 8820)
-            engine.process(left: &probeL, right: &probeR,
-                           frameCount: 8820, sampleRate: 44100)
-            let offsets = engine.testHook_combModOffsets(sampleRate: 44100)
-            if offsets[0] != offsets[1] || offsets[1] != offsets[2] ||
-               offsets[2] != offsets[3] {
-                foundDifferent = true
-                break
-            }
-        }
-        #expect(foundDifferent,
-                "With MOD > 0, the 4 comb modulation offsets must not all be equal; shared-phase version returns [k,k,k,k] -- FAIL means per-comb phases are not implemented.")
-    }
+    // The "Diffusion per-comb modulation phases" test read the Swift
+    // Diffusion `testHook_combModOffsets`; the C++ unit exposes no
+    // per-comb phase, so the staggered phases are pinned by the reverb
+    // fixtures (Diffusion at MOD > 0) instead.
 }
 
 /// Stereo reverb driver (mirrors the delay stereo helper). Local to this
 /// suite because DSPProbeHelpers only exposes a mono reverb driver.
-func driveDelayEngineStereoReverb(_ engine: ReverbEffect,
+func driveDelayEngineStereoReverb(_ engine: CppReverb,
                                   signalL: [Float],
                                   signalR: [Float],
                                   blockSize: Int = 512,
                                   sampleRate: Int = 44100) -> ([Float], [Float]) {
     precondition(signalL.count == signalR.count)
+    precondition(sampleRate == engine.sampleRate, "the unit renders at its own rate")
     let n = signalL.count
     var outL = [Float](repeating: 0, count: n)
     var outR = [Float](repeating: 0, count: n)

@@ -3,33 +3,34 @@ import Foundation
 import GroovyDSP
 @testable import GroovyBox
 
-/// The filter bank wired into FXProcessor, the engine and export.
+/// The filter bank wired into the C++ track-FX chain, the engine and export.
 @Suite("Filter integration")
 struct FilterIntegrationTests {
     static func block(_ x: [Float], from: Int, _ n: Int) -> [Float] { Array(x[from..<(from + n)]) }
 
     @Test("removing a FREQ modulation returns the cutoff")
     func noStuckCutoff() {
-        var state = FXState()
-        state.filterOn = true
-        state.filterFreq = 200
-        state.filterRes = 0.707
-        let bank = FilterBank(sampleRate: 44100), refBank = FilterBank(sampleRate: 44100)
+        var controls = FXControls.defaults
+        controls.filterOn = true
+        controls.filterFreq = 200
+        controls.filterRes = 0.707
+        let chain = TrackFXChain(sampleRate: 44100), refChain = TrackFXChain(sampleRate: 44100)
+        chain.adopt(lane: 0, controls)
+        refChain.adopt(lane: 0, controls)
         let table = ModOffsetTable(trackCount: 1)
         let tone = renderSine(freq: 2000, amp: 0.3, seconds: 2)
         var out: [Float] = [], ref: [Float] = []
-        var refState = state
         for b in 0..<(tone.count / 512) {
             table.zero()
             if b < 40 { table.add(0.6, track: 0, target: .filterFreq) }   // modulated, then released
             let m = table.modulation(track: 0)
             var l = Self.block(tone, from: b * 512, 512), r = l
-            FXProcessor.process(left: &l, right: &r, count: 512, state: &state, stepSamples: 5000,
-                                filter: bank, channel: 0, modulation: m.hasAnyOffset ? m : nil)
+            chain.process(lane: 0, left: &l, right: &r, count: 512, stepSamples: 5000,
+                          modulation: m.hasAnyOffset ? table.fxRow(track: 0) : nil, voices: nil)
             out += l
             var rl = Self.block(tone, from: b * 512, 512), rr = rl
-            FXProcessor.process(left: &rl, right: &rr, count: 512, state: &refState, stepSamples: 5000,
-                                filter: refBank, channel: 0)
+            refChain.process(lane: 0, left: &rl, right: &rr, count: 512, stepSamples: 5000,
+                             modulation: nil, voices: nil)
             ref += rl
         }
         let tail = Array(out.suffix(22050)), refTail = Array(ref.suffix(22050))
@@ -40,22 +41,24 @@ struct FilterIntegrationTests {
 
     @Test("DRIVE modulation reaches the filter")
     func driveModulation() {
-        var state = FXState()
-        state.filterOn = true
-        state.filterFreq = 19000
+        var controls = FXControls.defaults
+        controls.filterOn = true
+        controls.filterFreq = 19000
         let tone = renderSine(freq: 100, amp: 0.25, seconds: 1)
         func run(_ offset: Double) -> Float {
-            let bank = FilterBank(sampleRate: 44100)
+            let chain = TrackFXChain(sampleRate: 44100)
+            chain.adopt(lane: 0, controls)
             let table = ModOffsetTable(trackCount: 1)
-            var st = state, out: [Float] = []
+            var out: [Float] = []
             for b in 0..<(tone.count / 512) {
                 table.zero()
                 table.add(offset, track: 0, target: .filterDrive)
                 var l = Self.block(tone, from: b * 512, 512), r = l
-                FXProcessor.process(left: &l, right: &r, count: 512, state: &st, stepSamples: 5000,
-                                    filter: bank, channel: 0, modulation: table.modulation(track: 0))
+                chain.process(lane: 0, left: &l, right: &r, count: 512, stepSamples: 5000,
+                              modulation: table.fxRow(track: 0), voices: nil)
                 out += l
             }
+            withExtendedLifetime(table) {}
             let w = Array(out.suffix(22050))
             return harmonicAmplitude(signal: w, bin: 150, fundamental: 100, sr: 44100)  // H3 = 300 Hz
         }

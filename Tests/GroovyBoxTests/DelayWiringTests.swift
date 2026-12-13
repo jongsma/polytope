@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
 // MARK: - Delay Wiring and Lifecycle Tests
 //
@@ -18,7 +19,7 @@ import Testing
 //
 //   bpmResyncReachesAllTracks  FAIL  -- only the visible FXPanel track re-synced
 //                                       on BPM change (.onChange(of: patternView.bpm)
-//                                       in FXPanel.swift:49 is the sole observer;
+//                                       in FXPanel, line 49, is the sole observer;
 //                                       tracks with dlSync* on and not in the
 //                                       visible panel keep stale ms after tempo
 //                                       changes).
@@ -30,7 +31,7 @@ struct DelayWiringTests {
     // MARK: - euclidSurvivesReset
     //
     // Sequence:
-    //   1. Create EuclideanDelay; call updateParams (primes tap offsets via rebuildTaps).
+    //   1. Create Euclidean delay; call updateParams (primes tap offsets via rebuildTaps).
     //   2. Process one second of impulse -- establish wet energy > threshold.
     //   3. Call reset() -- clears buffer and rebuilds tap offsets on the call thread
     //      (UI/export thread; see reset() implementation).
@@ -48,10 +49,10 @@ struct DelayWiringTests {
     // immediately on the reset call thread (UI/export), not lazily on the audio thread.
     // =========================================================================
 
-    @Test("EuclideanDelay: wet energy returns after reset() (pin: was 0.0 before fix)")
+    @Test("Euclidean delay: wet energy returns after reset() (pin: was 0.0 before fix)")
     func euclidSurvivesReset() {
         let sr = 44100
-        let engine = EuclideanDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: sr)
         let params: [String: Double] = [
             "dl_steps": 8, "dl_taps": 3, "dl_time": 50,
             "dl_feedback": 0.4, "dl_decay": 0.8, "dl_filter": 8000, "dl_mix": 0.9
@@ -135,7 +136,7 @@ struct DelayWiringTests {
         let samplesAtStart = Int(msAtStart * Double(sr) / 1000)  // 22050
         let samplesAtNew   = Int(msAtNew   * Double(sr) / 1000)  // 11025
 
-        // Helper: drive a DelayProcessor with an impulse; return the position of
+        // Helper: drive a track delay lane with an impulse; return the position of
         // the first echo (peak after sample 1000 to skip the dry transient).
         func firstEchoPos(proc: TrackDelay, bufLen: Int) -> (pos: Int, amp: Float) {
             var sigL = [Float](repeating: 0, count: bufLen)

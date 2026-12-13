@@ -4,8 +4,9 @@
 
 // Shared primitives of the C++ delays (FX to C++ item 2): line-for-line
 // ports of the Swift CircularBuffer, SlewedLength, BlockRamp and the Padé
-// tanh approximation, so the delay units are bit-identical to the Swift
-// reference effects.
+// tanh approximation, which kept the delay units bit-identical to the Swift
+// effects they replaced (all deleted in post-migration clean-up A; the
+// `delay` and `reverb` fixtures pin the units).
 
 namespace gdsp::delay {
 

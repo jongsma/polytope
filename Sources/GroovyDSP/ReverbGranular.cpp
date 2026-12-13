@@ -8,10 +8,10 @@ using namespace gdsp::reverb;
 // grains reading a 10 s input buffer, scheduled by the inline LCG (draw
 // order offsetL, scatter, pan, jitter), the DECAY feedback through a
 // one-pole high-pass, the DENSITY-norm / feedback / MIX block ramps and the
-// end-of-block NaN guard. Bit-identical to the Swift reference
-// (-ffp-contract=off, the same libm). `std::pow(2.0f, x)` is written
-// exactly so: clang rewrites it to exp2f as swiftc rewrites Swift's
-// `pow(2.0, x)` (plan Global Constraints).
+// end-of-block NaN guard. Bit-identical to the Swift original when ported
+// (-ffp-contract=off, the same libm); the `reverb` fixtures pin it.
+// `std::pow(2.0f, x)` is written exactly so: clang rewrites it to exp2f as
+// swiftc rewrote Swift's `pow(2.0, x)` (plan Global Constraints).
 
 namespace gdsp::reverb {
 

@@ -1,45 +1,49 @@
 # Master Bus Effects -- As-Built Reference
 
 > **As-built sync: 2026-11-07; where each stage runs updated 2026-12-11
-> (FX to C++ item 4).** Every stage runs in C++, in one unit per chain:
+> (FX to C++ item 4); the Swift stages deleted 2026-12-13 (post-migration
+> clean-up A).** Every stage runs in C++, in one unit per chain:
 > `Sources/GroovyDSP/Master.h/.cpp` (the unit, the bus, pass 4 and the C API
 > `gdsp_master_*`), `MasterCompressor.cpp`, `MasterTape.cpp`,
 > `MasterTransformer.cpp`, `MasterValve.cpp` (with the 4x oversampler in
 > `Oversampler.h`), `MasterConsole.cpp`, `MasterLimiter.cpp`, sharing the
 > Swift-exact biquad `SwiftBiquad.h` and the portable soft clip
-> `PortableTanh.h`. Each is a line-for-line port of its Swift class in
-> `Sources/GroovyBox/DSP/` (`BusCompressor`, `TapeMachine`,
-> `TransformerSaturation`, `ValveAmplifier`, `ConsoleBusAccumulation`,
-> `BusLimiter`), which stays as the reference the fidelity tests compare
-> against, bit for bit (`MasterBusChain.referenceMode` renders through it).
-> The stage sections below describe both; names are the Swift ones.
+> `PortableTanh.h`. Each was ported line for line from a Swift class
+> (`BusCompressor`, `TapeMachine`, `TransformerSaturation`, `ValveAmplifier`,
+> `ConsoleBusAccumulation`, `BusLimiter`) and was bit identical to it; the
+> Swift classes were deleted in post-migration clean-up A, so each stage
+> lives only in C++, pinned by the `master-stage`, `master-chain` and
+> `pass4` fixture families (`release-master`, `release-chain`,
+> `release-pass4` and `release-tanh` in release; `docs/testing.md` "Stored
+> C++ fixtures"). The stage sections below keep the Swift class names they
+> were written with.
 > `MasterBusChain` (`DSP/MasterBusChain.swift`) owns the chain; the panels
 > are `Views/DynamicsPanel.swift` and `Views/FX/AnalogSections.swift`.
 > Measured numbers below are the probes that set the current constants; the
 > test named next to a number pins it.
 
-All master-bus stages implement the `MasterBusEffect` protocol
-(`DSP/MasterBusEffect.swift`):
+On the Swift side each stage is a `MasterStage` descriptor
+(`DSP/MasterStage.swift`), which renders nothing:
 
 ```swift
-protocol MasterBusEffect: AnyObject {
-    var name: String { get }
-    var bypass: Bool { get set }
-    var defaultParams: [String: Double] { get }
-    var bypassParamKey: String? { get }   // nil: never bypassed (the limiter)
-    var defaultBypassed: Bool { get }     // analog stages true, dynamics false
-    func updateParams(_ params: [String: Double])
-    func reset()
-    func process(left: inout [Float], right: inout [Float],
-                 frameCount: Int, sampleRate: Int)
+final class MasterStage {
+    enum Kind: Int32 { case none = 0, compressor, tape, transformer, valve, console, limiter }
+    let kind: Kind                        // raw value: the GDSP_MASTER_* stage id
+    let name: String
+    let bypassParamKey: String?           // nil: never bypassed (the limiter)
+    let defaultBypassed: Bool             // analog stages true, dynamics false
+    let defaultParams: [String: Double]
+    var bypass = false                    // the bypass the audio side last adopted
 }
 ```
 
-Every stage is a class with persistent state. Input and output are the
+The sound is the C++ stage of the same kind in the chain's unit
+(`gdsp_master_unit_create`), dispatched on the stage type. Every stage has
+persistent state. Input and output are the
 stereo master buffers, processed in place. `updateParams` is
 keep-current-on-missing: a field changes only when its key is in the dict, so
 a partial push (only tape keys, say) never resets another stage; each stage
-clamps its own keys. `reset()` zeroes signal-path state (envelopes, filter
+clamps its own keys. A reset zeroes signal-path state (envelopes, filter
 states, delay lines, flux, sag, oversampler buffers) and never touches
 settings; smoothers whose clean value is their target snap to the target.
 
@@ -101,15 +105,16 @@ of 1 ms or more is a plain single-envelope release.
 
 **Parallel mix:** below `comp_mix` 0.999 the dry signal is blended
 `dry * (1 - mix) + wet * mix` in a plain loop, written as two roundings
-(`wet = (x * gain) * mix; out = dry * dryMix + wet`) on both sides; the
-Swift copies the dry block into preallocated scratch (`dryL`/`dryR`, 8192
-samples; a longer call runs in 8192-sample chunks, envelope state carrying
-across), the C++ keeps the dry sample in a local. Until 2026-12-10 the
+(`wet = (x * gain) * mix; out = dry * dryMix + wet`); the C++ keeps the dry
+sample in a local (the Swift original copied the dry block into
+preallocated scratch). Until 2026-12-10 the
 Swift used `vDSP_vsma`, a fused multiply-add the portable C++ cannot match;
 the plain loop moved the compressor output by -144.5 dB at MIX 0.6
 (-150.5 dB at 0.9, exact at 0.5), which the 20-30 Hz high-passes of Tape,
 Transformer and Valve amplify to about -80 dB (-78.2 dB at MIX 0.6 with
-the three at defaults; `PortableTanhTests.appleSwapMeasured`).
+the three at defaults; measured in FX to C++ item 4,
+`docs/plans/2026-12-10-fx-to-cpp-4-plan.md`). `PortableTanhTests.compressorNYMixFormula`
+pins the formula on the C++ stage.
 
 **Meter:** `gainReductionDb` is the block's peak reduction, read by the
 DYNAMICS panel's GR meter (24 dB scale, 30 Hz).
@@ -345,7 +350,7 @@ HP and bandpass states, and marks the coefficients stale.
 
 **Signal chain (per sample):**
 1. Input high-pass, fixed 20 Hz (coupling capacitor).
-2. At 4x oversampling (`WaveshaperOversampler4x`): triode curve with
+2. At 4x oversampling (`Oversampler4x`, `Oversampler.h`): triode curve with
    unity small-signal gain, wet makeup x(1/0.7), headroom `2 * tanh(x / 2)`.
 3. Plate sag gain reduction.
 4. EVEN trim: `out += even * out^2` (skipped below 0.01).
@@ -418,11 +423,12 @@ at 12 kHz and high drive, the worst non-harmonic fold went from -39.2 dB to
 -55.2 dB; the test threshold is -50 dB.
 
 **Dry-path delay compensation.** The oversampler delays the wet by
-`WaveshaperOversampler4x.groupDelaySamples` (31). The dry goes through a
+`Oversampler4x::kGroupDelaySamples` (31). The dry goes through a
 31-sample ring buffer (`dryLineL/R`) so dry and wet line up at the mix.
 Without it, at the default mix 0.6, the blend combed: -4.95 dB at 1 kHz and
-a -16 dB notch near 5 kHz. `valveGroupDelayMatchesHardcode` asserts the ring
-length equals `groupDelaySamples`. The valve's output is therefore 31 samples
+a -16 dB notch near 5 kHz. The ring length is `kGroupDelaySamples` by
+construction (`kDryDelay` in `MasterValve.cpp`; the Swift test that checked
+it, `valveGroupDelayMatchesHardcode`, went with the Swift stage). The valve's output is therefore 31 samples
 later than its input while it is on.
 
 | Parameter | Range | Default | Description |
@@ -577,28 +583,26 @@ one.
 
 **Adoption.** At the start of `processPass4` (and `process`) the audio
 thread adopts the newest config: one persistent `GDSPMasterBus` per chain
-(`gdsp_master_bus_adopt`, a line-for-line port of the Swift
+(`gdsp_master_bus_adopt`, ported line for line from the former Swift
 `applyAdopted`) holds the applied chain count, reset counts and bypass
 flags, and borrows the slot's unit. On a new chain it copies the reset
 counts and resets nothing (the unit is fresh); otherwise it applies the
 params to every stage, sets each stage's bypass, and resets any stage whose
-reset count moved. Then the non-bypassed stages run in order. The Swift
-effects stay in the config as descriptors (name, bypass key, defaults, the
-UI) and as the reference: the C++ path writes only their `bypass`; in
-`referenceMode` they adopt and render instead and the bus adopts a NULL
-unit. No allocation, free or lock happens on the audio thread. After
+reset count moved. Then the non-bypassed stages run in order. The
+`MasterStage` descriptors stay in the config (name, bypass key, defaults,
+the UI); the audio side writes only their `bypass`. No allocation, free or lock happens on the audio thread. After
 adoption, a stage's `bypass` and params belong to the audio thread; change
 them only through the chain (a DEBUG assert catches a direct write). At
 most 8 stages (`maxStages`, `GDSP_MASTER_MAX_STAGES`). A stage type with no
 C++ port (test doubles) is a NONE stage that passes audio through.
 
 On every transport start (`prepareTransport`), `rebuildMasterChain` builds
-fresh effect instances from the caches and installs them under a new chain
+fresh stage descriptors from the caches and installs them under a new chain
 count (and a new C++ unit), so every start begins from clean state. Analog
 stages with no cached bypass key take `defaultBypassed`. The meters
 (`gainReductionDb`, `limiterGainReductionDb`) read the first Compressor or
 Limiter stage of the writer's latest unit (a relaxed atomic each stage
-stores once per block; the Swift effects in `referenceMode`), so just after
+stores once per block), so just after
 a rebuild they can show 0 dB for one callback.
 
 ### Bypass and reset on un-bypass
@@ -607,7 +611,7 @@ A `*_bypass` key above 0.5 bypasses its stage: the chain skips it, and each
 stage's `process` also returns early. A bypassed-to-active edge bumps that
 stage's reset count (`Config.setBypass(_:at:resetOnEnable:)`), and the C++
 bus resets the stage when it adopts the config, even if it skipped the
-intermediate bypassed one (`referenceMode`: the Swift `reset()`). So a re-enabled stage starts from silence: no
+intermediate bypassed one. So a re-enabled stage starts from silence: no
 frozen envelope, flux, sag or delay-line content from an earlier loud
 passage. A plain param push or an active-to-active push never resets. A
 freshly built chain (cold start) does not reset; it is already clean.
@@ -636,7 +640,7 @@ the previous pattern's values. `MasterBusPersistenceTests` covers this.
 Exports render through the live pipeline with their own chain
 (`makeExportSnapshot`, built by `makeMasterBusChain`, with its own C++ unit
 and bus, and adopted before the render), so an export never touches the
-live bus; the snapshot takes the live chain's `referenceMode`. Pass 4 is the
+live bus. Pass 4 is the
 same `gdsp_master_process` call. A dry export (BYPASS FX) uses an empty
 chain: no compressor, colour stages or limiter, only the final soft clip. A
 stem export soft clips each stem with `gdsp_soft_clip` on the recorded copy
@@ -646,38 +650,45 @@ volume is not part of the render.
 ### Soft clip
 
 `portableTanh(x) * 0.98` per sample, self-written and portable (no Apple
-routine, no libm), written identically in Swift (`PortableTanh.tanh`,
-`PortableTanh.softClip`) and C++ (`gdsp::portableTanh`, `gdsp_soft_clip`,
-`PortableTanh.h`), cephes style: `|x| < 0.625` an odd polynomial;
+routine, no libm), in C++ (`gdsp::portableTanh`, `gdsp_soft_clip`,
+`PortableTanh.h`; tests call `gdsp_portable_tanh`), cephes style: `|x| < 0.625` an odd polynomial;
 `0.625 <= |x| < 9` `1 - 2 / (e + 1)` with `e = portableExp(2|x|)` (cephes
 `expf`, `2^n` built from the exponent bits), sign restored; `|x| >= 9` +-1;
 NaN in, the same NaN out; -0 stays -0. Every constant is a bit pattern.
 Accuracy: within 1.27 ulp of double `tanh` (`vvtanhf`, used before
 2026-12-10, is 2.70 ulp); it differs from `vvtanhf` by at most -138.5 dB.
-The loops are vectorised (branch-free selects); Swift and C++ are bit
-identical in debug and release (`PortableTanhTests`,
-`ReleaseFidelityTests.portableTanhRelease`).
+The loops are vectorised (branch-free selects) and equal the scalar bit for
+bit; a golden table pins the values (`PortableTanhTests`), and the
+`release-tanh` fixtures pin the release build bit for bit
+(`ReleaseFidelityTests.portableTanhRelease`). The Swift `PortableTanh`, once
+written identically, was deleted in post-migration clean-up A.
 
 ### DSP primitives used
 
-| Primitive | Used by |
+The former Swift stages used these primitives; the C++ stages use their
+ports, named in the paragraph below.
+
+| Primitive (Swift name) | Used by |
 |---|---|
 | `BiquadFilter.highpass`, `.updateCoefficients(from:)` | Tape, Transformer, Valve |
 | `BiquadFilter.peak(freq:gain_dB:q:sampleRate:)` | Tape head bump |
 | `BiquadFilter.bandpass(center:bandwidth:sampleRate:)` | Transformer RESO |
 | `BiquadFilter.highShelf(freq:gain_dB:q:sampleRate:)` | Console AIR |
 | `CircularBuffer` (`write`, `read(offset:)`, `readLinear(offset:)`) | Tape |
-| `EnvelopeFollower`, `envCoeff(timeMs:sampleRate:)` (`DSPEnvelope.swift`) | Transformer, Valve |
+| `EnvelopeFollower`, `envCoeff(timeMs:sampleRate:)` | Transformer, Valve |
 | `WaveshaperOversampler4x` (two cascaded 43-tap halfband 2x stages) | Valve |
 
 The C++ ports use `gdsp::SwiftBiquad` (`SwiftBiquad.h`: the Swift
 `BiquadFilter`'s factories and arithmetic, the sin / cos of each factory
 adjacent so both compilers fuse them the same way), the oversampler in
 `Oversampler.h` (the 43 taps as a table of the Swift-computed bit
-patterns, no libm), and their own ports of the circular buffer and the
-envelope followers. Per-sample libm `tanhf` (Tape, Transformer, Valve,
-Console), `sinf` (Tape), `log10f` and `powf(10, x)` (Compressor, Limiter)
-stay libm on both sides: on macOS they are the same Darwin functions.
+patterns, no libm; pinned by `gdsp_master_os_taps` and the 4x cascade
+tests), and their own ports of the circular buffer and the envelope
+followers (`envCoeff` in `Master.h`, `EnvelopeFollower` in
+`MasterTransformer.cpp`). Per-sample libm
+`tanhf` (Tape, Transformer, Valve, Console), `sinf` (Tape), `log10f` and
+`powf(10, x)` (Compressor, Limiter) stay libm, as in the Swift: on macOS
+they are the same Darwin functions.
 
 ### Audio-thread rules
 
@@ -685,9 +696,7 @@ Everything a C++ stage needs is allocated and touched in
 `gdsp_master_unit_create` (Tape's delay lines on the heap in the unit,
 oversampler rings, scratch), off the audio thread; the per-chain
 `GDSPMasterBus` holds only a unit pointer and small adoption arrays. Every
-audio-thread function is `GDSP_NONBLOCKING`. The Swift reference stages
-allocate at init too (`ValveAmplifier.init` touches its static tables so
-the first block does not initialise them). Noise comes from inline LCGs,
+audio-thread function is `GDSP_NONBLOCKING`. Noise comes from inline LCGs,
 never `Float.random`. `AudioThreadSafetyTests` covers the render path from
 the first block of a fresh engine, including chain rebuilds, bypass and
 reset flurries and stem exports.

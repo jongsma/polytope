@@ -11,11 +11,12 @@ using namespace gdsp::master;
 // (rebuilt on a core change, state kept), the headroom normalisation, the
 // guardKnee * tanh guard and the dry / wet mix.
 //
-// Bit-identical to the Swift reference (-ffp-contract=off, the same libm:
+// Bit-identical to the Swift original when ported, pinned since by the
+// `master-stage` fixtures (-ffp-contract=off, the same libm:
 // tanhf in the guard and above the flux knee, expf in the envelope
 // coefficients; the biquads are SwiftBiquad). Params clamp in Double as
-// Swift does; `Int(xform_core)`, where Swift traps on NaN, inf or a huge
-// value, saturates here (ruling 15).
+// the Swift did; `Int(xform_core)`, where Swift trapped on NaN, inf or a
+// huge value, saturates here (ruling 15).
 
 namespace gdsp::master {
 

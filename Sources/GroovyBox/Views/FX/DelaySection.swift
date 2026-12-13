@@ -141,7 +141,7 @@ struct DelaySection: View {
     }
 
     /// Format the Waveguide DECAY knob as a T60 in seconds. Mirrors the
-    /// exponential mapping in WaveguideDelay.process:
+    /// exponential mapping of the C++ Waveguide delay (`DelayWaveguide.cpp`):
     ///   position = (loss - 0.8) / 0.1999 ; decay = 0.1 * 100^position.
     /// Surfaces the honest decay time instead of the raw 0.8–0.9999 coefficient.
     private func waveguideDecayLabel(_ loss: Double) -> String {

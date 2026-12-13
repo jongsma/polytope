@@ -308,7 +308,7 @@ struct NewSessionTests {
         // The live limiter holds the preference ceiling (-1 dB), not the
         // dirty session's -2 dB nor the chain's -0.3 dB. The probe takes the
         // compressor out so only the limiter sets the peak.
-        let compressorIndex = e.masterBusChain.effects.firstIndex { $0 is BusCompressor }!
+        let compressorIndex = e.masterBusChain.effects.firstIndex { $0.kind == .compressor }!
         e.masterBusChain.edit { $0.setBypass(true, at: compressorIndex, resetOnEnable: false) }
         var left = [Float](repeating: 4, count: 8192)
         var right = left

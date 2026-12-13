@@ -1,37 +1,36 @@
 import Testing
 import Foundation
+import Accelerate
 import GroovyDSP
 @testable import GroovyBox
 
 /// FX to C++ item 4, Task 13: `MasterBusChain` runs the C++ bus
 /// (`MasterChainUnit` in the config slot, `gdsp_master_bus_adopt` after
-/// every acquire) unless `referenceMode` is on, when it runs the Swift
-/// effects and adopts a NULL unit. Two chains fed the same publishes, one
-/// in each mode, are bit identical through `process(left:...)`,
+/// every acquire). A chain fed every publish kind renders against the
+/// stored `master-chain` and `pass4` fixtures through `process(left:...)`,
 /// `process(leftPointer:...)` and `processPass4`, meters included.
 @Suite("MasterBusChain C++ path")
 struct MasterBusChainCppTests {
-    typealias M = MasterFidelity
-    typealias C = MasterChainFidelityTests
-    typealias F = TrackFXFidelity
+    typealias M = MasterRender
+    typealias C = MasterChainFixtureTests
+    typealias F = TrackFXRender
 
     static let step120 = 5512
     static let step97 = 6818
 
-    /// A chain of the six stages at `rate`, C++ or reference.
-    static func chain(rate: Int = 44100, reference: Bool) -> MasterBusChain {
+    /// A chain of the six stages at `rate`.
+    static func chain(rate: Int = 44100) -> MasterBusChain {
         let c = MasterBusChain(sampleRate: rate)
-        c.referenceMode = reference
-        c.effects = C.sixStages(rate: rate)
+        c.effects = C.sixStages()
         return c
     }
 
     /// A fresh chain to `install` from (fresh effects, like
     /// `makeMasterBusChain`).
-    static func other(rate: Int = 44100, _ effects: [MasterBusEffect]? = nil,
+    static func other(rate: Int = 44100, _ effects: [MasterStage]? = nil,
                       _ body: (MasterBusChain) -> Void = { _ in }) -> MasterBusChain {
         let o = MasterBusChain(sampleRate: rate)
-        o.effects = effects ?? C.sixStages(rate: rate)
+        o.effects = effects ?? C.sixStages()
         body(o)
         return o
     }
@@ -78,7 +77,7 @@ struct MasterBusChainCppTests {
         // A rebuild through the `effects` setter (a new unit at defaults,
         // then the params and bypass as publishes).
         p[at(0.45)] = { c in
-            c.effects = C.sixStages(rate: rate)
+            c.effects = C.sixStages()
             c.updateParams(C.hotParams)
             c.edit { cfg in for i in 0..<6 { cfg.setBypass(false, at: i, resetOnEnable: true) } }
         }
@@ -101,7 +100,7 @@ struct MasterBusChainCppTests {
             c.updateParams(C.drawParams(&rng))
         }
         p[at(0.70)] = { c in
-            c.install(from: other(rate: rate, [BusLimiter(), ValveAmplifier(sampleRate: rate), BusCompressor()]) { o in
+            c.install(from: other(rate: rate, [.limiter(), .valve(), .compressor()]) { o in
                 o.updateParams(C.hotParams)
                 o.edit { cfg in for i in 0..<3 { cfg.setBypass(false, at: i, resetOnEnable: true) } }
             })
@@ -121,6 +120,17 @@ struct MasterBusChainCppTests {
     struct Out {
         var render = M.Render(l: [], r: [], probes: [])
         var meters: [[UInt32]] = []
+        var made: FixtureMade?
+        var input: (l: [Float], r: [Float]) = ([], [])
+    }
+
+    /// The fixture schedule of `steps` on `chain`: the chain's latest
+    /// config at block 0 and after each publish, the step length per block.
+    static func blockSchedule(_ chain: MasterBusChain, _ sched: inout FixtureSchedule, _ k: Int, _ st: Step,
+                              prefix: String = "") {
+        let cfg = C.canonical(chain.latestConfigForTesting)
+        sched.block(frames: st.frames, adopts: k == 0 ? prefix + cfg : (st.publish != nil ? cfg : nil),
+                    mod: "step=\(st.stepSamples)")
     }
 
     static func meters(_ c: MasterBusChain) -> [UInt32] {
@@ -135,8 +145,10 @@ struct MasterBusChainCppTests {
         var start = 0
         let total = steps.reduce(0) { max($0, $1.frames) }
         let buf = TrackBuffers(tracks: 1, capacity: max(1, total))
-        for st in steps {
+        var sched = FixtureSchedule()
+        for (k, st) in steps.enumerated() {
             st.publish?(chain)
+            blockSchedule(chain, &sched, k, st, prefix: "pointers=\(pointers);")
             var l = Array(input.l[start..<(start + st.frames)])
             var r = Array(input.r[start..<(start + st.frames)])
             if pointers {
@@ -152,55 +164,59 @@ struct MasterBusChainCppTests {
             o.meters.append(meters(chain))
             start += st.frames
         }
+        o.made = sched.made(unit: "master-chain", type: nil, sampleRate: rate, input: input)
+        o.input = input
         return o
     }
 
-    static func expectAgree(_ ref: Out, _ cpp: Out, _ label: String,
-                            sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(M.strictlyIdentical(ref.render, cpp.render),
-                "\(label): \(F.compare(ref.render, cpp.render).peakDiffDB) dB", sourceLocation: sourceLocation)
-        let bad = zip(ref.meters, cpp.meters).filter { $0 != $1 }.count
-        #expect(bad == 0, "\(label): meters differ in \(bad) blocks", sourceLocation: sourceLocation)
-        #expect(ref.render.l.contains { abs($0) > 0.01 }, "\(label): audible", sourceLocation: sourceLocation)
+    /// The render and the meters per block against the `master-chain`
+    /// fixture; audible.
+    static func expectFixture(_ cpp: Out, _ label: String, function: String = #function,
+                              sourceLocation: SourceLocation = #_sourceLocation) {
+        if let made = cpp.made {
+            let gr = cpp.meters.flatMap { $0.map { Float(bitPattern: $0) } }
+            Fixture.expect("master-chain", F.fixtureKey(function, label), l: cpp.render.l, r: cpp.render.r,
+                           made: made, extra: [("gr", gr)], input: cpp.input, sourceLocation: sourceLocation)
+        }
+        #expect(cpp.render.l.contains { abs($0) > 0.01 }, "\(label): audible", sourceLocation: sourceLocation)
     }
 
     // MARK: process(left:...)
 
-    @Test("C++ and reference chains agree: bypass, resets, rebuilds, params, meters, 200 blocks")
+    @Test("The chain against its fixture: bypass, resets, rebuilds, params, meters, 200 blocks")
     func cppAndReferenceChainsAgree() {
         let s = Self.steps(count: 200, frames: 512, rate: 44100)
         let input = M.hot(frames: 200 * 512)
-        let ref = Self.chain(reference: true), cpp = Self.chain(reference: false)
-        let r = Self.runProcess(ref, s, input: input, rate: 44100)
+        let cpp = Self.chain()
         let c = Self.runProcess(cpp, s, input: input, rate: 44100)
-        Self.expectAgree(r, c, "process")
-        // Non-vacuity: the reference's C++ bus never ran, the C++ one ran
-        // every frame; the compressor's meter moved; the chain changed the
-        // input; the reference adopted no unit.
-        #expect(ref.busProbe().processedFrames == 0)
-        #expect(ref.busProbe().unit == nil)
+        Self.expectFixture(c, "process")
+        // Non-vacuity: the C++ bus ran every frame; the compressor's and
+        // the limiter's meters moved; the chain changed the input.
         #expect(cpp.busProbe().processedFrames == Int64(200 * 512))
         #expect(c.meters.contains { Float(bitPattern: $0[0]) > 0 }, "compressor engaged")
         #expect(c.meters.contains { Float(bitPattern: $0[1]) > 0 }, "limiter engaged")
         #expect(M.diffFromInputDB(c.render, input) > -40, "chain engaged")
     }
 
-    @Test("C++ and reference chains agree at every block size and rate, array and pointer paths",
+    @Test("The chain against its fixtures at every block size and rate, array and pointer paths",
           arguments: [1, 7, 64, 221, 512, 4096, 5000], [44_100, 48_000, 96_000])
     func blockSizesAndRates(size: Int, rate: Int) {
         let total = size == 1 ? 3000 : max(12_000, 3 * size)
         let n = total / size
         let s = Self.steps(count: n, frames: size, rate: rate)
         let input = M.hot(frames: n * size)
+        var renders: [Out] = []
         for pointers in [false, true] {
-            let ref = Self.chain(rate: rate, reference: true), cpp = Self.chain(rate: rate, reference: false)
-            let r = Self.runProcess(ref, s, input: input, rate: rate, pointers: pointers)
+            let cpp = Self.chain(rate: rate)
             let c = Self.runProcess(cpp, s, input: input, rate: rate, pointers: pointers)
-            Self.expectAgree(r, c, "\(size) frames @ \(rate), pointers \(pointers)")
-            #expect(ref.busProbe().processedFrames == 0)
+            Self.expectFixture(c, "\(size) frames @ \(rate), pointers \(pointers)")
+            renders.append(c)
             #expect(cpp.busProbe().processedFrames == Int64(n * size))
             #expect(cpp.latestUnitForTesting?.sampleRate == rate)
         }
+        // The pointer path renders what the array path does (the meters are
+        // in each fixture: past GDSP_MAX_FRAMES the two read different chunks).
+        #expect(M.strictlyIdentical(renders[0].render, renders[1].render), "\(size) @ \(rate): pointer path differs")
     }
 
     // MARK: processPass4
@@ -219,12 +235,15 @@ struct MasterBusChainCppTests {
         var out = M.Render(l: [], r: [], probes: [])
         var peaks: [UInt32] = []
         var meters: [[UInt32]] = []
+        var sched = FixtureSchedule()
+        var input: (l: [Float], r: [Float]) = ([], [])
+        let controls: FXControls
 
-        init(rate: Int, chainReference: Bool, fxReference: Bool, controls: FXControls) {
+        init(rate: Int, controls: FXControls) {
             self.rate = rate
-            chain = MasterBusChainCppTests.chain(rate: rate, reference: chainReference)
+            self.controls = controls
+            chain = MasterBusChainCppTests.chain(rate: rate)
             fx = TrackFXChain(sampleRate: rate)
-            fx.referenceMode = fxReference
             fx.adopt(lane: TrackFXChain.masterLane, controls)
         }
 
@@ -255,8 +274,11 @@ struct MasterBusChainCppTests {
 
         func run(_ steps: [Step], input: (l: [Float], r: [Float])) {
             var start = 0
-            for st in steps {
+            self.input = input
+            for (k, st) in steps.enumerated() {
                 st.publish?(chain)
+                MasterBusChainCppTests.blockSchedule(chain, &sched, k, st,
+                                                     prefix: "lane=" + FixtureCanon.controls(controls) + ";")
                 block(input.l[start..<(start + st.frames)], input.r[start..<(start + st.frames)],
                       stepSamples: st.stepSamples)
                 start += st.frames
@@ -271,58 +293,57 @@ struct MasterBusChainCppTests {
         $0.stutterOn = true; $0.stutterLen = 1
     }
 
-    static func expectPass4Agree(_ a: Pass4Side, _ b: Pass4Side, _ label: String,
-                                 sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(M.strictlyIdentical(a.master_, b.master_),
-                "\(label): master \(F.compare(a.master_, b.master_).peakDiffDB) dB", sourceLocation: sourceLocation)
-        #expect(M.strictlyIdentical(a.out, b.out), "\(label): device buffers", sourceLocation: sourceLocation)
-        #expect(M.strictlyIdentical(a.out, b.master_), "\(label): device buffers hold the master",
+    /// `vDSP_maxmgv` over `n` samples of `a` from `start`, as a bit pattern.
+    static func vdspPeak(_ a: [Float], _ start: Int, _ n: Int) -> UInt32 {
+        var p: Float = 0
+        a.withUnsafeBufferPointer { vDSP_maxmgv($0.baseAddress! + start, 1, &p, vDSP_Length(n)) }
+        return p.bitPattern
+    }
+
+    /// The device output, the meter peaks and the gain-reduction meters
+    /// against the `pass4` fixture; the device buffers hold the master;
+    /// each block's peaks equal `vDSP_maxmgv` over the master (`frames`
+    /// per block); audible.
+    static func expectPass4(_ b: Pass4Side, frames: [Int], _ label: String, function: String = #function,
+                            sourceLocation: SourceLocation = #_sourceLocation) {
+        func f(_ x: [UInt32]) -> [Float] { x.map { Float(bitPattern: $0) } }
+        Fixture.expect("pass4", F.fixtureKey(function, label), l: b.out.l, r: b.out.r,
+                       made: b.sched.made(unit: "pass4", type: nil, sampleRate: b.rate, input: b.input),
+                       extra: [("peaks", f(b.peaks)), ("gr", f(b.meters.flatMap { $0 }))],
+                       input: b.input, sourceLocation: sourceLocation)
+        #expect(M.strictlyIdentical(b.out, b.master_), "\(label): device buffers hold the master",
                 sourceLocation: sourceLocation)
-        #expect(a.peaks == b.peaks, "\(label): meter peaks", sourceLocation: sourceLocation)
-        #expect(a.meters == b.meters, "\(label): gain-reduction meters", sourceLocation: sourceLocation)
+        var start = 0, bad = 0
+        for (k, n) in frames.enumerated() {
+            if vdspPeak(b.master_.l, start, n) != b.peaks[2 * k] || vdspPeak(b.master_.r, start, n) != b.peaks[2 * k + 1] {
+                bad += 1
+            }
+            start += n
+        }
+        #expect(bad == 0, "\(label): peaks differ from vDSP_maxmgv in \(bad) blocks", sourceLocation: sourceLocation)
         #expect(b.out.l.contains { abs($0) > 0.01 }, "\(label): audible", sourceLocation: sourceLocation)
         #expect(b.peaks.contains { Float(bitPattern: $0) > 0 && $0 != Float(42).bitPattern },
                 "\(label): peaks written", sourceLocation: sourceLocation)
     }
 
-    @Test("processPass4: C++ against reference, lane FX on, BPM change, every publish kind")
+    @Test("processPass4 against its fixture: lane FX on, BPM change, every publish kind")
     func processPass4Agrees() {
         let s = Self.steps(count: 160, frames: 512, rate: 44100, stepSamples: (700, 911))
         let input = M.hot(frames: 160 * 512)
-        let ref = Pass4Side(rate: 44100, chainReference: true, fxReference: true, controls: Self.laneControls)
-        let cpp = Pass4Side(rate: 44100, chainReference: false, fxReference: false, controls: Self.laneControls)
-        ref.run(s, input: input)
+        let cpp = Pass4Side(rate: 44100, controls: Self.laneControls)
         cpp.run(s, input: input)
-        Self.expectPass4Agree(ref, cpp, "pass 4")
-        #expect(ref.chain.busProbe().processedFrames == 0)
+        Self.expectPass4(cpp, frames: s.map(\.frames), "pass 4")
         #expect(cpp.chain.busProbe().processedFrames == Int64(160 * 512))
-        // The C++ master lane ran inside gdsp_master_process; the
-        // reference's C++ lane never did.
+        // The C++ master lane ran inside gdsp_master_process.
         #expect(cpp.fx.cppProbe(lane: TrackFXChain.masterLane).stutterCaptured)
-        #expect(!ref.fx.cppProbe(lane: TrackFXChain.masterLane).stutterCaptured)
         // The stutter grid followed the BPM change: a render held at the
         // first step length differs after the change.
-        let held = Pass4Side(rate: 44100, chainReference: false, fxReference: false, controls: Self.laneControls)
+        let held = Pass4Side(rate: 44100, controls: Self.laneControls)
         held.run(s.map { var x = $0; x.stepSamples = 700; return x }, input: input)
         let half = 80 * 512
         let tail = M.Render(l: Array(cpp.master_.l[half...]), r: Array(cpp.master_.r[half...]), probes: [])
         let heldTail = M.Render(l: Array(held.master_.l[half...]), r: Array(held.master_.r[half...]), probes: [])
         #expect(F.compare(tail, heldTail).peakDiffDB > -40, "the BPM change reached the stutter")
-    }
-
-    @Test("processPass4: a C++ chain with a reference track-FX chain runs the lane in Swift (fx NULL)")
-    func processPass4ReferenceLane() {
-        let s = Self.steps(count: 60, frames: 512, rate: 44100, stepSamples: (700, 911))
-        let input = M.hot(frames: 60 * 512)
-        let ref = Pass4Side(rate: 44100, chainReference: true, fxReference: true, controls: Self.laneControls)
-        let mixed = Pass4Side(rate: 44100, chainReference: false, fxReference: true, controls: Self.laneControls)
-        ref.run(s, input: input)
-        mixed.run(s, input: input)
-        Self.expectPass4Agree(ref, mixed, "C++ chain, Swift lane")
-        #expect(mixed.chain.busProbe().processedFrames == Int64(60 * 512))
-        #expect(!mixed.fx.cppProbe(lane: TrackFXChain.masterLane).stutterCaptured, "the C++ lane never ran")
-        let swiftLane = mixed.fx.probe(lane: TrackFXChain.masterLane)
-        #expect(swiftLane.stutterCaptured || swiftLane.stutterCaptureCount > 0, "the Swift lane ran")
     }
 
     @Test("processPass4 at every block size and rate",
@@ -332,39 +353,43 @@ struct MasterBusChainCppTests {
         let n = total / size
         let s = Self.steps(count: n, frames: size, rate: rate, stepSamples: (300, 371))
         let input = M.hot(frames: n * size)
-        let ref = Pass4Side(rate: rate, chainReference: true, fxReference: true, controls: Self.laneControls)
-        let cpp = Pass4Side(rate: rate, chainReference: false, fxReference: false, controls: Self.laneControls)
-        ref.run(s, input: input)
+        let cpp = Pass4Side(rate: rate, controls: Self.laneControls)
         cpp.run(s, input: input)
-        Self.expectPass4Agree(ref, cpp, "\(size) frames @ \(rate)")
+        Self.expectPass4(cpp, frames: s.map(\.frames), "\(size) frames @ \(rate)")
         #expect(cpp.chain.busProbe().processedFrames == Int64(n * size))
         let lane = cpp.fx.cppProbe(lane: TrackFXChain.masterLane)
         #expect(lane.stutterCaptured || lane.stutterCaptureCount > 0, "the stutter ran")
     }
 
-    @Test("A NaN in the master: both paths ignore it in the peaks")
+    @Test("A NaN in the master: the peaks ignore it")
     func processPass4NaN() {
         let s = (0..<8).map { _ in Step(frames: 512) }
         var input = M.hot(frames: 8 * 512)
         input.l[3 * 512 + 10] = .nan
-        let ref = Pass4Side(rate: 44100, chainReference: true, fxReference: true, controls: F.controls())
-        let cpp = Pass4Side(rate: 44100, chainReference: false, fxReference: false, controls: F.controls())
+        let cpp = Pass4Side(rate: 44100, controls: F.controls())
         // Every stage bypassed (the default analog bypass is overridden): the NaN reaches the soft clip.
-        for side in [ref, cpp] {
-            side.chain.edit { cfg in for i in 0..<6 { cfg.setBypass(true, at: i, resetOnEnable: false) } }
-        }
-        ref.run(s, input: input)
+        cpp.chain.edit { cfg in for i in 0..<6 { cfg.setBypass(true, at: i, resetOnEnable: false) } }
         cpp.run(s, input: input)
-        #expect(M.strictlyIdentical(ref.master_, cpp.master_))
         #expect(cpp.master_.l[3 * 512 + 10].isNaN)
         // Ruling 16: vDSP_maxmgv and the C++ peak agree except on a NaN
         // block; there the C++ ignores the NaN.
-        for b in 0..<8 where b != 3 {
-            #expect(ref.peaks[2 * b] == cpp.peaks[2 * b], "left, block \(b)")
+        for b in 0..<8 {
+            if b != 3 { #expect(Self.vdspPeak(cpp.master_.l, b * 512, 512) == cpp.peaks[2 * b], "left, block \(b)") }
+            #expect(Self.vdspPeak(cpp.master_.r, b * 512, 512) == cpp.peaks[2 * b + 1], "right, block \(b)")
         }
-        #expect(ref.peaks.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
-                == cpp.peaks.enumerated().filter { $0.offset % 2 == 1 }.map(\.element), "right")
         #expect(!Float(bitPattern: cpp.peaks[6]).isNaN && Float(bitPattern: cpp.peaks[6]) > 0)
+        // The fixture (review of Tasks 5-6): the device output, the peaks
+        // and the meters; the NaN block is flagged, so it gets a window.
+        var sched = FixtureSchedule()
+        for b in 0..<8 {
+            sched.block(frames: 512, adopts: b == 0 ? MasterChainFixtureTests.canonical(cpp.chain.latestConfigForTesting)
+                            + ";lane off" : nil,
+                        mod: "step=\(Self.step120)", flags: b == 3 ? "nan" : "")
+        }
+        func f(_ x: [UInt32]) -> [Float] { x.map { Float(bitPattern: $0) } }
+        Fixture.expect("pass4", F.fixtureKey(#function, "NaN"), l: cpp.out.l, r: cpp.out.r,
+                       made: sched.made(unit: "pass4", type: nil, sampleRate: 44100, input: input),
+                       extra: [("peaks", f(cpp.peaks)), ("gr", f(cpp.meters.flatMap { $0 }))], input: input)
     }
 
     // MARK: Ownership, meters, adoption
@@ -413,7 +438,7 @@ struct MasterBusChainCppTests {
 
     @Test("Gain-reduction meters read the latest config's unit")
     func gainReductionFromLatestUnit() {
-        let chain = Self.chain(reference: false)
+        let chain = Self.chain()
         chain.updateParams(C.hotParams.merging(["comp_threshold": -40, "lim_drive": 9]) { $1 })
         let input = M.hot(frames: 20 * 512)
         for b in 0..<20 {
@@ -433,13 +458,13 @@ struct MasterBusChainCppTests {
         #expect(chain.stageProbe(C.compIdx).gainReductionDb == comp)
         // A chain without a compressor or limiter reads 0.
         let bare = MasterBusChain()
-        bare.effects = [TapeMachine(sampleRate: 44100)]
+        bare.effects = [.tape()]
         #expect(bare.gainReductionDb == 0 && bare.limiterGainReductionDb == 0)
     }
 
     @Test("The Swift effects keep the adopted bypass in C++ mode")
     func effectsKeepTheirBypass() {
-        let chain = Self.chain(reference: false)
+        let chain = Self.chain()
         let input = M.hot(frames: 512)
         func block() {
             var l = input.l, r = input.r
@@ -465,80 +490,33 @@ struct MasterBusChainCppTests {
         check("rebuild")
     }
 
-    @Test("adoptPending applies the config to the Swift effects and the C++ unit")
+    @Test("adoptPending applies the config to the C++ unit")
     func adoptPendingAppliesBoth() {
-        for reference in [false, true] {
-            let chain = Self.chain(reference: reference)
-            chain.updateParams(["comp_threshold": -31, "valve_tube": 3, "tape_speed": 0])
-            chain.adoptPending()
-            let effects = chain.adoptedEffectsForTesting
-            #expect((effects[C.compIdx] as? BusCompressor)?.thresholdForTesting == -31)
-            #expect((effects[C.valveIdx] as? ValveAmplifier)?.tubeIndex == 3)
-            if reference {
-                // The bus adopted a NULL unit: the C++ stages are untouched.
-                #expect(chain.busProbe().unit == nil, "reference: NULL unit")
-                #expect(chain.stageProbe(C.valveIdx).preset != 3)
-            } else {
-                #expect(chain.stageProbe(C.valveIdx).preset == 3, "C++ valve tube")
-                #expect(chain.stageProbe(C.tapeIdx).preset == 0, "C++ tape speed")
-                #expect(chain.busProbe().unit == chain.latestUnitForTesting?.handle)
-            }
-        }
-    }
-
-    /// Params, bypass and a bypass toggle with a reset bump, then one
-    /// quiescent `adoptPending` (a first adoption: no stage resets).
-    static func configureBeforeSwitch(_ chain: MasterBusChain) {
-        chain.updateParams(C.hotParams)
-        chain.edit { cfg in for i in 0..<6 { cfg.setBypass(false, at: i, resetOnEnable: true) } }
-        chain.edit { $0.setBypass(true, at: C.tapeIdx, resetOnEnable: true) }
-        chain.edit { $0.setBypass(false, at: C.tapeIdx, resetOnEnable: true) }
-        chain.edit { $0.setBypass(true, at: C.consoleIdx, resetOnEnable: false) }
+        let chain = Self.chain()
+        chain.updateParams(["comp_threshold": -31, "valve_tube": 3, "tape_speed": 0])
         chain.adoptPending()
-    }
-
-    /// 60 blocks of 512 of `hot` through `chain`, a valve reset at 20.
-    static func renderAfterSwitch(_ chain: MasterBusChain) -> Out {
-        var s = (0..<60).map { _ in Step(frames: 512) }
-        s[20].publish = { c in
-            c.edit { $0.setBypass(true, at: C.valveIdx, resetOnEnable: true) }
-            c.edit { $0.setBypass(false, at: C.valveIdx, resetOnEnable: true) }
+        // The adopted config holds the params, in its C form too.
+        let adopted = chain.adoptedConfigForTesting
+        #expect(adopted.params["comp_threshold"] == -31)
+        #expect(adopted.params["valve_tube"] == 3)
+        let c = adopted.c.params
+        #expect(c.present & (UInt64(1) << UInt64(GDSP_MP_COMP_THRESHOLD)) != 0)
+        #expect(c.present & (UInt64(1) << UInt64(GDSP_MP_VALVE_TUBE)) != 0)
+        withUnsafeBytes(of: c.v) { raw in
+            let v = raw.bindMemory(to: Double.self)
+            #expect(v[Int(GDSP_MP_COMP_THRESHOLD)] == -31)
+            #expect(v[Int(GDSP_MP_VALVE_TUBE)] == 3)
         }
-        return runProcess(chain, s, input: M.hot(frames: 60 * 512), rate: 44100)
-    }
-
-    @Test("A C++ chain switched to reference after a quiescent adoption equals a reference chain")
-    func switchToReferenceAfterAdoption() {
-        let switched = Self.chain(reference: false)
-        Self.configureBeforeSwitch(switched)
-        switched.referenceMode = true
-        let ref = Self.chain(reference: true)
-        Self.configureBeforeSwitch(ref)
-        Self.expectAgree(Self.renderAfterSwitch(ref), Self.renderAfterSwitch(switched), "C++ -> reference")
-        #expect(switched.busProbe().processedFrames == 0 && switched.busProbe().unit == nil)
-    }
-
-    @Test("A reference chain switched to C++ after a quiescent adoption equals a C++ chain")
-    func switchToCppAfterAdoption() {
-        let switched = Self.chain(reference: true)
-        Self.configureBeforeSwitch(switched)
-        switched.referenceMode = false
-        let cpp = Self.chain(reference: false)
-        Self.configureBeforeSwitch(cpp)
-        Self.expectAgree(Self.renderAfterSwitch(cpp), Self.renderAfterSwitch(switched), "reference -> C++")
-        #expect(switched.busProbe().processedFrames == Int64(60 * 512))
-        // No spurious reset at the switch: the bus took the config's reset
-        // counts while it held no unit.
-        let a = cpp.busProbe(), b = switched.busProbe()
-        withUnsafeBytes(of: a.appliedResetGen) { x in
-            withUnsafeBytes(of: b.appliedResetGen) { y in #expect(Array(x) == Array(y)) }
-        }
+        // The bus adopted the unit, and its stages took the params.
+        #expect(chain.stageProbe(C.valveIdx).preset == 3, "C++ valve tube")
+        #expect(chain.stageProbe(C.tapeIdx).preset == 0, "C++ tape speed")
+        #expect(chain.busProbe().unit == chain.latestUnitForTesting?.handle)
     }
 
     @Test("A chain rebuilds its unit when its effects are replaced and shares it on install")
     func unitFollowsTheEffects() {
         let chain = MasterBusChain(sampleRate: 48000)
-        chain.effects = [BusLimiter(), TestGainEffect(gain: 1)]
+        chain.effects = [.limiter(), .passthrough(name: "Passthrough")]
         let u1 = chain.latestUnitForTesting
         #expect(u1?.types == [Int32(GDSP_MASTER_LIMITER), Int32(GDSP_MASTER_NONE)])
         #expect(u1?.sampleRate == 48000)
@@ -557,7 +535,7 @@ struct MasterBusChainCppTests {
 
     @Test("process and processPass4 allocate nothing from the first block, through publishes")
     func cppPathDoesNotAllocate() {
-        let chain = Self.chain(reference: false)
+        let chain = Self.chain()
         let fx = TrackFXChain(sampleRate: 44100)
         fx.adopt(lane: TrackFXChain.masterLane, Self.laneControls)
         let master = TrackBuffers(tracks: 1, capacity: 512)

@@ -12,11 +12,12 @@ using namespace gdsp::master;
 // clamp and the dry ring (31 samples, the oversampler's group delay, read
 // before write) mixed against the clamped wet.
 //
-// Bit-identical to the Swift reference (-ffp-contract=off, the same libm:
+// Bit-identical to the Swift original when ported, pinned since by the
+// `master-stage` fixtures (-ffp-contract=off, the same libm:
 // tanhf four times per sample per channel inside the oversampler, sqrtf per
 // oversampled sample, exp2f, powf(x, 0.25), sqrtf and expf per block; the
-// biquads are SwiftBiquad). Params clamp in Double as Swift does;
-// `Int(valve_tube)`, where Swift traps on NaN, inf or a huge value,
+// biquads are SwiftBiquad). Params clamp in Double as the Swift did;
+// `Int(valve_tube)`, where Swift trapped on NaN, inf or a huge value,
 // saturates here (ruling 15). Every block renders at the creation rate
 // (ruling 5).
 

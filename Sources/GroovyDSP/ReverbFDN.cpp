@@ -8,7 +8,8 @@ using namespace gdsp::reverb;
 // network with a Hadamard butterfly, a two-stage input diffuser, the SIZE /
 // PREDELAY glides, the per-sample line-gain ramp (accumulated as Swift
 // writes it, plan ruling 18) and the MIX ramp. Bit-identical to the Swift
-// reference (-ffp-contract=off, the same libm).
+// original when ported (-ffp-contract=off, the same libm); the `reverb`
+// fixtures pin it.
 
 namespace gdsp::reverb {
 

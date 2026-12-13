@@ -148,12 +148,12 @@ struct KnobGlideClickTests {
 
         let sched = KnobStepClick.schedule(c)
         let x = KnobStepClick.sine(c)
-        let out = DelayFidelity.renderCpp(type: 3, (0..<blocks).map { i in
-            var b = DelayFidelity.Block(frames: 512)
+        let out = DelayRender.renderCpp(type: 3, (0..<blocks).map { i in
+            var b = DelayRender.Block(frames: 512)
             if let s = sched[i] { b.params = .some(s) }
             return b
         }, input: (x, x))
-        #expect(DelayFidelity.finite(out.render))
+        #expect(DelayRender.finite(out.render))
         let end = 172 + Int((Double(glide) / 512).rounded(.up))
         #expect(out.probes[172].gliding != 0, "glides")
         #expect(out.probes[end].gliding == 0, "settled by the glide end")
@@ -194,8 +194,8 @@ struct KnobGlideClickTests {
 
         let knob = ModTarget.dlFreq.knob(delayType: 5)!
         func norm(_ v: Double) -> Double { ParamCurve.normalise(v, range: knob.range, curve: knob.curve) }
-        let blocks = (0..<c.blocks).map { i -> DelayFidelity.Block in
-            var b = DelayFidelity.Block(frames: KnobStepClick.blockSize)
+        let blocks = (0..<c.blocks).map { i -> DelayRender.Block in
+            var b = DelayRender.Block(frames: KnobStepClick.blockSize)
             if i == 0 { b.params = .some(params) }
             if i >= 172 {
                 let k = min(20, i - 171)
@@ -203,7 +203,7 @@ struct KnobGlideClickTests {
             }
             return b
         }
-        let lfo = DelayFidelity.renderCpp(type: 5, blocks, input: (x, x))
+        let lfo = DelayRender.renderCpp(type: 5, blocks, input: (x, x))
         #expect(lfo.probes[172].gliding != 0, "the LFO path glides")
         let lastHz = ModTarget.dlFreq.modulated(440, by: norm(330) - norm(440), delayType: 5)
         #expect(abs(lastHz - 330) < 1e-6, "the LFO ends on 330 Hz: \(lastHz)")
@@ -218,7 +218,7 @@ struct KnobGlideClickTests {
         let lfoD2 = KnobStepClick.secondDifference((lfo.render.l, lfo.render.r), w)
         print("KNOBCLICK waveguide freq drag 440->330 spike \(dragSpike) lfo spike \(lfoSpike)"
               + " d2 \(dragD2) lfo d2 \(lfoD2)")
-        #expect(DelayFidelity.finite(lfo.render))
+        #expect(DelayRender.finite(lfo.render))
         #expect(drag.l[w].contains { abs($0) > 0.01 }, "audible")
         #expect(dragSpike <= 1.1 * lfoSpike, "drag spike \(dragSpike) vs LFO \(lfoSpike)")
         #expect(dragD2 <= 1.1 * lfoD2, "drag d2 \(dragD2) vs LFO \(lfoD2)")
@@ -229,7 +229,7 @@ struct KnobGlideClickTests {
     /// The UI defaults of reverb `type` at MIX 1; Diffusion and Plate with
     /// MOD 0 so their internal LFO does not set the curvature floor.
     static func reverbParams(_ type: Int) -> [String: Double] {
-        var p = ReverbFidelity.defaults(type: type)
+        var p = ReverbRender.defaults(type: type)
         p["rv_mix"] = 1
         if type == 3 || type == 5 { p["rv_mod"] = 0 }
         return p
@@ -288,14 +288,14 @@ struct KnobGlideClickTests {
         func norm(_ v: Double) -> Double { ParamCurve.normalise(v, range: knob.range, curve: knob.curve) }
         let base = c.params[key]!
         var size = base
-        let blocks = (0..<c.blocks).map { i -> ReverbFidelity.Block in
-            var b = ReverbFidelity.Block(frames: KnobStepClick.blockSize)
+        let blocks = (0..<c.blocks).map { i -> ReverbRender.Block in
+            var b = ReverbRender.Block(frames: KnobStepClick.blockSize)
             if i == 0 { b.params = .some(c.params) }
             if i > 0, let p = sched[i] { size = p[key]! }
             if size != base { b.mod = [target: norm(size) - norm(base)] }
             return b
         }
-        let lfo = ReverbFidelity.renderCpp(type: c.type, blocks, input: (x, x)).render
+        let lfo = ReverbRender.renderCpp(type: c.type, blocks, input: (x, x)).render
         let w = KnobStepClick.window(c)
         func spike(_ o: (l: [Float], r: [Float])) -> Float {
             max(maxCurvatureSpikeRatio(Array(o.l[w])), maxCurvatureSpikeRatio(Array(o.r[w])))
@@ -484,7 +484,7 @@ struct KnobGlideEngineTests {
         } else {
             let p = engine.fxChain.reverbProbe(lane: kickIndex)
             #expect(p.processedFrames > 0, "\(which): the reverb ran", sourceLocation: sourceLocation)
-            let s = ReverbFidelity.slews(p)
+            let s = ReverbRender.slews(p)
             #expect(!s.currents.isEmpty && s.currents == s.targets,
                     "\(which): slews \(s.currents) targets \(s.targets)", sourceLocation: sourceLocation)
         }

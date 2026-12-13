@@ -13,7 +13,7 @@ import Foundation
 /// Re-recorded for the velocity curve (velocity editing item); full-velocity identity is `VelocityIdentityTests`.
 ///
 /// The mix hashes read `Preferences.shared.safetyClipCeiling`
-/// (ExportSnapshot.swift:141). No test writes it, so the results stay
+/// (`ExportSnapshot`, line 141). No test writes it, so the results stay
 /// deterministic.
 @Suite("Cleanup render identity")
 @MainActor
@@ -78,41 +78,35 @@ struct CleanupRenderIdentityTests {
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func defaultMix() {
         let b = Self.render(output: .mix)
         Self.expectAudible("default mix", b)
         Self.check("default mix", b, 0x48e4_d412_ac9f_2f95)
-        HashPin.expectLegacyDifference("CleanupRenderIdentityTests.defaultMix", new: b, oldHash: 0xd372_4424_5a0a_8a81,
-                                       legacy: HashPin.legacy { Self.render(output: .mix) })
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func defaultStems() {
         let b = Self.render(output: .stems)
         Self.expectAudible("default stems", b)
         Self.check("default stems", b, 0x3600_1ef8_3697_19a5)
-        HashPin.expectLegacyDifference("CleanupRenderIdentityTests.defaultStems", new: b, oldHash: 0xa65d_f5c8_e81a_0c61,
-                                       legacy: HashPin.legacy { Self.render(output: .stems) })
     }
 
     /// Re-recorded for the ladder drift (filter follow-ups C5: kick on LADDER).
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func steadyFilter() {
         let b = Self.render(output: .mix, configure: Self.filtered)
         Self.expectAudible("steady filter", b)
         Self.check("steady filter", b, 0xa957_21aa_e123_0e2e)
-        HashPin.expectLegacyDifference("CleanupRenderIdentityTests.steadyFilter", new: b, oldHash: 0x1658_b599_22e4_485d,
-                                       legacy: HashPin.legacy { Self.render(output: .mix, configure: Self.filtered) })
     }
 
     /// RING OUT with FREQ LFOs on kick and snare. Re-recorded for C1 (RING
     /// OUT primes with block-0 modulation): block 0 no longer ramps from the
     /// unmodulated cutoff. Re-recorded for the ladder drift (C5: kick on LADDER).
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2), pinned by `HashPin`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func lfoFilter() throws {
         let pattern = Self.guardPattern()
         let snare = try #require(pattern.trackIndex(for: "snare"))
@@ -127,9 +121,6 @@ struct CleanupRenderIdentityTests {
         let b = Self.render(output: .mix, lfos: [lfo], configure: Self.filtered)
         Self.expectAudible("lfo filter", b)
         Self.check("lfo filter", b, 0x9b5c_df7d_baa3_5f56)
-        HashPin.expectLegacyDifference("CleanupRenderIdentityTests.lfoFilter", new: b, oldHash: 0x81a4_796c_ed8a_c475, legacy: HashPin.legacy {
-            Self.render(output: .mix, lfos: [lfo], configure: Self.filtered)
-        })
     }
 
     /// The filtered setup reaches the tracks: kick and snare stems change,

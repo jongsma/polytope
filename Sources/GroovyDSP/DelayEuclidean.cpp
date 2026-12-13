@@ -7,7 +7,8 @@ using namespace gdsp::delay;
 // EuclideanDelay (DSP/EuclideanDelay.swift), line for line: the taps of a
 // Euclidean pattern on a step grid, the one-block (512-sample) tap-set
 // crossfade, the TIME glide (A11) and the MIX ramp. Bit-identical to the
-// Swift reference (-ffp-contract=off, the same libm).
+// Swift original when ported (-ffp-contract=off, the same libm); the
+// `delay` fixtures pin it.
 
 namespace gdsp::delay {
 

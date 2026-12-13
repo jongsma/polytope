@@ -8,8 +8,8 @@ using namespace gdsp::reverb;
 // damped combs with per-comb MOD phases (integer sin offsets), two series
 // allpasses, the side-signal decorrelation allpass, the SIZE glides, the
 // per-sample comb-gain ramp (accumulated as Swift writes it, plan ruling 18)
-// and the MIX ramp. Bit-identical to the Swift reference
-// (-ffp-contract=off, the same libm).
+// and the MIX ramp. Bit-identical to the Swift original when ported
+// (-ffp-contract=off, the same libm); the `reverb` fixtures pin it.
 
 namespace gdsp::reverb {
 

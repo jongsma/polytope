@@ -8,7 +8,8 @@ using namespace gdsp::reverb;
 // plate with four input allpasses and two cross-coupled tank loops (tank
 // line, smoothing damper, tank allpass), the MOD LFO's integer read
 // offsets, the SIZE glides, the tank-feedback ramp and the MIX ramp.
-// Bit-identical to the Swift reference (-ffp-contract=off, the same libm).
+// Bit-identical to the Swift original when ported (-ffp-contract=off, the
+// same libm); the `reverb` fixtures pin it.
 
 namespace gdsp::reverb {
 

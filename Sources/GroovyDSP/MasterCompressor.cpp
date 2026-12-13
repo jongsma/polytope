@@ -7,10 +7,11 @@ using namespace gdsp::master;
 // with a fast envelope and, at auto release (release below 1 ms), a slow
 // envelope whose attack is 30x the fast one, the dB gain computer, the
 // makeup and the NY parallel mix below 100% written as two roundings
-// (ruling 10). Bit-identical to the Swift reference (-ffp-contract=off, the
-// same libm: expf, log10f and pow(10, x) written as Swift writes them).
-// Swift chunks its loop at 8192 frames; the envelopes are instance state, so
-// the result does not depend on it and the port runs one loop.
+// (ruling 10). Bit-identical to the Swift original when ported, pinned
+// since by the `master-stage` fixtures (-ffp-contract=off, the same libm:
+// expf, log10f and pow(10, x) written as Swift wrote them). The Swift
+// chunked its loop at 8192 frames; the envelopes are instance state, so the
+// result does not depend on it and the port runs one loop.
 
 namespace gdsp::master {
 

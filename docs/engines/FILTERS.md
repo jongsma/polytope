@@ -713,7 +713,7 @@ undo never go through them, so an old LADDER saved at 12 dB reopens at 12
   (`handoverBars`, the free-ring and DIODE seed tests); `screamBitIdentity(voice:)`.
 - `FilterSteadyIdentityTests`: the steady-block skip is bit-identical.
 - `FilterParamsTests`, `MasterFXStateTests`: curves, targets, migration, state and
-  round-trips. `FilterIntegrationTests`: the `FXProcessor` path and export.
+  round-trips. `FilterIntegrationTests`: a C++ track lane (`TrackFXChain`) and export.
 - `EnvelopeModulationTests`, `EnvelopeExportTests`, `OfflineRenderTests`: envelope
   sub-blocks, knob laws and export priming.
 - `FilterHandoverSweepTests`: diagnostic sweeps, run only with `GROOVY_HANDOVER_SWEEP=1`

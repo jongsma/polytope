@@ -249,13 +249,17 @@ envelope's custom hits carry a marker in the mini step lane
   the C++ typed table (`gdsp_fx_knob_typed` / `gdsp_fx_modulated_typed` per
   delay and reverb type, `gdsp_delay_modulated_ms` for synced divisions, in
   `GroovyDSP/TrackFX.cpp` and `Delay.cpp`). The delay rows are pinned to
-  `ModTarget` and `DelayDivision` bit for bit by `DelayFidelityTests`; the
+  `ModTarget` and `DelayDivision` bit for bit by `DelayFixtureTests`; the
   reverb rows (the `GDSP_MODTARGET_RV_*` indices, and `rvTone` 0...1 on
   Spring but 20...4000 Hz on Modal, `rvSize` per type, `rvPitch` stepped)
   to `ModTarget.knob(reverbType:)` and `modulated(_:by:reverbType:)` by
-  `ReverbFidelityTests` (`reverbModTargetIndicesPinned`,
+  `ReverbFixtureTests` (`reverbModTargetIndicesPinned`,
   `typedKnobTableMatchesModTargetReverb`, `typedModulatedMatchesSwiftReverb`).
-  The Swift `ModTarget` stays the source the UI and the halo read.
+  The Swift `ModTarget` stays the source the UI and the halo read. The
+  delays and reverbs exist only in C++ (no Swift reference renders them);
+  how their offsets sound is pinned by the `delay`, `delay-lane`, `reverb`
+  and `reverb-lane` fixture families (`docs/testing.md` "Stored C++
+  fixtures").
 - **Synth slots.** A `.synth` target names a param key of the track's
   streamed engine. `SequencerEngine.resolveSynthSlots()` (main thread)
   resolves it to `synthSlot` (the GroovyDSP slot index, -1 when the engine

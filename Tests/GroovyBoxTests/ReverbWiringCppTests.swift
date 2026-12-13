@@ -5,11 +5,10 @@ import GroovyDSP
 
 /// FX to C++ item 3, Task 11b: the reverbs run in the C++ track-FX lanes of
 /// the live engine and of every export, and pass 3 is one C++ call
-/// (`gdsp_fx_process_tracks`). Live playback equals the Swift reference
-/// (`setFXReferenceForTesting`) bit for bit across a type switch, a bypass
-/// and a Modal preset change, with LFOs on the reverbs; a reference set
-/// late with a bypassed lane agrees too; an export never touches the live
-/// reverbs or gates; `clearFXTails` silences every reverb; an export
+/// (`gdsp_fx_process_tracks`). Live playback is pinned by its `engine`
+/// fixture across a type switch, a bypass and a Modal preset change, with
+/// LFOs on the reverbs, and so is a lane bypassed before Play and reopened
+/// mid-play; an export never touches the live reverbs or gates; `clearFXTails` silences every reverb; an export
 /// equals playback over the whole RING OUT file; the RING OUT hold reads
 /// the C++ FDN pre-delay.
 @Suite("Reverb wiring (C++ lanes)")
@@ -26,12 +25,12 @@ struct ReverbWiringCppTests {
     /// BBD), so each reverb there is fed by a delay.
     static let delayTracks: [(track: String, type: Int)] = [("kick", 1), ("clap", 3), ("bass", 2)]
 
-    /// A rig on the guard pattern; `reference` renders the Swift reference
-    /// FX. With `reverbs`, every track gets its reverb type at MIX 0.5
-    /// (and the three delays); the LFOs move `rvMix` (kick), `rvSize`
-    /// (clap's Plate), `rvTension` (snare's Spring), `rvTone` (bass's
-    /// Modal) and `rvDensity` (openhat's Granular) either way.
-    static func makeRig(reference: Bool, reverbs: Bool = true) -> EngineRig {
+    /// A rig on the guard pattern. With `reverbs`, every track gets its
+    /// reverb type at MIX 0.5 (and the three delays); the LFOs move `rvMix`
+    /// (kick), `rvSize` (clap's Plate), `rvTension` (snare's Spring),
+    /// `rvTone` (bass's Modal) and `rvDensity` (openhat's Granular) either
+    /// way.
+    static func makeRig(reverbs: Bool = true) -> EngineRig {
         let pattern = CleanupRenderIdentityTests.guardPattern()
         let rig = EngineRig { pv in
             for track in pattern.tracks {
@@ -41,7 +40,6 @@ struct ReverbWiringCppTests {
             }
         }
         let engine = rig.engine
-        if reference { engine.setFXReferenceForTesting(true) }
         if reverbs {
             for (track, type) in reverbTracks {
                 var s = engine.patternView.trackFX(track)
@@ -82,91 +80,89 @@ struct ReverbWiringCppTests {
     /// send closes, the tail rings) and at 160 reopened, at 200 the bass's
     /// Modal goes to preset 3.
     static func liveScript(_ rig: EngineRig, reverbs: Bool = true) -> (l: [Float], r: [Float]) {
+        var schedule = FixtureSchedule()
+        return liveScript(rig, reverbs: reverbs, schedule: &schedule)
+    }
+
+    /// `liveScript`, recording the `engine` fixture schedule it ran.
+    static func liveScript(_ rig: EngineRig, reverbs: Bool = true, schedule: inout FixtureSchedule)
+        -> (l: [Float], r: [Float]) {
         let engine = rig.engine
         var out: (l: [Float], r: [Float]) = ([], [])
+        schedule = FixtureSchedule()
         for block in 0..<300 {
+            var flags = ""
             if reverbs {
                 switch block {
-                case 60: W.editFX(engine, "kick") { $0.reverbType = 4 }
-                case 100: engine.setFXBypassed(true, scope: .track("hihat"))
-                case 160: engine.setFXBypassed(false, scope: .track("hihat"))
-                case 200: W.editFX(engine, "bass") { $0.rvModes = 3 }
+                case 60: W.editFX(engine, "kick") { $0.reverbType = 4 }; flags = "kick reverbType=4"
+                case 100: engine.setFXBypassed(true, scope: .track("hihat")); flags = "bypass hihat"
+                case 160: engine.setFXBypassed(false, scope: .track("hihat")); flags = "unbypass hihat"
+                case 200: W.editFX(engine, "bass") { $0.rvModes = 3 }; flags = "bass rvModes=3"
                 default: break
                 }
             }
+            schedule.block(frames: 512, adopts: block == 0 ? "ReverbWiringCppTests.makeRig reverbs=\(reverbs)" : nil,
+                           flags: flags)
             W.render(rig, into: &out)
             engine.pollAudioThread()
         }
         return out
     }
 
-    @Test("live reverbs through the C++ lanes equal the Swift reference bit for bit")
+    @Test("live reverbs through the C++ lanes match the engine fixture")
     func liveReverbsMatchReference() {
-        let cppRig = Self.makeRig(reference: false)
-        let refRig = Self.makeRig(reference: true)
-        let cpp = Self.liveScript(cppRig)
-        let ref = Self.liveScript(refRig)
+        let cppRig = Self.makeRig()
+        var schedule = FixtureSchedule()
+        let cpp = Self.liveScript(cppRig, schedule: &schedule)
+        EngineFixture.expectLive("liveReverbsMatchReference/live", cpp: cpp, schedule: schedule,
+                                 description: "live reverbs: a type switch, a bypass, a modes change")
         #expect(W.peak(cpp.l) > 0.01 && W.peak(cpp.r) > 0.01, "audible")
-        let db = W.peakDiffDB(cpp, ref)
-        print("ReverbWiringCpp live script: peak diff \(db) dB")
-        #expect(W.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
 
-        // Non-vacuity: the reference engine's C++ reverb stages never ran,
-        // the C++ engine's ran on every lane; the reverbs change the render.
+        // Non-vacuity: the C++ reverb ran on every lane; the reverbs change
+        // the render.
         for (track, _) in Self.reverbTracks {
             let lane = Self.index(track)
-            #expect(refRig.engine.fxChain.reverbProbe(lane: lane).processedFrames == 0,
-                    "\(track): the reference engine's C++ reverb ran")
             #expect(cppRig.engine.fxChain.reverbProbe(lane: lane).processedFrames > 0,
                     "\(track): the C++ reverb never ran")
         }
         #expect(cppRig.engine.fxChain.reverbs[Self.index("kick")].adoptedTypeForTesting == 4)
         #expect(cppRig.engine.fxChain.reverbs[Self.index("bass")].adoptedCParamsForTesting.modes == 3)
-        let off = Self.liveScript(Self.makeRig(reference: false, reverbs: false), reverbs: false)
+        let off = Self.liveScript(Self.makeRig(reverbs: false), reverbs: false)
         let offDB = W.peakDiffDB(cpp, off)
         #expect(offDB > -40, "the reverbs change the render by only \(offDB) dB")
     }
 
-    @Test("a reference set after prepareTransport with a bypassed lane equals the C++ rig")
+    @Test("a reverb lane bypassed before prepareTransport and reopened mid-play matches the engine fixture")
     func lateReferenceWithBypassedLane() {
-        /// A C++ rig with the hihat bypassed before `prepareTransport`, so
-        /// its C++ reverb gate is settled closed; `late` then switches to
-        /// the Swift reference after that (no re-push).
-        func rig(late: Bool) -> EngineRig {
-            let r = Self.makeRig(reference: false)
-            r.engine.setFXBypassed(true, scope: .track("hihat"))
-            r.engine.prepareTransport(limiterCeiling: nil)
-            if late { r.engine.setFXReferenceForTesting(true) }
-            return r
-        }
-        let cppRig = rig(late: false)
-        let refRig = rig(late: true)
+        // The hihat bypassed before `prepareTransport`, so its C++ reverb
+        // gate is settled closed.
+        let cppRig = Self.makeRig()
+        cppRig.engine.setFXBypassed(true, scope: .track("hihat"))
+        cppRig.engine.prepareTransport(limiterCeiling: nil)
         let lane = Self.index("hihat")
         #expect(cppRig.engine.fxChain.reverbProbe(lane: lane).sendCurrent == 0, "C++ gate settled closed")
-        #expect(refRig.engine.fxChain.reverbs[lane].sendGain == 0, "reference gate settled closed")
         var cpp: (l: [Float], r: [Float]) = ([], [])
-        var ref: (l: [Float], r: [Float]) = ([], [])
+        var schedule = FixtureSchedule()
         for block in 0..<200 {
-            // Reopen mid-play: the tail and the gate ramp are compared too.
+            // Reopen mid-play: the tail and the gate ramp are pinned too.
             if block == 120 {
                 cppRig.engine.setFXBypassed(false, scope: .track("hihat"))
-                refRig.engine.setFXBypassed(false, scope: .track("hihat"))
             }
+            schedule.block(frames: 512, adopts: block == 0 ? "reverb rig, hihat bypassed before prepareTransport" : nil,
+                           flags: block == 120 ? "unbypass hihat" : "")
             W.render(cppRig, into: &cpp)
-            W.render(refRig, into: &ref)
         }
+        EngineFixture.expectLive("lateReferenceWithBypassedLane/reverbs", cpp: cpp, schedule: schedule,
+                                 description: "a bypassed reverb lane reopened mid-play")
         #expect(W.peak(cpp.l) > 0.01, "audible")
-        let db = W.peakDiffDB(cpp, ref)
-        #expect(W.bitIdentical(cpp, ref), "late reference vs C++ \(db) dB")
-        // Non-vacuity: the reference's C++ reverb never ran, the C++ rig's did.
-        #expect(refRig.engine.fxChain.reverbProbe(lane: lane).processedFrames == 0)
+        // Non-vacuity: the C++ reverb ran.
         #expect(cppRig.engine.fxChain.reverbProbe(lane: lane).processedFrames > 0)
     }
 
     @Test("an export with RING OUT mid-play leaves the live reverbs, tails and gates alone")
     func exportLeavesLiveReverbsAlone() {
-        let a = Self.makeRig(reference: false)
-        let b = Self.makeRig(reference: false)
+        let a = Self.makeRig()
+        let b = Self.makeRig()
         var outA: (l: [Float], r: [Float]) = ([], [])
         var outB: (l: [Float], r: [Float]) = ([], [])
         for block in 0..<120 {
@@ -211,10 +207,10 @@ struct ReverbWiringCppTests {
         }
     }
 
-    @Test("after clearFXTails every reverb outputs silence for silent input", arguments: [false, true])
-    func clearFXTailsSilencesReverbs(reference: Bool) {
-        let cleared = Self.makeRig(reference: reference)
-        let twin = Self.makeRig(reference: reference)
+    @Test("after clearFXTails every reverb outputs silence for silent input")
+    func clearFXTailsSilencesReverbs() {
+        let cleared = Self.makeRig()
+        let twin = Self.makeRig()
         var sink: (l: [Float], r: [Float]) = ([], [])
         // 150 callbacks: past the clap's step 12 (about block 129).
         for _ in 0..<150 {
@@ -224,8 +220,8 @@ struct ReverbWiringCppTests {
         // Quiescent: no render runs between these calls (as at New Session).
         cleared.engine.clearFXTails()
 
-        /// Track lane `lane` of `engine`'s chain on 4096 frames of silence
-        /// (the Swift reference in reference mode): the peak output.
+        /// Track lane `lane` of `engine`'s chain on 4096 frames of silence:
+        /// the peak output.
         func tailPeak(_ engine: SequencerEngine, lane: Int) -> Float {
             let n = Int(GDSP_MAX_FRAMES)
             var l = [Float](repeating: 0, count: n)
@@ -238,21 +234,19 @@ struct ReverbWiringCppTests {
         for (track, type) in Self.reverbTracks {
             let lane = Self.index(track)
             let ringing = tailPeak(twin.engine, lane: lane)
-            #expect(ringing > 1e-4, "\(track) (type \(type), reference \(reference)): no tail to clear (\(ringing))")
+            #expect(ringing > 1e-4, "\(track) (type \(type)): no tail to clear (\(ringing))")
             let left = tailPeak(cleared.engine, lane: lane)
-            #expect(left == 0, "\(track) (type \(type), reference \(reference)): \(left) after clearFXTails")
+            #expect(left == 0, "\(track) (type \(type)): \(left) after clearFXTails")
         }
     }
 
-    @Test("a reverb send closed while stopped is settled by prepareTransport: the first block is dry",
-          arguments: [false, true])
-    func sendClosedWhileStoppedSettles(reference: Bool) {
+    @Test("a reverb send closed while stopped is settled by prepareTransport: the first block is dry")
+    func sendClosedWhileStoppedSettles() {
         /// A kick-only rig; `reverb`: a Spring at MIX 1 on the kick. The
         /// kick lane is bypassed while stopped, then Play prepares.
         func rig(reverb: Bool) -> EngineRig {
             let rig = EngineRig { pv in pv.setStep(track: "kick", step: 0, active: true) }
             let engine = rig.engine
-            if reference { engine.setFXReferenceForTesting(true) }
             W.editFX(engine, "kick") { $0.reverbType = reverb ? 2 : 0; $0.rvMix = 1 }
             engine.setFXBypassed(true, scope: .track("kick"))
             engine.prepareTransport(limiterCeiling: nil)
@@ -276,7 +270,7 @@ struct ReverbWiringCppTests {
 
     @Test("an export with every reverb type equals playback over the whole RING OUT file")
     func exportEqualsPlayback() {
-        let rig = Self.makeRig(reference: false)
+        let rig = Self.makeRig()
         let engine = rig.engine
         let N = 16 * SequencerPosition.stepSamples(bpm: engine.patternView.pending.bpm)
         let snap = engine.makeExportSnapshot(dry: false)
@@ -319,37 +313,20 @@ struct ReverbWiringCppTests {
     func ringOutHoldUsesCppPredelay() {
         /// A rig with only an FDN at 80 ms pre-delay on the kick (no
         /// delays); `bypassed` closes the kick lane.
-        func hold(reference: Bool, bypassed: Bool) -> Int {
+        func hold(bypassed: Bool) -> Int {
             let rig = EngineRig { pv in pv.setStep(track: "kick", step: 0, active: true) }
             let engine = rig.engine
-            if reference { engine.setFXReferenceForTesting(true) }
             W.editFX(engine, "kick") { $0.reverbType = 1; $0.rvPredelay = 80 }
             if bypassed { engine.setFXBypassed(true, scope: .track("kick")) }
             let snap = engine.makeExportSnapshot(dry: false)
             let lane = Self.index("kick")
             #expect(snap.fxChain.reverbs[lane].type == 1)
-            if !reference {
-                #expect(snap.fxChain.reverbs[lane].reference == nil, "C++ snapshot")
-            } else {
-                #expect(snap.fxChain.reverbs[lane].reference != nil, "reference snapshot")
-                // The reference snapshot's hold reads the Swift reference,
-                // not the C++ lane: with the C++ lane's unit detached
-                // (test only; nothing renders this snapshot) the hold is
-                // unchanged.
-                let before = OfflineRender.ringOutHold(snap, pattern: snap.pattern)
-                gdsp_fx_adopt_reverb(snap.fxChain.handle, Int32(lane), nil, nil)
-                #expect(snap.fxChain.reverbProbe(lane: lane).type == 0, "the C++ lane is detached")
-                #expect(OfflineRender.ringOutHold(snap, pattern: snap.pattern) == before,
-                        "the reference snapshot's hold read the C++ lane")
-            }
             return OfflineRender.ringOutHold(snap, pattern: snap.pattern)
         }
         let predelay = Int(80.0 * Double(Const.sampleRate) / 1000)
-        let open = hold(reference: false, bypassed: false)
-        let closed = hold(reference: false, bypassed: true)
+        let open = hold(bypassed: false)
+        let closed = hold(bypassed: true)
         #expect(open == OfflineRender.ringOutHold + predelay, "open: \(open)")
         #expect(closed == OfflineRender.ringOutHold, "bypassed: \(closed)")
-        #expect(open == hold(reference: true, bypassed: false), "C++ vs reference snapshot (open)")
-        #expect(closed == hold(reference: true, bypassed: true), "C++ vs reference snapshot (bypassed)")
     }
 }

@@ -88,8 +88,7 @@ struct BackgroundExportTests {
 
     /// Recorded from the synchronous path before any `Sources/` change.
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
-    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2),
-    /// pinned by `HashPin` in `syncPinned`.
+    /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     static func expected(_ c: Case) -> UInt64 {
         switch c {
         case .mixLoopWav16: return 0xf835_a80d_b61a_1607
@@ -118,12 +117,6 @@ struct BackgroundExportTests {
         CleanupRenderIdentityTests.expectAudible(c.rawValue, buffers)
         let h = Self.fileHash(c, dir: dir)
         #expect(h == Self.expected(c), "\(c.rawValue): got 0x\(String(h, radix: 16))")
-        // The pinned hashes are of the written files (quantised bytes), not
-        // of the buffers, so this pin checks only the difference; the
-        // buffer-hashed cases (CleanupRenderIdentityTests and others) also
-        // prove the legacy render equals the old hash.
-        HashPin.expectLegacyDifference("BackgroundExportTests.\(c.rawValue)", new: buffers,
-                                       legacy: HashPin.legacy { Self.syncBuffers(c) })
     }
     // MARK: Background path
 

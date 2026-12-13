@@ -1,7 +1,9 @@
 # Track FX -- As-Built Reference
 
-> **As-built sync: 2026-12-11 (delays, reverbs and pass 3 in C++, FX to C++
-> items 2 and 3, 2026-12-10; pass 4 in C++, item 4, 2026-12-11).**
+> **As-built sync: 2026-12-13 (delays, reverbs and pass 3 in C++, FX to C++
+> items 2 and 3, 2026-12-10; pass 4 in C++, item 4, 2026-12-11; the Swift
+> reference FX deleted, the C++ pinned by stored fixtures, post-migration
+> clean-up A, 2026-12-13).**
 > Describes the per-track FX chain (FILTER, CRUSH, STUTTER, DELAY, REVERB),
 > the master FILTER / CRUSH / STUTTER, FX BYPASS, modulation and persistence
 > as the code stands. CRUSH and STUTTER
@@ -33,15 +35,14 @@ The per-track FX live in these places:
   held by the engine and by each offline render), which pass 3 hands to C++
   in one call.
 - `Sources/GroovyBox/Sequencer/FXState.swift` -- `FXControls` (the UI-owned
-  controls, converted to the C struct `GDSPFXControls` by `.gdsp`), and the
-  Swift reference `FXState` / `FXProcessor` (crush, stutter, filter call),
-  on no live path but kept as the reference the fidelity tests compare
-  against (`TrackFXChain.referenceMode` renders through them).
-- `Sources/GroovyBox/DSP/ReverbEffect.swift` -- `ReverbProcessor` (Swift
-  reverb plus `FXSendGate`) and `DSP/DelayEffect.swift`'s `DelayProcessor`
-  (Swift delay plus `FXSendGate`) render only as the reference
-  (`referenceMode`); a change to how an effect sounds is made on both
-  sides.
+  controls, converted to the C struct `GDSPFXControls` by `.gdsp`), the
+  UI-side controls carrier `FXState`, and `FXProcessor`'s filter targets
+  (`filterParams`, `filterNorms`). No Swift renders any FX: the chain lives
+  only in C++, pinned by stored fixtures (the `trackfx`, `sendgate`,
+  `delay-lane`, `reverb-lane` and `pass3` families and the whole-app
+  `engine` family; `docs/testing.md` "Stored C++ fixtures"). A change to how
+  an effect sounds is made once, in C++, and re-records its fixtures with a
+  reason.
 - `Sources/GroovyBox/Sequencer/TrackFXUIState.swift` -- the UI and preset
   state of every FX knob of one track (and of the master).
 
@@ -95,8 +96,9 @@ soft clip at 0.98, the master peaks and the copy to the device buffers. See
 ## CRUSH -- Bit Crusher
 
 Runs in C++ (`crush` in `GroovyDSP/TrackFX.cpp`), per sample, no
-anti-aliasing: the aliasing is the sound. `FXProcessor.applyCrush` is the
-Swift reference it is proven bit-identical against (`TrackFXFidelityTests`).
+anti-aliasing: the aliasing is the sound. Pinned by the `trackfx` fixtures
+(`TrackFXFixtureTests`); it was ported from the former Swift
+`FXProcessor.applyCrush`.
 
 | Param | Key | Range | Default | Notes |
 |---|---|---|---|---|
@@ -105,7 +107,7 @@ Swift reference it is proven bit-identical against (`TrackFXFidelityTests`).
 | BITS | `crushBits` | 1-16, whole | 16 | Quantiser resolution |
 
 Ranges come from `ModTarget.knob` (`Models/ModTarget.swift`), which the
-knob, the LFO halo and the Swift reference share; the C++ knob table
+knob and the LFO halo share; the C++ knob table
 (`gdsp_fx_knob`) mirrors it and a test pins the two together.
 
 **Rate reduction (sample and hold).** A counter (`crushCounter`) advances
@@ -133,8 +135,9 @@ There is no dither and no clipping in the stage.
 
 ## STUTTER -- Step-Length Loop Repeat
 
-Runs in C++ (`stutter` in `GroovyDSP/TrackFX.cpp`), per sample;
-`FXProcessor.applyStutter` is the Swift reference.
+Runs in C++ (`stutter` in `GroovyDSP/TrackFX.cpp`), per sample; pinned
+by the `trackfx` fixtures (ported from the former Swift
+`FXProcessor.applyStutter`).
 
 | Param | Key | Range | Default | Notes |
 |---|---|---|---|---|
@@ -145,7 +148,7 @@ LEN is the only knob. The loop length is
 `LEN * stepSamples` samples, where `stepSamples` is the sequencer's
 sixteenth-step length (so the loop tracks BPM), capped at the buffer
 capacity of 4 s at the sample rate (176 400 samples at 44.1 kHz,
-`gdsp_fx_stutter_capacity`, `Const.maxStutterSamples` in the reference: a
+`gdsp_fx_stutter_capacity`, `Const.maxStutterSamples` in Swift: a
 16-step loop at 60 BPM fits exactly; slower tempos are cut to 4 s).
 
 **Capture and loop cycle.** Each track (and the master) has two
@@ -166,8 +169,8 @@ through within about two loop lengths instead of latching forever.
 
 - The cycle is not aligned to the step grid: it starts from whichever
   sample the stage first processes after the capture was reset.
-- Changing LEN resets the capture (`gdsp_fx_adopt_controls`, as
-  `FXState.applyControls`); only the counters are cleared, the buffers are
+- Changing LEN resets the capture (`gdsp_fx_adopt_controls`, as the former
+  Swift `FXState.applyControls` did); only the counters are cleared, the buffers are
   never reassigned, so the audio thread never reallocates.
 - Switching STUTTER off freezes the cycle where it is (the stage returns
   early); switching it back on resumes from that point. Starting the
@@ -205,8 +208,8 @@ the audio thread adopts it right before the lane call (`TrackDelay.acquire`
 -> `gdsp_fx_adopt_delay`), and the lane renders it after STUTTER. The
 params travel as the C struct `GDSPDelayParams`. Euclidean, BBD and
 Pitch-Shift can sync their time to BPM divisions; a BPM change re-syncs every
-track (`SequencerEngine.setBPM`). The Swift `DelayProcessor` stays as the
-reference.
+track (`SequencerEngine.setBPM`). The delays exist only in C++, pinned by
+the `delay` and `delay-lane` fixtures.
 
 Full reference: [DELAY_EFFECTS.md](DELAY_EFFECTS.md).
 
@@ -219,7 +222,8 @@ type 0 (off) or one of FDN, Spring, Diffusion, Granular, Plate, Modal
 (`ReverbUnit`) through the reverb's own triple buffer; the audio thread
 adopts it right before the pass-3 call (`TrackReverb.acquire` ->
 `gdsp_fx_adopt_reverb`). The params travel as the C struct
-`GDSPReverbParams`. The Swift `ReverbProcessor` stays as the reference.
+`GDSPReverbParams`. The reverbs exist only in C++, pinned by the `reverb`
+and `reverb-lane` fixtures.
 
 Full reference: [REVERB_EFFECTS.md](REVERB_EFFECTS.md).
 
@@ -249,9 +253,9 @@ re-sync and loads cannot make a bypassed lane audible.
 - **DELAY, REVERB:** the type and params stay; only the input send closes
   (`configure(..., sendOpen: false)`). The send is a gate in front of the
   effect (one each for the delay and the reverb in the C++ lane,
-  `GroovyDSP/SendGate.cpp`; the Swift reference's `DSP/FXSendGate.swift` is
-  bit identical, the ramp and the dry add-back being plain loops written
-  alike on both sides, no
+  `GroovyDSP/SendGate.cpp`, pinned by the `sendgate` fixtures and the
+  golden ramps of `FXSendGatePortableRampTests`; the ramp and the dry
+  add-back are plain loops, no
   `vDSP_vramp` / `vclip` / `vsmsa` / `vma`): output
   `E(g * x) + (1 - g) * x`, with g ramping linearly between 1 and 0 over
   5 ms (221 samples). A closed send feeds the effect silence, so the tail
@@ -399,7 +403,7 @@ Not saved:
 | File | Role |
 |---|---|
 | `GroovyDSP/TrackFX.h/.cpp` | C++ track-FX chain: lanes, crush, stutter, knob table |
-| `Sequencer/TrackFXChain.swift` | Swift owner of the C++ chain, reference mode |
+| `Sequencer/TrackFXChain.swift` | Swift owner of the C++ chain |
 | `Sequencer/TrackDelay.swift` | Per-lane delay publish (`DelayUnit`, `DelayBank`, `GDSPDelayParams`), send |
 | `GroovyDSP/Delay*.cpp`, `DelayCore.h` | C++ delay units |
 | `DSP/DelayParams.swift` | `GDSPDelayParams(type:params:bank:)` |
@@ -407,15 +411,12 @@ Not saved:
 | `GroovyDSP/Reverb*.cpp` | C++ reverb units |
 | `DSP/ReverbParams.swift` | `GDSPReverbParams(type:params:)` |
 | `Sequencer/TrackBuffers.swift` | Per-track accumulators with C pointer tables (pass 3) |
-| `Sequencer/FXState.swift` | `FXControls` (+ `.gdsp`); Swift reference `FXState`, `FXProcessor` |
+| `Sequencer/FXState.swift` | `FXControls` (+ `.gdsp`); `FXState` (UI-side controls), `FXProcessor` filter targets |
 | `Sequencer/SequencerCallback.swift` | Pass 3 (track FX, one `gdsp_fx_process_tracks` call) and pass 4 (master FX) |
 | `Sequencer/SequencerEngine.swift` | Hand-offs, `adoptFXControls`, bypass gate, `clearFXTails` |
 | `Sequencer/TrackFXUIState.swift` | UI and preset state, defaults, decoding clamp |
 | `Sequencer/TripleBuffer.swift` | Lock-free UI -> audio hand-off |
 | `Sequencer/FilterBank.swift`, `GroovyDSP/Filter.cpp` | Filter bank |
-| `DSP/ReverbEffect.swift` | `ReverbProcessor` (Swift reference) |
-| `DSP/DelayEffect.swift` | `DelayProcessor` (Swift reference) |
-| `DSP/FXSendGate.swift` | Bypass send gate (Swift reference) |
 | `GroovyDSP/SendGate.h/.cpp` | C++ send gate, in each track lane in front of the delay and of the reverb |
 | `Models/ModTarget.swift` | Knob ranges, modulation targets |
 | `Views/FX/FXPanel.swift`, `Views/FX/TrackFXSections.swift` | FX panel, FILTER / CRUSH / STUTTER sections |
@@ -424,9 +425,12 @@ Not saved:
 CRUSH and STUTTER moved to C++ in FX to C++ item 1 (2026-12-09), with the
 filter, in one lane per track. DELAY and its send gate followed in item 2
 (2026-12-10), at the end of each track lane, bit identical to the Swift
-reference. REVERB and its send gate followed in item 3 (2026-12-10), after
+reference it replaced. REVERB and its send gate followed in item 3 (2026-12-10), after
 the delay in each lane, and pass 3 became one C++ call
 (`gdsp_fx_process_tracks`: the lanes, the peaks and the master sum). Item 4
 (2026-12-11) moved the master bus and pass 4 to C++ (`gdsp_master_process`).
-The Swift FX stay as the reference the fidelity tests compare against, on
-no live path.
+Post-migration clean-up A (2026-12-13) deleted the Swift FX, which had been
+on no live path since: each effect lives only in C++ and is pinned by its
+fixture family (`trackfx`, `sendgate`, `delay`, `delay-lane`, `reverb`,
+`reverb-lane`, `pass3`, `engine`; `docs/testing.md` "Stored C++
+fixtures").

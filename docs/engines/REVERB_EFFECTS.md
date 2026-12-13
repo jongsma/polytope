@@ -1,20 +1,26 @@
 # Reverb Effects -- As-Built Reference
 
 > **As-built, audited against the source 2026-11-07; where each type runs
-> updated 2026-12-10 (FX to C++ item 3).** Every reverb type runs in C++, in
+> updated 2026-12-10 (FX to C++ item 3); the Swift reference deleted
+> 2026-12-13 (post-migration clean-up A).** Every reverb type runs in C++, in
 > the track lane of the C++ track-FX chain, after the delay:
 > `Sources/GroovyDSP/Reverb.h/.cpp` (the frame, the type dispatch and the C
 > API `gdsp_reverb_*`), `ReverbFDN.cpp`, `ReverbSpring.cpp`,
 > `ReverbDiffusion.cpp`, `ReverbGranular.cpp`, `ReverbPlate.cpp`,
 > `ReverbModal.cpp`, reusing the delay ports in `DelayCore.h` (`CircBuf`,
-> `Slew`, `Ramp`). Each is a line-for-line port of its Swift class in
-> `Sources/GroovyBox/DSP/` (`FDNReverb`, `SpringReverb`, `DiffusionReverb`,
-> `GranularReverb`, `PlateReverb`, `ModalReverb`), which stays as the
-> reference the fidelity tests compare against, bit for bit (kept after FX
-> to C++ item 4, on no live path). The algorithm sections below describe both; names are the Swift
-> ones. Unimplemented spec features are noted as proposals.
+> `Slew`, `Ramp`). Each was ported line for line from a Swift class
+> (`FDNReverb`, `SpringReverb`, `DiffusionReverb`, `GranularReverb`,
+> `PlateReverb`, `ModalReverb`) and was bit identical to it; the Swift
+> classes were deleted in post-migration clean-up A, so each reverb lives
+> only in C++, pinned by the `reverb` and `reverb-lane` fixture families
+> (`release-reverb` in release; `docs/testing.md` "Stored C++ fixtures").
+> The algorithm sections below keep the Swift class names they were
+> written with; helpers and constants go by their C++ names (`CircBuf`,
+> `Slew` and `Ramp` are the ports of the Swift `CircularBuffer`,
+> `SlewedLength` and `BlockRamp`). Unimplemented spec features are noted as
+> proposals.
 
-Reverb types (`ReverbProcessor.makeEffect`, the `reverbType` value): 1 FDN,
+Reverb types (`GDSP_REVERB_*`, the `reverbType` value): 1 FDN,
 2 Spring, 3 Diffusion, 4 Granular, 5 Plate, 6 Modal (0 is off). The sections
 below are in a different order; each heading gives the type number. Knob
 ranges come from `ModTarget.knob(reverbType:)`; defaults from
@@ -25,13 +31,13 @@ apply only when a param is missing).
 (`Sequencer/TrackReverb.swift`, owned by `TrackFXChain.reverbs`). The UI
 publishes a `TrackReverb.Config` through a `TripleBuffer`: the C struct
 `GDSPReverbParams` (`GroovyDSP.h`; every param as the dictionary's `Double`,
-each missing key replaced in Swift by that type's `updateParams` default,
+each missing key replaced in Swift by that type's default (the former Swift `updateParams` default),
 `GDSPReverbParams(type:params:)` in `DSP/ReverbParams.swift`; `hasParams`
 0 when the dictionary is nil) and the `ReverbUnit` that owns the C++ unit
 (`GDSPReverb`, one type at one sample rate, created on the UI thread at a
 type change and carried forward across param publishes). C++ applies each
-type's `updateParams` clamps and conversions, and saturates where Swift
-would trap (`Int(rv_modes)` on NaN, inf or out of range). `rv_tone` is one
+type's clamps and conversions (ported from the Swift `updateParams`), and
+saturates where Swift would have trapped (`Int(rv_modes)` on NaN, inf or out of range). `rv_tone` is one
 field, read as 0...1 by Spring and as Hz by Modal, as the one Swift key is.
 Once per block, right before the pass-3 call, `TrackReverb.acquire` adopts
 the newest slot and hands the unit and the params (read in place) to
@@ -43,31 +49,27 @@ table (`gdsp_fx_modulated_typed`), whose reverb rows tests pin to
 thread, when the slot that owns them is overwritten (Granular's are
 megabytes). No reverb has a `prepare` step or a bank.
 
-**Reference (Swift).** The Swift effects implement the `ReverbEffect`
-protocol (`Sources/GroovyBox/DSP/ReverbEffect.swift`, a class protocol),
-wrapped by a `ReverbProcessor`; they render only in tests
-(`TrackFXChain.referenceMode`, which builds one `ReverbProcessor` per lane
-as `TrackReverb.reference`, and `ReverbFidelity`), the reference a change
-to the reverb sound is made against:
+**The unit (C++).** Each reverb is an opaque `GDSPReverb` with a C API
+(`GroovyDSP.h`), the shape the deleted Swift `ReverbEffect` protocol had:
 
-- `updateParams(_:)` reads the params dictionary into typed fields (clamped
-  to the knob ranges). It must not allocate, lock or keep a reference to the
-  dictionary.
-- `process(left:right:frameCount:sampleRate:)` renders in place: stereo
-  `inout` buffers, output is the dry/wet mix.
-- `applyModulation(_:)` copies the track's LFO offsets once per block,
+- `gdsp_reverb_update` applies a `GDSPReverbParams` (clamped to the knob
+  ranges). It runs on the audio thread at adoption, so it allocates
+  nothing.
+- `gdsp_reverb_process` renders in place: stereo buffers, output is the
+  dry/wet mix.
+- `gdsp_reverb_modulate` copies the track's LFO offsets once per block,
   before `process`.
-- `reset()` clears all DSP state (quiescent only).
-- `predelaySamples` (FDN only; 0 elsewhere) for export; the live path asks
-  the C++ unit (`gdsp_reverb_predelay_samples`).
+- `gdsp_reverb_reset` clears all DSP state (quiescent only).
+- `gdsp_reverb_predelay_samples` (FDN only; 0 elsewhere) for the RING OUT
+  hold.
 
-Effects are stateful classes (Swift) and opaque units (C++).
+Units are stateful and allocate all their storage at `gdsp_reverb_create`.
 
-**libm.** The ports call the same libm as Swift (`sinf`, `cosf`, `expf`,
-`tanhf`, `powf`) with float arguments, which on macOS agree bit for bit.
-Spring's rotation and Modal's bandpass take sin and cos of one value in one
-block, which LLVM fuses into `__sincosf_stret` on both sides; the C++ keeps
-that layout, and coefficient pins (`springRotationPinned`,
+**libm.** The units call libm (`sinf`, `cosf`, `expf`, `tanhf`, `powf`)
+with float arguments, as the Swift originals did, which on macOS agreed bit
+for bit. Spring's rotation and Modal's bandpass take sin and cos of one
+value in one block, which LLVM fuses into `__sincosf_stret` (as it did in
+the Swift); the C++ keeps that layout, and coefficient pins (`springRotationPinned`,
 `modalBandpassPinned`) guard it; `diffusionModSinPinned` pins Diffusion's
 `sinf` read offsets. Granular's `pow(2, x)` is written
 `std::pow(2.0f, x)` so the optimiser makes the same `exp2f` rewrite.
@@ -159,7 +161,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvSize`, `rvPredelay` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. The per-line feedback gains (`lineGains`) are ramped per sample across the block so decay changes do not step. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `Ramp`. The per-line feedback gains (`lineGains`) are ramped per sample across the block so decay changes do not step. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -173,12 +175,12 @@ diffuses the echoes into a smoother tail). Computationally cheap; historically
 significant; character-heavy.
 
 **As-built topology (differs from spec):**
-- **4 parallel combs** (spec proposed 5), lengths `ReverbPrimes.diffusionCombLengths`
+- **4 parallel combs** (spec proposed 5), lengths `kCombLengths` (`ReverbDiffusion.cpp`)
   `[1687, 1601, 2053, 2251]` at 44100 Hz, scaled by `size` and sample rate,
   fed the mono input `(L + R) / 2` (no pre-delay). Comb outputs are summed
   and scaled by 0.25.
 - **2 series allpasses** (spec proposed 3), lengths
-  `ReverbPrimes.diffusionAllpassLengths` `[389, 307]`, scaled the same way,
+  `kAllpassLengths` (`ReverbDiffusion.cpp`) `[389, 307]`, scaled the same way,
   gain `diffusion * 0.6`.
 - 1 decorrelation allpass (length 241 at 44100 Hz, scaled by `size`, same
   gain), applied to a side signal derived from the comb-pair difference.
@@ -255,7 +257,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvSize` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. The comb feedback gains (`combGains`) are ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `Ramp`. The comb feedback gains (`combGains`) are ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -329,8 +331,9 @@ excursion). Confirmed by `plateSizeTwoWorks`.
 
 **Implementation notes:**
 - Not an 8-line FDN (the spec proposed Householder mixing); this is a 2-arm
-  Dattorro tank. The `ReverbPrimes.plateAllpassLengths` array provides lengths
-  for the 4 input allpasses (indices 0--3) and 2 tank allpasses (indices 6--7).
+  Dattorro tank. `kInputLengths` (`ReverbPlate.cpp`) gives the lengths of the 4 input
+  allpasses, `kTankApLLength` / `kTankApRLength` those of the 2 tank allpasses
+  (indices 0--3 and 6--7 of the former Swift `ReverbPrimes.plateAllpassLengths`).
 - NaN flush: per-block check on `prevTankL`; clears all tank and input states.
 
 #### LFO modulation
@@ -343,7 +346,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvSize` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. Tank feedback (`tankFb`) is ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `Ramp`. Tank feedback (`tankFb`) is ramped per sample across the block. SIZE sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -429,8 +432,8 @@ and LP/HP/tone states if non-finite.
 | `rv_mix`     | 0--1      | 0.3     | Dry/wet mix                                         |
 
 **Implementation notes:**
-- 3 springs, each with 4 `CircularBuffer` allpass stages. Allpass lengths from
-  `ReverbPrimes.springAllpassLengths`, scaled by `tensionScale * sr/44100`.
+- 3 springs, each with 4 `CircBuf` allpass stages. Allpass lengths from
+  `kSpringLengths` (`ReverbSpring.cpp`), scaled by `tensionScale * sr/44100`.
 - `springLengths` are preallocated (2D array) and hoisted from per-sample
   `Int()` conversion to a per-block update guarded by a tension or
   sample-rate change.
@@ -451,7 +454,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `rvTension` |
 | Stepped | none |
 
-Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `BlockRamp`. Because the 4 dispersion stages are in series, tension slews per stage at `maxStepPerSample / 4`. Main feedback and tone are ramped per sample across the block. TENSION sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
+Line-length targets glide with the same slew as the delays (0.5 samples per sample, -1 octave to +7 semitones), so a size sweep is a pitch smear rather than clicks. A hand turn glides the same way; only a fresh start (first block, reset, sample-rate change, Play / a load through the snap epoch) snaps the lengths (DELAY_EFFECTS.md, "Knob turns glide"). Wet/dry MIX ramps per sample through `Ramp`. Because the 4 dispersion stages are in series, tension slews per stage at `maxStepPerSample / 4`. Main feedback and tone are ramped per sample across the block. TENSION sweeps can surge the level by about +10-13 dB while modulated; this is resonance, not clicks.
 
 ---
 
@@ -564,7 +567,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | none |
 | Stepped | none |
 
-Wet/dry MIX ramps per sample through `BlockRamp`. Under TONE, INHRM, DECAY or DAMP modulation (and for one block after it stops) the resonator bank is rebuilt in 32-sample chunks along a linear ramp from the previous block's values, landing exactly on the new ones at block end; a preset change rebuilds at once. DRIVE ramps per sample. Modal TONE has its own UI field, `TrackFXUIState.rvModalTone` (default 200 Hz, 20...4000); Spring keeps the 0...1 `rvTone`. Files saved before the split migrate on load so saved Modal sounds play unchanged.
+Wet/dry MIX ramps per sample through `Ramp`. Under TONE, INHRM, DECAY or DAMP modulation (and for one block after it stops) the resonator bank is rebuilt in 32-sample chunks along a linear ramp from the previous block's values, landing exactly on the new ones at block end; a preset change rebuilds at once. DRIVE ramps per sample. Modal TONE has its own UI field, `TrackFXUIState.rvModalTone` (default 200 Hz, 20...4000); Spring keeps the 0...1 `rvTone`. Files saved before the split migrate on load so saved Modal sounds play unchanged.
 
 ---
 
@@ -687,7 +690,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | none |
 | Stepped | `rvPitch` |
 
-Grains in flight keep their own state, so no slew is needed. Density and feedback are ramped per sample across the block; wet/dry MIX ramps per sample through `BlockRamp`.
+Grains in flight keep their own state, so no slew is needed. Density and feedback are ramped per sample across the block; wet/dry MIX ramps per sample through `Ramp`.
 
 ---
 
@@ -705,8 +708,7 @@ adopted unit in place. Old units are freed on the UI thread, when the
 writer overwrites a slot. `reset()` adopts while no thread renders. No
 reverb allocates, locks or frees on the audio thread, type-switch flurries
 included; `AudioThreadSafetyTests` and each type's `UnitDoesNotAllocate`
-case check this. The Swift `ReverbProcessor` keeps the same
-`TripleBuffer<ReverbConfig>` shape for the reference path.
+case check this.
 
 **Sample-rate change (A14, v0.9 clean-ups).** A change of the `sampleRate`
 passed to `process` counts as a fresh start in FDN, Diffusion, Plate and
@@ -718,7 +720,9 @@ lengths). Spring already snapped. Granular has no length slews and derives
 its sample counts from the rate every block. Modal does not rebuild its
 resonator bank on a rate change alone (its cache keys are preset, TONE,
 INHRM, DECAY and DAMP). The app runs at a fixed 44.1 kHz today, so this
-guards hosts and future rates (`sampleRateChangeSnaps`).
+guards hosts and future rates. A C++ unit renders at the rate it was created
+for (the lane never changes it), so the Swift test of this
+(`sampleRateChangeSnaps`) was deleted with the Swift reverbs.
 
 For dry/wet calibration, reverb engines are matched against FDN (the reference):
 wet-only RMS within +-3 dB of FDN/Plate on a broadband noise probe, verified
@@ -726,4 +730,4 @@ by `wetLevelsMatched` in `ReverbCalibrationTests`.
 
 ### Bypass send gate
 
-Each track lane's reverb stage has its own input send gate (the C++ `gdsp::SendGate`, `Sources/GroovyDSP/SendGate.cpp`, set with `gdsp_fx_reverb_set_send`; in the Swift reference each `ReverbProcessor` has an `FXSendGate`, `Sources/GroovyBox/DSP/FXSendGate.swift`) that FX bypass uses to stop new sound reaching the effect while its tail rings out. With gain g ramping between 1 (open) and 0 (closed), the processor outputs `E(g * x) + (1 - g) * x`, where E is the effect. Every reverb here mixes as `dry * (1 - mix) + wet * mix`, which is linear in the dry input. A settled closed send feeds the effect zeros, so the output is `E(0) + x`: the dry signal passes at unity whatever the effect does to it, and the wet tail E(0) keeps ringing. Linearity only keeps the 5 ms crossfade a straight level change between the unbypassed dry level and unity, and keeps the open path identical to an ungated effect; with silent input the gated and ungated outputs are bit-identical. The ramp is linear over 5 ms (221 samples at 44.1 kHz), computed per sample as `start + i * step` with explicit clamps, and the dry add-back as `dry * (g * -1 + 1) + out`: both are plain loops shared with C++, written identically in `FXSendGate.swift` and the C++ gate (`Sources/GroovyDSP/SendGate.cpp`; no `vDSP_vramp`, `vDSP_vclip`, `vDSP_vsmsa` or `vDSP_vma`, whose internal operation order portable C++ cannot match; `vDSP_vmul` / `vclr` / `vadd` stay, one IEEE operation per element), so both match bit for bit. That swap, made in FX to C++ item 2 for the delays, changed the reverbs' sound too, through this shared Swift gate: Modal by -96.3 dB peak on a bypass close / open (the largest of the swap), every other reverb by at most -141 dB (figures in `docs/plans/2026-12-10-fx-to-cpp-2-plan.md`, "As built: portable send gate"). Since FX to C++ item 3 the C++ gate gates the reverbs too, behind the delay's gate in the same lane (one shared gated-run helper, DELAY_EFFECTS.md), with `ReverbProcessor.process`'s chunk rule: an oversize call whose send is not open and settled is gated per chunk, else the unit runs in one call. An open, settled send does no work. Bypass never calls `updateType(0)` or `reset()`, which would cut the tail; `reset()` and the transport start snap the send to its target. A whole-file export call larger than the scratch (`GDSP_MAX_FRAMES`) is gated in chunks. **A new effect should keep the dry path linear** (no nonlinear processing of the dry signal before the mix), so the ramp stays a straight level change; fix the effect's mix line, not the test.
+Each track lane's reverb stage has its own input send gate (the C++ `gdsp::SendGate`, `Sources/GroovyDSP/SendGate.cpp`, set with `gdsp_fx_reverb_set_send`; ported from the former Swift `FXSendGate`) that FX bypass uses to stop new sound reaching the effect while its tail rings out. With gain g ramping between 1 (open) and 0 (closed), the processor outputs `E(g * x) + (1 - g) * x`, where E is the effect. Every reverb here mixes as `dry * (1 - mix) + wet * mix`, which is linear in the dry input. A settled closed send feeds the effect zeros, so the output is `E(0) + x`: the dry signal passes at unity whatever the effect does to it, and the wet tail E(0) keeps ringing. Linearity only keeps the 5 ms crossfade a straight level change between the unbypassed dry level and unity, and keeps the open path identical to an ungated effect; with silent input the gated and ungated outputs are bit-identical. The ramp is linear over 5 ms (221 samples at 44.1 kHz), computed per sample as `start + i * step` with explicit clamps, and the dry add-back as `dry * (g * -1 + 1) + out`: both are plain loops in the C++ gate (`Sources/GroovyDSP/SendGate.cpp`; no `vDSP_vramp`, `vDSP_vclip`, `vDSP_vsmsa` or `vDSP_vma`, whose internal operation order portable C++ cannot match), pinned by golden values (`FXSendGatePortableRampTests`) and the `sendgate` fixtures. That swap, made in FX to C++ item 2 for the delays, changed the reverbs' sound too, through the then-shared Swift gate: Modal by -96.3 dB peak on a bypass close / open (the largest of the swap), every other reverb by at most -141 dB (figures in `docs/plans/2026-12-10-fx-to-cpp-2-plan.md`, "As built: portable send gate"). Since FX to C++ item 3 the C++ gate gates the reverbs too, behind the delay's gate in the same lane (one shared gated-run helper, DELAY_EFFECTS.md), with the chunk rule of the former Swift `ReverbProcessor.process`: an oversize call whose send is not open and settled is gated per chunk, else the unit runs in one call. An open, settled send does no work. Bypass never calls `updateType(0)` or `reset()`, which would cut the tail; `reset()` and the transport start snap the send to its target. A whole-file export call larger than the scratch (`GDSP_MAX_FRAMES`) is gated in chunks. **A new effect should keep the dry path linear** (no nonlinear processing of the dry signal before the mix), so the ramp stays a straight level change; fix the effect's mix line, not the test.

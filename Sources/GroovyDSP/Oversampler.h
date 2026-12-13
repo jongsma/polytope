@@ -8,8 +8,9 @@
 // with an up and a down ring of 64 at its 2x clock, the 43-tap halfband for
 // both, `convolve` in two contiguous runs newest to oldest with one
 // accumulator in tap order, `* 2` on both interpolated phases, decimation on
-// the down ring's newest position. Bit identical to the Swift reference
-// (-ffp-contract=off; the multiply-add pairs round twice as in Swift).
+// the down ring's newest position. Bit identical to the Swift original when
+// ported (-ffp-contract=off; the multiply-add pairs round twice as in
+// Swift); the `master-stage` fixtures pin it.
 //
 // Storage: the rings are per-sample state of fixed size (2 x 64 floats per
 // 2x stage), inline in the oversampler, which lives inside its owner's
@@ -26,7 +27,7 @@ namespace gdsp {
 /// (Swift's static init: Blackman-windowed sinc with Darwin sinf / cosf,
 /// normalised to unity DC). Held as bits so the C++ runs no libm to build
 /// them (portable) and no literal rounding can differ; pinned by
-/// MasterFidelityTests.oversamplerTapsPinned.
+/// MasterFixtureTests.oversamplerTapsPinned.
 inline constexpr uint32_t kHalfbandTapBits[43] = {
     0xAF78577Cu, 0xAEAF116Bu, 0xB9120742u, 0x302D1251u, 0x3A313B5Eu, 0xB0C45D63u, 0xBAFB96F1u,
     0x30EBAB35u, 0x3B8F5D8Du, 0x2FA49E7Bu, 0xBC0FE7A9u, 0x327ECD6Du, 0x3C850A3Eu, 0xB2609B71u,

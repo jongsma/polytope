@@ -6,161 +6,16 @@ import GroovyDSP
 @Suite("Delay Tests")
 struct DelayTests {
 
-    @Test("CircularBuffer write and read")
-    func circularBufferBasic() {
-        var buf = CircularBuffer(capacity: 4)
-        buf.write(1.0)
-        buf.write(2.0)
-        buf.write(3.0)
-        #expect(buf.read(offset: 1) == 3.0, "Most recent sample")
-        #expect(buf.read(offset: 2) == 2.0)
-        #expect(buf.read(offset: 3) == 1.0)
-    }
-
-    @Test("CircularBuffer wraps around")
-    func circularBufferWrap() {
-        var buf = CircularBuffer(capacity: 3)
-        buf.write(1.0)
-        buf.write(2.0)
-        buf.write(3.0)
-        buf.write(4.0)
-        #expect(buf.read(offset: 1) == 4.0)
-        #expect(buf.read(offset: 2) == 3.0)
-        #expect(buf.read(offset: 3) == 2.0)
-    }
-
-    @Test("CircularBuffer linear interpolation")
-    func circularBufferLinear() {
-        var buf = CircularBuffer(capacity: 8)
-        buf.write(0.0)
-        buf.write(1.0)
-        let val = buf.readLinear(offset: 1.5)
-        #expect(abs(val - 0.5) < 0.001, "Midpoint interpolation")
-    }
-
-    @Test("CircularBuffer clear resets")
-    func circularBufferClear() {
-        var buf = CircularBuffer(capacity: 4)
-        buf.write(1.0)
-        buf.write(2.0)
-        buf.clear()
-        #expect(buf.read(offset: 1) == 0.0)
-        #expect(buf.writePos == 0)
-    }
-
-    @Test("a prepared Euclidean layout renders bitwise like the generator, every steps / taps pair, also after a hop")
-    func euclideanLayoutMatchesGenerator() {
-        func impulse() -> ([Float], [Float]) {
-            var l = [Float](repeating: 0, count: 4096)
-            l[0] = 1
-            return (l, l)
-        }
-        func params(_ steps: Int, _ taps: Int) -> [String: Double] {
-            // 2 ms steps: even 32 steps (2822 samples) fit in the 4096-frame
-            // render, so every slot's echo is heard.
-            ["dl_steps": Double(steps), "dl_taps": Double(taps),
-             "dl_time": 2, "dl_mix": 1, "dl_feedback": 0.3]
-        }
-        // A non-default layout every effect starts from in the hop case.
-        let start = params(7, 3)
-        var mismatches: [String] = []
-        // `updateParams(_:prepared:)` regenerates a layout whose grid does
-        // not match, so a wrong-grid layout would still render like the
-        // generator: check the grid itself before feeding it.
-        var wrongGrid: [String] = []
-        func checkGrid(_ layout: AnyObject?, _ steps: Int, _ taps: Int, _ label: String) {
-            guard let l = layout as? EuclideanLayout, l.steps == steps, l.taps == taps else {
-                wrongGrid.append(label)
-                return
-            }
-        }
-        for hop in [false, true] {
-            for steps in 4...32 {
-                for taps in 1...16 {
-                    let p = params(steps, taps)
-                    let plain = EuclideanDelay(sampleRate: 44100)
-                    let fed = EuclideanDelay(sampleRate: 44100)
-                    if hop {
-                        plain.updateParams(start)
-                        let first = EuclideanDelay.prepare(start, previous: nil, sampleRate: 44100)
-                        fed.updateParams(start, prepared: first)
-                        // As the processor does: a new layout, or the previous
-                        // one carried forward.
-                        let next = EuclideanDelay.prepare(p, previous: start, sampleRate: 44100) ?? first
-                        checkGrid(first, 7, 3, "hop start")
-                        checkGrid(next, steps, taps, "hop \(steps)/\(taps)")
-                        plain.updateParams(p)
-                        fed.updateParams(p, prepared: next)
-                    } else {
-                        plain.updateParams(p)
-                        let layout = EuclideanDelay.prepare(p, previous: nil, sampleRate: 44100)
-                        #expect(layout is EuclideanLayout)
-                        checkGrid(layout, steps, taps, "\(steps)/\(taps)")
-                        fed.updateParams(p, prepared: layout)
-                    }
-                    var (pl, pr) = impulse()
-                    var (fl, fr) = impulse()
-                    plain.process(left: &pl, right: &pr, frameCount: 4096, sampleRate: 44100)
-                    fed.process(left: &fl, right: &fr, frameCount: 4096, sampleRate: 44100)
-                    if pl.map(\.bitPattern) != fl.map(\.bitPattern) || pr.map(\.bitPattern) != fr.map(\.bitPattern) {
-                        mismatches.append("\(hop ? "hop " : "")\(steps)/\(taps)")
-                    }
-                    if steps == 32 && taps == 16 && !hop {
-                        // The longest grid's last echo lands inside the render.
-                        let tail = pl[2600...].contains { abs($0) > 1e-6 }
-                        #expect(tail, "the 32-step echoes fall outside the render; the check is partial")
-                    }
-                }
-            }
-        }
-        #expect(mismatches.isEmpty, "differs at \(mismatches)")
-        #expect(wrongGrid.isEmpty, "layouts for the wrong grid at \(wrongGrid)")
-    }
-
-    @Test("Euclidean prepare builds a layout only for a new effect or a steps / taps change")
-    func euclideanPrepareOnlyOnLayoutChange() {
-        let a: [String: Double] = ["dl_steps": 16, "dl_taps": 5, "dl_time": 60]
-        var b = a; b["dl_time"] = 90
-        var c = a; c["dl_taps"] = 7
-        #expect(EuclideanDelay.prepare(a, previous: nil, sampleRate: 44100) is EuclideanLayout)
-        let noLayout = EuclideanDelay.prepare(b, previous: a, sampleRate: 44100) == nil
-        #expect(noLayout)
-        let layout = EuclideanDelay.prepare(c, previous: a, sampleRate: 44100) as? EuclideanLayout
-        #expect(layout?.taps == 7 && layout?.steps == 16)
-        #expect(layout?.pattern == EuclideanGenerator(k: 7, n: 16).generate())
-    }
-
-    @Test("a PerBand delay given 4 bands through prepare: its first process neither allocates nor frees")
-    func perBandFirstProcessNoAlloc() {
-        let params: [String: Double] = ["dl_bands": 4, "dl_mix": 1]
-        let effect = PerBandDelay(sampleRate: 44100)
-        // The test keeps the prepared bank alive, as the processor's slot does.
-        let bank = PerBandDelay.prepare(params, previous: nil, sampleRate: 44100)
-        let hasBank = bank != nil
-        #expect(hasBank, "4 bands need a prepared bank")
-        let none3 = PerBandDelay.prepare(["dl_bands": 3], previous: nil, sampleRate: 44100) == nil
-        let noneSame = PerBandDelay.prepare(["dl_bands": 4, "dl_base": 90], previous: params, sampleRate: 44100) == nil
-        #expect(none3 && noneSame, "a bank only for a band count other than the initial or previous one")
-        effect.updateParams(params, prepared: bank)
-        var l = [Float](repeating: 0, count: 512)
-        var r = [Float](repeating: 0, count: 512)
-        l[0] = 1; r[0] = 1
-        gdsp_malloc_counter_begin()
-        effect.process(left: &l, right: &r, frameCount: 512, sampleRate: 44100)
-        let n = gdsp_malloc_counter_end()
-        #expect(n == 0, "the first process allocated or freed \(n) times")
-        #expect(l.allSatisfy { $0.isFinite })
-        withExtendedLifetime(bank) {}
-    }
-
-    @Test("DelayProcessor type 0 is passthrough")
+    @Test("a track delay lane of type 0 is passthrough")
     func processorPassthrough() {
-        let proc = DelayProcessor()
+        let chain = TrackFXChain(sampleRate: 44100)
+        #expect(chain.delays[0].type == 0)
         var left: [Float] = [0.5, -0.3, 0.8]
         var right: [Float] = [0.2, -0.6, 0.4]
         let origL = left
         let origR = right
-        proc.process(left: &left, right: &right, frameCount: 3, sampleRate: 44100)
+        chain.process(lane: 0, left: &left, right: &right, count: 3,
+                      stepSamples: 5512, modulation: nil, voices: nil)
         for i in 0..<3 {
             #expect(left[i] == origL[i])
             #expect(right[i] == origR[i])
@@ -169,7 +24,7 @@ struct DelayTests {
 
     @Test("Euclidean delay produces echoes")
     func euclideanProducesEchoes() {
-        let delay = EuclideanDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -186,8 +41,8 @@ struct DelayTests {
 
     @Test("Euclidean delay different taps produce different output")
     func euclideanTapsDiffer() {
-        let d3 = EuclideanDelay(sampleRate: 44100)
-        let d7 = EuclideanDelay(sampleRate: 44100)
+        let d3 = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: 44100)
+        let d7 = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: 44100)
         var l3 = [Float](repeating: 0, count: 22050)
         var r3 = [Float](repeating: 0, count: 22050)
         var l7 = [Float](repeating: 0, count: 22050)
@@ -208,7 +63,7 @@ struct DelayTests {
 
     @Test("Euclidean delay mix=0 is dry signal")
     func euclideanDryMix() {
-        let delay = EuclideanDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.5, count: 1024)
         var right: [Float] = Array(repeating: 0.5, count: 1024)
         let params: [String: Double] = ["dl_steps": 8, "dl_taps": 3, "dl_time": 50,
@@ -222,7 +77,7 @@ struct DelayTests {
 
     @Test("BBD delay produces echoes")
     func bbdProducesEchoes() {
-        let delay = BBDDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -240,7 +95,7 @@ struct DelayTests {
 
     @Test("BBD no NaN at extreme settings")
     func bbdNoNaN() {
-        let delay = BBDDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_BBD), sampleRate: 44100)
         var left: [Float] = [0, 1, -1, 10, -10, 0.0001]
         var right = left
         let params: [String: Double] = ["dl_time": 10, "dl_feedback": 0.9, "dl_drive": 3,
@@ -253,7 +108,7 @@ struct DelayTests {
 
     @Test("Per-band delay produces echoes")
     func perBandProducesEchoes() {
-        let delay = PerBandDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_PERBAND), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -270,8 +125,8 @@ struct DelayTests {
 
     @Test("Per-band delay different band counts produce different output")
     func perBandBandsDiffer() {
-        let d2 = PerBandDelay(sampleRate: 44100)
-        let d4 = PerBandDelay(sampleRate: 44100)
+        let d2 = CppDelay(type: Int(GDSP_DELAY_PERBAND), sampleRate: 44100)
+        let d4 = CppDelay(type: Int(GDSP_DELAY_PERBAND), sampleRate: 44100)
         var l2 = [Float](repeating: 0, count: 22050)
         var r2 = [Float](repeating: 0, count: 22050)
         var l4 = [Float](repeating: 0, count: 22050)
@@ -292,7 +147,7 @@ struct DelayTests {
 
     @Test("Pitch-shift delay produces echoes")
     func pitchShiftProducesEchoes() {
-        let delay = PitchShiftDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -309,7 +164,7 @@ struct DelayTests {
 
     @Test("Pitch-shift at 0 semitones produces standard echo")
     func pitchShiftZeroIsStandard() {
-        let delay = PitchShiftDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 22050)
         var right = [Float](repeating: 0, count: 22050)
         left[0] = 1.0; right[0] = 1.0
@@ -327,8 +182,8 @@ struct DelayTests {
 
     @Test("Pitch-shift at +12 differs from shift=0")
     func pitchShiftOctaveDiffers() {
-        let d0 = PitchShiftDelay(sampleRate: 44100)
-        let d12 = PitchShiftDelay(sampleRate: 44100)
+        let d0 = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100)
+        let d12 = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100)
         var l0 = [Float](repeating: 0, count: 22050)
         var r0 = [Float](repeating: 0, count: 22050)
         var l12 = [Float](repeating: 0, count: 22050)
@@ -349,7 +204,7 @@ struct DelayTests {
 
     @Test("Waveguide delay produces resonance")
     func waveguideProducesResonance() {
-        let delay = WaveguideDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         var left = [Float](repeating: 0, count: 44100)
         var right = [Float](repeating: 0, count: 44100)
         left[0] = 1.0; right[0] = 1.0
@@ -366,8 +221,8 @@ struct DelayTests {
 
     @Test("Waveguide different presets produce different output")
     func waveguidePresetsDiffer() {
-        let d1 = WaveguideDelay(sampleRate: 44100)
-        let d2 = WaveguideDelay(sampleRate: 44100)
+        let d1 = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
+        let d2 = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         var l1 = [Float](repeating: 0, count: 22050)
         var r1 = [Float](repeating: 0, count: 22050)
         var l2 = [Float](repeating: 0, count: 22050)
@@ -392,7 +247,7 @@ struct DelayTests {
 
     @Test("Waveguide no NaN at extreme settings")
     func waveguideNoNaN() {
-        let delay = WaveguideDelay(sampleRate: 44100)
+        let delay = CppDelay(type: Int(GDSP_DELAY_WAVEGUIDE), sampleRate: 44100)
         var left: [Float] = Array(repeating: 0.9, count: 4096)
         var right = left
         left[0] = 1.0; right[0] = 1.0

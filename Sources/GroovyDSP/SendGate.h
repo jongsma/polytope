@@ -1,18 +1,19 @@
 #pragma once
 #include "DSPCore.h"
 
-// A ramped input send in front of a per-track delay or reverb: a port of
-// the Swift FXSendGate (DSP/FXSendGate.swift), which stays as the reference
-// the fidelity tests compare against, bit for bit: the fade and the dry
-// add-back are plain loops written identically on both sides (design
-// 2026-12-09, "Apple routines the C++ cannot match"; pinned by
-// FXSendGatePortableRampTests).
+// A ramped input send in front of a per-track delay or reverb, ported bit
+// for bit from the Swift FXSendGate (deleted in post-migration clean-up A):
+// the fade and the dry add-back are plain loops, no Apple routine (design
+// 2026-12-09, "Apple routines the C++ cannot match"). Pinned by
+// FXSendGatePortableRampTests (golden ramps) and the stored `sendgate`
+// fixtures.
 //
 //     out = E(g * x) + (1 - g) * x
 //
 // `g` moves linearly over 5 ms whenever the target changes. Each track lane
 // of the C++ track FX embeds one in front of its delay (TrackFX.cpp); the
-// standalone gdsp_sendgate_* API is for the fidelity tests. A gate that was
+// standalone gdsp_sendgate_* API is for the send-gate tests and fixtures.
+// A gate that was
 // never init'ed (capacity 0, no scratch) is inert: begin does no work and
 // end returns at once.
 

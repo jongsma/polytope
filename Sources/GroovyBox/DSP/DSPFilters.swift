@@ -67,22 +67,6 @@ struct BiquadFilter {
         return f
     }
 
-    static func highShelf(freq: Float, gain_dB: Float, q: Float = 0.707, sampleRate: Float) -> BiquadFilter {
-        var f = BiquadFilter()
-        let A     = pow(10, gain_dB / 40)
-        let w0    = 2 * Float.pi * min(freq, sampleRate * Const.nyquistSafety) / sampleRate
-        let alpha = sin(w0) / (2 * q)
-        let cosw0 = cos(w0)
-        let sqA   = sqrt(A)
-        let a0    = (A + 1) - (A - 1) * cosw0 + 2 * sqA * alpha
-        f.b0 =  A * ((A + 1) + (A - 1) * cosw0 + 2 * sqA * alpha) / a0
-        f.b1 = -2 * A * ((A - 1) + (A + 1) * cosw0)                / a0
-        f.b2 =  A * ((A + 1) + (A - 1) * cosw0 - 2 * sqA * alpha)  / a0
-        f.a1 =  2 * ((A - 1) - (A + 1) * cosw0)                    / a0
-        f.a2 =  ((A + 1) - (A - 1) * cosw0 - 2 * sqA * alpha)      / a0
-        return f
-    }
-
     mutating func process(_ input: [Float]) -> [Float] {
         var output = [Float](repeating: 0, count: input.count)
         process(input, into: &output, count: input.count)
@@ -120,17 +104,16 @@ struct BiquadFilter {
         x1 = 0; x2 = 0; y1 = 0; y2 = 0
     }
 
-    /// Update coefficients from another filter without resetting internal state.
-    /// Prevents crackle when sweeping filter parameters in real-time.
-    mutating func updateCoefficients(from other: BiquadFilter) {
-        b0 = other.b0; b1 = other.b1; b2 = other.b2
-        a1 = other.a1; a2 = other.a2
-    }
-
     #if DEBUG
-    /// TEST ONLY: the coefficients, for the C++ Modal bandpass pin.
+    /// TEST ONLY: the coefficients, read for the C++ biquad pins and set by
+    /// the test-support factories (`BiquadFilter.highShelf` in
+    /// Tests/GroovyBoxTests/Support/BiquadTestSupport.swift). State is kept.
     var coefficientsForTesting: (b0: Float, b1: Float, b2: Float, a1: Float, a2: Float) {
-        (b0, b1, b2, a1, a2)
+        get { (b0, b1, b2, a1, a2) }
+        set {
+            b0 = newValue.b0; b1 = newValue.b1; b2 = newValue.b2
+            a1 = newValue.a1; a2 = newValue.a2
+        }
     }
     #endif
 }

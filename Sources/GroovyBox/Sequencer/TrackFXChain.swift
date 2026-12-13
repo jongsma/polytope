@@ -1,5 +1,4 @@
 import Foundation
-import Accelerate
 import GroovyDSP
 
 /// Swift owner of the C++ track-FX chain (`GDSPTrackFX`, FX to C++ item 1):
@@ -13,17 +12,11 @@ import GroovyDSP
 /// C++ call (`MasterBusChain.processPass4`, `gdsp_master_process`, FX to
 /// C++ item 4), which borrows `handle`.
 ///
-/// The Swift `FXState` / `FXProcessor`, `DelayProcessor` and
-/// `ReverbProcessor` stay as the reference: with `referenceMode` on, `process` runs them instead of C++
-/// (on this instance only, so parallel tests do not see each other), and
-/// whole-app renders can compare both pipelines in one process. They are
-/// on no live path but stay after item 4 (ruling 19, the CLAUDE.md layer
-/// rule): the reference for every fidelity suite, the release tripwire and
-/// any later legacy seam; a change to how an effect sounds is made on both
-/// sides in one item.
+/// The C++ chain is pinned by the fixtures under
+/// `Tests/GroovyBoxTests/Fixtures/`.
 ///
 /// Threading: `adopt` and `process` run on the audio thread (or while
-/// nothing renders this chain); the C++ path allocates nothing. Every
+/// nothing renders this chain) and allocate nothing. Every
 /// other member is setup or tests only.
 final class TrackFXChain: @unchecked Sendable {
     static let laneCount = Int(GDSP_FX_LANES)
@@ -54,47 +47,6 @@ final class TrackFXChain: @unchecked Sendable {
     /// the call allocates nothing.
     private let peaks: UnsafeMutablePointer<Float>
 
-    /// The reference path's scratch pair (ruling 10), used only by
-    /// `process(lane:leftPointer:...)` in reference mode, which
-    /// `processTracksReference` calls per lane: the Swift effects take
-    /// `inout [Float]`, so a lane given as pointers is copied in, run and
-    /// copied back (exact copies). Empty until `referenceMode` turns on
-    /// (setup), which allocates it at `GDSP_MAX_FRAMES`; a reference call
-    /// larger than that grows it first (test-only path). The C++ path,
-    /// `processTracks` included, never touches it.
-    private var scratchL: [Float] = []
-    private var scratchR: [Float] = []
-
-    /// One Swift `FXState` per lane while `referenceMode` is on, else empty.
-    private var reference: [FXState] = []
-
-    /// Setup only, before rendering. On: builds one Swift `FXState` per
-    /// lane from the adopted controls (crush and stutter start fresh) and
-    /// one Swift `DelayProcessor` and `ReverbProcessor` per track lane from
-    /// its latest publish and send target (`TrackDelay.reference`,
-    /// `TrackReverb.reference`); `process` and `processTracks` run the
-    /// Swift `FXProcessor`, delay and reverb from then on, and every
-    /// configure, send change and reset goes to both sides. Off: drops them.
-    var referenceMode: Bool = false {
-        didSet {
-            guard referenceMode != oldValue else { return }
-            if referenceMode {
-                reference = (0..<Self.laneCount).map { lane in
-                    var s = FXState()
-                    s.applyControls(controls(lane: lane))
-                    return s
-                }
-                ensureScratch(Int(GDSP_MAX_FRAMES))
-            } else {
-                reference = []
-                scratchL = []
-                scratchR = []
-            }
-            for d in delays { d.setReference(referenceMode) }
-            for r in reverbs { r.setReference(referenceMode) }
-        }
-    }
-
     init(sampleRate: Int) {
         let o = Owner(sampleRate: sampleRate)
         owner = o
@@ -111,12 +63,11 @@ final class TrackFXChain: @unchecked Sendable {
         peaks.deallocate()
     }
 
-    /// Audio thread (or quiescent): `FXState.applyControls` on `lane`. A
+    /// Audio thread (or quiescent): adopt the controls `c` on `lane`. A
     /// LEN change restarts its stutter capture. Bad lane: no-op.
     func adopt(lane: Int, _ c: UnsafePointer<GDSPFXControls>) {
         guard lane >= 0, lane < Self.laneCount else { return }
         gdsp_fx_adopt_controls(handle, Int32(lane), c)
-        if referenceMode { reference[lane].applyControls(FXControls(c.pointee)) }
     }
 
     /// `adopt(lane:_:)` from the Swift controls.
@@ -136,23 +87,6 @@ final class TrackFXChain: @unchecked Sendable {
                  stepSamples: Int, modulation: UnsafePointer<Double>?, voices: StreamingVoices?) {
         guard lane >= 0, lane < Self.laneCount else { return }
         let isMaster = lane == Self.masterLane
-        if referenceMode {
-            let row = FXModulation(storage: isMaster ? nil : modulation)
-            FXProcessor.process(left: &left, right: &right, count: count,
-                                state: &reference[lane], stepSamples: stepSamples,
-                                filter: filterBank, channel: lane,
-                                modulation: row.hasAnyOffset ? row : nil,
-                                envelopes: isMaster ? nil : voices, track: isMaster ? -1 : lane)
-            if lane < delays.count, let dp = delays[lane].reference {
-                dp.applyModulation(row)
-                dp.process(left: &left, right: &right, frameCount: count, sampleRate: delays[lane].sampleRate)
-            }
-            if lane < reverbs.count, let rp = reverbs[lane].reference {
-                rp.applyModulation(row)
-                rp.process(left: &left, right: &right, frameCount: count, sampleRate: reverbs[lane].sampleRate)
-            }
-            return
-        }
         if lane < delays.count { delays[lane].acquire() }
         if lane < reverbs.count { reverbs[lane].acquire() }
         let frames = max(0, min(count, left.count, right.count))
@@ -167,23 +101,13 @@ final class TrackFXChain: @unchecked Sendable {
     }
 
     /// Audio thread. `process(lane:left:right:...)` on `count` frames at
-    /// `left` / `right` (each at least `count` long), in place. The C++
-    /// path hands the pointers to the lane; the reference path copies them
-    /// into the chain's scratch pair, runs the Swift chain and copies back
-    /// (exact).
+    /// `left` / `right` (each at least `count` long), in place: the
+    /// pointers go straight to the C++ lane.
     func process(lane: Int, leftPointer left: UnsafeMutablePointer<Float>,
                  rightPointer right: UnsafeMutablePointer<Float>, count: Int, stepSamples: Int, modulation: UnsafePointer<Double>?,
                  voices: StreamingVoices?) {
         guard lane >= 0, lane < Self.laneCount else { return }
         let frames = max(0, count)
-        if referenceMode {
-            ensureScratch(frames)
-            withScratch(left: left, right: right, frames: frames) { l, r in
-                process(lane: lane, left: &l, right: &r, count: frames, stepSamples: stepSamples,
-                        modulation: modulation, voices: voices)
-            }
-            return
-        }
         let isMaster = lane == Self.masterLane
         if lane < delays.count { delays[lane].acquire() }
         if lane < reverbs.count { reverbs[lane].acquire() }
@@ -191,32 +115,6 @@ final class TrackFXChain: @unchecked Sendable {
                                 modRow: isMaster ? nil : modulation,
                                 voices: isMaster ? nil : voices?.handle)
         gdsp_fx_process_lane(handle, Int32(lane), left, right, &block)
-    }
-
-    /// Reference path: `body` on the scratch pair holding `frames` samples
-    /// of `left` / `right`, which then get the result back (exact copies).
-    /// `frames` must not exceed the scratch (`scratchCapacity`).
-    private func withScratch(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, frames: Int,
-                     _ body: (inout [Float], inout [Float]) -> Void) {
-        assert(frames <= scratchCapacity, "withScratch: \(frames) frames, scratch \(scratchCapacity)")
-        let n = max(0, min(frames, scratchL.count, scratchR.count))
-        scratchL.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: left, count: n) }
-        scratchR.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: right, count: n) }
-        body(&scratchL, &scratchR)
-        scratchL.withUnsafeBufferPointer { left.update(from: $0.baseAddress!, count: n) }
-        scratchR.withUnsafeBufferPointer { right.update(from: $0.baseAddress!, count: n) }
-    }
-
-    /// The scratch pair's length (0 outside reference mode, else
-    /// `GDSP_MAX_FRAMES` unless a reference call grew it).
-    private var scratchCapacity: Int { min(scratchL.count, scratchR.count) }
-
-    /// Reference path only (tests): grow the scratch pair to `frames`
-    /// (allocates); the C++ path never calls it.
-    private func ensureScratch(_ frames: Int) {
-        guard frames > scratchCapacity else { return }
-        scratchL = [Float](repeating: 0, count: frames)
-        scratchR = [Float](repeating: 0, count: frames)
     }
 
     /// Audio thread. Pass 3 (ruling 7): clears the master buffers, then
@@ -230,10 +128,9 @@ final class TrackFXChain: @unchecked Sendable {
     /// ruling 8) and
     /// `trackCount` to `min(trackCount, buffers.tracks, GDSP_MAX_TRACKS)`.
     ///
-    /// C++ path: every track lane's delay and reverb adopt their newest
-    /// slot (ruling 9), then one `gdsp_fx_process_tracks`; the peaks go to
-    /// the meter after it. Allocates nothing. Reference path: today's Swift
-    /// pass 3 verbatim (ruling 10), each lane through the scratch pair.
+    /// Every track lane's delay and reverb adopt their newest slot
+    /// (ruling 9), then one `gdsp_fx_process_tracks`; the peaks go to the
+    /// meter after it. Allocates nothing.
     func processTracks(_ buffers: TrackBuffers, trackCount: Int,
                        master: TrackBuffers, frames: Int,
                        stepSamples: Int, modTable: ModOffsetTable, voices: StreamingVoices?,
@@ -244,12 +141,6 @@ final class TrackFXChain: @unchecked Sendable {
         guard n > 0 else { return }
         let masterL = master.left(0).baseAddress!
         let masterR = master.right(0).baseAddress!
-        if referenceMode {
-            processTracksReference(buffers, trackCount: tracks, masterL: masterL, masterR: masterR,
-                                   frames: n, stepSamples: stepSamples, modTable: modTable,
-                                   voices: voices, sumMask: sumMask, meter: meter)
-            return
-        }
         for t in 0..<tracks {
             delays[t].acquire()
             reverbs[t].acquire()
@@ -279,55 +170,20 @@ final class TrackFXChain: @unchecked Sendable {
         for t in 0..<tracks { meter.writePeak(index: t, value: peaks[t]) }
     }
 
-    /// Today's pass-3 loop body (SequencerCallback before item 3) over the
-    /// reference lanes: Swift FX, delay and reverb per lane through the
-    /// scratch pair, `vDSP_maxmgv` and `vDSP_vadd` on the lane pointers.
-    private func processTracksReference(_ buffers: TrackBuffers, trackCount: Int,
-                                        masterL: UnsafeMutablePointer<Float>, masterR: UnsafeMutablePointer<Float>,
-                                        frames: Int, stepSamples: Int, modTable: ModOffsetTable,
-                                        voices: StreamingVoices?, sumMask: [Bool]?, meter: MeterState) {
-        let frameCount = frames
-        vDSP_vclr(masterL, 1, vDSP_Length(frameCount))
-        vDSP_vclr(masterR, 1, vDSP_Length(frameCount))
-        for t in 0..<trackCount {
-            guard let laneL = buffers.leftTable[t], let laneR = buffers.rightTable[t] else { continue }
-            process(lane: t, leftPointer: laneL, rightPointer: laneR, count: frameCount, stepSamples: stepSamples,
-                    modulation: modTable.fxRow(track: t), voices: voices)
-
-            var lPeak: Float = 0
-            var rPeak: Float = 0
-            vDSP_maxmgv(laneL, 1, &lPeak, vDSP_Length(frameCount))
-            vDSP_maxmgv(laneR, 1, &rPeak, vDSP_Length(frameCount))
-            meter.writePeak(index: t, value: max(lPeak, rPeak))
-
-            if let sumMask, t < sumMask.count, !sumMask[t] { continue }
-
-            vDSP_vadd(laneL, 1, masterL, 1, masterL, 1, vDSP_Length(frameCount))
-            vDSP_vadd(laneR, 1, masterR, 1, masterR, 1, vDSP_Length(frameCount))
-        }
-    }
-
     /// New Session only (`SequencerEngine.clearFXTails`); quiescent: every
     /// lane's stutter restarts its capture; crush is untouched; every delay
     /// and reverb adopts its pending config, clears its state and settles
-    /// its send (`TrackDelay.reset`, `TrackReverb.reset`). Reference states
-    /// included.
+    /// its send (`TrackDelay.reset`, `TrackReverb.reset`).
     func clearTails() {
         gdsp_fx_clear_tails(handle)
         for d in delays { d.reset() }
         for r in reverbs { r.reset() }
-        for i in reference.indices {
-            reference[i].stutterCaptured = false
-            reference[i].stutterCaptureCount = 0
-            reference[i].stutterPos = 0
-        }
     }
 
-    /// Quiescent: the C++ lane's adopted controls and positions, whatever
-    /// the mode (the non-vacuity checks: a reference chain's C++ lanes
-    /// never move). A bad lane reports a fresh `FXState` (defaults).
+    /// Quiescent: the C++ lane's adopted controls and positions. A bad
+    /// lane reports a fresh lane (default controls).
     func cppProbe(lane: Int) -> FXAudioSnapshot {
-        guard lane >= 0, lane < Self.laneCount else { return FXAudioSnapshot(FXState()) }
+        guard lane >= 0, lane < Self.laneCount else { return FXAudioSnapshot(controls: .defaults) }
         var p = GDSPFXLaneProbe()
         gdsp_fx_probe(handle, Int32(clamping: lane), &p)
         return FXAudioSnapshot(controls: FXControls(p.controls),
@@ -337,26 +193,21 @@ final class TrackFXChain: @unchecked Sendable {
                                crushCounter: Int(p.crushCounter))
     }
 
-    /// Quiescent: the lane that renders (the Swift state in reference
-    /// mode, else the C++ lane). A bad lane reports defaults.
-    func probe(lane: Int) -> FXAudioSnapshot {
-        if referenceMode, reference.indices.contains(lane) { return FXAudioSnapshot(reference[lane]) }
-        return cppProbe(lane: lane)
-    }
+    /// Quiescent: the lane that renders (`cppProbe`). A bad lane reports
+    /// defaults.
+    func probe(lane: Int) -> FXAudioSnapshot { cppProbe(lane: lane) }
 
     /// Quiescent: the controls `lane` last adopted (defaults for a bad lane).
     func controls(lane: Int) -> FXControls { cppProbe(lane: lane).controls }
 
-    /// Quiescent: the C++ delay stage of a track lane, whatever the mode
-    /// (non-vacuity: a reference chain's `processedFrames` stays 0).
+    /// Quiescent: the C++ delay stage of a track lane.
     func delayProbe(lane: Int) -> GDSPDelayProbe {
         var p = GDSPDelayProbe()
         gdsp_fx_delay_probe(handle, Int32(clamping: lane), &p)
         return p
     }
 
-    /// Quiescent: the C++ reverb stage of a track lane, whatever the mode
-    /// (non-vacuity: a reference chain's `processedFrames` stays 0).
+    /// Quiescent: the C++ reverb stage of a track lane.
     func reverbProbe(lane: Int) -> GDSPReverbProbe {
         var p = GDSPReverbProbe()
         gdsp_fx_reverb_probe(handle, Int32(clamping: lane), &p)

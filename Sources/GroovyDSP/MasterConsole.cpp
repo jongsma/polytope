@@ -10,13 +10,14 @@ using namespace gdsp::master;
 // the air high-shelf (coefficients swapped when the Double knobs move, state
 // kept), the 4.5 * tanh(x / 4.5) guard, the ~5 Hz DC blocker and the mix.
 //
-// Bit-identical to the Swift reference (-ffp-contract=off, the same libm:
+// Bit-identical to the Swift original when ported, pinned since by the
+// `master-stage` fixtures (-ffp-contract=off, the same libm:
 // tanhf twice per sample per channel plus once above the slew knee, tanhf
 // and expf per block / at create; the shelf is SwiftBiquad, its fused sin /
-// cos pinned by biquadCoefficientsPinned). Params clamp in Double as Swift
-// does; `Int(bus_channels)`, where Swift traps on NaN, inf or a huge value,
-// saturates here (ruling 15). The stage renders at its creation rate, as
-// the Swift effect does (its `sampleRate` is the init rate).
+// cos pinned by biquadCoefficientsPinned). Params clamp in Double as the
+// Swift did; `Int(bus_channels)`, where Swift trapped on NaN, inf or a huge
+// value, saturates here (ruling 15). The stage renders at its creation
+// rate, as the Swift effect did (its `sampleRate` was the init rate).
 
 namespace gdsp::master {
 

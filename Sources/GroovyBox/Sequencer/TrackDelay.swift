@@ -39,7 +39,7 @@ final class DelayBank {
 
     deinit { gdsp_delay_bank_destroy(handle) }
 
-    /// `PerBandDelay.prepare` for the C++ side: a new bank when the clamped
+    /// The Per-Band bank for the C++ side: a new bank when the clamped
     /// `dl_bands` differs from `previous`'s, or, for a new unit (`previous`
     /// nil), when it is not the 3 of the unit's own initial bank; nil
     /// otherwise (the slot carries the previous bank forward). The band
@@ -69,15 +69,10 @@ final class DelayBank {
 /// unit and the params (read in place) to `gdsp_fx_adopt_delay`. The send
 /// gate lives in the C++ lane (`gdsp_fx_delay_set_send`).
 ///
-/// Publish rules are `DelayProcessor`'s: a new unit on a type change, a new
-/// `DelayBank` when `PerBandDelay.prepare` would build one (else the slot
+/// Publish rules: a new unit on a type change, a new `DelayBank` when
+/// `DelayBank.prepare` builds one (else the slot
 /// carries the previous bank forward, nil-params slots included), nothing
 /// when the dictionary is unchanged.
-///
-/// `reference` (set by `TrackFXChain.referenceMode`, setup only) is the
-/// Swift `DelayProcessor` the chain renders instead of the C++ stage; every
-/// configure, send change and reset goes to both sides. It stays as the
-/// fidelity reference (ruling 19), on no live path.
 final class TrackDelay {
     /// A delay lane's full state as the UI publishes it.
     struct Config {
@@ -105,9 +100,6 @@ final class TrackDelay {
     /// The UI's send target (1 open, 0 closed); the C++ lane holds its own
     /// atomic copy.
     private(set) var sendTarget: Float = 1
-
-    /// The Swift reference delay while the chain is in reference mode.
-    private(set) var reference: DelayProcessor?
 
     init(chain: OpaquePointer, owner: AnyObject, lane: Int, sampleRate: Int) {
         self.chain = chain
@@ -145,7 +137,6 @@ final class TrackDelay {
     func bumpSnapEpoch() {
         snapEpoch &+= 1
         snapEpochPending = true
-        reference?.bumpSnapEpoch()
     }
 
     /// Publish the latest config with the bumped epoch, unless a publish
@@ -153,7 +144,6 @@ final class TrackDelay {
     /// dictionary unchanged).
     func publishPendingSnapEpoch() {
         if snapEpochPending { publish(config.latest) }
-        reference?.publishPendingSnapEpoch()
     }
 
     /// The published type.
@@ -163,22 +153,19 @@ final class TrackDelay {
     func setSendOpen(_ open: Bool) {
         sendTarget = open ? 1 : 0
         gdsp_fx_delay_set_send(chain, Int32(lane), sendTarget)
-        reference?.setSendOpen(open)
     }
 
     /// A new unit of `newType` at its defaults (nothing applied). Nothing
     /// changes for the same type. The unit is built at the chain's rate
-    /// (`DelayProcessor.updateType`'s signature; `rate` is the caller's
-    /// `Const.sampleRate`, equal to it in the app).
+    /// (`rate` is the caller's `Const.sampleRate`, equal to it in the app).
     func updateType(_ newType: Int, sampleRate rate: Int) {
         assert(rate == sampleRate, "TrackDelay renders at the chain's rate (plan ruling 5)")
         guard newType != config.latest.type else { return }
         let unit = DelayUnit(type: newType, sampleRate: sampleRate)
         publish(Config(params: GDSPDelayParams(type: newType, params: nil), unit: unit))
-        reference?.updateType(newType, sampleRate: sampleRate)
     }
 
-    /// Type, params and send as one publish (`DelayProcessor.configure`).
+    /// Type, params and send as one publish.
     func configure(type newType: Int, params: [String: Double], sendOpen: Bool) {
         let latest = config.latest
         if newType != latest.type {
@@ -190,7 +177,6 @@ final class TrackDelay {
         } else if params != latest.dict {
             publish(next(latest, params: params))
         }
-        reference?.configure(type: newType, params: params, sendOpen: sendOpen)
         setSendOpen(sendOpen)
     }
 
@@ -199,7 +185,6 @@ final class TrackDelay {
         let latest = config.latest
         guard latest.unit != nil, params != latest.dict else { return }
         publish(next(latest, params: params))
-        reference?.updateParams(params)
     }
 
     /// `latest` with `params`: a fresh bank when one is needed, else the
@@ -233,47 +218,24 @@ final class TrackDelay {
     /// The adopted unit's longest delay in samples at the chain's rate;
     /// 0 with no type or a closed send. Quiescent (after `adoptPending`).
     var longestDelaySamples: Int {
-        if let reference { return reference.longestDelaySamples }
-        return Int(gdsp_fx_delay_longest(chain, Int32(lane), Int32(sampleRate)))
+        Int(gdsp_fx_delay_longest(chain, Int32(lane), Int32(sampleRate)))
     }
 
     /// Quiescent adoption (export snapshot, reset, tests).
     func adoptPending() {
         if config.adoptPending() { adoptCurrent() }
-        reference?.adoptPending()
     }
 
     /// Quiescent: snap the send gate onto its target (a bypass set while
     /// stopped is silent from the first block instead of ramping in).
     func settle() {
         gdsp_fx_delay_settle(chain, Int32(lane))
-        reference?.sendGate.settle()
     }
 
     /// Quiescent: adopt, clear the unit's lines and settle the send.
     func reset() {
         adoptPending()
         gdsp_fx_delay_reset(chain, Int32(lane))
-        reference?.reset()
-    }
-
-    /// Setup only (`TrackFXChain.referenceMode`): on builds the Swift
-    /// reference from the latest publish and the send target; off drops it.
-    /// A fresh Swift gate starts open; when the C++ gate is settled at the
-    /// target (e.g. a lane bypassed before `prepareTransport` settled it),
-    /// the reference gate is settled too, so both sides start alike.
-    func setReference(_ on: Bool) {
-        guard on else { reference = nil; return }
-        let dp = DelayProcessor()
-        let latest = config.latest
-        if let dict = latest.dict {
-            dp.configure(type: latest.type, params: dict, sendOpen: sendTarget > 0)
-        } else {
-            dp.updateType(latest.type, sampleRate: sampleRate)
-            dp.setSendOpen(sendTarget > 0)
-        }
-        if probe().sendCurrent == sendTarget { dp.sendGate.settle() }
-        reference = dp
     }
 
     // MARK: audio thread
@@ -295,11 +257,10 @@ final class TrackDelay {
 
     /// The send gain at the end of the last block (quiescent).
     var sendGain: Float {
-        if let reference { return reference.sendGain }
-        return probe().sendCurrent
+        probe().sendCurrent
     }
 
-    /// The C++ lane's probe (quiescent), whatever the mode.
+    /// The C++ lane's probe (quiescent).
     func probe() -> GDSPDelayProbe {
         var p = GDSPDelayProbe()
         gdsp_fx_delay_probe(chain, Int32(lane), &p)

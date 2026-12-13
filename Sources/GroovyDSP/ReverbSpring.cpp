@@ -8,7 +8,8 @@ using namespace gdsp::reverb;
 // four Schroeder allpasses each, the tanh driver with its level makeup, the
 // BOUNCE rotation (Rodrigues about the (1,1,1) axis), the TONE tilt, the
 // TENSION glides and the five block ramps plus the MIX ramp. Bit-identical
-// to the Swift reference (-ffp-contract=off, the same libm; cos and sin of
+// to the Swift original when ported, pinned since by the `reverb` fixtures
+// (-ffp-contract=off, the same libm; cos and sin of
 // one theta adjacent in one block, so clang fuses them into one sincos
 // call exactly as swiftc does, plan "Fused sin / cos").
 

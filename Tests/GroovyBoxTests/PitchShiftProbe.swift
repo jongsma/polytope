@@ -90,7 +90,7 @@ struct EchoProbe {
 /// The first echo of a 2 s, 0.5-amplitude sine through a PITCH delay
 /// (FDBK 0, FILTER 20 kHz, MIX 1, 512-frame blocks): pitch error against
 /// `sineHz * 2^(shift / 12)` and ripple, over `[0.5 s, 1.5 s)`.
-func probeFirstEcho(_ make: () -> any DelayEffect, sineHz: Float, shift: Double, grainMs: Double,
+func probeFirstEcho(_ make: () -> CppDelay, sineHz: Float, shift: Double, grainMs: Double,
                     timeMs: Double = 250, sr: Int = 44100) -> EchoProbe {
     let out = renderFirstEcho(make, sineHz: sineHz, shift: shift, grainMs: grainMs, timeMs: timeMs, sr: sr)
     let target = sineHz * Float(pow(2, shift / 12))
@@ -101,7 +101,7 @@ func probeFirstEcho(_ make: () -> any DelayEffect, sineHz: Float, shift: Double,
 }
 
 /// The output `probeFirstEcho` analyses (left channel).
-func renderFirstEcho(_ make: () -> any DelayEffect, sineHz: Float, shift: Double, grainMs: Double,
+func renderFirstEcho(_ make: () -> CppDelay, sineHz: Float, shift: Double, grainMs: Double,
                      timeMs: Double = 250, sr: Int = 44100, amp: Float = 0.5) -> [Float] {
     let e = make()
     e.updateParams(["dl_time": timeMs, "dl_shift": shift, "dl_feedback": 0, "dl_grain": grainMs,

@@ -6,10 +6,9 @@ import GroovyDSP
 /// FX to C++ item 4, Task 14: pass 4 (master lane FX, the master bus, the
 /// soft clip, the master peaks and the copy to the device buffers) is one
 /// C++ call in the live callback and in every export. Live playback through
-/// it equals the Swift reference (`setFXReferenceForTesting`, which also
-/// puts the master chain in `referenceMode`) bit for bit across a chain
-/// rebuild, bypass toggles, preset switches, a NY mix change and a BPM
-/// change; an export never touches the live bus; the stems soft clip is the
+/// it is pinned by its `engine` fixture across a chain rebuild, bypass
+/// toggles, preset switches, a NY mix change and a BPM change; an export
+/// never touches the live bus; the stems soft clip is the
 /// portable tanh; an export equals playback; the recording tap sees pass
 /// 4's output.
 @Suite("Master wiring (C++ pass 4)")
@@ -48,9 +47,8 @@ struct MasterWiringCppTests {
         engine.patternView.setTrackFX(PatternView.masterFXKey, m)
     }
 
-    /// A guard-pattern rig with the master bus on, the master lane FX on;
-    /// `reference` renders the Swift reference (track FX and master).
-    static func makeRig(reference: Bool, analog: Bool = true) -> EngineRig {
+    /// A guard-pattern rig with the master bus on, the master lane FX on.
+    static func makeRig(analog: Bool = true) -> EngineRig {
         let pattern = CleanupRenderIdentityTests.guardPattern()
         let rig = EngineRig { pv in
             for track in pattern.tracks {
@@ -60,8 +58,6 @@ struct MasterWiringCppTests {
             }
         }
         let engine = rig.engine
-        if reference { engine.setFXReferenceForTesting(true) }
-        #expect(engine.masterBusChain.referenceMode == reference)
         masterOn(engine)
         if !analog { analogOff(engine) }
         masterLaneFX(engine)
@@ -72,51 +68,53 @@ struct MasterWiringCppTests {
 
     /// The live script: 300 callbacks of 512 with the master discontinuities.
     static func liveScript(_ rig: EngineRig, analog: Bool = true) -> (l: [Float], r: [Float]) {
+        var schedule = FixtureSchedule()
+        return liveScript(rig, analog: analog, schedule: &schedule)
+    }
+
+    /// `liveScript`, recording the `engine` fixture schedule it ran.
+    static func liveScript(_ rig: EngineRig, analog: Bool = true, schedule: inout FixtureSchedule)
+        -> (l: [Float], r: [Float]) {
         let engine = rig.engine
         var out: (l: [Float], r: [Float]) = ([], [])
+        schedule = FixtureSchedule()
         for block in 0..<300 {
+            var flags = ""
             switch block {
-            case 50: engine.rebuildMasterChain()
-            case 100: if analog { engine.setAnalogParams(["valve_bypass": 1]) }
-            case 140: if analog { engine.setAnalogParams(["valve_bypass": 0]) }
-            case 180: engine.setAnalogParams(["xform_core": 3, "tape_speed": 0])
-            case 200: engine.setDynamicsParams(["comp_mix": 0.6])
-            case 240: engine.setBPM(97)
+            case 50: engine.rebuildMasterChain(); flags = "rebuild"
+            case 100: if analog { engine.setAnalogParams(["valve_bypass": 1]); flags = "valve_bypass=1" }
+            case 140: if analog { engine.setAnalogParams(["valve_bypass": 0]); flags = "valve_bypass=0" }
+            case 180: engine.setAnalogParams(["xform_core": 3, "tape_speed": 0]); flags = "xform_core=3,tape_speed=0"
+            case 200: engine.setDynamicsParams(["comp_mix": 0.6]); flags = "comp_mix=0.6"
+            case 240: engine.setBPM(97); flags = "bpm=97"
             default: break
             }
+            schedule.block(frames: 512, adopts: block == 0 ? "MasterWiringCppTests.makeRig analog=\(analog)" : nil,
+                           flags: flags)
             D.render(rig, into: &out)
             engine.pollAudioThread()
         }
         return out
     }
 
-    @Test("live pass 4 through C++ equals the Swift reference bit for bit")
+    @Test("live pass 4 through C++ matches the engine fixture")
     func liveMasterMatchesReference() {
-        let cppRig = Self.makeRig(reference: false)
-        let refRig = Self.makeRig(reference: true)
-        let cpp = Self.liveScript(cppRig)
-        let ref = Self.liveScript(refRig)
+        let cppRig = Self.makeRig()
+        var schedule = FixtureSchedule()
+        let cpp = Self.liveScript(cppRig, schedule: &schedule)
+        EngineFixture.expectLive("liveMasterMatchesReference/live", cpp: cpp, schedule: schedule,
+                                 description: "live pass 4: a rebuild, bypass and param edits, a BPM change")
         #expect(D.peak(cpp.l) > 0.01 && D.peak(cpp.r) > 0.01, "audible")
         #expect(cpp.l.allSatisfy(\.isFinite) && cpp.r.allSatisfy(\.isFinite))
-        let db = D.peakDiffDB(cpp, ref)
-        print("MasterWiringCpp live script: peak diff \(db) dB")
-        #expect(db <= -120, "\(db) dB against the Swift reference")
-        #expect(D.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
 
-        // Non-vacuity: the reference engine's C++ bus never ran, the C++
-        // engine's did; the master lane's C++ stutter moved only on the C++
-        // side; the analog stages change the render.
-        #expect(refRig.engine.masterBusChain.busProbe().processedFrames == 0,
-                "the reference engine's C++ master bus ran")
+        // Non-vacuity: the C++ master bus ran every frame, the master lane's
+        // C++ stutter moved, and the analog stages change the render.
         #expect(cppRig.engine.masterBusChain.busProbe().processedFrames == 300 * 512,
                 "the C++ engine's master bus did not run every frame")
-        let refLane = refRig.engine.fxChain.cppProbe(lane: TrackFXChain.masterLane)
         let cppLane = cppRig.engine.fxChain.cppProbe(lane: TrackFXChain.masterLane)
-        #expect(refLane.stutterCaptureCount == 0 && !refLane.stutterCaptured,
-                "the reference engine's C++ master lane moved")
         #expect(cppLane.stutterCaptureCount != 0 || cppLane.stutterCaptured,
                 "the C++ engine's master lane never moved")
-        let bypassed = Self.liveScript(Self.makeRig(reference: false, analog: false), analog: false)
+        let bypassed = Self.liveScript(Self.makeRig(analog: false), analog: false)
         let dOff = D.peakDiffDB(cpp, bypassed)
         print("MasterWiringCpp live script: analog on vs bypassed \(dOff) dB")
         #expect(dOff > -40, "the analog stages do not change the render (\(dOff) dB)")
@@ -124,8 +122,8 @@ struct MasterWiringCppTests {
 
     @Test("an export with a rebuild queued leaves the live master bus alone")
     func exportLeavesLiveMasterAlone() {
-        let rig = Self.makeRig(reference: false)
-        let twin = Self.makeRig(reference: false)
+        let rig = Self.makeRig()
+        let twin = Self.makeRig()
         var a: (l: [Float], r: [Float]) = ([], [])
         var b: (l: [Float], r: [Float]) = ([], [])
         for _ in 0..<80 {
@@ -164,7 +162,7 @@ struct MasterWiringCppTests {
 
     @Test("a stem export soft clips each stem with the portable tanh")
     func stemsUsePortableSoftClip() {
-        let rig = Self.makeRig(reference: false)
+        let rig = Self.makeRig()
         // Hot stems, so the soft clip bends them.
         for track in Const.tracks {
             OfflineRenderTests.editFX(rig.engine, track) { $0.crushOn = true; $0.crushBits = 3 }
@@ -190,8 +188,8 @@ struct MasterWiringCppTests {
                         "block \(block) lane \(t): record clipped the lane buffer in place")
             }
             for (i, lane) in lanes.enumerated() {
-                let wantL = lane.l.map { PortableTanh.tanh($0) * Const.softClipCeiling }
-                let wantR = lane.r.map { PortableTanh.tanh($0) * Const.softClipCeiling }
+                let wantL = lane.l.map { gdsp_portable_tanh($0) * Const.softClipCeiling }
+                let wantR = lane.r.map { gdsp_portable_tanh($0) * Const.softClipCeiling }
                 let gotL = Array(pass.recordedL[i][start..<(start + n)])
                 let gotR = Array(pass.recordedR[i][start..<(start + n)])
                 #expect(D.bitIdentical(gotL, wantL) && D.bitIdentical(gotR, wantR),
@@ -225,7 +223,7 @@ struct MasterWiringCppTests {
         #expect(snap.masterBusChain.busProbe().processedFrames > 0, "the export's C++ bus ran")
         #expect(rig.engine.masterBusChain.busProbe().processedFrames > 0, "the live C++ bus ran")
         // An analog stage ran on both sides, not only the bus.
-        let valve = MasterChainFidelityTests.valveIdx
+        let valve = MasterChainFixtureTests.valveIdx
         #expect(snap.masterBusChain.stageProbe(valve).type == Int32(GDSP_MASTER_VALVE))
         #expect(snap.masterBusChain.stageProbe(valve).processedFrames > 0, "the export's Valve stage ran")
         #expect(rig.engine.masterBusChain.stageProbe(valve).processedFrames > 0, "the live Valve stage ran")
@@ -233,7 +231,7 @@ struct MasterWiringCppTests {
 
     @Test("the recording tap captures pass 4's output times the master volume")
     func recordingTapSeesPass4Output() {
-        let rig = Self.makeRig(reference: false)
+        let rig = Self.makeRig()
         let engine = rig.engine
         engine.masterVolume = 0.7
         engine.recordingTap.request(true)

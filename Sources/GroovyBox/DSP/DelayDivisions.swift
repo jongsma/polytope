@@ -30,22 +30,6 @@ struct DelayDivision {
         return all[idx].beats * beatMs
     }
 
-    /// Effective delay time in ms under LFO modulation. Unsynced: the
-    /// `dlTime` offset moves `baseMs` along the type's TIME knob. Synced:
-    /// the division offset steps the division index (the TIME offset is
-    /// ignored, its knob is hidden). Zero offsets return `baseMs` exactly.
-    /// Audio-thread safe.
-    static func modulatedMs(baseMs: Double, sync: Bool, div: Double, bpm: Double,
-                            timeOffset: Double, divOffset: Double,
-                            delayType: Int, divTarget: ModTarget) -> Double {
-        if sync {
-            guard divOffset != 0 else { return baseMs }
-            let idx = divTarget.modulated(div, by: divOffset, delayType: delayType)
-            return msAt(index: Int(idx), bpm: bpm)
-        }
-        return ModTarget.dlTime.modulated(baseMs, by: timeOffset, delayType: delayType)
-    }
-
     static func label(index: Int, bpm: Double) -> String {
         let idx = max(0, min(all.count - 1, index))
         let ms = msAt(index: idx, bpm: bpm)

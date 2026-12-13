@@ -7,8 +7,8 @@ using namespace gdsp::delay;
 // BBDDelay (DSP/BBDDelay.swift), line for line: the clocked shift register
 // with its multi-advance loop, the 3-pole anti-alias / reconstruction
 // cascades tracking the clock, the slope-1 saturator, the clock LFO, the
-// TIME glide and the MIX ramp. Bit-identical to the Swift reference
-// (-ffp-contract=off, the same libm).
+// TIME glide and the MIX ramp. Bit-identical to the Swift original when
+// ported (-ffp-contract=off, the same libm); the `delay` fixtures pin it.
 
 namespace gdsp::delay {
 

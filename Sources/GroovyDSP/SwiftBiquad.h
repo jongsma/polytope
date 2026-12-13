@@ -10,7 +10,9 @@
 // w0 sit in one straight-line block, so clang fuses them into
 // __sincosf_stret as swiftc does; `pow(10, x)` is `std::pow(10.0f, x)` as in
 // Swift (plan Global Constraints). Pinned bit for bit against the Swift
-// factories by MasterFidelityTests.biquadCoefficientsPinned.
+// BiquadFilter factories by MasterFixtureTests.biquadCoefficientsPinned
+// (the Swift high shelf is test support now,
+// Tests/GroovyBoxTests/Support/BiquadTestSupport.swift).
 //
 // DSPCore.h's Biquad (float(M_PI), fmin) stays for the engines.
 
@@ -43,7 +45,8 @@ struct SwiftBiquad {
         x1 = 0; x2 = 0; y1 = 0; y2 = 0;
     }
 
-    /// BiquadFilter.updateCoefficients(from:): coefficients only, state kept.
+    /// Coefficients only, state kept (the former Swift
+    /// BiquadFilter.updateCoefficients(from:)).
     void updateCoefficients(const SwiftBiquad &o) GDSP_NONBLOCKING {
         b0 = o.b0; b1 = o.b1; b2 = o.b2;
         a1 = o.a1; a2 = o.a2;
@@ -111,7 +114,7 @@ struct SwiftBiquad {
         return f;
     }
 
-    /// BiquadFilter.highShelf(freq:gain_dB:q:sampleRate:).
+    /// BiquadFilter.highShelf(freq:gain_dB:q:sampleRate:) (now test support).
     static SwiftBiquad highShelf(float freq, float gainDb, float q, float sampleRate) GDSP_NONBLOCKING {
         SwiftBiquad f;
         const float A = std::pow(10.0f, gainDb / 40);

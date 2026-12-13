@@ -129,7 +129,8 @@ struct ValveSection: View {
         .fixedSize()
     }
 
-    /// Tube types, in the order of `ValveAmplifier`'s table.
+    /// Tube types, in the order of the C++ Valve stage's tube table
+    /// (`MasterStage.valveTubeCount` entries).
     static let tubeOptions: [(name: String, tag: Double)] = [
         ("12AX7", 0), ("12AU7", 1), ("EF86", 2), ("6SL7", 3), ("Custom", 4),
     ]

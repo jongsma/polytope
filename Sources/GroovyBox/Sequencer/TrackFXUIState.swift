@@ -101,8 +101,7 @@ struct TrackFXUIState: Equatable {
 extension TrackFXUIState {
     /// The filter / crusher / stutter controls of the current UI snapshot:
     /// what every publish path hands the audio thread. Equals
-    /// `toFXState().controls` without building an `FXState` (whose stutter
-    /// buffers allocate).
+    /// `toFXState().controls`.
     var fxControls: FXControls {
         FXControls(
             filterOn: filterOn, filterType: Int(filterType), filterFreq: Float(filterFreq),
@@ -112,9 +111,9 @@ extension TrackFXUIState {
             stutterOn: stutterOn, stutterLen: Int(stutterLen))
     }
 
-    /// Build a whole `FXState` (filter / crusher / stutter, with its
-    /// stutter buffers) from the current UI snapshot, for the Swift
-    /// reference path and tests. Publishing needs only `fxControls`.
+    /// The same controls as an `FXState`, for `setTrackFX(state:)` and
+    /// tests. `FXState` holds only these controls (the audio state lives in
+    /// the C++ chain), so the two carry the same values.
     func toFXState() -> FXState {
         var s = FXState()
         s.applyControls(fxControls)

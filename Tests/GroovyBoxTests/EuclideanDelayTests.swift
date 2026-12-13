@@ -1,13 +1,14 @@
 import Foundation
 import Testing
 @testable import GroovyBox
+import GroovyDSP
 
-// MARK: - EuclideanDelay Rebuild Tests
+// MARK: - Euclidean delay Rebuild Tests
 //
 // Red baselines recorded 2026-06-12 (before Task 3 fixes):
 //
 //   tapCountMatchesKnob  FAIL  -- Bjorklund always places a hit at slot 0;
-//                                  EuclideanDelay skipped it (guard: `active && i > 0`).
+//                                  Euclidean delay skipped it (guard: `active && i > 0`).
 //                                  TAPS=N delivered N-1 echoes (TAPS=2 -> 1 echo).
 //                                  Fix: slot 0 maps to a full-grid tap (steps * samplesPerStep)
 //                                  so slot-0 echoes at exactly one full grid length.
@@ -17,7 +18,7 @@ import Testing
 //                                  pre-Task-1 red was +12.8 dB (wet hot, ratio 4.38)).
 //                                  Target: within +-3 dB at default knob settings.
 //                                  Fix: wetNorm *= kWetTrim (calibrated constant, see
-//                                  EuclideanDelay.swift for measured basis).
+//                                  the C++ Euclidean unit for measured basis).
 //
 //   timeDragNoClick      FAIL  -- TIME knob step from 60->64 ms produces a boundary
 //                                  discontinuity.
@@ -41,7 +42,7 @@ import Testing
 //                                   assert echoes land at i*clampedSpp and NOT at the
 //                                   unclamped-wrapped positions.
 
-@Suite("EuclideanDelay Rebuild Tests")
+@Suite("Euclidean delay Rebuild Tests")
 struct EuclideanDelayTests {
 
     // MARK: - tapCountMatchesKnob
@@ -65,7 +66,7 @@ struct EuclideanDelayTests {
         let cases: [(taps: Int, steps: Int)] = [(2, 16), (4, 16), (6, 16)]
 
         for (taps, n) in cases {
-            let engine = EuclideanDelay(sampleRate: sr)
+            let engine = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: sr)
             engine.updateParams([
                 "dl_steps":    Double(n),
                 "dl_taps":     Double(taps),
@@ -130,7 +131,7 @@ struct EuclideanDelayTests {
 
         // Wet RMS: run through delay at mix=1, measure output RMS.
         // Skip the first 0.3 s (transient while taps fill up).
-        let engine = EuclideanDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: sr)
         engine.updateParams([
             "dl_steps":    16,
             "dl_taps":     5,
@@ -186,7 +187,7 @@ struct EuclideanDelayTests {
         let freq: Float = 220
         let amp: Float = 0.5
 
-        let engine = EuclideanDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: sr)
         engine.updateParams([
             "dl_steps":    8,
             "dl_taps":     3,
@@ -276,7 +277,7 @@ struct EuclideanDelayTests {
         let freq: Float = 220
         let amp: Float = 0.5
 
-        let engine = EuclideanDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: sr)
         engine.updateParams([
             "dl_steps":    8,
             "dl_taps":     3,
@@ -378,7 +379,7 @@ struct EuclideanDelayTests {
     @Test("Long sync: clamped echoes at exact grid, no aliased-wrap peaks (3000 ms, E(3,16))")
     func syncTimesClampToBuffer() {
         let sr = 44100
-        // EuclideanDelay allocates Int(Float(sr)*8.0)+1 = 352801 samples.
+        // Euclidean delay allocates Int(Float(sr)*8.0)+1 = 352801 samples.
         let bufferCapacity = sr * 8 + 1  // 352801
 
         // clampedSpp = (capacity - 1) / steps = 352800 / 16 = 22050
@@ -402,7 +403,7 @@ struct EuclideanDelayTests {
             (10 * rawSpp) % bufferCapacity   // 264597
         ]
 
-        let engine = EuclideanDelay(sampleRate: sr)
+        let engine = CppDelay(type: Int(GDSP_DELAY_EUCLIDEAN), sampleRate: sr)
         engine.updateParams([
             "dl_steps":    Double(steps),
             "dl_taps":     3,              // E(3,16): slots [0, 5, 10]

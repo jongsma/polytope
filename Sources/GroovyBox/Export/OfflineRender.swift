@@ -15,8 +15,8 @@ import GroovyDSP
 /// clip). Stems: each selected track's post-FX buffer (`trackBuffers`),
 /// copied out after every block and soft clipped with the mix's soft clip
 /// (`gdsp_soft_clip`: the portable tanh times `Const.softClipCeiling`,
-/// sample by sample, so the same as clipping the finished stem; equal to
-/// `PortableTanh.tanh` in Swift); stems never pass the master.
+/// sample by sample, so the same as clipping the finished stem); stems
+/// never pass the master.
 ///
 /// Length `N = stepSamples(bpm) * steps * repetitions`, one continuous run
 /// on the master clock (R9): a keep-running track shorter than `steps`
@@ -358,12 +358,6 @@ enum OfflineRender {
         var lastLoud = -1
         /// RING OUT: the hold for this export (`OfflineRender.ringOutHold(_:pattern:)`).
         let hold: Int
-        #if DEBUG
-        /// Latched at creation from `MasterLegacy.appleForTesting` (FX to
-        /// C++ item 4, ruling 11): the stems soft clip with libm `tanh`, as
-        /// before item 4. Measuring seam only.
-        let legacyStemsForTesting: Bool = MasterLegacy.appleForTesting
-        #endif
 
         /// Where progress goes; `nil` reports nothing and never cancels.
         let progress: ExportProgress?
@@ -695,15 +689,6 @@ enum OfflineRender {
                 recordedL[0] += UnsafeBufferPointer(start: outL, count: count)
                 recordedR[0] += UnsafeBufferPointer(start: outR, count: count)
             case .stems:
-                #if DEBUG
-                if legacyStemsForTesting {
-                    for (i, t) in tracks.enumerated() {
-                        recordedL[i] += trackBuffers.left(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
-                        recordedR[i] += trackBuffers.right(t)[0..<count].lazy.map { tanh($0) * Const.softClipCeiling }
-                    }
-                    break
-                }
-                #endif
                 // The mix's soft clip, in C++ as pass 4's (`gdsp_soft_clip`:
                 // the portable tanh times `Const.softClipCeiling`, ruling 9),
                 // on the appended copy; the lane buffers stay unclipped.

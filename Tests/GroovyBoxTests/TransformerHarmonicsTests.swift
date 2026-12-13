@@ -41,7 +41,7 @@ struct TransformerHarmonicsTests {
     /// (applied on top of defaults). Returns the left channel.
     private func renderXform(freq: Float, amp: Float, seconds: Float = 1.0,
                              overrides: [String: Double]) -> [Float] {
-        let xform = TransformerSaturation(sampleRate: sr)
+        let xform = CppMasterStage.transformer(sampleRate: sr)
         var params = xform.defaultParams
         for (k, v) in overrides { params[k] = v }
         xform.updateParams(params)

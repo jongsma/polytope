@@ -5,27 +5,65 @@ import GroovyDSP
 
 // MARK: - FX send gate
 //
-// Pins the ramped input send on the per-track delay and reverb processors:
-// out = E(g * x) + (1 - g) * x. A closed send keeps the effect running on
-// silence, so the tail rings out and the dry signal returns to unity; an
-// open, settled send leaves the effect's output bit-identical.
+// Pins the ramped input send on the per-track delay and reverb stages of
+// the C++ track-FX chain (one `TrackFXChain` lane, its `TrackDelay` or
+// `TrackReverb`): out = E(g * x) + (1 - g) * x. A closed send keeps the
+// effect running on silence, so the tail rings out and the dry signal
+// returns to unity; an open, settled send leaves the effect's output
+// bit-identical.
 
-/// The surface both processors share, so one set of helpers drives either.
-protocol SendGatedFXProcessor: AnyObject {
-    var type: Int { get }
-    var sendTarget: Float { get }
-    var sendGain: Float { get }
-    var sendGate: FXSendGate { get }
-    func updateType(_ newType: Int, sampleRate: Int)
-    func updateParams(_ params: [String: Double])
-    func setSendOpen(_ open: Bool)
-    func adoptPending()
-    func process(left: inout [Float], right: inout [Float], frameCount: Int, sampleRate: Int)
-    func reset()
+/// One track lane of a C++ `TrackFXChain` (filter, crush and stutter off)
+/// with only its delay or only its reverb configured, in the shape of the
+/// Swift processor these tests were written against.
+final class SendGatedLane {
+    static let lane = 0
+    let chain: TrackFXChain
+    let isDelay: Bool
+
+    init(delay: Bool, sampleRate: Int = 44100) {
+        chain = TrackFXChain(sampleRate: sampleRate)
+        isDelay = delay
+    }
+
+    var delay: TrackDelay { chain.delays[Self.lane] }
+    var reverb: TrackReverb { chain.reverbs[Self.lane] }
+
+    var type: Int { isDelay ? delay.type : reverb.type }
+    /// The C++ lane's send target (its atomic word, read by the probe).
+    var sendTarget: Float { isDelay ? delay.probe().sendTarget : reverb.probe().sendTarget }
+    var sendGain: Float { isDelay ? delay.sendGain : reverb.sendGain }
+
+    func updateType(_ newType: Int, sampleRate: Int) {
+        if isDelay { delay.updateType(newType, sampleRate: sampleRate) } else { reverb.updateType(newType, sampleRate: sampleRate) }
+    }
+    func updateParams(_ params: [String: Double]) {
+        if isDelay { delay.updateParams(params) } else { reverb.updateParams(params) }
+    }
+    func setSendOpen(_ open: Bool) {
+        if isDelay { delay.setSendOpen(open) } else { reverb.setSendOpen(open) }
+    }
+    /// Any thread: the send target as one word (`gdsp_fx_*_set_send`).
+    func setSendTarget(_ t: Float) {
+        if isDelay {
+            gdsp_fx_delay_set_send(chain.handle, Int32(Self.lane), t)
+        } else {
+            gdsp_fx_reverb_set_send(chain.handle, Int32(Self.lane), t)
+        }
+    }
+    func adoptPending() {
+        if isDelay { delay.adoptPending() } else { reverb.adoptPending() }
+    }
+    func settle() {
+        if isDelay { delay.settle() } else { reverb.settle() }
+    }
+    func reset() {
+        if isDelay { delay.reset() } else { reverb.reset() }
+    }
+    func process(left: inout [Float], right: inout [Float], frameCount: Int, sampleRate: Int) {
+        chain.process(lane: Self.lane, left: &left, right: &right, count: frameCount,
+                      stepSamples: 5000, modulation: nil, voices: nil)
+    }
 }
-
-extension DelayProcessor: SendGatedFXProcessor {}
-extension ReverbProcessor: SendGatedFXProcessor {}
 
 @Suite("FX send gate")
 struct FXSendGateTests {
@@ -61,23 +99,23 @@ struct FXSendGateTests {
         return s.reverbParams
     }
 
-    static func delayProcessor(type: Int, mix: Double? = nil) -> DelayProcessor {
-        let p = DelayProcessor()
+    static func delayProcessor(type: Int, mix: Double? = nil) -> SendGatedLane {
+        let p = SendGatedLane(delay: true)
         p.updateType(type, sampleRate: sr)
         p.updateParams(delayParams(type: type, mix: mix))
         p.adoptPending()
         return p
     }
 
-    static func reverbProcessor(type: Int, mix: Double? = nil) -> ReverbProcessor {
-        let p = ReverbProcessor()
+    static func reverbProcessor(type: Int, mix: Double? = nil) -> SendGatedLane {
+        let p = SendGatedLane(delay: false)
         p.updateType(type, sampleRate: sr)
         p.updateParams(reverbParams(type: type, mix: mix))
         p.adoptPending()
         return p
     }
 
-    static func processor(_ c: Case, mix: Double? = nil) -> any SendGatedFXProcessor {
+    static func processor(_ c: Case, mix: Double? = nil) -> SendGatedLane {
         switch c.kind {
         case .delay: return delayProcessor(type: c.type, mix: mix)
         case .reverb: return reverbProcessor(type: c.type, mix: mix)
@@ -90,7 +128,7 @@ struct FXSendGateTests {
 
     /// Processes `input` duplicated to both channels in `block`-frame blocks
     /// and returns the left channel.
-    static func render(_ p: any SendGatedFXProcessor, input: [Float], block: Int = 512) -> [Float] {
+    static func render(_ p: SendGatedLane, input: [Float], block: Int = 512) -> [Float] {
         var out = [Float]()
         out.reserveCapacity(input.count)
         var start = 0
@@ -119,6 +157,17 @@ struct FXSendGateTests {
             start += n
         }
         return out
+    }
+
+    /// The C++ gate's ramp length at `sampleRate`: the samples a closing
+    /// ramp from open takes to land on 0, gating an input of ones.
+    static func cppRampSamples(sampleRate: Int) -> Int {
+        let gate = CppSendGate(sampleRate: sampleRate)
+        gate.setTarget(0)
+        let n = Int(GDSP_MAX_FRAMES)
+        var l = [Float](repeating: 1, count: n), r = l
+        guard gate.begin(left: &l, right: &r, frames: n), let zero = l.firstIndex(of: 0) else { return -1 }
+        return zero + 1
     }
 
     static func sine(seconds: Double, offset: Int = 0) -> [Float] {
@@ -164,7 +213,7 @@ struct FXSendGateTests {
         let x = Self.sine(seconds: 1)
 
         let dp = Self.delayProcessor(type: 1)
-        let bareDelay = EuclideanDelay(sampleRate: Self.sr)
+        let bareDelay = CppDelay(type: 1, sampleRate: Self.sr)
         bareDelay.updateParams(Self.delayParams(type: 1))
         let gotDelay = Self.render(dp, input: x)
         let wantDelay = Self.renderEffect({ l, r, n in
@@ -173,7 +222,7 @@ struct FXSendGateTests {
         #expect(gotDelay == wantDelay)
 
         let rp = Self.reverbProcessor(type: 1)
-        let bareReverb = FDNReverb(sampleRate: Self.sr)
+        let bareReverb = CppReverb(type: 1, sampleRate: Self.sr)
         bareReverb.updateParams(Self.reverbParams(type: 1))
         let gotReverb = Self.render(rp, input: x)
         let wantReverb = Self.renderEffect({ l, r, n in
@@ -243,7 +292,7 @@ struct FXSendGateTests {
 
     @Test("the send ramps over 5 ms")
     func rampTakesFiveMilliseconds() {
-        #expect(FXSendGate.rampSamples(sampleRate: 44100) == 221)
+        #expect(Self.cppRampSamples(sampleRate: 44100) == 221)
         let p = Self.delayProcessor(type: 1)
         let x = Self.sine(seconds: 0.1)
         _ = Self.render(p, input: Array(x[0..<512]))
@@ -278,7 +327,7 @@ struct FXSendGateTests {
         p.setSendOpen(true)
         out += Self.render(p, input: Array(x[open..<x.count]))
 
-        let ramp = FXSendGate.rampSamples(sampleRate: Self.sr)
+        let ramp = Self.cppRampSamples(sampleRate: Self.sr)
         let window = Self.sr / 50
         for edge in [close, open] {
             let during = Self.maxStep(out[(edge - 1)..<(edge + ramp)])
@@ -298,7 +347,7 @@ struct FXSendGateTests {
         let xr: [Float] = (0..<n).map { i in
             0.4 * Float(sin(2 * Double.pi * 331 * Double(i) / Double(Self.sr)))
         }
-        func stereo(_ p: any SendGatedFXProcessor, _ l: [Float], _ r: [Float]) -> (l: [Float], r: [Float]) {
+        func stereo(_ p: SendGatedLane, _ l: [Float], _ r: [Float]) -> (l: [Float], r: [Float]) {
             var outL = [Float](), outR = [Float]()
             var start = 0
             while start < l.count {
@@ -318,7 +367,7 @@ struct FXSendGateTests {
         _ = stereo(p, warmL, warmR)
         _ = stereo(r, warmL, warmR)
         p.setSendOpen(false)
-        p.sendGate.settle()
+        p.settle()
 
         let out = stereo(p, xl, xr)
         let z = [Float](repeating: 0, count: n)
@@ -334,19 +383,19 @@ struct FXSendGateTests {
     @Test("the send target is one atomic word: values set on another thread read back equal")
     func targetIsAtomicWord() {
         let processor = Self.delayProcessor(type: 1)
-        nonisolated(unsafe) let gate = processor.sendGate
+        nonisolated(unsafe) let gate = processor
         for value: Float in [0, 0.5, 1] {
             // The audio side's gain is elsewhere until the new target lands.
             #expect(processor.sendGain != value)
-            #expect(gate.target != value)
+            #expect(gate.sendTarget != value)
             let done = DispatchSemaphore(value: 0)
             let writer = Thread {
-                gate.target = value
+                gate.setSendTarget(value)
                 done.signal()
             }
             writer.start()
             done.wait()
-            #expect(gate.target == value)
+            #expect(gate.sendTarget == value)
             #expect(processor.sendTarget == value)
             // This thread as the audio thread: one block longer than the
             // 5 ms ramp lands the gain on the new target.
@@ -390,12 +439,12 @@ struct FXSendGateTests {
     @Test("type 0 passes the input and settles the send")
     func typeZeroPassesAndSettles() {
         let x = Self.sine(seconds: 512.0 / 44100.0)
-        let d = DelayProcessor()
+        let d = SendGatedLane(delay: true)
         d.setSendOpen(false)
         #expect(Self.render(d, input: x) == x)
         #expect(d.sendGain == 0)
 
-        let r = ReverbProcessor()
+        let r = SendGatedLane(delay: false)
         r.setSendOpen(false)
         #expect(Self.render(r, input: x) == x)
         #expect(r.sendGain == 0)

@@ -36,9 +36,6 @@ final class SequencerEngine: @unchecked Sendable {
     private let masterFXControls = TripleBuffer(FXControls.defaults.gdsp)
     /// The chain's filter bank (borrowed from `fxChain`).
     var filterBank: FilterBank { fxChain.filterBank }
-    /// `setFXReferenceForTesting`: the chain renders the Swift reference
-    /// FX, and export snapshots made from this engine do too.
-    @ObservationIgnored private(set) var fxReferenceForTesting = false
     /// Never reassigned (`rebuildMasterChain` installs new effects through
     /// its hand-off), so a `let`, not observed: the callback reads it
     /// without the registrar.
@@ -285,9 +282,11 @@ final class SequencerEngine: @unchecked Sendable {
     }
 
     /// Warm lazy static globals off the audio thread: lazy global init can
-    /// allocate, and the render callback reaches these (via
-    /// ModTarget.knob/modulated and the reverbs). `initBridge` calls it;
-    /// tests that drive `sequencerRender` call it too.
+    /// allocate, and the Swift render callback reaches these (the mix
+    /// ramps' `ModTarget.modulated`, whose knob table reads
+    /// `DelayDivision.all`, and the chain, meter and note-table constants
+    /// below). The FX themselves run in C++ and need no warming here.
+    /// `initBridge` calls it; tests that drive `sequencerRender` call it too.
     static func warmAudioThreadGlobals() {
         _ = DelayDivision.all.count
         _ = ModTarget.implemented.count
@@ -299,14 +298,6 @@ final class SequencerEngine: @unchecked Sendable {
         _ = MasterBusChain.maxStages
         _ = MeterState.masterLeftIndex
         _ = MeterState.masterRightIndex
-        // FDN / Diffusion first read these in process() (their inits do
-        // not), and a size change (now every block under SIZE modulation)
-        // re-reads them there.
-        _ = ReverbPrimes.fdnBaseLengths.count
-        _ = ReverbPrimes.diffusionCombLengths.count
-        _ = ReverbPrimes.diffusionAllpassLengths.count
-        // The valve stage's oversampler filter table (computed on first use).
-        _ = WaveshaperOversampler2x.taps.count
         // The callback looks up streamed tonal steps' note indices here.
         _ = StreamedEngines.noteIndex.count
         // LFO is @Observable: an observed getter instantiates its key path
@@ -1085,24 +1076,6 @@ final class SequencerEngine: @unchecked Sendable {
         return s
     }
 
-    /// Tests only, quiescent (no render running): with `on`, the chain
-    /// renders the Swift reference FX (`TrackFXChain.referenceMode`) and
-    /// the master chain all of pass 4 in Swift (`MasterBusChain.referenceMode`,
-    /// FX to C++ item 4, ruling 20), its
-    /// Swift delays and reverbs built from each lane's latest delay and
-    /// reverb publish and send (later configures go to both sides; nothing
-    /// is re-pushed), and export snapshots made from
-    /// this engine copy the flag. Call it before the first render: before
-    /// or after `applyAllTrackFX` / `prepareTransport` (a send the C++ gate
-    /// has already settled is settled on the reference too), never once a
-    /// render has moved the delay lines, stutter or a ramping gate, which
-    /// the fresh reference does not copy.
-    func setFXReferenceForTesting(_ on: Bool) {
-        fxReferenceForTesting = on
-        fxChain.referenceMode = on
-        masterBusChain.referenceMode = on
-    }
-
     /// Internal test accessor: the per-track reverbs (the C++ lanes'
     /// `TrackReverb`s), as `testDelayProcessors`.
     var testReverbProcessors: [TrackReverb] { fxChain.reverbs }
@@ -1222,7 +1195,7 @@ final class SequencerEngine: @unchecked Sendable {
 
     // MARK: - Master bus chain rebuild
 
-    /// Rebuild the live master bus with fresh effect instances
+    /// Rebuild the live master bus with fresh stage descriptors
     /// (`makeMasterBusChain`), carrying every param previously pushed via
     /// setDynamicsParams / setAnalogParams. The chain object itself is kept
     /// (the callback holds it); only its effects are replaced.
@@ -1241,7 +1214,7 @@ final class SequencerEngine: @unchecked Sendable {
             preferenceLimiterCeiling: preferenceLimiterCeiling))
     }
 
-    /// A new master bus chain with fresh effect instances, configured from
+    /// A new master bus chain with fresh stage descriptors, configured from
     /// the `lastDynamicsParams` / `lastAnalogParams` caches: the chain the
     /// next transport start plays. `rebuildMasterChain` installs its effects
     /// live; export renders through its own (`makeExportSnapshot`).
@@ -1254,14 +1227,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// UI thread only.
     func makeMasterBusChain(preferenceLimiterCeiling: Float?) -> MasterBusChain {
         let chain = MasterBusChain()
-        chain.effects = [
-            BusCompressor(),
-            TapeMachine(sampleRate: Const.sampleRate),
-            TransformerSaturation(sampleRate: Const.sampleRate),
-            ValveAmplifier(sampleRate: Const.sampleRate),
-            ConsoleBusAccumulation(sampleRate: Const.sampleRate),
-            BusLimiter()
-        ]
+        chain.effects = [.compressor(), .tape(), .transformer(), .valve(), .console(), .limiter()]
 
         // Re-apply cached dynamics params if any have been set.
         // If lim_ceiling was never pushed by the UI, seed it from the preference
@@ -1272,7 +1238,7 @@ final class SequencerEngine: @unchecked Sendable {
             dynamicsToApply["lim_ceiling"] = Double(ceiling)
         }
         // Re-apply bypass state from both caches using the cold-start path so
-        // that effects with no cached key receive their protocol-defined default
+        // that stages with no cached key receive their descriptor default
         // (dynamics active, analog stages bypassed -- matching MasterAnalogUIState
         // cold state).  The limiter has no bypassParamKey and is never touched.
         let mergedBypassParams = lastDynamicsParams.merging(lastAnalogParams) { _, new in new }

@@ -3,12 +3,11 @@ import Foundation
 import GroovyDSP
 @testable import GroovyBox
 
-/// Whole-app proof for the C++ track FX (FX to C++ item 1, Task 7): the
-/// same export rendered through the C++ chain and through the Swift
-/// reference FX (`setFXReferenceForTesting`) is bit-identical (never above
-/// -120 dB), with checks that the comparison is not vacuous: the
-/// reference snapshot's C++ lanes never moved while the C++ one's did,
-/// and each crush / stutter case differs from its FX-off render.
+/// Whole-app proof for the C++ track FX (FX to C++ item 1, Task 7): each
+/// export and live render through the C++ chain is pinned by its `engine`
+/// fixture, with checks that the render is not vacuous: the C++ lanes,
+/// delays, reverbs and master bus ran, and each case differs from its
+/// FX-off render.
 @Suite("Track FX pipeline identity")
 @MainActor
 struct TrackFXPipelineIdentityTests {
@@ -28,6 +27,12 @@ struct TrackFXPipelineIdentityTests {
         /// The export's own fields (no LFOs, which the snapshot already
         /// holds), to hand to a detached render.
         var plain: Plain { Plain(pattern: pattern, tail: tail, repetitions: repetitions, output: output, tracks: tracks) }
+
+        /// The run as the `engine` fixture's schedule records it (ruling 6).
+        var fixtureDescription: String {
+            "bpm=\(pattern.bpm);tail=\(tail);reps=\(repetitions);output=\(output);"
+                + "tracks=\(tracks.map { "\($0)" } ?? "all");lfos=\(lfos.count)"
+        }
     }
 
     struct Plain: Sendable {
@@ -38,16 +43,10 @@ struct TrackFXPipelineIdentityTests {
         var tracks: [Int]?
     }
 
-    static func snapshot(_ run: Run, reference: Bool,
-                         configure: (SequencerEngine) -> Void) -> ExportSnapshot {
-        let snap = ExportTestSupport.snapshot(pattern: run.pattern, lfos: run.lfos.map { $0.exportCopy() },
-                                              dry: false) { e in
+    static func snapshot(_ run: Run, configure: (SequencerEngine) -> Void) -> ExportSnapshot {
+        ExportTestSupport.snapshot(pattern: run.pattern, lfos: run.lfos.map { $0.exportCopy() }, dry: false) { e in
             configure(e)
-            e.setFXReferenceForTesting(reference)
         }
-        #expect(snap.fxChain.referenceMode == reference)
-        #expect(snap.masterBusChain.referenceMode == reference, "the snapshot's master chain left the engine's mode")
-        return snap
     }
 
     nonisolated static func export(_ snap: ExportSnapshot, _ run: Plain) -> [StereoBuffer] {
@@ -55,9 +54,9 @@ struct TrackFXPipelineIdentityTests {
                              steps: 16, repetitions: run.repetitions, tail: run.tail, output: run.output)
     }
 
-    static func render(_ run: Run, reference: Bool,
+    static func render(_ run: Run,
                        configure: (SequencerEngine) -> Void) -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
-        let snap = snapshot(run, reference: reference, configure: configure)
+        let snap = snapshot(run, configure: configure)
         return (export(snap, run.plain), snap)
     }
 
@@ -65,10 +64,10 @@ struct TrackFXPipelineIdentityTests {
     /// taken on it): the long reverb exports would otherwise hold the main
     /// actor for most of a minute and starve other suites' main-actor work
     /// (`BackgroundExportTests.mainActorRunsDuringRender` waits for it).
-    static func renderOffMain(_ run: Run, reference: Bool,
+    static func renderOffMain(_ run: Run,
                               configure: (SequencerEngine) -> Void) async
         -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
-        let snap = snapshot(run, reference: reference, configure: configure)
+        let snap = snapshot(run, configure: configure)
         let plain = run.plain
         let b = await Task.detached { export(snap, plain) }.value
         return (b, snap)
@@ -85,90 +84,71 @@ struct TrackFXPipelineIdentityTests {
         return d == 0 ? -.infinity : 20 * log10(Double(d))
     }
 
-    /// Renders `run` through the C++ chain and through the Swift reference;
-    /// expects audible, bit-identical renders (and in any case <= -120 dB),
-    /// and for each lane in `fxLanes` (crush or stutter on) the reference
-    /// snapshot's C++ lane untouched while the C++ snapshot's moved.
-    /// `delayLanes`: track lanes with a delay; the reference snapshot's C++
-    /// delay stage must never have run on them, the C++ one's must have.
-    /// `reverbLanes`: track lanes with a reverb; likewise for the C++
-    /// reverb stage.
+    /// Renders `run` through the C++ chain; expects an audible render that
+    /// matches its `engine` fixture, and for each lane in `fxLanes` (crush
+    /// or stutter on) the C++ lane moved. `delayLanes`: track lanes with a
+    /// delay; the C++ delay stage must have run on them. `reverbLanes`:
+    /// track lanes with a reverb; likewise for the C++ reverb stage.
     @discardableResult
     static func both(_ name: String, _ run: Run, fxLanes: [Int] = [], delayLanes: [Int] = [],
-                     reverbLanes: [Int] = [],
+                     reverbLanes: [Int] = [], function: String = #function,
                      configure: (SequencerEngine) -> Void) -> [StereoBuffer] {
-        let cpp = render(run, reference: false, configure: configure)
-        let ref = render(run, reference: true, configure: configure)
-        return compare(name, cpp: cpp, ref: ref, fxLanes: fxLanes, delayLanes: delayLanes,
-                       reverbLanes: reverbLanes, output: run.output)
+        let cpp = render(run, configure: configure)
+        return compare(name, cpp: cpp, fxLanes: fxLanes, delayLanes: delayLanes,
+                       reverbLanes: reverbLanes, output: run.output,
+                       fixture: (TrackFXRender.fixtureKey(function, name), name + ";" + run.fixtureDescription))
     }
 
-    /// `both` with the two exports rendered off the main actor, side by side.
-    @discardableResult
+    /// `both` with the export rendered off the main actor.
     /// `checkCpp`: assertions on the C++ snapshot that rendered (its
     /// chain's adopted state after the export).
+    @discardableResult
     static func bothOffMain(_ name: String, _ run: Run, fxLanes: [Int] = [], delayLanes: [Int] = [],
                             reverbLanes: [Int] = [], checkCpp: ((ExportSnapshot) -> Void)? = nil,
+                            function: String = #function,
                             configure: (SequencerEngine) -> Void) async -> [StereoBuffer] {
-        let cppSnap = snapshot(run, reference: false, configure: configure)
-        let refSnap = snapshot(run, reference: true, configure: configure)
+        let cppSnap = snapshot(run, configure: configure)
         let plain = run.plain
-        async let cppB = Task.detached { export(cppSnap, plain) }.value
-        async let refB = Task.detached { export(refSnap, plain) }.value
-        let (c, r) = await (cppB, refB)
+        let c = await Task.detached { export(cppSnap, plain) }.value
         checkCpp?(cppSnap)
-        return compare(name, cpp: (c, cppSnap), ref: (r, refSnap), fxLanes: fxLanes, delayLanes: delayLanes,
-                       reverbLanes: reverbLanes, output: run.output)
+        return compare(name, cpp: (c, cppSnap), fxLanes: fxLanes, delayLanes: delayLanes,
+                       reverbLanes: reverbLanes, output: run.output,
+                       fixture: (TrackFXRender.fixtureKey(function, name), name + ";" + run.fixtureDescription))
     }
 
     static func compare(_ name: String, cpp: (buffers: [StereoBuffer], snap: ExportSnapshot),
-                        ref: (buffers: [StereoBuffer], snap: ExportSnapshot),
                         fxLanes: [Int], delayLanes: [Int], reverbLanes: [Int],
-                        output: OfflineRender.Output) -> [StereoBuffer] {
+                        output: OfflineRender.Output,
+                        fixture: (key: String, description: String)? = nil) -> [StereoBuffer] {
         C.expectAudible(name, cpp.buffers)
-        let db = peakDiffDB(cpp.buffers, ref.buffers)
-        print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
-        #expect(db <= -120, "\(name): \(db) dB against the Swift reference")
-        #expect(C.hash(cpp.buffers) == C.hash(ref.buffers) && db == -.infinity,
-                "\(name): not bit-identical (\(db) dB)")
+        if let fixture {
+            EngineFixture.expectExport(fixture.key, cpp: cpp.buffers, description: fixture.description)
+        }
         for lane in fxLanes {
-            let r = ref.snap.fxChain.cppProbe(lane: lane)
-            #expect(r.crushCounter == 0 && r.stutterCaptureCount == 0 && !r.stutterCaptured,
-                    "\(name) lane \(lane): the reference chain's C++ lane moved")
             let c = cpp.snap.fxChain.cppProbe(lane: lane)
             #expect(c.crushCounter != 0 || c.stutterCaptureCount != 0 || c.stutterCaptured,
                     "\(name) lane \(lane): the C++ lane never moved")
         }
         for lane in delayLanes {
-            #expect(ref.snap.fxChain.delayProbe(lane: lane).processedFrames == 0,
-                    "\(name) lane \(lane): the reference chain's C++ delay ran")
             #expect(cpp.snap.fxChain.delayProbe(lane: lane).processedFrames > 0,
                     "\(name) lane \(lane): the C++ delay never ran")
             #expect(cpp.snap.fxChain.delays[lane].adoptedTypeForTesting > 0,
                     "\(name) lane \(lane): no delay type adopted")
         }
         for lane in reverbLanes {
-            #expect(ref.snap.fxChain.reverbProbe(lane: lane).processedFrames == 0,
-                    "\(name) lane \(lane): the reference chain's C++ reverb ran")
             #expect(cpp.snap.fxChain.reverbProbe(lane: lane).processedFrames > 0,
                     "\(name) lane \(lane): the C++ reverb never ran")
             #expect(cpp.snap.fxChain.reverbs[lane].adoptedTypeForTesting > 0,
                     "\(name) lane \(lane): no reverb type adopted")
         }
-        expectMasterRan(name, cpp: cpp.snap, ref: ref.snap, output: output)
+        expectMasterRan(name, cpp: cpp.snap, output: output)
         return cpp.buffers
     }
 
-    /// The master non-vacuity check (FX to C++ item 4): the reference
-    /// snapshot's C++ master bus never ran; the C++ snapshot's ran (pass 4
-    /// runs for either output; stems record the lane buffers, so the
-    /// master does not reach them).
-    static func expectMasterRan(_ name: String, cpp: ExportSnapshot, ref: ExportSnapshot,
-                                output: OfflineRender.Output) {
-        #expect(ref.masterBusChain.referenceMode, "\(name): the reference snapshot's master chain is C++")
-        #expect(ref.masterBusChain.busProbe().processedFrames == 0,
-                "\(name): the reference snapshot's C++ master bus ran")
-        #expect(!cpp.masterBusChain.referenceMode, "\(name): the C++ snapshot's master chain is the reference")
+    /// The master non-vacuity check (FX to C++ item 4): the C++ snapshot's
+    /// master bus ran (pass 4 runs for either output; stems record the lane
+    /// buffers, so the master does not reach them).
+    static func expectMasterRan(_ name: String, cpp: ExportSnapshot, output: OfflineRender.Output) {
         let frames = cpp.masterBusChain.busProbe().processedFrames
         #expect(frames > 0, "\(name): the C++ master bus never ran (\(output))")
     }
@@ -191,7 +171,7 @@ struct TrackFXPipelineIdentityTests {
             comp = max(comp, snap.masterBusChain.gainReductionDb)
             lim = max(lim, snap.masterBusChain.limiterGainReductionDb)
         }
-        #expect(!snap.masterBusChain.referenceMode && snap.masterBusChain.busProbe().processedFrames > 0,
+        #expect(snap.masterBusChain.busProbe().processedFrames > 0,
                 "\(name): the meter render did not run the C++ bus", sourceLocation: sourceLocation)
         #expect(comp > 0, "\(name): compressor gain reduction \(comp)", sourceLocation: sourceLocation)
         #expect(lim > 0, "\(name): limiter gain reduction \(lim)", sourceLocation: sourceLocation)
@@ -200,14 +180,14 @@ struct TrackFXPipelineIdentityTests {
     /// Expects `buffers` to differ from `run` rendered (C++) with `off`.
     static func differsFromFXOff(_ name: String, _ buffers: [StereoBuffer], _ run: Run,
                                  off: (SequencerEngine) -> Void) {
-        let plain = render(run, reference: false, configure: off).buffers
+        let plain = render(run, configure: off).buffers
         #expect(peakDiffDB(buffers, plain) > -60, "\(name): the render equals its FX-off (or un-bypassed) twin")
     }
 
     /// `differsFromFXOff` with the export rendered off the main actor.
     static func differsFromFXOffOffMain(_ name: String, _ buffers: [StereoBuffer], _ run: Run,
                                         off: (SequencerEngine) -> Void) async {
-        let plain = await renderOffMain(run, reference: false, configure: off).buffers
+        let plain = await renderOffMain(run, configure: off).buffers
         #expect(peakDiffDB(buffers, plain) > -60, "\(name): the render equals its FX-off (or un-bypassed) twin")
     }
 
@@ -285,6 +265,31 @@ struct TrackFXPipelineIdentityTests {
     }
 
     static let allLanes = Array(0..<TrackFXChain.laneCount)
+
+    // MARK: - Fixture proofs (rulings 17 and 24)
+
+    static func proofSeries() -> (l: [Float], r: [Float], made: FixtureMade) {
+        let run = Run()
+        let b = render(run, configure: { e in C.filtered(e); e.applyAllTrackFX() }).buffers
+        let s = EngineFixture.series(b, description: "guard mix;" + run.fixtureDescription)
+        return (s.l, s.r, s.made)
+    }
+
+    @Test("engine fixtures: a -100 dB change fails, a -130 dB one passes elsewhere")
+    func enginePerturbationProof() {
+        guard !Fixture.recording else { return }
+        let p = Self.proofSeries()
+        FixtureProof.perturbation("engine", "guardPatternMix/guard mix", l: p.l, r: p.r, made: p.made,
+                                  capture: .long)
+    }
+
+    @Test("engine fixtures: one changed sample outside the capture fails here")
+    func engineSingleSampleProof() {
+        guard !Fixture.recording else { return }
+        let p = Self.proofSeries()
+        FixtureProof.singleSample("engine", "guardPatternMix/guard mix", l: p.l, r: p.r, made: p.made,
+                                  capture: .long)
+    }
 
     // MARK: - Cases
 
@@ -490,14 +495,13 @@ struct TrackFXPipelineIdentityTests {
         Self.differsFromFXOff("bypassed delays", b, run, off: Self.delays())
     }
 
-    /// The live BPM change (an `EngineRig` pair, one in reference mode):
-    /// synced delays with `dlDiv*` LFOs; `setBPM(120 -> 97)` at callback
-    /// 80. After the next callback the C++ rig's lanes were given the
-    /// division at 97 BPM (the adopted C struct), and the pair renders
-    /// bit identical throughout.
+    /// The live BPM change: synced delays with `dlDiv*` LFOs;
+    /// `setBPM(120 -> 97)` at callback 80. After the next callback the C++
+    /// rig's lanes were given the division at 97 BPM (the adopted C
+    /// struct); the render is pinned by its `engine` fixture.
     @Test("a live BPM change on synced delays with dlDiv LFOs")
     func bpmChangeLive() {
-        func rig(reference: Bool, delays: Bool = true) -> AudioThreadSafetyTests.EngineRig {
+        func rig(delays: Bool = true) -> AudioThreadSafetyTests.EngineRig {
             let pattern = C.guardPattern()
             let r = AudioThreadSafetyTests.EngineRig { pv in
                 for track in pattern.tracks {
@@ -507,17 +511,20 @@ struct TrackFXPipelineIdentityTests {
                 }
             }
             let e = r.engine
-            if reference { e.setFXReferenceForTesting(true) }
             e.setBPM(120)
             Self.delays(delays, synced: true, bpm: nil)(e)
             for (i, lfo) in Self.divLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
             e.prepareTransport(limiterCeiling: nil)
             return r
         }
+        var schedule = FixtureSchedule()
         func script(_ r: AudioThreadSafetyTests.EngineRig, check: Bool) -> (l: [Float], r: [Float]) {
             var out: (l: [Float], r: [Float]) = ([], [])
+            schedule = FixtureSchedule()
             for block in 0..<200 {
                 if block == 80 { r.engine.setBPM(97) }
+                schedule.block(frames: 512, adopts: block == 0 ? "guard pattern;120 BPM;synced delays;divLFOs" : nil,
+                               flags: block == 80 ? "bpm=97" : "")
                 r.render(frames: 512)
                 out.l += UnsafeBufferPointer(start: r.left, count: 512)
                 out.r += UnsafeBufferPointer(start: r.right, count: 512)
@@ -536,21 +543,15 @@ struct TrackFXPipelineIdentityTests {
             }
             return out
         }
-        let cppRig = rig(reference: false)
-        let refRig = rig(reference: true)
+        let cppRig = rig()
         let cpp = script(cppRig, check: true)
-        let ref = script(refRig, check: false)
-        let off = script(rig(reference: false, delays: false), check: false)
-        func peakDB(_ a: (l: [Float], r: [Float]), _ b: (l: [Float], r: [Float])) -> Double {
-            DelayWiringCppTests.peakDiffDB(a, b)
-        }
+        let cppSchedule = schedule
+        EngineFixture.expectLive("bpmChangeLive/live", cpp: cpp, schedule: cppSchedule,
+                                 description: "a live BPM change on synced delays")
+        let off = script(rig(delays: false), check: false)
         #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
-        let db = peakDB(cpp, ref)
-        print("TrackFXPipelineIdentity bpm change live: peak diff \(db) dB")
-        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
-        #expect(peakDB(cpp, off) > -40, "the delays change the render")
+        #expect(DelayWiringCppTests.peakDiffDB(cpp, off) > -40, "the delays change the render")
         for lane in Self.delayLanes {
-            #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0)
             #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0)
         }
     }
@@ -641,7 +642,7 @@ struct TrackFXPipelineIdentityTests {
             }
             let plainLFOs = Run(pattern: Self.bpm97, lfos: Self.delayLFOs, tail: tail,
                                 repetitions: repetitions, output: output)
-            let noReverbLFOs = await Self.renderOffMain(plainLFOs, reference: false, configure: Self.reverbs()).buffers
+            let noReverbLFOs = await Self.renderOffMain(plainLFOs, configure: Self.reverbs()).buffers
             #expect(Self.peakDiffDB(b, noReverbLFOs) > -60, "\(name): the reverb LFOs do not move the render")
         }
     }
@@ -658,7 +659,7 @@ struct TrackFXPipelineIdentityTests {
         // The mask matters: the same export of every track differs.
         var all = run
         all.tracks = nil
-        let full = await Self.renderOffMain(all, reference: false, configure: Self.reverbs()).buffers
+        let full = await Self.renderOffMain(all, configure: Self.reverbs()).buffers
         #expect(Self.peakDiffDB(b, full) > -60, "\(name): the mask changes nothing")
     }
 
@@ -680,42 +681,42 @@ struct TrackFXPipelineIdentityTests {
         await Self.differsFromFXOffOffMain("bypassed reverbs", b, run, off: Self.reverbs())
     }
 
-    /// Live: the reverb kit (an `EngineRig` pair, one in reference mode)
-    /// with the hihat and bass lanes bypassed at callback 60 while their
-    /// reverbs ring, reopened at 140: the tails ring out on the closed
-    /// sends and the pair stays bit identical.
-    @Test("live: two reverb lanes bypassed mid-play ring out bit identical")
+    /// Live: the reverb kit with the hihat and bass lanes bypassed at
+    /// callback 60 while their reverbs ring, reopened at 140: the tails
+    /// ring out on the closed sends; the render is pinned by its `engine`
+    /// fixture.
+    @Test("live: two reverb lanes bypassed mid-play ring out")
     func bypassedReverbLanesLive() {
-        func rig(reference: Bool, reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
+        func rig(reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
             let r = OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
-                if reference { e.setFXReferenceForTesting(true) }
                 Self.reverbs(reverbs)(e)
                 for (i, lfo) in Self.delayAndReverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
             }
             return r
         }
+        var schedule = FixtureSchedule()
         func script(_ r: AudioThreadSafetyTests.EngineRig) -> (l: [Float], r: [Float]) {
             var out: (l: [Float], r: [Float]) = ([], [])
+            schedule = FixtureSchedule()
             for block in 0..<200 {
                 if block == 60 { for t in ["hihat", "bass"] { r.engine.setFXBypassed(true, scope: .track(t)) } }
                 if block == 140 { for t in ["hihat", "bass"] { r.engine.setFXBypassed(false, scope: .track(t)) } }
+                schedule.block(frames: 512, adopts: block == 0 ? "guard hits;reverb kit;delay and reverb LFOs" : nil,
+                               flags: block == 60 ? "bypass hihat bass" : (block == 140 ? "unbypass hihat bass" : ""))
                 DelayWiringCppTests.render(r, into: &out)
                 r.engine.pollAudioThread()
             }
             return out
         }
-        let cppRig = rig(reference: false)
-        let refRig = rig(reference: true)
+        let cppRig = rig()
         let cpp = script(cppRig)
-        let ref = script(refRig)
-        let off = script(rig(reference: false, reverbs: false))
+        let cppSchedule = schedule
+        EngineFixture.expectLive("bypassedReverbLanesLive/live", cpp: cpp, schedule: cppSchedule,
+                                 description: "two reverb lanes bypassed mid-play")
+        let off = script(rig(reverbs: false))
         #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
-        let db = DelayWiringCppTests.peakDiffDB(cpp, ref)
-        print("TrackFXPipelineIdentity bypassed reverbs live: peak diff \(db) dB")
-        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
         #expect(DelayWiringCppTests.peakDiffDB(cpp, off) > -40, "the reverbs change the render")
         for lane in Self.reverbLanes {
-            #expect(refRig.engine.fxChain.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane)")
             #expect(cppRig.engine.fxChain.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane)")
         }
     }
@@ -724,9 +725,8 @@ struct TrackFXPipelineIdentityTests {
     /// row 00's tails ring into row 01, and the song's RING OUT tail.
     static let twoRowSong = Song(rows: [SongExportTests.row(1, 0, 1), SongExportTests.row(2, 1, 1)], loop: false)
 
-    static func songRig(reference: Bool, reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
+    static func songRig(reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
         SongExportTests.songRig(twoRowSong, setup: { e in
-            if reference { e.setFXReferenceForTesting(true) }
             Self.reverbs(reverbs, bpm: nil)(e)
             for (i, lfo) in Self.reverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
         }) { pv in
@@ -736,53 +736,46 @@ struct TrackFXPipelineIdentityTests {
         }
     }
 
-    @Test("a two-row song with every reverb type: mix and stems equal the Swift reference",
+    @Test("a two-row song with every reverb type: mix and stems match the engine fixture",
           arguments: [OfflineRender.Output.mix, .stems])
     func songWithReverbs(output: OfflineRender.Output) async {
         let all = Array(Const.tracks.indices)
-        func export(reference: Bool, reverbs: Bool = true) async -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
-            let rig = Self.songRig(reference: reference, reverbs: reverbs)
+        func export(reverbs: Bool = true) async -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
+            let rig = Self.songRig(reverbs: reverbs)
             let snap = rig.engine.makeExportSnapshot(dry: false)
-            #expect(snap.fxChain.referenceMode == reference)
-            #expect(snap.masterBusChain.referenceMode == reference,
-                    "the snapshot's master chain left the engine's mode")
             let b = await Task.detached {
                 OfflineRender.renderSong(snap, trackIndices: all, output: output, progress: nil) ?? []
             }.value
             return (b, snap)
         }
         let name = "song \(output)"
-        let cpp = await export(reference: false)
-        let ref = await export(reference: true)
+        let cpp = await export()
+        EngineFixture.expectExport("songWithReverbs/\(output)", cpp: cpp.buffers,
+                                   description: "two-row song, every reverb type, \(output)")
         C.expectAudible(name, cpp.buffers)
-        let db = Self.peakDiffDB(cpp.buffers, ref.buffers)
-        print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
-        #expect(C.hash(cpp.buffers) == C.hash(ref.buffers) && db == -.infinity,
-                "\(name): not bit-identical (\(db) dB)")
-        Self.expectMasterRan(name, cpp: cpp.snap, ref: ref.snap, output: output)
+        Self.expectMasterRan(name, cpp: cpp.snap, output: output)
         for lane in Self.reverbLanes {
-            #expect(ref.snap.fxChain.reverbProbe(lane: lane).processedFrames == 0, "\(name) lane \(lane)")
             #expect(cpp.snap.fxChain.reverbProbe(lane: lane).processedFrames > 0, "\(name) lane \(lane)")
         }
         // The song plays both rows, and the reverbs ring past its end.
-        let rig = Self.songRig(reference: false)
+        let rig = Self.songRig()
         let N = rig.engine.patternView.pending.songTotalSamples
         #expect(N == 28 * rig.stepSamples)
         if output == .mix, let file = cpp.buffers.first {
             #expect(file.left.count > N, "a RING OUT tail")
             #expect(SongExportTests.peak(Array(file.left[N...])) > 1e-3, "the tail is audible")
         }
-        let off = await export(reference: false, reverbs: false).buffers
+        let off = await export(reverbs: false).buffers
         #expect(Self.peakDiffDB(cpp.buffers, off) > -60, "\(name): equals its reverbs-off twin")
     }
 
-    /// The live BPM change with reverbs (an `EngineRig` pair, one in
-    /// reference mode): a synced Euclidean delay feeding the kick's FDN, a
-    /// reverb on every other track, a synced LFO on `rvMix`;
-    /// `setBPM(120 -> 97)` at callback 80. Bit identical throughout.
+    /// The live BPM change with reverbs: a synced Euclidean delay feeding
+    /// the kick's FDN, a reverb on every other track, a synced LFO on
+    /// `rvMix`; `setBPM(120 -> 97)` at callback 80. Pinned by its `engine`
+    /// fixture.
     @Test("a live BPM change with a synced delay feeding a reverb and a synced LFO on rvMix")
     func bpmChangeLiveWithReverbs() {
-        func rig(reference: Bool, reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
+        func rig(reverbs: Bool = true) -> AudioThreadSafetyTests.EngineRig {
             let pattern = C.guardPattern()
             let r = AudioThreadSafetyTests.EngineRig { pv in
                 for track in pattern.tracks {
@@ -792,7 +785,6 @@ struct TrackFXPipelineIdentityTests {
                 }
             }
             let e = r.engine
-            if reference { e.setFXReferenceForTesting(true) }
             e.setBPM(120)
             Self.reverbs(reverbs, synced: true, bpm: nil)(e)
             let lfo = e.lfos[0]
@@ -808,34 +800,34 @@ struct TrackFXPipelineIdentityTests {
             e.prepareTransport(limiterCeiling: nil)
             return r
         }
+        var schedule = FixtureSchedule()
         func script(_ r: AudioThreadSafetyTests.EngineRig) -> (l: [Float], r: [Float]) {
             var out: (l: [Float], r: [Float]) = ([], [])
+            schedule = FixtureSchedule()
             for block in 0..<200 {
                 if block == 80 { r.engine.setBPM(97) }
+                schedule.block(frames: 512, adopts: block == 0 ? "guard pattern;120 BPM;synced reverbs;rvMix LFO" : nil,
+                               flags: block == 80 ? "bpm=97" : "")
                 DelayWiringCppTests.render(r, into: &out)
                 r.engine.pollAudioThread()
             }
             return out
         }
-        let cppRig = rig(reference: false)
-        let refRig = rig(reference: true)
+        let cppRig = rig()
         let cpp = script(cppRig)
-        let ref = script(refRig)
-        let off = script(rig(reference: false, reverbs: false))
+        let cppSchedule = schedule
+        EngineFixture.expectLive("bpmChangeLiveWithReverbs/live", cpp: cpp, schedule: cppSchedule,
+                                 description: "a live BPM change with reverbs")
+        let off = script(rig(reverbs: false))
         #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
-        let db = DelayWiringCppTests.peakDiffDB(cpp, ref)
-        print("TrackFXPipelineIdentity bpm change live with reverbs: peak diff \(db) dB")
-        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
         #expect(DelayWiringCppTests.peakDiffDB(cpp, off) > -40, "the reverbs change the render")
         // The BPM change reached the C++ rig's synced Euclidean delay.
         let kick = cppRig.engine.fxChain.delays[Self.index("kick")].adoptedCParamsForTesting
         #expect(kick.sync == 1 && kick.bpm == 97)
         for lane in Self.reverbLanes {
-            #expect(refRig.engine.fxChain.reverbProbe(lane: lane).processedFrames == 0, "lane \(lane)")
             #expect(cppRig.engine.fxChain.reverbProbe(lane: lane).processedFrames > 0, "lane \(lane)")
         }
         for lane in Self.delayLanes {
-            #expect(refRig.engine.fxChain.delayProbe(lane: lane).processedFrames == 0, "lane \(lane)")
             #expect(cppRig.engine.fxChain.delayProbe(lane: lane).processedFrames > 0, "lane \(lane)")
         }
     }
@@ -877,7 +869,7 @@ struct TrackFXPipelineIdentityTests {
             }
         }, configure: Self.masterEverywhereKit())
         if output == .mix {
-            Self.expectMasterMeters(name, Self.snapshot(run, reference: false, configure: Self.masterEverywhereKit()))
+            Self.expectMasterMeters(name, Self.snapshot(run, configure: Self.masterEverywhereKit()))
             // The analog stages move the mix.
             await Self.differsFromFXOffOffMain("\(name) analog", b, run, off: Self.masterEverywhereKit(analog: false))
         } else {
@@ -915,7 +907,7 @@ struct TrackFXPipelineIdentityTests {
             // The NY mix is on in the export that rendered.
             #expect(snap.masterBusChain.latestConfigForTesting.params["comp_mix"] == 0.5)
         }, configure: Self.masterHotKit())
-        Self.expectMasterMeters(name, Self.snapshot(run, reference: false, configure: Self.masterHotKit()))
+        Self.expectMasterMeters(name, Self.snapshot(run, configure: Self.masterHotKit()))
         await Self.differsFromFXOffOffMain("\(name) analog", b, run, off: Self.masterHotKit(analog: false))
     }
 
@@ -944,9 +936,8 @@ struct TrackFXPipelineIdentityTests {
         return p
     }
 
-    static func masterSongRig(reference: Bool, preset: MasterBusPreset = presetA) -> AudioThreadSafetyTests.EngineRig {
+    static func masterSongRig(preset: MasterBusPreset = presetA) -> AudioThreadSafetyTests.EngineRig {
         SongExportTests.songRig(twoRowSong, setup: { e in
-            if reference { e.setFXReferenceForTesting(true) }
             Self.reverbs(true, bpm: nil)(e)
             e.applyMasterBus(preset, preferenceLimiterCeiling: nil)
             for (i, lfo) in Self.reverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
@@ -957,53 +948,46 @@ struct TrackFXPipelineIdentityTests {
         }
     }
 
-    @Test("a two-row song with a preset's master bus: mix and stems equal the Swift reference",
+    @Test("a two-row song with a preset's master bus: mix and stems match the engine fixture",
           arguments: [OfflineRender.Output.mix, .stems])
     func songWithMaster(output: OfflineRender.Output) async {
         let all = Array(Const.tracks.indices)
-        func export(reference: Bool, preset: MasterBusPreset = Self.presetA) async
+        func export(preset: MasterBusPreset = Self.presetA) async
             -> (buffers: [StereoBuffer], snap: ExportSnapshot) {
-            let rig = Self.masterSongRig(reference: reference, preset: preset)
+            let rig = Self.masterSongRig(preset: preset)
             let snap = rig.engine.makeExportSnapshot(dry: false)
-            #expect(snap.fxChain.referenceMode == reference)
-            #expect(snap.masterBusChain.referenceMode == reference,
-                    "the snapshot's master chain left the engine's mode")
             let b = await Task.detached {
                 OfflineRender.renderSong(snap, trackIndices: all, output: output, progress: nil) ?? []
             }.value
             return (b, snap)
         }
         let name = "song with master \(output)"
-        let cpp = await export(reference: false)
-        let ref = await export(reference: true)
+        let cpp = await export()
+        EngineFixture.expectExport("songWithMaster/\(output)", cpp: cpp.buffers,
+                                   description: "two-row song, preset A master bus, \(output)")
         C.expectAudible(name, cpp.buffers)
-        let db = Self.peakDiffDB(cpp.buffers, ref.buffers)
-        print("TrackFXPipelineIdentity \(name): peak diff \(db) dB")
-        #expect(C.hash(cpp.buffers) == C.hash(ref.buffers) && db == -.infinity,
-                "\(name): not bit-identical (\(db) dB)")
-        Self.expectMasterRan(name, cpp: cpp.snap, ref: ref.snap, output: output)
+        Self.expectMasterRan(name, cpp: cpp.snap, output: output)
         // The preset reached the export's chain: every stage on.
         #expect(cpp.snap.masterBusChain.latestConfigForTesting.bypass.allSatisfy { !$0 },
                 "\(name): the preset left a stage bypassed")
         if output == .mix {
-            Self.expectMasterMeters(name, Self.masterSongRig(reference: false, preset: Self.presetA)
+            Self.expectMasterMeters(name, Self.masterSongRig(preset: Self.presetA)
                 .engine.makeExportSnapshot(dry: false))
         }
         if output == .mix {
-            let off = await export(reference: false, preset: Self.presetAAnalogOff).buffers
+            let off = await export(preset: Self.presetAAnalogOff).buffers
             #expect(Self.peakDiffDB(cpp.buffers, off) > -60, "\(name): equals its analog-bypassed twin")
         }
     }
 
-    /// Live (an `EngineRig` pair, one in reference mode): the master kit,
-    /// a different preset's master bus (`applyMasterBus`) at callback 80
-    /// and a transport restart (`rebuildMasterChain`) at 160, while the
-    /// reverbs ring. Bit identical throughout.
+    /// Live: the master kit, a different preset's master bus
+    /// (`applyMasterBus`) at callback 80 and a transport restart
+    /// (`rebuildMasterChain`) at 160, while the reverbs ring. Pinned by its
+    /// `engine` fixture.
     @Test("live: a master preset load and a transport restart while playing")
     func masterPresetLoadLive() {
-        func rig(reference: Bool, preset: MasterBusPreset = Self.presetA) -> AudioThreadSafetyTests.EngineRig {
+        func rig(preset: MasterBusPreset = Self.presetA) -> AudioThreadSafetyTests.EngineRig {
             OfflineRenderTests.makeRig(hits: TrackFXWiringTests.guardHits) { e in
-                if reference { e.setFXReferenceForTesting(true) }
                 Self.reverbs()(e)
                 W.masterLaneFX(e)
                 e.applyAllTrackFX()
@@ -1011,36 +995,37 @@ struct TrackFXPipelineIdentityTests {
                 for (i, lfo) in Self.delayAndReverbLFOs.enumerated() { e.lfos[i].copyState(from: lfo) }
             }
         }
+        var schedule = FixtureSchedule()
         func script(_ r: AudioThreadSafetyTests.EngineRig, next: MasterBusPreset = Self.presetB)
             -> (l: [Float], r: [Float]) {
             var out: (l: [Float], r: [Float]) = ([], [])
+            schedule = FixtureSchedule()
             for block in 0..<240 {
                 if block == 80 { r.engine.applyMasterBus(next, preferenceLimiterCeiling: nil) }
                 if block == 160 { r.engine.rebuildMasterChain() }
+                schedule.block(frames: 512, adopts: block == 0 ? "guard hits;reverb kit;master lane FX;preset A" : nil,
+                               flags: block == 80 ? "preset B" : (block == 160 ? "rebuild" : ""))
                 DelayWiringCppTests.render(r, into: &out)
                 r.engine.pollAudioThread()
             }
             return out
         }
-        let cppRig = rig(reference: false)
-        let refRig = rig(reference: true)
+        let cppRig = rig()
         let units0 = cppRig.engine.masterBusChain.latestUnitForTesting
         let cpp = script(cppRig)
-        let ref = script(refRig)
+        let cppSchedule = schedule
+        EngineFixture.expectLive("masterPresetLoadLive/live", cpp: cpp, schedule: cppSchedule,
+                                 description: "a master preset load and a transport restart while playing")
         #expect(DelayWiringCppTests.peak(cpp.l) > 0.01, "audible")
         #expect(cpp.l.allSatisfy(\.isFinite) && cpp.r.allSatisfy(\.isFinite))
-        let db = DelayWiringCppTests.peakDiffDB(cpp, ref)
-        print("TrackFXPipelineIdentity master preset load live: peak diff \(db) dB")
-        #expect(DelayWiringCppTests.bitIdentical(cpp, ref), "not bit identical (\(db) dB)")
-        #expect(refRig.engine.masterBusChain.busProbe().processedFrames == 0, "the reference's C++ bus ran")
         #expect(cppRig.engine.masterBusChain.busProbe().processedFrames == 240 * 512, "the C++ bus frames")
         // The restart built a new unit, which plays.
         #expect(cppRig.engine.masterBusChain.busProbe().unit != units0?.handle, "the restart's unit plays")
         // The preset load and the analog stages move the render.
-        let analogOff = script(rig(reference: false, preset: Self.presetAAnalogOff), next: Self.presetAAnalogOff)
+        let analogOff = script(rig(preset: Self.presetAAnalogOff), next: Self.presetAAnalogOff)
         let dOff = DelayWiringCppTests.peakDiffDB(cpp, analogOff)
         #expect(dOff > -40, "the analog stages do not change the render (\(dOff) dB)")
-        let noLoad = script(rig(reference: false), next: Self.presetA)
+        let noLoad = script(rig(), next: Self.presetA)
         let dLoad = DelayWiringCppTests.peakDiffDB(cpp, noLoad)
         #expect(dLoad > -40, "the preset load does not change the render (\(dLoad) dB)")
     }

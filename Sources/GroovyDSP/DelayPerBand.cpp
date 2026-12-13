@@ -9,7 +9,8 @@ using namespace gdsp::delay;
 // crossover per channel), a delay line and feedback one-pole per band, the
 // BASE / SPREAD glides and the MIX ramp. The unit owns its initial 3-band
 // bank and borrows a published one (plan ruling 2). Bit-identical to the
-// Swift reference (-ffp-contract=off, the same libm).
+// Swift original when ported (-ffp-contract=off, the same libm); the
+// `delay` and `release-perband` fixtures pin it.
 
 namespace gdsp::delay {
 

@@ -31,7 +31,7 @@ struct BusLimiterSafetyTests {
 
     @Test("Single-sample 1.0 spike stays within ceiling (brickwall guarantee)")
     func brickwallOnSpike() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         lim.updateParams(["lim_ceiling": Double(ceiling)])
 
         // One spike followed by silence.
@@ -51,7 +51,7 @@ struct BusLimiterSafetyTests {
 
     @Test("Steady 0.5 + drive +12 dB stays within ceiling in first 64 samples")
     func brickwallUnderDrive() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         lim.updateParams(["lim_ceiling": Double(ceiling), "lim_drive": 12])
 
         // 0.5 * 10^(12/20) = 0.5 * 3.98 ~ 1.99 into the limiter.
@@ -70,7 +70,7 @@ struct BusLimiterSafetyTests {
 
     @Test("Limiter recovers after a block containing Float.infinity")
     func survivesNonFiniteInput() {
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         lim.updateParams(["lim_ceiling": Double(ceiling)])
 
         // Block 1: contains one Inf sample.
@@ -115,7 +115,7 @@ struct BusLimiterSafetyTests {
         // a 5 ms one-pole so the step is spread over ~220 samples; boundary
         // delta is < 0.002.
 
-        let lim = BusLimiter()
+        let lim = CppMasterStage.limiter()
         lim.updateParams(["lim_ceiling": -0.3])
 
         let blockSize = 256

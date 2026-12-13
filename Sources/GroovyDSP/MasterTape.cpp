@@ -13,12 +13,13 @@ using gdsp::delay::CircBuf;
 // output high-pass and makeup, the 0.98 clamp and the dry line aligned to
 // the wet read. Both LCGs are uint32 wrapping arithmetic.
 //
-// Bit-identical to the Swift reference (-ffp-contract=off, the same libm):
+// Bit-identical to the Swift original when ported, pinned since by the
+// `master-stage` fixtures (-ffp-contract=off, the same libm):
 // the four per-sample sinf calls take four different arguments (no sin /
 // cos fusion), tanhf in langevin, expf per block; the biquads are
-// SwiftBiquad. Params clamp in Double as Swift does (`Float(max(lo,
+// SwiftBiquad. Params clamp in Double as the Swift did (`Float(max(lo,
 // min(hi, v)))`), so a NaN maps to the same end; `Int(tape_speed)`, where
-// Swift traps on NaN, inf or a huge value, saturates here (ruling 15).
+// Swift trapped on NaN, inf or a huge value, saturates here (ruling 15).
 
 namespace gdsp::master {
 

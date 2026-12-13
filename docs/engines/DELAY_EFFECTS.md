@@ -1,19 +1,23 @@
 # Delay Effects -- As-Built Reference
 
 > **As-built, audited against the source 2026-11-07; where each type runs
-> updated 2026-12-10 (FX to C++ item 2).** Every delay type runs in C++, in
+> updated 2026-12-10 (FX to C++ item 2); the Swift reference deleted
+> 2026-12-13 (post-migration clean-up A).** Every delay type runs in C++, in
 > the track lane of the C++ track-FX chain: `Sources/GroovyDSP/Delay.h/.cpp`
 > (the frame, the type dispatch and the Pitch-Shift wrapper around
 > `PitchShift.cpp`), `DelayEuclidean.cpp`, `DelayBBD.cpp`,
 > `DelayPerBand.cpp`, `DelayWaveguide.cpp`, with the shared ports in
-> `DelayCore.h`. Each is a line-for-line port of its Swift class in
-> `Sources/GroovyBox/DSP/` (`EuclideanDelay`, `BBDDelay`, `PerBandDelay`,
-> `PitchShiftDelay`, `WaveguideDelay`), which stays as the reference the
-> fidelity tests compare against, bit for bit (kept after FX to C++ item 4,
-> on no live path). The algorithm sections below describe both; names are the Swift ones.
+> `DelayCore.h`. Each was ported line for line from a Swift class (`EuclideanDelay`,
+> `BBDDelay`, `PerBandDelay`, `PitchShiftDelay`, `WaveguideDelay`) and was
+> bit identical to it; the Swift classes were deleted in post-migration
+> clean-up A, so each delay lives only in C++, pinned by the `delay` and
+> `delay-lane` fixture families (`release-perband` in release;
+> `docs/testing.md` "Stored C++ fixtures"). The algorithm sections below
+> keep the Swift class and helper names they were written with; the C++
+> counterparts are named where they differ.
 > Unimplemented spec features are noted as proposals.
 
-Delay types (`DelayProcessor.makeEffect`, the `delayType` value): 1 Euclidean,
+Delay types (`GDSP_DELAY_*`, the `delayType` value): 1 Euclidean,
 2 BBD, 3 Per-Band, 4 Pitch-Shift, 5 Waveguide (0 is off). Knob ranges come
 from `ModTarget.knob(delayType:)`; defaults from `TrackFXUIState`.
 
@@ -27,7 +31,7 @@ Euclidean also the Bjorklund layout as a fixed `pattern[32]`), the
 `DelayUnit` that owns the C++ unit (`GDSPDelay`, one type at one sample
 rate, created on the UI thread at a type change) and, for Per-Band, the
 `DelayBank` (`GDSPDelayBank`) the unit borrows. C++ applies each type's
-`updateParams` clamps and conversions. Once per block, right before the
+clamps and conversions (ported from the Swift `updateParams`). Once per block, right before the
 lane call, `TrackDelay.acquire` adopts the newest slot and hands the unit
 and the params (read in place) to `gdsp_fx_adopt_delay`;
 `gdsp_fx_process_lane` then runs FILTER -> CRUSH -> STUTTER -> the gated
@@ -37,26 +41,25 @@ which tests pin to `ModTarget` and `DelayDivision`. Units and banks are
 freed only on the writer's (UI) thread, when the slot that owns them is
 overwritten.
 
-**Reference (Swift).** The Swift effects implement the `DelayEffect` protocol
-(`Sources/GroovyBox/DSP/DelayEffect.swift`, a class protocol), wrapped by a
-`DelayProcessor`; they render only in tests (`TrackFXChain.referenceMode`,
-`DelayFidelity`), the reference a change to the delay sound is made against:
+**The unit (C++).** Each delay is an opaque `GDSPDelay` with a C API
+(`GroovyDSP.h`), the shape the deleted Swift `DelayEffect` protocol had:
 
-- `updateParams(_:)` reads the params dictionary into typed fields. On the
-  live path it runs on the audio thread at adoption, so it must not allocate,
-  lock or keep a reference to the dictionary.
-- `process(left:right:frameCount:sampleRate:)` renders in place: stereo
-  `inout` buffers, output is the dry/wet mix.
-- `applyModulation(_:)` copies the track's LFO offsets once per block,
+- `gdsp_delay_update` applies a `GDSPDelayParams` (the type's clamps and
+  conversions). On the live path it runs on the audio thread at adoption
+  (`gdsp_fx_adopt_delay`), so it allocates nothing.
+- `gdsp_delay_process` renders in place: stereo buffers, output is the
+  dry/wet mix.
+- `gdsp_delay_modulate` copies the track's LFO offsets once per block,
   before `process`.
-- `reset()` clears all DSP state (quiescent only).
-- `longestDelaySamples` tells RING OUT how long to hold.
-- `static prepare(_:previous:sampleRate:)` builds, on the UI thread, anything
-  a param change would have to allocate (Euclidean's tap pattern, Per-Band's
-  band bank); `updateParams(_:prepared:)` applies it at adoption.
+- `gdsp_delay_reset` clears all DSP state (quiescent only).
+- `gdsp_delay_longest_samples` tells RING OUT how long to hold.
+- Anything a param change would have to allocate is built on the UI thread
+  before the publish: Euclidean's tap pattern goes into
+  `GDSPDelayParams.pattern`, Per-Band's band bank is a `GDSPDelayBank`
+  (`DelayBank.prepare`) the unit borrows (`gdsp_delay_set_bank`).
 
-Effects are stateful classes: circular buffers and filter states persist
-across render calls.
+Units are stateful: circular buffers and filter states persist across
+render calls. All storage is allocated at `gdsp_delay_create`.
 
 ---
 
@@ -85,8 +88,8 @@ maximally even but never isochronous unless taps divide steps exactly.
 
 **Signal chain:**
 1. The Bjorklund pattern for a STEPS / TAPS pair is built on the UI thread
-   (`EuclideanDelay.prepare` returns an `EuclideanLayout`) and copied into a
-   preallocated buffer at adoption. `updateParams` (audio thread, at
+   (`GDSPDelayParams(type:params:bank:)` writes it into `pattern[32]`) and
+   copied into a preallocated buffer at adoption. `updateParams` (audio thread, at
    adoption) and `reset` then call `rebuildTaps`, which computes tap offsets
    and gains into preallocated arrays and sets up a crossfade if the layout
    changed. Nothing allocates on the audio thread.
@@ -135,7 +138,7 @@ second Euclidean layer (`n_taps2` / `layer2_mix`). These remain proposal-only;
 spec any implementation in `docs/plans/` first.
 
 **Sample rate (VST3 note):** `rebuildTaps` builds the tap grid at a literal
-44100 in Swift and in the C++ port alike (plan ruling 5, mirrored, not
+44100 in the C++ unit, as in the Swift original (plan ruling 5, mirrored, not
 fixed), while each unit renders at its creation rate (`Const.sampleRate`,
 44100 in the app). A host rate other than 44.1 kHz would play the taps at
 the wrong spacing; the plugin project fixes it, by ear (design "VST3
@@ -143,7 +146,7 @@ notes").
 
 **Implementation notes:**
 - `EuclideanGenerator` (the sequencer's Bjorklund generator), called only
-  off the audio thread (`prepare`, `init`, the standalone `updateParams`).
+  off the audio thread, in `GDSPDelayParams(type:params:bank:)`.
 - Buffers: `CircularBuffer` (two instances: L / R), preallocated to 8 s.
 - `tapOffsets`, `tapGains`, `tapSlots` and their `prevTap*` copies are
   preallocated to capacity 16, the pattern buffer to 32 -- no allocation
@@ -162,7 +165,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlTime` |
 | Stepped | `dlDivEuclid` (synced TIME; the time change glides like `dlTime`) |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated.
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`Slew::kMaxStep`, `DelayCore.h`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `Ramp` helper (`DelayCore.h`) while modulated.
 
 A STEPS or TAPS change while TIME is modulated (or still gliding) crossfades the tap sets too (A11, v0.9 clean-ups): the glide path reads the old set at `prevTapSlots * spp` and the new set at `tapSlots * spp` with the same 512-sample linear ramp, both at the gliding step length. A second change during a crossfade starts a new one from the set that was playing. A TIME-only change under modulation is carried by the glide and needs no crossfade. When the TIME offset stops, the step length glides back to base and the glide ends (`euclidTimeReturnsToBase`).
 
@@ -298,7 +301,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlTime` |
 | Stepped | `dlDivBBD` (synced TIME; glides like `dlTime`) |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated.
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`Slew::kMaxStep`, `DelayCore.h`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `Ramp` helper (`DelayCore.h`) while modulated.
 
 ---
 
@@ -355,7 +358,7 @@ Crossover frequencies are fixed per band-count in `crossoverFreqs(for:)`.
 - A `PerBandBank` holds one band count's crossovers (L and R) and
   `BandState`s (`CircularBuffer` pairs preallocated to 1.5 s).
 - The default 3-band bank is built in `init`. A BANDS change builds a new
-  bank on the UI thread (`PerBandDelay.prepare`); the delay processor keeps
+  bank on the UI thread (`DelayBank.prepare`); the `TrackDelay` slot keeps
   it alive in the published config and the effect borrows it at adoption,
   so nothing allocates or frees on the audio thread. A newly borrowed bank
   starts silent and snaps the band slews; so does a reset or a new snap
@@ -372,7 +375,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlBase`, `dlSpread` |
 | Stepped | none |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. A hand turn of BASE or SPREAD glides the same way (knob length glide, 2026-12-11): only a fresh start snaps the lengths (the first block, a reset, a sample-rate change, a new bank, and Play / a load through the snap epoch, see "Knob turns glide" below). Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. Changing BANDS swaps in a fresh bank (see above) and is not a target.
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`Slew::kMaxStep`, `DelayCore.h`), so echoes bend between -1 octave and +7 semitones instead of clicking. A hand turn of BASE or SPREAD glides the same way (knob length glide, 2026-12-11): only a fresh start snaps the lengths (the first block, a reset, a sample-rate change, a new bank, and Play / a load through the snap epoch, see "Knob turns glide" below). Wet/dry MIX ramps per sample through the shared `Ramp` helper (`DelayCore.h`) while modulated. Changing BANDS swaps in a fresh bank (see above) and is not a target.
 
 ---
 
@@ -389,10 +392,10 @@ delay with the FILTER in the loop.
 **Files:** `Sources/GroovyDSP/PitchShift.h/.cpp` (the per-sample unit, C API
 `gdsp_pitchshift_*` in `GroovyDSP.h`), wrapped live by the C++ delay frame
 (`Delay.cpp`: typed params, LFO offsets and the MIX ramp per block, then one
-pitch-shift process call), and `Sources/GroovyBox/DSP/PitchShiftDelay.swift`,
-the Swift `DelayEffect` adapter that does the same around its own
-`gdsp_pitchshift_*` unit and is the reference the wrapper is proven
-against. The old
+pitch-shift process call). The Swift `PitchShiftDelay` adapter that did
+the same around its own `gdsp_pitchshift_*` unit, and against which the
+wrapper was proven, was deleted in post-migration clean-up A; the PITCH
+delay is pinned by the `delay` fixtures. The old
 Swift engine was deleted on 2026-11-05 (v0.9 clean-ups), after the user
 signed off the A/B renders; its measured numbers below are history.
 
@@ -447,7 +450,7 @@ signed off the A/B renders; its measured numbers below are history.
   feedback path's peak gain is therefore at most FDBK at every SHIFT, GRAIN
   and FILTER. A cubic interpolator could overshoot to 1.25.
 - **Runaway above FDBK 1 (2026-11-05, batch feedback 2):** FDBK is clamped
-  to 1.2 (C++ literal `1.2f`, Swift `PitchShiftDelay.maxFeedback`). The loop
+  to 1.2 (C++ literal `1.2f`; Swift reads it as `ModTarget.pitchMaxFeedback`). The loop
   gain is FDBK up to 1 and `1 + 4 (FDBK - 1)` above (1.8 at 1.2): makeup for
   the splices, which lose about 4 dB per pass. Planning probe (FILTER 20
   kHz, TIME 250 ms, a 250 ms noise burst at 0.25): a plain 1.2 decays at
@@ -588,7 +591,7 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlTime` |
 | Stepped | `dlDivPitch` (synced TIME; glides like `dlTime`), `dlShift` (a menu, so picker-only, no halo) |
 
-Line-length targets glide tape-style: in C++ the unit's TIME centre slews at most 0.5 samples per sample while TIME or DIV is modulated (or still gliding), and both running heads move with it, so echoes bend instead of clicking; an unmodulated change snaps the centre once settled. Wet/dry MIX ramps per sample: the Swift adapter's `BlockRamp` hands the block's start and end mix to the C++ unit, which interpolates it per frame.
+Line-length targets glide tape-style: in C++ the unit's TIME centre slews at most 0.5 samples per sample while TIME or DIV is modulated (or still gliding), and both running heads move with it, so echoes bend instead of clicking; an unmodulated change snaps the centre once settled. Wet/dry MIX ramps per sample: the C++ wrapper's `Ramp` (`Delay.cpp`) hands the block's start and end mix to the pitch-shift unit, which interpolates it per frame.
 
 ---
 
@@ -647,7 +650,7 @@ per-sample path. Measured: the raw spectral peak is within 0.9 % of FREQ at
 FREQ 220 and 440 for Unison and Fifth at IMPED 1, 2 and 4.
 
 Two consequences. (1) An IMPED change now moves the line lengths, so it glides
-like FREQ (`SlewedLength.maxStepPerSample`), by hand or by LFO; only a fresh
+like FREQ (`Slew::kMaxStep`, `DelayCore.h`), by hand or by LFO; only a fresh
 start (first block, reset, Play / a load) snaps it; a hand check covers an
 IMPED drag. (2) Unison at
 high IMPED rings an octave up as well: at IMPED 4 the 2 x FREQ mode of the
@@ -705,8 +708,9 @@ tail is genuinely stereo.
 | `dl_drive`      | 0.5--3      | 1.2     | Output saturation drive (normalized tanh)           |
 | `dl_mix`        | 0--1        | 0.5     | Dry/wet mix                                         |
 
-`dl_feedback` is still sent in the params but `WaveguideDelay` never reads it
-(no FDBK knob; DECAY is the only loss control).
+`dl_feedback` is still sent in the params but the C++ Waveguide unit
+(`DelayWaveguide.cpp`) never reads it (no FDBK knob; DECAY is the only loss
+control).
 
 **Unimplemented spec proposals:** `len_1`..`len_4` custom line lengths (ms),
 `termination` (free vs rigid end), `input_gain` as a separate knob. Custom
@@ -722,13 +726,13 @@ Targets (`ModTarget`, bound from the LFO window or by clicking the knob in assig
 | Line length (glides) | `dlFreq` |
 | Stepped | none |
 
-Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`SlewedLength.maxStepPerSample`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `BlockRamp` helper (`DSP/BlockRamp.swift`) while modulated. `dlFeedback` is not a Waveguide target (no FDBK knob). While the reads glide, the per-line feedback gains (`lineGains`, `exp(-6.908 * tripTime / decaySeconds)`) follow each line's slewed length at block start (`slewN.current`), not its target, so the decay time stays true to the length actually read (A13); settled, current equals target, so unmodulated output is unchanged. A hand turn of FREQ, IMPED or the preset glides the four reads the same way; only a fresh start snaps them.
+Line-length targets glide tape-style: the read position moves at most 0.5 samples per sample (`Slew::kMaxStep`, `DelayCore.h`), so echoes bend between -1 octave and +7 semitones instead of clicking. Wet/dry MIX ramps per sample through the shared `Ramp` helper (`DelayCore.h`) while modulated. `dlFeedback` is not a Waveguide target (no FDBK knob). While the reads glide, the per-line feedback gains (`lineGains`, `exp(-6.908 * tripTime / decaySeconds)`) follow each line's slewed length at block start (`slewN.current`), not its target, so the decay time stays true to the length actually read (A13); settled, current equals target, so unmodulated output is unchanged. A hand turn of FREQ, IMPED or the preset glides the four reads the same way; only a fresh start snaps them.
 
 ---
 
 ## Knob turns glide
 
-Since the knob length glide (2026-12-11, `docs/plans/2026-12-11-knob-length-glide-plan.md`) a hand turn of a length knob glides exactly like an LFO on it: Per-Band BASE / SPREAD and Waveguide FREQ / IMPED / preset here, FDN SIZE / PREDLY, Diffusion and Plate SIZE and Spring TENSION in REVERB_EFFECTS.md. The read positions move at most 0.5 samples per sample (Spring per stage a quarter), so a turn bends the pitch briefly, like tape, instead of clicking. Only a fresh start snaps the lengths onto their set values: the first block, a reset, a sample-rate change, Per-Band's newly borrowed bank, and a new **snap epoch**. `GDSPDelayParams.snapEpoch` / `GDSPReverbParams.snapEpoch` (ABI 19, mirrored in the Swift `DelayConfig` / `ReverbConfig`) is bumped by `SequencerEngine.bumpFXSnapEpoch` at Play (`prepareTransport`) and at a load (`applyAllTrackFX`); a unit that adopts a changed epoch sets only its fresh-start sentinels (`markFresh`), so a knob turned while stopped or a loaded value starts on the set length. Exports build fresh units and need no epoch. BBD, Euclidean and Pitch TIME are unchanged (BBD snaps its clock rate, Euclidean crossfades its taps, Pitch crossfades new grains). A length glide inside a feedback loop (a Waveguide FREQ drag across a resonance with the input, a reverb SIZE turn down) raises the loop level the same way the LFO glide does.
+Since the knob length glide (2026-12-11, `docs/plans/2026-12-11-knob-length-glide-plan.md`) a hand turn of a length knob glides exactly like an LFO on it: Per-Band BASE / SPREAD and Waveguide FREQ / IMPED / preset here, FDN SIZE / PREDLY, Diffusion and Plate SIZE and Spring TENSION in REVERB_EFFECTS.md. The read positions move at most 0.5 samples per sample (Spring per stage a quarter), so a turn bends the pitch briefly, like tape, instead of clicking. Only a fresh start snaps the lengths onto their set values: the first block, a reset, a sample-rate change, Per-Band's newly borrowed bank, and a new **snap epoch**. `GDSPDelayParams.snapEpoch` / `GDSPReverbParams.snapEpoch` (ABI 19) is bumped by `SequencerEngine.bumpFXSnapEpoch` at Play (`prepareTransport`) and at a load (`applyAllTrackFX`); a unit that adopts a changed epoch sets only its fresh-start sentinels (`markFresh`), so a knob turned while stopped or a loaded value starts on the set length. Exports build fresh units and need no epoch. BBD, Euclidean and Pitch TIME are unchanged (BBD snaps its clock rate, Euclidean crossfades its taps, Pitch crossfades new grains). A length glide inside a feedback loop (a Waveguide FREQ drag across a resonance with the input, a reverb SIZE turn down) raises the loop level the same way the LFO glide does.
 
 ---
 
@@ -736,12 +740,12 @@ Since the knob length glide (2026-12-11, `docs/plans/2026-12-11-knob-length-glid
 
 | Helper | File | Used by |
 |---|---|---|
-| `CircularBuffer` | `DSP/DSPCircularBuffer.swift` (C++ `CircBuf`, `DelayCore.h`) | Euclidean, Per-Band, Waveguide (`read(offset:)`, `readLinear(offset:)`, `write(_:)`, `clear()`) |
-| `BiquadFilter` | `DSP/DSPFilters.swift` | Per-Band crossovers |
-| `EuclideanGenerator` | `RhythmGenerators/EuclideanGenerator.swift` | Euclidean (off the audio thread only) |
-| `SlewedLength` | `DSP/SlewedLength.swift` (C++ `Slew`, `DelayCore.h`) | Line-length glides in Euclidean, BBD, Per-Band, Waveguide (PITCH slews in its unit) |
-| `BlockRamp` | `DSP/BlockRamp.swift` (C++ `Ramp`, `DelayCore.h`) | MIX ramps in every type (PITCH passes the block's start and end to its unit) |
-| `FXSendGate` | `DSP/FXSendGate.swift` (C++ `SendGate`, `GroovyDSP/SendGate.cpp`, in each track lane) | Bypass send (`DelayProcessor` in the reference) |
+| `CircBuf` | `GroovyDSP/DelayCore.h` (ported from the Swift `CircularBuffer`) | Euclidean, Per-Band, Waveguide (`read(offset:)`, `readLinear(offset:)`, `write(_:)`, `clear()`) |
+| `SwiftBiquad` | `GroovyDSP/SwiftBiquad.h` (the Swift `BiquadFilter`'s arithmetic) | Per-Band crossovers |
+| `EuclideanGenerator` | `RhythmGenerators/EuclideanGenerator.swift` | Euclidean (off the audio thread only, into `GDSPDelayParams.pattern`) |
+| `Slew` | `GroovyDSP/DelayCore.h` (ported from the Swift `SlewedLength`) | Line-length glides in Euclidean, BBD, Per-Band, Waveguide (PITCH slews in its unit) |
+| `Ramp` | `GroovyDSP/DelayCore.h` (ported from the Swift `BlockRamp`) | MIX ramps in every type (PITCH passes the block's start and end to its unit) |
+| `SendGate` | `GroovyDSP/SendGate.h/.cpp` (ported from the Swift `FXSendGate`), in each track lane | Bypass send |
 
 BBD and Waveguide each carry a private `tanhApprox` (Pade approximant,
 clamped to +-1 beyond +-3; one shared port in `DelayCore.h`). BBD keeps its own shift registers; PITCH keeps its
@@ -756,10 +760,10 @@ each track's `TrackDelay` hands its configuration to the audio thread
 through a `TripleBuffer<TrackDelay.Config>`
 (`Sources/GroovyBox/Sequencer/TripleBuffer.swift`): the UI thread builds the
 C++ unit (on a type change), the `GDSPDelayParams` and the Per-Band bank
-(when `PerBandDelay.prepare` would build one; otherwise the slot carries the
+(when `DelayBank.prepare` builds one; otherwise the slot carries the
 previous bank forward), and publishes them as one value. Once per block,
 right before the lane call, the audio thread adopts the newest slot
-(`gdsp_fx_adopt_delay`: the unit's `updateParams` port runs at adoption),
+(`gdsp_fx_adopt_delay`: `gdsp_delay_update` runs at adoption),
 then the lane hands over the LFO row and renders in place. Adoption is full
 state: a slot without params still makes the unit borrow that slot's bank.
 The writer is the only thread that overwrites a slot, so units and banks
@@ -772,10 +776,6 @@ allocates, locks or frees on the audio thread (every C++ audio-thread
 function is `GDSP_NONBLOCKING`); `AudioThreadSafetyTests` checks this,
 across type-switch and band-count flurries, a reset and a stem export.
 
-The Swift reference `DelayProcessor` publishes a `TripleBuffer<DelayConfig>`
-the same way (adopted in `applyModulation`, `updateParams(_:prepared:)`), and
-reference mode mirrors every configure, send change and reset to it.
-
 ### Bypass send gate
 
-Each track lane has an input send gate in front of its delay (the C++ `SendGate`, `Sources/GroovyDSP/SendGate.h/.cpp`, set through `TrackDelay.setSendOpen` / `gdsp_fx_delay_set_send`; the Swift reference `DelayProcessor` has the original, `FXSendGate`, `Sources/GroovyBox/DSP/FXSendGate.swift`) that FX bypass uses to stop new sound reaching the effect while its tail rings out. With gain g ramping between 1 (open) and 0 (closed), the processor outputs `E(g * x) + (1 - g) * x`, where E is the effect. Every effect here mixes as `dry * (1 - mix) + wet * mix`, which is linear in the dry input. A settled closed send feeds the effect zeros, so the output is `E(0) + x`: the dry signal passes at unity whatever the effect does to it, and the wet tail E(0) keeps ringing. Linearity only keeps the 5 ms crossfade a straight level change between the unbypassed dry level and unity, and keeps the open path identical to an ungated effect; with silent input the gated and ungated outputs are bit-identical. The ramp is linear over 5 ms (221 samples at 44.1 kHz), computed per sample as `start + i * step` with explicit clamps, and the dry add-back as `dry * (g * -1 + 1) + out`: both are plain loops shared with C++, written identically in `FXSendGate.swift` and `SendGate.cpp` (no `vDSP_vramp`, `vDSP_vclip`, `vDSP_vsmsa` or `vDSP_vma`, whose internal operation order portable C++ cannot match; `vDSP_vmul` / `vclr` / `vadd` stay, one IEEE operation per element), so both match bit for bit. The swap from the vDSP routines moved a gated delay render by -101.8 dB peak at worst (Pitch-Shift), against the gate before FX to C++ item 2 (the portable ramp); every type's figure is in `docs/plans/2026-12-10-fx-to-cpp-2-plan.md`, "As built: portable send gate". An open, settled send does no work. Bypass never calls `updateType(0)` or `reset()`, which would cut the tail; `reset()` and the transport start snap the send to its target. A whole-file export call larger than the scratch (`GDSP_MAX_FRAMES`) with the send not open and settled is gated chunk by chunk; any other call runs the unit once over all frames, as `DelayProcessor.process` does (plan ruling 8). **A new effect should keep the dry path linear** (no nonlinear processing of the dry signal before the mix), so the ramp stays a straight level change; fix the effect's mix line, not the test.
+Each track lane has an input send gate in front of its delay (the C++ `SendGate`, `Sources/GroovyDSP/SendGate.h/.cpp`, set through `TrackDelay.setSendOpen` / `gdsp_fx_delay_set_send`; ported from the former Swift `FXSendGate`) that FX bypass uses to stop new sound reaching the effect while its tail rings out. With gain g ramping between 1 (open) and 0 (closed), the processor outputs `E(g * x) + (1 - g) * x`, where E is the effect. Every effect here mixes as `dry * (1 - mix) + wet * mix`, which is linear in the dry input. A settled closed send feeds the effect zeros, so the output is `E(0) + x`: the dry signal passes at unity whatever the effect does to it, and the wet tail E(0) keeps ringing. Linearity only keeps the 5 ms crossfade a straight level change between the unbypassed dry level and unity, and keeps the open path identical to an ungated effect; with silent input the gated and ungated outputs are bit-identical. The ramp is linear over 5 ms (221 samples at 44.1 kHz), computed per sample as `start + i * step` with explicit clamps, and the dry add-back as `dry * (g * -1 + 1) + out`: both are plain loops in `SendGate.cpp` (no `vDSP_vramp`, `vDSP_vclip`, `vDSP_vsmsa` or `vDSP_vma`, whose internal operation order portable C++ cannot match), pinned by golden values (`FXSendGatePortableRampTests`) and the `sendgate` fixtures. The swap from the vDSP routines moved a gated delay render by -101.8 dB peak at worst (Pitch-Shift), against the gate before FX to C++ item 2 (the portable ramp); every type's figure is in `docs/plans/2026-12-10-fx-to-cpp-2-plan.md`, "As built: portable send gate". An open, settled send does no work. Bypass never calls `updateType(0)` or `reset()`, which would cut the tail; `reset()` and the transport start snap the send to its target. A whole-file export call larger than the scratch (`GDSP_MAX_FRAMES`) with the send not open and settled is gated chunk by chunk; any other call runs the unit once over all frames (FX to C++ item 2, plan ruling 8). **A new effect should keep the dry path linear** (no nonlinear processing of the dry signal before the mix), so the ramp stays a straight level change; fix the effect's mix line, not the test.

@@ -1,6 +1,5 @@
 import Testing
 import Foundation
-import Accelerate
 import GroovyDSP
 @testable import GroovyBox
 
@@ -9,15 +8,12 @@ import GroovyDSP
 /// "Apple routines the C++ cannot match", the tanh bullet).
 ///
 /// The master soft clip used vForce's `vvtanhf` and the stems libm `tanhf`,
-/// neither reproducible in portable C++. Both now use `PortableTanh` (a
-/// cephes-style tanh with its own exp), written identically in Swift and
-/// C++ (`Sources/GroovyDSP/PortableTanh.h`). The compressor's NY parallel
-/// mix lost its fused `vDSP_vsma` the same way (ruling 10). This suite pins
-/// the portable functions (golden bit patterns, Swift against C++ over
-/// sweeps, accuracy, special values, the soft-clip loops) and measures
-/// what the swaps do to the sound against the old Apple routines (the
-/// debug-only `MasterLegacy.appleForTesting` seam; figures `APPLESWAP`,
-/// recorded in the plan's audit section).
+/// neither reproducible in portable C++. Both now use the portable tanh (a
+/// cephes-style tanh with its own exp, the `PortableTanh` header in
+/// `Sources/GroovyDSP`).
+/// This suite pins the C++ functions (`gdsp_portable_tanh`,
+/// `gdsp_portable_exp`, `gdsp_soft_clip`): golden bit patterns, accuracy,
+/// special values and the soft-clip loops.
 @Suite("Portable tanh")
 struct PortableTanhTests {
 
@@ -66,8 +62,8 @@ struct PortableTanhTests {
     }
 
     /// (input bits, output bits), generated once from the Swift
-    /// implementation (2026-12-10). A later non-Apple build of GroovyDSP
-    /// checks itself against it.
+    /// implementation (2026-12-10), which the C++ matched bit for bit. A
+    /// later non-Apple build of GroovyDSP checks itself against it.
     static let golden: [(UInt32, UInt32)] = [
         (0x00000000, 0x00000000), (0x80000000, 0x80000000), (0x0DA24260, 0x0DA24260),
         (0x8DA24260, 0x8DA24260), (0x322BCC77, 0x322BCC77), (0xB22BCC77, 0xB22BCC77),
@@ -100,39 +96,18 @@ struct PortableTanhTests {
         for (i, (inBits, outBits)) in Self.golden.enumerated() {
             #expect(inBits == xs[i].bitPattern, "golden input \(i)")
             let x = Float(bitPattern: inBits)
-            #expect(PortableTanh.tanh(x).bitPattern == outBits, "Swift tanh(0x\(String(inBits, radix: 16)))")
             #expect(gdsp_portable_tanh(x).bitPattern == outBits, "C++ tanh(0x\(String(inBits, radix: 16)))")
         }
     }
 
-    // MARK: Swift against C++
-
-    @Test func portableTanhMatchesCpp() {
-        var mismatches = 0
-        var first: Float?
-        for v in Self.tanhSweep {
-            for x in [v, -v] where PortableTanh.tanh(x).bitPattern != gdsp_portable_tanh(x).bitPattern {
-                mismatches += 1
-                if first == nil { first = x }
-            }
-        }
-        #expect(mismatches == 0, "tanh: \(mismatches) mismatches, first at \(String(describing: first))")
-
-        var expMismatches = 0
+    /// The exp is accurate (it feeds the tanh): within 2 ulp of exp.
+    @Test func portableExpAccuracy() {
+        var maxUlp: Double = 0
         var b: UInt32 = 0
         let top = Float(18).bitPattern
         while b <= top {
             let x = Float(bitPattern: b)
-            if PortableTanh.exp(x).bitPattern != gdsp_portable_exp(x).bitPattern { expMismatches += 1 }
-            b &+= 31
-        }
-        #expect(expMismatches == 0, "exp: \(expMismatches) mismatches")
-        // The exp is accurate too (it feeds the tanh): within 2 ulp of exp.
-        var maxUlp: Double = 0
-        b = 0
-        while b <= top {
-            let x = Float(bitPattern: b)
-            let p = PortableTanh.exp(x)
+            let p = gdsp_portable_exp(x)
             maxUlp = max(maxUlp, abs(Double(p) - Foundation.exp(Double(x))) / Double(p.ulp))
             b &+= 997
         }
@@ -146,7 +121,7 @@ struct PortableTanhTests {
         var worst: Float = 0
         for v in Self.tanhSweep {
             for x in [v, -v] {
-                let t = PortableTanh.tanh(x)
+                let t = gdsp_portable_tanh(x)
                 let err = abs(Double(t) - Foundation.tanh(Double(x)))
                 let ulps = t == 0 ? (err == 0 ? 0 : .infinity) : err / Double(t.ulp)
                 if ulps > maxUlp { maxUlp = ulps; worst = x }
@@ -160,7 +135,7 @@ struct PortableTanhTests {
     }
 
     @Test func portableTanhSpecials() {
-        for f in [PortableTanh.tanh, gdsp_portable_tanh] {
+        for f in [gdsp_portable_tanh] {
             #expect(f(.nan).isNaN)
             let payload = Float(bitPattern: 0x7FC0_1234)
             #expect(f(payload).bitPattern == payload.bitPattern, "NaN in returns the input")
@@ -181,15 +156,15 @@ struct PortableTanhTests {
         var monotonic = true
         var odd = true
         for v in Self.tanhSweep {
-            let t = PortableTanh.tanh(v)
+            let t = gdsp_portable_tanh(v)
             if t < previous { monotonic = false }
             previous = t
-            if PortableTanh.tanh(-v).bitPattern != (-t).bitPattern { odd = false }
+            if gdsp_portable_tanh(-v).bitPattern != (-t).bitPattern { odd = false }
         }
         #expect(monotonic, "tanh is monotonic over [0, 10]")
         #expect(odd, "tanh(-x) == -tanh(x) bit for bit")
         // Across the 0.625 boundary.
-        #expect(PortableTanh.tanh(Float(0.625).nextDown) <= PortableTanh.tanh(0.625))
+        #expect(gdsp_portable_tanh(Float(0.625).nextDown) <= gdsp_portable_tanh(0.625))
     }
 
     @Test func softClipCeilingPinned() {
@@ -198,20 +173,19 @@ struct PortableTanhTests {
 
     /// The (possibly vectorised) loops, not only the scalar function: the
     /// sweep and the specials through buffers of every remainder length at
-    /// every start offset 0...3; `gdsp_soft_clip`, `PortableTanh.softClip`
-    /// and the scalar `PortableTanh.tanh(x) * Const.softClipCeiling` all
-    /// bit-equal (NaN at the same index).
+    /// every start offset 0...3; `gdsp_soft_clip` and the scalar
+    /// `gdsp_portable_tanh(x) * Const.softClipCeiling` bit-equal (NaN at
+    /// the same index).
     @Test func softClipLoopMatchesScalar() {
         var values: [Float] = []
         values.reserveCapacity(Self.tanhSweep.count * 2 + Self.specials.count)
         for v in Self.tanhSweep { values.append(v); values.append(-v) }
         values += Self.specials
         let ceiling = Const.softClipCeiling
-        let expected = values.map { PortableTanh.tanh($0) * ceiling }
+        let expected = values.map { gdsp_portable_tanh($0) * ceiling }
         let capacity = 4096 + 8
-        let swiftBuf = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
         let cppBuf = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
-        defer { swiftBuf.deallocate(); cppBuf.deallocate() }
+        defer { cppBuf.deallocate() }
         for length in [1, 3, 7, 513, 4096] {
             for offset in 0...3 {
                 var mismatches = 0
@@ -225,14 +199,12 @@ struct PortableTanhTests {
                     let take = (start / length) % stride == 0 || start + n > values.count - Self.specials.count
                     if take {
                         for i in 0..<n {
-                            swiftBuf[offset + i] = values[start + i]
                             cppBuf[offset + i] = values[start + i]
                         }
-                        PortableTanh.softClip(swiftBuf + offset, count: n)
                         gdsp_soft_clip(cppBuf + offset, Int32(n))
                         for i in 0..<n {
                             let e = expected[start + i].bitPattern
-                            if swiftBuf[offset + i].bitPattern != e || cppBuf[offset + i].bitPattern != e {
+                            if cppBuf[offset + i].bitPattern != e {
                                 mismatches += 1
                             }
                         }
@@ -244,7 +216,7 @@ struct PortableTanhTests {
         }
     }
 
-    // MARK: APPLESWAP measurements
+    // MARK: NY parallel mix
 
     static func peakDB(_ a: [Float], _ b: [Float]) -> Double {
         var p: Double = 0
@@ -254,45 +226,19 @@ struct PortableTanhTests {
 
     /// The seeded test input scaled to the peak `peak`.
     static func scaledInput(frames: Int, peak: Float) -> (l: [Float], r: [Float]) {
-        let (l, r) = TrackFXFidelity.input(frames: frames, seed: 0x5AC1)
+        let (l, r) = TrackFXRender.input(frames: frames, seed: 0x5AC1)
         let m = max(l.map(abs).max()!, r.map(abs).max()!)
         return (l.map { $0 / m * peak }, r.map { $0 / m * peak })
     }
 
-    /// `effects` (built by `make`, once with the seam on) over `input` in
-    /// blocks of 512.
-    static func renderChain(_ make: () -> [MasterBusEffect], params: [String: Double],
-                            input: (l: [Float], r: [Float])) -> (l: [Float], r: [Float]) {
-        let effects = make()
-        for e in effects { e.updateParams(params) }
+    /// A fresh C++ compressor stage with `params` over `input` in blocks of
+    /// 512, and the peak gain reduction it metered.
+    static func renderCompressor(params: [String: Double],
+                                 input: (l: [Float], r: [Float])) -> (l: [Float], r: [Float], peakGR: Float) {
+        let comp = CppMasterStage.compressor(sampleRate: Const.sampleRate)
+        comp.updateParams(params)
         var outL: [Float] = []
         var outR: [Float] = []
-        var offset = 0
-        while offset < input.l.count {
-            let n = min(512, input.l.count - offset)
-            var l = Array(input.l[offset..<offset + n])
-            var r = Array(input.r[offset..<offset + n])
-            for e in effects { e.process(left: &l, right: &r, frameCount: n, sampleRate: Const.sampleRate) }
-            outL += l
-            outR += r
-            offset += n
-        }
-        return (outL, outR)
-    }
-
-    /// The NY parallel mix's formula, at an asymmetric MIX (0.25, so a
-    /// dry / wet swap shows): the output equals `dry * (1 - m) + wet * m`,
-    /// built independently from the dry input and the same compressor's
-    /// fully wet render (MIX 1). The detector reads the input, so both
-    /// renders apply the same gain, and the expectation is bit for bit.
-    @Test func compressorNYMixFormula() {
-        let input = Self.scaledInput(frames: Const.sampleRate, peak: 1)
-        let m = 0.25
-        let base = ["comp_threshold": -24.0]
-        let wet = Self.renderChain({ [BusCompressor()] }, params: base.merging(["comp_mix": 1]) { $1 }, input: input)
-        let comp = BusCompressor()
-        comp.updateParams(base.merging(["comp_mix": m]) { $1 })
-        var mixed = (l: [Float](), r: [Float]())
         var peakGR: Float = 0
         var offset = 0
         while offset < input.l.count {
@@ -301,11 +247,26 @@ struct PortableTanhTests {
             var r = Array(input.r[offset..<offset + n])
             comp.process(left: &l, right: &r, frameCount: n, sampleRate: Const.sampleRate)
             peakGR = max(peakGR, comp.gainReductionDb)
-            mixed.l += l
-            mixed.r += r
+            outL += l
+            outR += r
             offset += n
         }
-        #expect(peakGR > 3, "the compressor engages: \(peakGR) dB")
+        return (outL, outR, peakGR)
+    }
+
+    /// The NY parallel mix's formula, at an asymmetric MIX (0.25, so a
+    /// dry / wet swap shows): the output equals `dry * (1 - m) + wet * m`,
+    /// built independently from the dry input and the same compressor's
+    /// fully wet render (MIX 1). The detector reads the input, so both
+    /// renders apply the same gain, and the expectation is bit for bit.
+    /// Runs on the C++ compressor stage (post-migration clean-up A).
+    @Test func compressorNYMixFormula() {
+        let input = Self.scaledInput(frames: Const.sampleRate, peak: 1)
+        let m = 0.25
+        let base = ["comp_threshold": -24.0]
+        let wet = Self.renderCompressor(params: base.merging(["comp_mix": 1]) { $1 }, input: input)
+        let mixed = Self.renderCompressor(params: base.merging(["comp_mix": m]) { $1 }, input: input)
+        #expect(mixed.peakGR > 3, "the compressor engages: \(mixed.peakGR) dB")
         #expect(Self.peakDB(wet.l, input.l) > -40, "the wet render differs from the dry")
         let dryMix = Float(1 - m), wetMix = Float(m)
         var mismatches = 0
@@ -315,73 +276,5 @@ struct PortableTanhTests {
             if el.bitPattern != mixed.l[i].bitPattern || er.bitPattern != mixed.r[i].bitPattern { mismatches += 1 }
         }
         #expect(mismatches == 0, "NY mix at MIX \(m): \(mismatches) samples off dry * (1 - m) + wet * m")
-    }
-
-    @Test func appleSwapMeasured() {
-        let frames = 2 * Const.sampleRate
-        // (a) the soft clip alone.
-        for peak: Float in [0.5, 1, 2, 4] {
-            let input = Self.scaledInput(frames: frames, peak: peak)
-            var newL = input.l, newR = input.r
-            newL.withUnsafeMutableBufferPointer { PortableTanh.softClip($0.baseAddress!, count: frames) }
-            newR.withUnsafeMutableBufferPointer { PortableTanh.softClip($0.baseAddress!, count: frames) }
-            // The pass-4 soft clip before item 4.
-            func legacy(_ x: [Float]) -> [Float] {
-                var x = x
-                x.withUnsafeMutableBufferPointer { buf in
-                    var n = Int32(frames)
-                    vvtanhf(buf.baseAddress!, buf.baseAddress!, &n)
-                    var ceiling = Const.softClipCeiling
-                    vDSP_vsmul(buf.baseAddress!, 1, &ceiling, buf.baseAddress!, 1, vDSP_Length(frames))
-                }
-                return x
-            }
-            let oldL = legacy(input.l), oldR = legacy(input.r)
-            let d = max(Self.peakDB(newL, oldL), Self.peakDB(newR, oldR))
-            print("APPLESWAP softclip peak \(peak): \(d) dB")
-            #expect(d > -.infinity && d < -130, "soft clip at peak \(peak): \(d) dB")
-        }
-
-        // (b) the compressor's NY mix alone, (c) followed by Tape,
-        // Transformer and Valve at defaults.
-        let input = Self.scaledInput(frames: frames, peak: 1)
-        func comp() -> [MasterBusEffect] { [BusCompressor()] }
-        func compAnalog() -> [MasterBusEffect] {
-            [BusCompressor(), TapeMachine(sampleRate: Const.sampleRate),
-             TransformerSaturation(sampleRate: Const.sampleRate), ValveAmplifier(sampleRate: Const.sampleRate)]
-        }
-        // At MIX 0.5 both gains are powers of two, so both products are
-        // exact and the fused and unfused sums round the same: the swap
-        // cannot move it (asserted equal). 0.6 and 0.9 must differ.
-        for mix in [0.5, 0.6, 0.9] {
-            let params = ["comp_mix": mix, "comp_threshold": -24.0]
-            for (label, make) in [("compressor", comp), ("compressor+tape+xform+valve", compAnalog)] {
-                let new = Self.renderChain(make, params: params, input: input)
-                let old = MasterLegacy.$appleForTesting.withValue(true) {
-                    Self.renderChain(make, params: params, input: input)
-                }
-                #expect(new.l.contains { abs($0) > 0.01 }, "\(label) mix \(mix) is audible")
-                let d = max(Self.peakDB(new.l, old.l), Self.peakDB(new.r, old.r))
-                print("APPLESWAP \(label) mix \(mix): \(d) dB")
-                if mix == 0.5 {
-                    #expect(d == -.infinity, "\(label) mix 0.5: exact products, \(d) dB")
-                } else {
-                    // Bars from the measured figures (-144.5 / -150.5 dB
-                    // alone, -78.2 / -80.7 dB through the analog stages).
-                    let bar: Double = label == "compressor" ? -130 : -70
-                    #expect(d > -.infinity && d < bar, "\(label) mix \(mix): \(d) dB, bar \(bar) dB")
-                }
-            }
-        }
-
-        // (d) the stems soft clip (libm tanh before item 4).
-        for peak: Float in [0.5, 1, 2, 4] {
-            let input = Self.scaledInput(frames: frames, peak: peak)
-            let new = input.l.map { PortableTanh.tanh($0) * Const.softClipCeiling }
-            let old = input.l.map { tanh($0) * Const.softClipCeiling }
-            let d = Self.peakDB(new, old)
-            print("APPLESWAP stems peak \(peak): \(d) dB")
-            #expect(d > -.infinity && d < -130, "stems at peak \(peak): \(d) dB")
-        }
     }
 }

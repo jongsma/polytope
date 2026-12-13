@@ -47,7 +47,7 @@ final class FilterBank: @unchecked Sendable {
     /// (`gdsp_filter_process_env`): sub-blocks of at most 32 samples while
     /// an envelope routed to `track`'s filter is non-zero this block, else
     /// exactly `process`. `norm` is FREQ, RES, DRIVE, BASS as knob
-    /// positions with the LFO offsets (`FXProcessor.filterNorms`).
+    /// positions with the LFO offsets (`gdsp_fx_filter_targets`' `norm4`).
     /// Audio thread, after `streaming.prepareBlock`.
     func processEnv(channel: Int, left: inout [Float], right: inout [Float], count: Int,
                     params: GDSPFilterParams, norm: (Float, Float, Float, Float),

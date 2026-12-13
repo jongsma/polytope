@@ -143,9 +143,10 @@ Sources/GroovyBox/
   Views/             -- SwiftUI views
     AlgorithmControls/ -- per-algorithm parameter views
   Theme/             -- colors and fonts
-  DSP/               -- Swift DSP primitives and the reference FX
+  DSP/               -- Swift DSP primitives (for the Swift reference engines), LFOs, FX params
   SynthEngines/      -- pluggable synthesis engines
 Tests/GroovyBoxTests/
+  Fixtures/          -- stored C++ FX renders (see docs/testing.md)
 ```
 
 ---
@@ -200,6 +201,15 @@ A new algorithm or engine is a feature: write and get approval for its spec and 
 
 Engines are either **percussion** (unpitched) or **tonal** (respond to `note_hz`).
 See `docs/engines/SYNTH_ENGINES.md` for current engine specs.
+
+### Adding or Changing an Effect
+
+Track FX, delays, reverbs, the send gate and the master stages exist only in C++ (`Sources/GroovyDSP/`); there is no Swift copy to keep in step. Their sound is pinned by stored renders in `Tests/GroovyBoxTests/Fixtures/` (`docs/testing.md`, "Stored C++ fixtures").
+
+- **A new effect or type:** write the C++ unit (wired into the lane or the master bus as its siblings are; Swift only maps params and publishes), add the knob table rows and their `ModTarget` pins, and add fixture cases in the family's suite (for example `DelayFixtureTests`) that call `Fixture.expect`. Record the new cases with `GROOVY_RECORD_FIXTURES=1 GROOVY_FIXTURE_REASON="<new effect>" swift test --filter <the suite>`, then run the suite again without the variables. A new key is stored with its reason and no `movedDB` (it has nothing to move from); `FixtureBudgetTests.everyEntryIsProvenOrExplained` accepts it on the reason.
+- **A deliberate sound change**, in this order: dump with the old code first (`GROOVY_FIXTURE_DUMP=$S/before swift test --filter <the suite>`, `$S` a scratch directory, never under `Tests/`), change the C++, dump again (`GROOVY_FIXTURE_DUMP=$S/after ...`), and compare the two (`GROOVY_FIXTURE_COMPARE=$S/before:$S/after swift test --filter FixtureCompareTests/compareDumps`: the full-render difference per key, and per family the count, the largest difference and every key above -60 dB). Then re-record with a reason: `GROOVY_RECORD_FIXTURES=1 GROOVY_FIXTURE_REASON="<why>" swift test --filter <the suite>`. Only the moved cases are written, each with the reason and its `movedDB`. `movedDB` is a lower bound (it sees the captured points only); the -60 dB hand-check decision comes from the compare. In the commit, per family: the number of re-recorded keys, the largest `movedDB`, the largest full-render difference, and every key above -60 dB by name (those go on the hand-check list). Then re-pin the whole-app export hashes the change moved (`docs/testing.md`, "Identity guards"). A change that also moves the release build re-records the `release-*` families in the release run (`GROOVY_BENCH=1 swift test -c release -Xswiftc -enable-testing --filter ReleaseFidelity`).
+- **A change that must not move the sound** (refactor, optimisation): the fixtures must pass untouched, and the release check (`--filter "StreamingBenchmark|ReleaseFidelity"`) must print every `RELEASE FIXTURE` line at or below -120 dB.
+- Update the effect's reference doc under `docs/engines/`.
 
 ---
 

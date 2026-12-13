@@ -12,56 +12,14 @@ import Foundation
 // helpers run it block-by-block and return the output channel(s).
 // ---------------------------------------------------------------------------
 
-/// Drive a `DelayEffect` with `signal` samples, `blockSize` at a time.
-/// Returns the complete output left channel.
-func driveDelayEngine(_ engine: DelayEffect,
-                      signal: [Float],
-                      blockSize: Int = 512,
-                      sampleRate: Int = 44100) -> [Float] {
-    var out = [Float](repeating: 0, count: signal.count)
-    var pos = 0
-    while pos < signal.count {
-        let end = min(pos + blockSize, signal.count)
-        let n = end - pos
-        var blockL = Array(signal[pos..<end])
-        var blockR = [Float](repeating: 0, count: n)
-        engine.process(left: &blockL, right: &blockR, frameCount: n, sampleRate: sampleRate)
-        out.replaceSubrange(pos..<end, with: blockL)
-        pos = end
-    }
-    return out
-}
-
-/// Drive a `DelayEffect` with separate L/R signals, return `(outL, outR)`.
-func driveDelayEngineStereo(_ engine: DelayEffect,
-                             signalL: [Float],
-                             signalR: [Float],
-                             blockSize: Int = 512,
-                             sampleRate: Int = 44100) -> ([Float], [Float]) {
-    precondition(signalL.count == signalR.count)
-    let n = signalL.count
-    var outL = [Float](repeating: 0, count: n)
-    var outR = [Float](repeating: 0, count: n)
-    var pos = 0
-    while pos < n {
-        let end = min(pos + blockSize, n)
-        let count = end - pos
-        var blockL = Array(signalL[pos..<end])
-        var blockR = Array(signalR[pos..<end])
-        engine.process(left: &blockL, right: &blockR, frameCount: count, sampleRate: sampleRate)
-        outL.replaceSubrange(pos..<end, with: blockL)
-        outR.replaceSubrange(pos..<end, with: blockR)
-        pos = end
-    }
-    return (outL, outR)
-}
-
-/// Drive a `ReverbEffect` with `signal` samples, `blockSize` at a time.
-/// Returns the complete output left channel.
-func driveReverbEngine(_ engine: ReverbEffect,
+/// Drive a C++ reverb unit with `signal` samples, `blockSize` at a time.
+/// Returns the complete output left channel. The unit renders at the rate
+/// it was created for, so `sampleRate` must match it.
+func driveReverbEngine(_ engine: CppReverb,
                        signal: [Float],
                        blockSize: Int = 512,
                        sampleRate: Int = 44100) -> [Float] {
+    precondition(sampleRate == engine.sampleRate, "the unit renders at its own rate")
     var out = [Float](repeating: 0, count: signal.count)
     var pos = 0
     while pos < signal.count {
@@ -202,33 +160,13 @@ func maxSampleJump(_ x: [Float]) -> Float {
     return m
 }
 
-/// Drive a delay block by block, calling `applyModulation` before every
-/// `process` with the offsets `offsets(blockIndex)` returns (one track).
-func driveDelayModulated(_ engine: DelayEffect, signal: [Float],
-                         offsets: (Int) -> [(ModTarget, Double)],
-                         blockSize: Int = 512, sampleRate: Int = 44100) -> [Float] {
-    let table = ModOffsetTable(trackCount: 1)
-    var out = [Float](repeating: 0, count: signal.count)
-    var pos = 0, block = 0
-    while pos < signal.count {
-        let end = min(pos + blockSize, signal.count)
-        let n = end - pos
-        table.zero()
-        for (t, v) in offsets(block) { table.set(v, track: 0, target: t) }
-        engine.applyModulation(table.modulation(track: 0))
-        var l = Array(signal[pos..<end]); var r = l
-        engine.process(left: &l, right: &r, frameCount: n, sampleRate: sampleRate)
-        out.replaceSubrange(pos..<end, with: l)
-        pos = end; block += 1
-    }
-    return out
-}
-
-/// Reverb twin of `driveDelayModulated`.
-func driveReverbModulated(_ engine: ReverbEffect, signal: [Float],
+/// Reverb twin of `driveDelayModulated` (`Support/CppUnits.swift`), on a
+/// C++ reverb unit.
+func driveReverbModulated(_ engine: CppReverb, signal: [Float],
                           offsets: (Int) -> [(ModTarget, Double)],
                           blockSize: Int = 512, sampleRate: Int = 44100,
                           afterBlock: ((Int) -> Void)? = nil) -> [Float] {
+    precondition(sampleRate == engine.sampleRate, "the unit renders at its own rate")
     let table = ModOffsetTable(trackCount: 1)
     var out = [Float](repeating: 0, count: signal.count)
     var pos = 0, block = 0
@@ -244,6 +182,7 @@ func driveReverbModulated(_ engine: ReverbEffect, signal: [Float],
         afterBlock?(block)
         pos = end; block += 1
     }
+    withExtendedLifetime(table) {}
     return out
 }
 

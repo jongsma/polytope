@@ -40,7 +40,7 @@ struct PitchShiftContractTests {
 
     @Test("first echo within 5 cents and 1.5 dB ripple", arguments: PitchShiftContractTests.contractGrid)
     func contract(_ c: (hz: Float, shift: Double, grain: Double)) {
-        let p = probeFirstEcho({ PitchShiftDelay(sampleRate: 44100) }, sineHz: c.hz, shift: c.shift, grainMs: c.grain)
+        let p = probeFirstEcho({ CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100) }, sineHz: c.hz, shift: c.shift, grainMs: c.grain)
         print(String(format: "NEW %.0f %+.0f %.0f %.3f %.3f", c.hz, c.shift, c.grain, p.cents, p.rippleDb))
         #expect(abs(p.cents) <= 5, "\(c): \(p.cents) cents")
         #expect(p.rippleDb <= 1.5, "\(c): \(p.rippleDb) dB")
@@ -48,7 +48,7 @@ struct PitchShiftContractTests {
 
     @Test("spot checks at SHIFT +24 and -24", arguments: [24.0, -24.0])
     func extremes(_ shift: Double) {
-        let p = probeFirstEcho({ PitchShiftDelay(sampleRate: 44100) }, sineHz: 440, shift: shift, grainMs: 60)
+        let p = probeFirstEcho({ CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100) }, sineHz: 440, shift: shift, grainMs: 60)
         print(String(format: "NEW 440 %+.0f 60 %.3f %.3f", shift, p.cents, p.rippleDb))
         #expect(abs(p.cents) <= 5, "\(shift): \(p.cents) cents")
         #expect(p.rippleDb <= 1.5, "\(shift): \(p.rippleDb) dB")
@@ -56,16 +56,16 @@ struct PitchShiftContractTests {
 
     // MARK: - Plain delay, decay, edge cases
 
-    static func stats(_ e: PitchShiftDelay) -> GDSPPitchShiftStats {
+    static func stats(_ e: CppDelay) -> GDSPPitchShiftStats {
         var s = GDSPPitchShiftStats()
-        gdsp_debug_pitchshift_stats(e.handleForTesting, &s)
+        gdsp_debug_pitchshift_stats(e.pitchShift, &s)
         return s
     }
 
-    static func make(_ params: [String: Double], sr: Int = 44100, search: Bool = true) -> PitchShiftDelay {
-        let e = PitchShiftDelay(sampleRate: sr)
+    static func make(_ params: [String: Double], sr: Int = 44100, search: Bool = true) -> CppDelay {
+        let e = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: sr)
         e.updateParams(params)
-        if !search { gdsp_debug_pitchshift_disable_search(e.handleForTesting, 1) }
+        if !search { gdsp_debug_pitchshift_disable_search(e.pitchShift, 1) }
         return e
     }
 
@@ -74,9 +74,9 @@ struct PitchShiftContractTests {
     /// engine through `gdsp_debug_pitchshift_geometry`.
     static func shortTimeGrain(d: Double, shift: Double, grain: Double, sr: Int = 44100)
         -> (ge: Double, dRead: Double) {
-        let e = PitchShiftDelay(sampleRate: sr)
+        let e = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: sr)
         var ge = 0.0, dRead = 0.0
-        gdsp_debug_pitchshift_geometry(e.handleForTesting, Float(d), Float(shift), Float(grain), &ge, &dRead)
+        gdsp_debug_pitchshift_geometry(e.pitchShift, Float(d), Float(shift), Float(grain), &ge, &dRead)
         return (ge, dRead)
     }
 
@@ -164,7 +164,7 @@ struct PitchShiftContractTests {
         let onset = Self.stats(e)
         #expect(onset.searches > 0)
         #expect(onset.maxAbsOffset <= 441 + 0.5, "\(shift) onset: \(onset.maxAbsOffset)")
-        gdsp_debug_pitchshift_clear_stats(e.handleForTesting)
+        gdsp_debug_pitchshift_clear_stats(e.pitchShift)
         _ = driveDelayModulated(e, signal: Array(x[22016...]), offsets: { _ in [] })
         let s = Self.stats(e)
         #expect(s.searches > 0)
@@ -173,7 +173,7 @@ struct PitchShiftContractTests {
 
     @Test("TIME 1 ms at the SHIFT extremes is finite and safe", arguments: [24.0, -24.0])
     func tinyTimeIsSafe(_ shift: Double) {
-        let out = renderFirstEcho({ PitchShiftDelay(sampleRate: 44100) }, sineHz: 220, shift: shift,
+        let out = renderFirstEcho({ CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100) }, sineHz: 220, shift: shift,
                                   grainMs: 60, timeMs: 1, amp: 0.25)
         #expect(out.allSatisfy { $0.isFinite })
         let fOut = 220 * Float(pow(2, shift / 12))
@@ -235,7 +235,7 @@ struct PitchShiftContractTests {
 
     @Test("in tune at 48 kHz", arguments: [12.0, -12.0])
     func pitchAt48k(_ shift: Double) {
-        let p = probeFirstEcho({ PitchShiftDelay(sampleRate: 48000) }, sineHz: 440, shift: shift,
+        let p = probeFirstEcho({ CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 48000) }, sineHz: 440, shift: shift,
                                grainMs: 60, sr: 48000)
         print(String(format: "48K 440 %+.0f 60 %.3f %.3f", shift, p.cents, p.rippleDb))
         #expect(abs(p.cents) <= 5, "\(shift): \(p.cents) cents")
@@ -248,8 +248,8 @@ struct PitchShiftContractTests {
 
     @Test("TIME 10 ms stays in tune, click-free and unclamped", arguments: shortTimeCases)
     func shortTimeStaysInTune(_ c: (shift: Double, grain: Double)) {
-        var e: PitchShiftDelay?
-        let out = renderFirstEcho({ let d = PitchShiftDelay(sampleRate: 44100); e = d; return d },
+        var e: CppDelay?
+        let out = renderFirstEcho({ let d = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100); e = d; return d },
                                   sineHz: 440, shift: c.shift, grainMs: c.grain, timeMs: 10)
         #expect(out.allSatisfy { $0.isFinite })
         let fOut = 440 * Float(pow(2, c.shift / 12))
@@ -325,10 +325,10 @@ struct PitchShiftContractTests {
         }
         let e = Self.make(["dl_time": 120, "dl_shift": shift, "dl_feedback": 0, "dl_grain": 30,
                            "dl_filter": 20000, "dl_mix": 1])
-        gdsp_debug_pitchshift_energy_check(e.handleForTesting, 1, nil, nil)
+        gdsp_debug_pitchshift_energy_check(e.pitchShift, 1, nil, nil)
         _ = driveDelayModulated(e, signal: x, offsets: { _ in [] })
         var err = 0.0, minE = 0.0
-        gdsp_debug_pitchshift_energy_check(e.handleForTesting, 0, &err, &minE)
+        gdsp_debug_pitchshift_energy_check(e.pitchShift, 0, &err, &minE)
         #expect(Self.stats(e).searches > 0)
         #expect(minE >= 0, "\(shift): smallest slid energy \(minE)")
         #expect(err <= 1e-5, "\(shift): slid energy off by \(err)")
@@ -339,13 +339,13 @@ struct PitchShiftContractTests {
     /// The drive the search pins use: `goldenProbeSignal()` looped to 10 s,
     /// TIME 200 ms, SHIFT +7, FDBK 0.5, in 512-frame blocks.
     static func searchDrive(grain: Double, scoreCheck: Bool = false)
-        -> (l: [Float], r: [Float], e: PitchShiftDelay) {
+        -> (l: [Float], r: [Float], e: CppDelay) {
         let g = goldenProbeSignal()
         let x = (0..<(10 * 44100)).map { g[$0 % g.count] }
-        let e = PitchShiftDelay(sampleRate: 44100)
+        let e = CppDelay(type: Int(GDSP_DELAY_PITCH), sampleRate: 44100)
         e.updateParams(["dl_time": 200, "dl_shift": 7, "dl_grain": grain, "dl_feedback": 0.5,
                         "dl_filter": 12000, "dl_mix": 0.5])
-        if scoreCheck { gdsp_debug_pitchshift_score_check(e.handleForTesting, 1) }
+        if scoreCheck { gdsp_debug_pitchshift_score_check(e.pitchShift, 1) }
         let (l, r) = driveDelayEngineStereo(e, signalL: x, signalR: x)
         return (l, r, e)
     }

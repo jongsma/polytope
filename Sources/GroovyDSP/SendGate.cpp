@@ -67,10 +67,9 @@ bool SendGate::begin(float *left, float *right, int32_t frames) GDSP_NONBLOCKING
     const float hi = swiftMax(current, t);
     // The portable ramp: one multiply and one add per sample, then the
     // clamp as explicit comparisons (never past the target, which also
-    // bounds the gain to [0, 1]). Written identically in the Swift
-    // reference, FXSendGate.beginBlock (DSP/FXSendGate.swift), so both match
-    // bit for bit (-ffp-contract=off keeps the multiply and add separate).
-    // Pinned by FXSendGatePortableRampTests.
+    // bounds the gain to [0, 1]). Ported from the former Swift
+    // FXSendGate.beginBlock, bit for bit (-ffp-contract=off keeps the
+    // multiply and add separate). Pinned by FXSendGatePortableRampTests.
     for (int32_t i = 0; i < frames; ++i) {
         const float g = start + float(i) * step;
         gain[i] = g < lo ? lo : (g > hi ? hi : g);
@@ -101,9 +100,9 @@ void SendGate::end(float *left, float *right, int32_t frames) GDSP_NONBLOCKING {
         return;
     }
     for (int32_t i = 0; i < frames; ++i) {
-        // (1 - g) * dry + out, written identically in the Swift reference
-        // (FXSendGate.endBlock); separate multiply and add
-        // (-ffp-contract=off), as Swift never fuses.
+        // (1 - g) * dry + out, as the former Swift FXSendGate.endBlock wrote
+        // it; separate multiply and add (-ffp-contract=off), as Swift never
+        // fuses.
         const float w = gain[i] * -1.0f + 1.0f;
         left[i] = dryL[i] * w + left[i];
         right[i] = dryR[i] * w + right[i];

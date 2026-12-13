@@ -29,14 +29,9 @@ final class ReverbUnit {
 /// hands the unit and the params (read in place) to `gdsp_fx_adopt_reverb`.
 /// The send gate lives in the C++ lane (`gdsp_fx_reverb_set_send`).
 ///
-/// Publish rules are `ReverbProcessor`'s: a new unit on a type change,
+/// Publish rules: a new unit on a type change,
 /// nothing when the dictionary is unchanged. Reverbs have no `prepare` and
 /// no bank.
-///
-/// `reference` (set by `TrackFXChain.referenceMode`, setup only) is the
-/// Swift `ReverbProcessor` the chain renders instead of the C++ stage;
-/// every configure, send change and reset goes to both sides. It stays as
-/// the fidelity reference (ruling 19), on no live path.
 final class TrackReverb {
     /// A reverb lane's full state as the UI publishes it.
     struct Config {
@@ -63,9 +58,6 @@ final class TrackReverb {
     /// The UI's send target (1 open, 0 closed); the C++ lane holds its own
     /// atomic copy.
     private(set) var sendTarget: Float = 1
-
-    /// The Swift reference reverb while the chain is in reference mode.
-    private(set) var reference: ReverbProcessor?
 
     init(chain: OpaquePointer, owner: AnyObject, lane: Int, sampleRate: Int) {
         self.chain = chain
@@ -103,7 +95,6 @@ final class TrackReverb {
     func bumpSnapEpoch() {
         snapEpoch &+= 1
         snapEpochPending = true
-        reference?.bumpSnapEpoch()
     }
 
     /// Publish the latest config with the bumped epoch, unless a publish
@@ -111,7 +102,6 @@ final class TrackReverb {
     /// dictionary unchanged).
     func publishPendingSnapEpoch() {
         if snapEpochPending { publish(config.latest) }
-        reference?.publishPendingSnapEpoch()
     }
 
     /// The published type.
@@ -121,7 +111,6 @@ final class TrackReverb {
     func setSendOpen(_ open: Bool) {
         sendTarget = open ? 1 : 0
         gdsp_fx_reverb_set_send(chain, Int32(lane), sendTarget)
-        reference?.setSendOpen(open)
     }
 
     /// A new unit of `newType` at its defaults (nothing applied). Nothing
@@ -132,10 +121,9 @@ final class TrackReverb {
         guard newType != config.latest.type else { return }
         let unit = ReverbUnit(type: newType, sampleRate: sampleRate)
         publish(Config(params: GDSPReverbParams(type: newType, params: nil), unit: unit))
-        reference?.updateType(newType, sampleRate: sampleRate)
     }
 
-    /// Type, params and send as one publish (`ReverbProcessor.configure`).
+    /// Type, params and send as one publish.
     func configure(type newType: Int, params: [String: Double], sendOpen: Bool) {
         let latest = config.latest
         if newType != latest.type {
@@ -145,7 +133,6 @@ final class TrackReverb {
         } else if params != latest.dict {
             publish(next(latest, params: params))
         }
-        reference?.configure(type: newType, params: params, sendOpen: sendOpen)
         setSendOpen(sendOpen)
     }
 
@@ -154,7 +141,6 @@ final class TrackReverb {
         let latest = config.latest
         guard latest.unit != nil, params != latest.dict else { return }
         publish(next(latest, params: params))
-        reference?.updateParams(params)
     }
 
     /// `latest` with `params`; the unit carried forward.
@@ -168,47 +154,24 @@ final class TrackReverb {
     /// The adopted unit's pre-delay in samples at the chain's rate (FDN);
     /// 0 with no type or a closed send. Quiescent (after `adoptPending`).
     var predelaySamples: Int {
-        if let reference { return reference.predelaySamples }
-        return Int(gdsp_fx_reverb_predelay(chain, Int32(lane), Int32(sampleRate)))
+        Int(gdsp_fx_reverb_predelay(chain, Int32(lane), Int32(sampleRate)))
     }
 
     /// Quiescent adoption (export snapshot, reset, tests).
     func adoptPending() {
         if config.adoptPending() { adoptCurrent() }
-        reference?.adoptPending()
     }
 
     /// Quiescent: snap the send gate onto its target (a bypass set while
     /// stopped is silent from the first block instead of ramping in).
     func settle() {
         gdsp_fx_reverb_settle(chain, Int32(lane))
-        reference?.sendGate.settle()
     }
 
     /// Quiescent: adopt, clear the unit's state and settle the send.
     func reset() {
         adoptPending()
         gdsp_fx_reverb_reset(chain, Int32(lane))
-        reference?.reset()
-    }
-
-    /// Setup only (`TrackFXChain.referenceMode`): on builds the Swift
-    /// reference from the latest publish and the send target; off drops it.
-    /// A fresh Swift gate starts open; when the C++ gate is settled at the
-    /// target (e.g. a lane bypassed before `prepareTransport` settled it),
-    /// the reference gate is settled too, so both sides start alike.
-    func setReference(_ on: Bool) {
-        guard on else { reference = nil; return }
-        let rp = ReverbProcessor()
-        let latest = config.latest
-        if let dict = latest.dict {
-            rp.configure(type: latest.type, params: dict, sendOpen: sendTarget > 0)
-        } else {
-            rp.updateType(latest.type, sampleRate: sampleRate)
-            rp.setSendOpen(sendTarget > 0)
-        }
-        if probe().sendCurrent == sendTarget { rp.sendGate.settle() }
-        reference = rp
     }
 
     // MARK: audio thread
@@ -230,11 +193,10 @@ final class TrackReverb {
 
     /// The send gain at the end of the last block (quiescent).
     var sendGain: Float {
-        if let reference { return reference.sendGain }
-        return probe().sendCurrent
+        probe().sendCurrent
     }
 
-    /// The C++ lane's probe (quiescent), whatever the mode.
+    /// The C++ lane's probe (quiescent).
     func probe() -> GDSPReverbProbe {
         var p = GDSPReverbProbe()
         gdsp_fx_reverb_probe(chain, Int32(lane), &p)

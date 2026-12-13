@@ -3,22 +3,23 @@ import Foundation
 @testable import GroovyBox
 import GroovyDSP
 
-/// Release fidelity tripwire (FX to C++ item 3 review): every fidelity
-/// suite in GroovyBoxTests runs in debug, where Swift inlines differently
-/// from the shipped build (fused sin / cos, libcall rewrites). This target
-/// builds with `-c release`, so here the Swift reference is the release
-/// build, compared bit for bit against the C++ units at 44.1, 48 and
-/// 96 kHz. Gated like the benchmark: runs only with GROOVY_BENCH=1, in the
-/// release benchmark step (`GROOVY_BENCH=1 swift test -c release
-/// -Xswiftc -enable-testing --filter "StreamingBenchmark|ReleaseFidelity"`).
-/// It drives each unit's updateParams / applyModulation / process (no lane
-/// or send gate; those are proven in debug) and takes its audibility peak
-/// from the left channel. The unmodulated cases sweep params; the
-/// modulated cases (Modal and Spring, where the fused sin / cos sites are:
-/// Modal's bank rebuild under a TONE / INHARM offset, through its 32-sample
-/// bank ramp on blocks that are not a multiple of 32, and Spring's BOUNCE
-/// rotation) drive a non-zero offset row through `gdsp_reverb_modulate`
-/// against the Swift `applyModulation`, and prove the offsets changed the
+/// Release fidelity tripwire (FX to C++ item 3 review): every fixture
+/// suite in GroovyBoxTests runs in debug, and the shipped build may
+/// compile the C++ differently (vectorised loops, libcall rewrites). This
+/// target builds with `-c release` and checks the release C++ units at
+/// 44.1, 48 and 96 kHz against their release fixtures (the `release-*`
+/// families, recorded while the release Swift reference still existed and
+/// matched them bit for bit). Gated like the benchmark: runs only with
+/// GROOVY_BENCH=1, in the release benchmark step (`GROOVY_BENCH=1 swift
+/// test -c release -Xswiftc -enable-testing --filter
+/// "StreamingBenchmark|ReleaseFidelity"`). It drives each unit's update /
+/// modulate / process (no lane or send gate; those are proven in debug)
+/// and takes its audibility peak from the left channel. The unmodulated
+/// cases sweep params; the modulated cases (Modal and Spring, where the
+/// fused sin / cos sites are: Modal's bank rebuild under a TONE / INHARM
+/// offset, through its 32-sample bank ramp on blocks that are not a
+/// multiple of 32, and Spring's BOUNCE rotation) drive a non-zero offset
+/// row through `gdsp_reverb_modulate`, and prove the offsets changed the
 /// output against an unmodulated C++ unit.
 @Suite("Release fidelity", .serialized)
 struct ReleaseFidelityTests {
@@ -32,43 +33,32 @@ struct ReleaseFidelityTests {
         mutating func unit() -> Double { Double(abs(next()) * 2) }
     }
 
-    static func make(_ type: Int, _ sr: Int) -> ReverbEffect {
-        switch type {
-        case 1: return FDNReverb(sampleRate: sr)
-        case 2: return SpringReverb(sampleRate: sr)
-        case 3: return DiffusionReverb(sampleRate: sr)
-        case 4: return GranularReverb(sampleRate: sr)
-        case 5: return PlateReverb(sampleRate: sr)
-        default: return ModalReverb(sampleRate: sr)
-        }
-    }
-
-    /// Returns (blocks, blocks differing, samples differing, peak |diff|, peak level).
-    static func run(type: Int, sr: Int, blocks: Int, frames: Int, params: (Int, inout LCG) -> [String: Double])
-        -> (Int, Int, Int, Float, Float) {
-        let m = runModulated(type: type, sr: sr, blocks: blocks, frames: frames, params: { b, g in params(b, &g) },
-                             mod: nil)
-        return (m.blocks, m.badBlocks, m.badSamples, m.peakDiff, m.peak)
+    static func run(type: Int, sr: Int, blocks: Int, frames: Int, fixture: String? = nil,
+                    params: (Int, inout LCG) -> [String: Double]) -> Result {
+        runModulated(type: type, sr: sr, blocks: blocks, frames: frames, params: { b, g in params(b, &g) },
+                     mod: nil, fixture: fixture)
     }
 
     struct Result: CustomStringConvertible {
-        var blocks = 0, badBlocks = 0, badSamples = 0
-        var peakDiff: Float = 0, peak: Float = 0
+        var blocks = 0
+        var peak: Float = 0
         /// Samples where the modulated C++ output differs from an
         /// unmodulated C++ unit (0 without `mod`).
         var modChanged = 0
+        /// The C++ render and how it was made, when it was fixtured.
+        var cpp: Signal = ([], [])
+        var made: FixtureMade?
         var description: String {
-            "(\(blocks), \(badBlocks), \(badSamples), \(peakDiff), \(peak)) modChanged \(modChanged)"
+            "(\(blocks) blocks, peak \(peak)) modChanged \(modChanged)"
         }
     }
 
     /// Per block: `params` (nil: no update), then the `mod` offsets (nil
-    /// closure: no modulation at all) on both sides, then process; Swift
-    /// and C++ compared by bit pattern.
+    /// closure: no modulation at all), then process.
     static func runModulated(type: Int, sr: Int, blocks: Int, frames: Int,
                              params: (Int, inout LCG) -> [String: Double]?,
-                             mod: ((Int, inout LCG) -> [ModTarget: Double])?) -> Result {
-        let sw = make(type, sr)
+                             mod: ((Int, inout LCG) -> [ModTarget: Double])?, fixture: String? = nil,
+                             store: Bool = true, sourceLocation: SourceLocation = #_sourceLocation) -> Result {
         let cu = gdsp_reverb_create(Int32(type), Int32(sr))!
         // The unmodulated twin: same params and input, no offsets.
         let plain = gdsp_reverb_create(Int32(type), Int32(sr))!
@@ -81,17 +71,21 @@ struct ReleaseFidelityTests {
         var res = Result(blocks: blocks)
         var l = [Float](repeating: 0, count: frames), r = l
         var cl = l, cr = l, pl = l, pr = l
+        let schedule = ReleaseSchedule()
+        var fed: Signal = ([], [])
         for b in 0..<blocks {
+            var applied: [String: Double]?
+            var offsets: [ModTarget: Double] = [:]
             if let p = params(b, &prng) {
-                sw.updateParams(p)
+                applied = p
                 var cp = GDSPReverbParams(type: type, params: p)
                 gdsp_reverb_update(cu, &cp)
                 gdsp_reverb_update(plain, &cp)
             }
             if let mod {
                 row.initialize(repeating: 0, count: ModTarget.count)
-                for (t, v) in mod(b, &mrng) { row[t.index] = v }
-                sw.applyModulation(FXModulation(storage: UnsafePointer(row)))
+                offsets = mod(b, &mrng)
+                for (t, v) in offsets { row[t.index] = v }
                 gdsp_reverb_modulate(cu, row)
                 gdsp_reverb_modulate(plain, nil)
             }
@@ -101,67 +95,78 @@ struct ReleaseFidelityTests {
                 l[i] = rng.next() * on; r[i] = rng.next() * on
             }
             cl = l; cr = r; pl = l; pr = r
-            sw.process(left: &l, right: &r, frameCount: frames, sampleRate: sr)
+            if fixture != nil {
+                schedule.block(frames, params: applied, mod: offsets, flags: mod == nil ? "" : "modulate")
+                fed.l += l; fed.r += r
+            }
             cl.withUnsafeMutableBufferPointer { a in cr.withUnsafeMutableBufferPointer { c in
                 gdsp_reverb_process(cu, a.baseAddress, c.baseAddress, Int32(frames)) } }
             if mod != nil {
                 pl.withUnsafeMutableBufferPointer { a in pr.withUnsafeMutableBufferPointer { c in
                     gdsp_reverb_process(plain, a.baseAddress, c.baseAddress, Int32(frames)) } }
             }
-            var bad = 0
             for i in 0..<frames {
-                if l[i].bitPattern != cl[i].bitPattern { bad += 1; res.peakDiff = max(res.peakDiff, abs(l[i] - cl[i])) }
-                if r[i].bitPattern != cr[i].bitPattern { bad += 1; res.peakDiff = max(res.peakDiff, abs(r[i] - cr[i])) }
-                res.peak = max(res.peak, abs(l[i]))
+                res.peak = max(res.peak, abs(cl[i]))
                 if mod != nil, cl[i].bitPattern != pl[i].bitPattern || cr[i].bitPattern != pr[i].bitPattern {
                     res.modChanged += 1
                 }
             }
-            if bad > 0 { res.badBlocks += 1; res.badSamples += bad }
+            if fixture != nil {
+                res.cpp.l += cl; res.cpp.r += cr
+            }
+        }
+        if let fixture {
+            let made = releaseMade(unit: "reverb", type: type, sr: sr, schedule: schedule, input: fed,
+                                   notes: fixture)
+            res.made = made
+            if store {
+                releaseFixture("release-reverb", fixture, cpp: res.cpp, made: made, input: fed,
+                               sourceLocation: sourceLocation)
+            }
         }
         return res
     }
 
-    @Test("release Swift vs C++", arguments: [44100, 48000, 96000])
+    @Test("release reverbs against their fixtures", arguments: [44100, 48000, 96000])
     func reverbs(sr: Int) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // Modal: every integer tone 20...4000, presets cycling, inharm / decay / damping / drive random.
-        let modal = Self.run(type: 6, sr: sr, blocks: 3981 * 5, frames: 64) { b, g in
+        let modal = Self.run(type: 6, sr: sr, blocks: 3981 * 5, frames: 64, fixture: "reverbs/\(sr)/Modal") { b, g in
             ["rv_tone": Double(20 + b / 5), "rv_modes": Double(b % 5), "rv_inharm": g.unit(),
              "rv_decay": 0.3 + g.unit() * 9.7, "rv_damping": g.unit(), "rv_drive": 0.5 + g.unit() * 2.5, "rv_mix": 1]
         }
         print("RELEASE FIDELITY sr \(sr) Modal: \(modal)")
-        #expect(modal.1 == 0 && modal.4 > 0.01)
-        let spring = Self.run(type: 2, sr: sr, blocks: 4004, frames: 128) { b, g in
+        #expect(modal.peak > 0.01)
+        let spring = Self.run(type: 2, sr: sr, blocks: 4004, frames: 128, fixture: "reverbs/\(sr)/Spring") { b, g in
             ["rv_bounce": Double(b % 1001) / 1000, "rv_tension": 0.1 + g.unit() * 0.8, "rv_drive": 0.5 + g.unit() * 2.5,
              "rv_decay": 0.5 + g.unit() * 5, "rv_tone": g.unit(), "rv_mix": 1]
         }
         print("RELEASE FIDELITY sr \(sr) Spring: \(spring)")
-        #expect(spring.1 == 0 && spring.4 > 0.01)
-        let plate = Self.run(type: 5, sr: sr, blocks: 3000, frames: 128) { b, g in
+        #expect(spring.peak > 0.01)
+        let plate = Self.run(type: 5, sr: sr, blocks: 3000, frames: 128, fixture: "reverbs/\(sr)/Plate") { b, g in
             ["rv_size": 0.3 + g.unit() * 1.7, "rv_mod": g.unit(), "rv_decay": 0.3 + g.unit() * 9, "rv_damping": g.unit(),
              "rv_low_cut": 20 + g.unit() * 480, "rv_diffusion": g.unit(), "rv_mix": 1]
         }
         print("RELEASE FIDELITY sr \(sr) Plate: \(plate)")
-        #expect(plate.1 == 0 && plate.4 > 0.01)
-        let gran = Self.run(type: 4, sr: sr, blocks: 3000, frames: 128) { b, g in
+        #expect(plate.peak > 0.01)
+        let gran = Self.run(type: 4, sr: sr, blocks: 3000, frames: 128, fixture: "reverbs/\(sr)/Granular") { b, g in
             ["rv_pitch": -12 + g.unit() * 24, "rv_size": 0.3 + g.unit() * 1.7, "rv_decay": 0.3 + g.unit() * 9,
              "rv_density": g.unit(), "rv_spread": g.unit(), "rv_mix": 1]
         }
         print("RELEASE FIDELITY sr \(sr) Granular: \(gran)")
-        #expect(gran.1 == 0 && gran.4 > 0.01)
-        let fdn = Self.run(type: 1, sr: sr, blocks: 3000, frames: 128) { b, g in
+        #expect(gran.peak > 0.01)
+        let fdn = Self.run(type: 1, sr: sr, blocks: 3000, frames: 128, fixture: "reverbs/\(sr)/FDN") { b, g in
             ["rv_size": 0.3 + g.unit() * 2.5, "rv_decay": 0.3 + g.unit() * 9, "rv_damping": g.unit(),
              "rv_predelay": g.unit() * 100, "rv_low_cut": 20 + g.unit() * 480, "rv_mix": 1]
         }
         print("RELEASE FIDELITY sr \(sr) FDN: \(fdn)")
-        #expect(fdn.1 == 0 && fdn.4 > 0.01)
-        let diff = Self.run(type: 3, sr: sr, blocks: 3000, frames: 128) { b, g in
+        #expect(fdn.peak > 0.01)
+        let diff = Self.run(type: 3, sr: sr, blocks: 3000, frames: 128, fixture: "reverbs/\(sr)/Diffusion") { b, g in
             ["rv_size": 0.3 + g.unit() * 1.7, "rv_decay": 0.3 + g.unit() * 9, "rv_damping": g.unit(),
              "rv_mod": g.unit(), "rv_diffusion": g.unit(), "rv_mix": 1]
         }
         print("RELEASE FIDELITY sr \(sr) Diffusion: \(diff)")
-        #expect(diff.1 == 0 && diff.4 > 0.01)
+        #expect(diff.peak > 0.01)
     }
 
     /// Offsets in -0.8...0.8 on `targets` for three blocks of four, all 0
@@ -175,7 +180,7 @@ struct ReleaseFidelityTests {
         return m
     }
 
-    @Test("release Swift vs C++ under modulation", arguments: [44100, 48000, 96000])
+    @Test("release reverbs under modulation against their fixtures", arguments: [44100, 48000, 96000])
     func modulated(sr: Int) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         // Modal: blocks of 100 (not a multiple of 32, so the 32-sample bank
@@ -188,9 +193,9 @@ struct ReleaseFidelityTests {
                 return ["rv_tone": 20 + g.unit() * 3980, "rv_modes": Double((b / 40) % 5), "rv_inharm": g.unit(),
                         "rv_decay": 0.3 + g.unit() * 9.7, "rv_damping": g.unit(), "rv_drive": 0.5 + g.unit() * 2.5,
                         "rv_mix": 0.5 + g.unit() * 0.5]
-            }, mod: { b, g in Self.offsets(modalTargets, b, &g) })
+            }, mod: { b, g in Self.offsets(modalTargets, b, &g) }, fixture: "modulated/\(sr)/Modal blocks \(frames)")
             print("RELEASE FIDELITY sr \(sr) Modal modulated, blocks of \(frames): \(modal)")
-            #expect(modal.badBlocks == 0 && modal.peak > 0.01 && modal.modChanged > 0)
+            #expect(modal.peak > 0.01 && modal.modChanged > 0)
         }
         // Modal TONE / INHARM alone (the bank rebuild's sin(w0) sites), so
         // modChanged cannot come from the MIX or DRIVE offsets.
@@ -198,9 +203,9 @@ struct ReleaseFidelityTests {
             guard b % 40 == 0 else { return nil }
             return ["rv_tone": 20 + g.unit() * 3980, "rv_modes": Double((b / 40) % 5), "rv_inharm": g.unit(),
                     "rv_decay": 0.3 + g.unit() * 9.7, "rv_mix": 1]
-        }, mod: { b, g in Self.offsets([.rvTone, .rvInharm], b, &g) })
+        }, mod: { b, g in Self.offsets([.rvTone, .rvInharm], b, &g) }, fixture: "modulated/\(sr)/Modal TONE INHARM")
         print("RELEASE FIDELITY sr \(sr) Modal TONE / INHARM modulated: \(bank)")
-        #expect(bank.badBlocks == 0 && bank.peak > 0.01 && bank.modChanged > 0)
+        #expect(bank.peak > 0.01 && bank.modChanged > 0)
         // Spring: BOUNCE offsets over the whole base sweep, plus every
         // other Spring target.
         let springTargets: [ModTarget] = [.rvBounce, .rvTension, .rvDecay, .rvTone, .rvDrive, .rvDamping, .rvMix]
@@ -209,47 +214,50 @@ struct ReleaseFidelityTests {
             return ["rv_bounce": g.unit(), "rv_tension": 0.1 + g.unit() * 0.8, "rv_drive": 0.5 + g.unit() * 2.5,
                     "rv_decay": 0.5 + g.unit() * 5, "rv_tone": g.unit(), "rv_damping": g.unit(),
                     "rv_mix": 0.5 + g.unit() * 0.5]
-        }, mod: { b, g in Self.offsets(springTargets, b, &g) })
+        }, mod: { b, g in Self.offsets(springTargets, b, &g) }, fixture: "modulated/\(sr)/Spring")
         print("RELEASE FIDELITY sr \(sr) Spring modulated: \(spring)")
-        #expect(spring.badBlocks == 0 && spring.peak > 0.01 && spring.modChanged > 0)
+        #expect(spring.peak > 0.01 && spring.modChanged > 0)
         // Spring BOUNCE alone, a fine offset sweep on a mid base.
         let bounce = Self.runModulated(type: 2, sr: sr, blocks: 2002, frames: 128, params: { b, _ in
             b == 0 ? ["rv_bounce": 0.5, "rv_mix": 1] : nil
-        }, mod: { b, _ in [.rvBounce: Double(b % 1001) / 500 - 1] })
+        }, mod: { b, _ in [.rvBounce: Double(b % 1001) / 500 - 1] }, fixture: "modulated/\(sr)/Spring BOUNCE")
         print("RELEASE FIDELITY sr \(sr) Spring BOUNCE modulated: \(bounce)")
-        #expect(bounce.badBlocks == 0 && bounce.peak > 0.01 && bounce.modChanged > 0)
+        #expect(bounce.peak > 0.01 && bounce.modChanged > 0)
     }
 
-    @Test("release Swift vs C++: Per-Band delay", arguments: [44100, 48000, 96000])
+    @Test("release Per-Band delay against its fixtures", arguments: [44100, 48000, 96000])
     func perBand(sr: Int) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         for bands in 2...4 {
             let p: [String: Double] = ["dl_bands": Double(bands), "dl_mix": 1, "dl_feedback": 0.6]
-            let sw = PerBandDelay(sampleRate: sr)
-            sw.updateParams(p)
             let cu = gdsp_delay_create(3, Int32(sr))!
             let bank = gdsp_delay_bank_create(Int32(bands), Int32(sr))!
             defer { gdsp_delay_destroy(cu); gdsp_delay_bank_destroy(bank) }
             var cp = GDSPDelayParams(type: 3, params: p, bank: bank)
             gdsp_delay_update(cu, &cp)
             var rng = LCG(s: 99)
-            var bad = 0
             var peak: Float = 0
             let frames = 256
             var l = [Float](repeating: 0, count: frames), r = l
-            for _ in 0..<400 {
+            let schedule = ReleaseSchedule()
+            var fed: Signal = ([], []), cpp: Signal = ([], [])
+            for k in 0..<400 {
                 for i in 0..<frames { l[i] = rng.next(); r[i] = rng.next() }
+                schedule.block(frames, params: k == 0 ? p : nil)
+                fed.l += l; fed.r += r
                 var cl = l, cr = r
-                sw.process(left: &l, right: &r, frameCount: frames, sampleRate: sr)
                 cl.withUnsafeMutableBufferPointer { a in cr.withUnsafeMutableBufferPointer { c in
                     gdsp_delay_process(cu, a.baseAddress, c.baseAddress, Int32(frames)) } }
-                for i in 0..<frames {
-                    if l[i].bitPattern != cl[i].bitPattern || r[i].bitPattern != cr[i].bitPattern { bad += 1 }
-                    peak = max(peak, abs(l[i]))
-                }
+                for i in 0..<frames { peak = max(peak, abs(cl[i])) }
+                cpp.l += cl; cpp.r += cr
             }
-            print("RELEASE FIDELITY sr \(sr) PerBand \(bands): bad \(bad) peak \(peak)")
-            #expect(bad == 0 && peak > 0.01)
+            print("RELEASE FIDELITY sr \(sr) PerBand \(bands): peak \(peak)")
+            #expect(peak > 0.01)
+            let key = "perBand/\(sr)/bands \(bands)"
+            Self.releaseFixture("release-perband", key, cpp: cpp,
+                                made: Self.releaseMade(unit: "delay", type: 3, sr: sr, schedule: schedule, input: fed,
+                                                       notes: key),
+                                input: fed)
         }
     }
 }
@@ -257,11 +265,10 @@ struct ReleaseFidelityTests {
 // MARK: - The master bus (FX to C++ item 4, Task 15)
 
 /// The master stages, the full chain and pass 4 in the release build:
-/// every Swift master effect against its one-stage C++ unit, the six-stage
-/// `MasterBusChain` in `referenceMode` against the C++ bus (and through
+/// every one-stage C++ unit, the six-stage C++ bus (and through
 /// `processPass4`, with the master lane, the soft clip and the peaks), and
-/// the portable tanh, whose soft-clip loops are vectorised here. Every
-/// comparison is by bit pattern; every case asserts it engaged.
+/// the portable tanh, whose soft-clip loops are vectorised here, each
+/// against its release fixture; every case asserts it engaged.
 extension ReleaseFidelityTests {
     typealias Signal = (l: [Float], r: [Float])
 
@@ -271,19 +278,8 @@ extension ReleaseFidelityTests {
         (Int32(GDSP_MASTER_CONSOLE), "Console"), (Int32(GDSP_MASTER_LIMITER), "Limiter"),
     ]
 
-    static func masterEffect(_ type: Int32, _ sr: Int) -> MasterBusEffect {
-        switch Int(type) {
-        case Int(GDSP_MASTER_COMPRESSOR): return BusCompressor()
-        case Int(GDSP_MASTER_TAPE): return TapeMachine(sampleRate: sr)
-        case Int(GDSP_MASTER_TRANSFORMER): return TransformerSaturation(sampleRate: sr)
-        case Int(GDSP_MASTER_VALVE): return ValveAmplifier(sampleRate: sr)
-        case Int(GDSP_MASTER_CONSOLE): return ConsoleBusAccumulation(sampleRate: sr)
-        default: return BusLimiter()
-        }
-    }
-
     /// Each key's range (GroovyPreset's, the Swift clamps; as
-    /// `MasterFidelityTests.*Ends`, which this target cannot import).
+    /// `MasterFixtureTests.*Ends`, which this target cannot import).
     static let masterRanges: [Int32: [(String, Double, Double)]] = [
         Int32(GDSP_MASTER_COMPRESSOR): [
             ("comp_threshold", -40, 0), ("comp_ratio", 1, 20), ("comp_attack", 0.1, 30),
@@ -324,7 +320,7 @@ extension ReleaseFidelityTests {
         }
     }
 
-    /// Each stage's hot settings (as `MasterFidelityTests.*Hot`).
+    /// Each stage's hot settings (as `MasterFixtureTests.*Hot`).
     static let masterHotParams: [Int32: [String: Double]] = [
         Int32(GDSP_MASTER_COMPRESSOR): ["comp_threshold": -24, "comp_ratio": 6, "comp_attack": 1,
                                         "comp_release": 0, "comp_makeup": 4, "comp_mix": 0.6],
@@ -435,32 +431,32 @@ extension ReleaseFidelityTests {
     }
 
     struct MasterResult: CustomStringConvertible {
-        var blocks = 0, badBlocks = 0, badSamples = 0
-        var meterBad = 0
+        var blocks = 0
         /// Non-finite samples in the C++ output.
         var nonFinite = 0
-        var peakDiff: Float = 0, peak: Float = 0
+        var peak: Float = 0
         /// Peak |out - input delayed by the latency|, in dB.
         var engagedDB = -Double.infinity
-        /// The largest gain reduction either side reported.
+        /// The largest gain reduction the C++ unit reported.
         var maxGR: Float = 0
+        /// The C++ render and how it was made, when it was fixtured.
+        var cpp: Signal = ([], [])
+        var made: FixtureMade?
         var engaged: Bool { engagedDB > -40 }
         var description: String {
-            "\(blocks) blocks, \(badSamples) differing samples in \(badBlocks) blocks, meters differ in \(meterBad), "
-                + "peak \(peak), engaged \(engagedDB) dB, max GR \(maxGR)"
+            "\(blocks) blocks, peak \(peak), engaged \(engagedDB) dB, max GR \(maxGR)"
         }
     }
 
-    /// `input` in `blocks` blocks of `frames` through the Swift effect of
-    /// `type` and a one-stage C++ unit: per block `params` (nil: no
-    /// update), a reset when `reset(b)`, then process; samples compared by
-    /// bit pattern, the Compressor's and Limiter's meters too where
-    /// `meters(b)`.
+    /// `input` in `blocks` blocks of `frames` through a one-stage C++ unit
+    /// of `type`: per block `params` (nil: no update), a reset when
+    /// `reset(b)`, then process; the Compressor's and Limiter's meters are
+    /// read after each block.
     static func runMasterStage(type: Int32, sr: Int, blocks: Int, frames: Int, input: Signal,
                                params: (Int, inout LCG) -> [String: Double]?,
-                               reset: (Int) -> Bool = { _ in false },
-                               meters: (Int) -> Bool = { _ in true }) -> MasterResult {
-        let sw = masterEffect(type, sr)
+                               reset: (Int) -> Bool = { _ in false }, fixture: String? = nil,
+                               fixtureMeters: Bool = true,
+                               sourceLocation: SourceLocation = #_sourceLocation) -> MasterResult {
         var t = type
         let cu = gdsp_master_unit_create(&t, 1, Int32(sr))!
         defer { gdsp_master_unit_destroy(cu) }
@@ -468,42 +464,50 @@ extension ReleaseFidelityTests {
         var res = MasterResult(blocks: blocks)
         let lat = masterLatency(type)
         var engaged: Float = 0
+        let schedule = ReleaseSchedule()
+        var cppGR: [Float] = []
         for b in 0..<blocks {
+            var applied: [String: Double]?
             if let p = params(b, &prng) {
-                sw.updateParams(p)
+                applied = p
                 var cp = GDSPMasterParams(p)
                 gdsp_master_unit_update(cu, 0, &cp)
             }
-            if reset(b) {
-                sw.reset()
+            let resetHere = reset(b)
+            if resetHere {
                 gdsp_master_unit_reset(cu, 0)
             }
+            if fixture != nil { schedule.block(frames, params: applied, flags: resetHere ? "reset" : "") }
             let start = b * frames
-            var l = Array(input.l[start..<(start + frames)]), r = Array(input.r[start..<(start + frames)])
-            var cl = l, cr = r
-            sw.process(left: &l, right: &r, frameCount: frames, sampleRate: sr)
+            var cl = Array(input.l[start..<(start + frames)]), cr = Array(input.r[start..<(start + frames)])
             cl.withUnsafeMutableBufferPointer { a in cr.withUnsafeMutableBufferPointer { c in
                 gdsp_master_unit_process(cu, 0, a.baseAddress, c.baseAddress, Int32(frames)) } }
-            var bad = 0
             for i in 0..<frames {
-                if l[i].bitPattern != cl[i].bitPattern { bad += 1; res.peakDiff = max(res.peakDiff, abs(l[i] - cl[i])) }
-                if r[i].bitPattern != cr[i].bitPattern { bad += 1; res.peakDiff = max(res.peakDiff, abs(r[i] - cr[i])) }
                 if cl[i].isFinite { res.peak = max(res.peak, abs(cl[i])) } else { res.nonFinite += 1 }
                 if !cr[i].isFinite { res.nonFinite += 1 }
                 let j = start + i - lat
                 let x: Float = j >= 0 ? input.l[j] : 0
                 if cl[i].isFinite && x.isFinite { engaged = max(engaged, abs(cl[i] - x)) }
             }
-            if bad > 0 { res.badBlocks += 1; res.badSamples += bad }
             if masterMeters(type) {
-                let s: Float = (sw as? BusCompressor)?.gainReductionDb ?? (sw as? BusLimiter)?.gainReductionDb ?? 0
                 let c = gdsp_master_unit_gain_reduction(cu, type)
-                if meters(b) && s.bitPattern != c.bitPattern { res.meterBad += 1 }
-                if s.isFinite { res.maxGR = max(res.maxGR, s) }
                 if c.isFinite { res.maxGR = max(res.maxGR, c) }
+                cppGR.append(c)
+            }
+            if fixture != nil {
+                res.cpp.l += cl; res.cpp.r += cr
             }
         }
         res.engagedDB = engaged == 0 ? -.infinity : 20 * log10(Double(engaged))
+        if let fixture {
+            let fed: Signal = (Array(input.l.prefix(blocks * frames)), Array(input.r.prefix(blocks * frames)))
+            let made = releaseMade(unit: "master-stage", type: Int(type), sr: sr, schedule: schedule, input: fed,
+                                   notes: fixture)
+            res.made = made
+            let gr = fixtureMeters && masterMeters(type)
+            releaseFixture("release-master", fixture, cpp: res.cpp, made: made, input: fed,
+                           extra: gr ? [("gr", cppGR)] : [], sourceLocation: sourceLocation)
+        }
         return res
     }
 
@@ -517,7 +521,7 @@ extension ReleaseFidelityTests {
         }
     }
 
-    @Test("release Swift vs C++: every master stage", arguments: [44100, 48000, 96000])
+    @Test("release master stages against their fixtures", arguments: [44100, 48000, 96000])
     func masterStages(sr: Int) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         let blocks = 3000, frames = 512
@@ -531,9 +535,8 @@ extension ReleaseFidelityTests {
                                             draws.record(p)
                                             return p
                                         },
-                                        reset: { $0 % 500 == 250 })
-            print("RELEASE FIDELITY master \(name) \(sr): \(r.blocks) blocks, \(r.badSamples) differing (\(r))")
-            #expect(r.badSamples == 0 && r.meterBad == 0, "\(name) \(sr): \(r)")
+                                        reset: { $0 % 500 == 250 }, fixture: "masterStages/\(sr)/\(name)")
+            print("RELEASE FIDELITY master \(name) \(sr): \(r)")
             Self.expectStageEngaged(type, r, "\(name) \(sr)")
             draws.expectCovered("\(name) \(sr)")
         }
@@ -547,23 +550,21 @@ extension ReleaseFidelityTests {
         let v = Self.runMasterStage(type: valve, sr: sr, blocks: vb, frames: 64, input: vin, params: { b, g in
             ["valve_bias": 0.3 + 0.5 * Double(b) / Double(vb - 1), "valve_tube": Double(b % 5),
              "valve_drive": 0.5 + 5.5 * g.unit(), "valve_mix": 1, "valve_even": g.unit()]
-        })
-        print("RELEASE FIDELITY master Valve BIAS / TUBE sweep \(sr): \(v.blocks) blocks, \(v.badSamples) differing (\(v))")
-        #expect(v.badSamples == 0, "Valve sweep \(sr): \(v)")
+        }, fixture: "masterStages/\(sr)/Valve BIAS TUBE sweep")
+        print("RELEASE FIDELITY master Valve BIAS / TUBE sweep \(sr): \(v)")
         Self.expectStageEngaged(valve, v, "Valve sweep \(sr)")
     }
 
     /// The non-finite input values: NaN, a payload NaN, -NaN, +inf, -inf.
     static let masterNonFinite: [Float] = [.nan, Float(bitPattern: 0x7FC0_1234), -.nan, .infinity, -.infinity]
 
-    /// As `MasterFidelity.runNonFiniteInput`, in release (the NaN payload's
+    /// As `MasterRender.runNonFiniteInput`, in release (the NaN payload's
     /// operand order is build-config sensitive): 30 blocks of 512 of hot
     /// input with the stage's hot params, block 5 seeded with non-finite
     /// samples on both channels, each value alone and three mixed orders;
-    /// bit for bit, NaN payloads included. The meters are compared only
-    /// before the non-finite block (a NaN meter reading differs by design,
-    /// ruling 16).
-    @Test("release Swift vs C++: non-finite input through every master stage", arguments: [44100, 48000, 96000])
+    /// against the fixtures, NaN payloads included. The meters are not
+    /// stored (a NaN meter reading differs by design, ruling 16).
+    @Test("release non-finite input through every master stage", arguments: [44100, 48000, 96000])
     func masterNonFiniteInput(sr: Int) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         let v = Self.masterNonFinite
@@ -571,7 +572,7 @@ extension ReleaseFidelityTests {
             + [("NaN first", v), ("inf first", [v[3], v[4], v[0], v[1], v[2]]),
                ("payload first", [v[1], v[3], v[2], v[4], v[0]])]
         for (type, name) in Self.masterStageNames {
-            var total = 0, nonFinite = 0
+            var nonFinite = 0
             for (label, values) in orders {
                 var input = Self.masterHot(frames: 30 * 512, sr: sr, seed: 0xC0 + UInt64(type))
                 for (k, i) in stride(from: 5 * 512, to: 5 * 512 + 40, by: 3).enumerated() {
@@ -580,19 +581,19 @@ extension ReleaseFidelityTests {
                 }
                 let hot = Self.masterHotParams[type]!
                 let r = Self.runMasterStage(type: type, sr: sr, blocks: 30, frames: 512, input: input,
-                                            params: { b, _ in b == 0 ? hot : nil }, meters: { $0 < 5 })
-                #expect(r.badSamples == 0 && r.meterBad == 0, "\(name) \(sr) \(label): \(r)")
+                                            params: { b, _ in b == 0 ? hot : nil },
+                                            fixture: "masterNonFiniteInput/\(sr)/\(name)/\(label)",
+                                            fixtureMeters: false)
                 #expect(r.peak > 0.01, "\(name) \(sr) \(label): silent")
-                total += r.badSamples
                 nonFinite += r.nonFinite
             }
             print("RELEASE FIDELITY master \(name) non-finite input \(sr): \(orders.count) renders of 30 blocks, "
-                  + "\(total) differing, \(nonFinite) non-finite output samples")
+                  + "\(nonFinite) non-finite output samples")
             // Only the Limiter sanitises: its brickwall clamp
-            // (`max(-c, min(c, x))`, Swift's operand order) maps NaN and
-            // +-inf to the ceiling. Every other stage passes the non-finite
-            // values on, so the comparison above covered NaN payloads and
-            // infinities in their output.
+            // (`max(-c, min(c, x))`) maps NaN and +-inf to the ceiling.
+            // Every other stage passes the non-finite values on, so the
+            // fixtures above cover NaN payloads and infinities in their
+            // output.
             if type == Int32(GDSP_MASTER_LIMITER) {
                 #expect(nonFinite == 0, "\(name) \(sr): the brickwall clamp let \(nonFinite) non-finite samples out")
             } else {
@@ -605,10 +606,9 @@ extension ReleaseFidelityTests {
 // MARK: - The full chain and pass 4 in release
 
 extension ReleaseFidelityTests {
-    /// The six stages in `makeMasterBusChain` order.
-    static func sixStages(_ sr: Int) -> [MasterBusEffect] {
-        [BusCompressor(), TapeMachine(sampleRate: sr), TransformerSaturation(sampleRate: sr),
-         ValveAmplifier(sampleRate: sr), ConsoleBusAccumulation(sampleRate: sr), BusLimiter()]
+    /// The six stages in `makeMasterBusChain` order (chain descriptors).
+    static func sixStages() -> [MasterStage] {
+        [.compressor(), .tape(), .transformer(), .valve(), .console(), .limiter()]
     }
 
     /// Every master key drawn inside its range.
@@ -619,10 +619,9 @@ extension ReleaseFidelityTests {
         return p
     }
 
-    static func masterChain(_ sr: Int, reference: Bool) -> MasterBusChain {
+    static func masterChain(_ sr: Int) -> MasterBusChain {
         let c = MasterBusChain(sampleRate: sr)
-        c.referenceMode = reference
-        c.effects = sixStages(sr)
+        c.effects = sixStages()
         return c
     }
 
@@ -644,8 +643,8 @@ extension ReleaseFidelityTests {
         if b % 500 == 499 {
             let o = MasterBusChain(sampleRate: sr)
             o.effects = b == 1499
-                ? [BusLimiter(), ValveAmplifier(sampleRate: sr), BusCompressor(), TapeMachine(sampleRate: sr)]
-                : sixStages(sr)
+                ? [.limiter(), .valve(), .compressor(), .tape()]
+                : sixStages()
             o.updateParams(drawAllMaster(&g, log: log))
             allOn(o)
             c.install(from: o)
@@ -668,53 +667,56 @@ extension ReleaseFidelityTests {
         [c.gainReductionDb.bitPattern, c.limiterGainReductionDb.bitPattern]
     }
 
-    @Test("release reference vs C++: the six-stage master chain", arguments: [44100, 48000, 96000])
+    @Test("release six-stage master chain against its fixtures", arguments: [44100, 48000, 96000])
     func masterFullChain(sr: Int) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         let blocks = 2000, frames = 512
         let input = Self.masterHot(frames: blocks * frames, sr: sr, seed: 0xF00 + UInt64(sr))
-        let ref = Self.masterChain(sr, reference: true), cpp = Self.masterChain(sr, reference: false)
-        var gr = LCG(s: 0xCAFE), gc = LCG(s: 0xCAFE)
+        let cpp = Self.masterChain(sr)
+        var gc = LCG(s: 0xCAFE)
         let draws = DrawLog()
         var res = MasterResult(blocks: blocks)
         var engaged: Float = 0
         var compGR = false, limGR = false
+        let schedule = ReleaseSchedule()
+        var lastConfig = ""
+        var cppOut: Signal = ([], [])
+        var cppMeters: [Float] = []
         for b in 0..<blocks {
-            Self.chainPublish(b, ref, sr: sr, &gr)
             Self.chainPublish(b, cpp, sr: sr, &gc, log: draws)
+            let config = Self.canonical(cpp.latestConfigForTesting)
+            schedule.block(frames, flags: config == lastConfig ? "" : config)
+            lastConfig = config
             let start = b * frames
-            var l = Array(input.l[start..<(start + frames)]), r = Array(input.r[start..<(start + frames)])
-            var cl = l, cr = r
-            ref.process(left: &l, right: &r, frameCount: frames, sampleRate: sr)
+            var cl = Array(input.l[start..<(start + frames)]), cr = Array(input.r[start..<(start + frames)])
             cpp.process(left: &cl, right: &cr, frameCount: frames, sampleRate: sr)
-            var bad = 0
             for i in 0..<frames {
-                if l[i].bitPattern != cl[i].bitPattern { bad += 1; res.peakDiff = max(res.peakDiff, abs(l[i] - cl[i])) }
-                if r[i].bitPattern != cr[i].bitPattern { bad += 1; res.peakDiff = max(res.peakDiff, abs(r[i] - cr[i])) }
                 res.peak = max(res.peak, abs(cl[i]))
                 engaged = max(engaged, abs(cl[i] - input.l[start + i]))
             }
-            if bad > 0 { res.badBlocks += 1; res.badSamples += bad }
             let m = Self.chainMeters(cpp)
-            if Self.chainMeters(ref) != m { res.meterBad += 1 }
+            cppOut.l += cl; cppOut.r += cr
+            cppMeters += m.map { Float(bitPattern: $0) }
             if Float(bitPattern: m[0]) > 0 { compGR = true }
             if Float(bitPattern: m[1]) > 0 { limGR = true }
             res.maxGR = max(res.maxGR, Float(bitPattern: m[0]), Float(bitPattern: m[1]))
         }
         res.engagedDB = engaged == 0 ? -.infinity : 20 * log10(Double(engaged))
-        print("RELEASE FIDELITY master full chain \(sr): \(res.blocks) blocks, \(res.badSamples) differing (\(res))")
-        #expect(res.badSamples == 0 && res.meterBad == 0, "full chain \(sr): \(res)")
+        print("RELEASE FIDELITY master full chain \(sr): \(res)")
         #expect(res.peak > 0.01 && res.engaged, "full chain \(sr): not engaged (\(res))")
         #expect(compGR && limGR, "full chain \(sr): compressor \(compGR), limiter \(limGR) meters never moved")
         draws.expectCovered("full chain \(sr)")
-        // Non-vacuity: the reference's C++ bus never ran, the C++ one ran
-        // every frame.
-        #expect(ref.busProbe().processedFrames == 0, "full chain \(sr): the reference's C++ bus ran")
+        let key = "masterFullChain/\(sr)/six stages"
+        Self.releaseFixture("release-chain", key, cpp: cppOut,
+                            made: Self.releaseMade(unit: "master-chain", type: nil, sr: sr, schedule: schedule,
+                                                   input: input, notes: key),
+                            input: input, extra: [("gr", cppMeters)])
+        // Non-vacuity: the C++ bus ran every frame.
         #expect(cpp.busProbe().processedFrames == Int64(blocks * frames), "full chain \(sr): C++ bus frames")
     }
 
-    /// One side of pass 4: a master chain, a track-FX chain with the
-    /// master lane's filter, crush and stutter on, buffers and a meter.
+    /// Pass 4: a master chain, a track-FX chain with the master lane's
+    /// filter, crush and stutter on, buffers and a meter.
     final class Pass4Side {
         let chain: MasterBusChain
         let fx: TrackFXChain
@@ -727,10 +729,9 @@ extension ReleaseFidelityTests {
         var peaks: [UInt32] = []
         var meters: [[UInt32]] = []
 
-        init(sr: Int, reference: Bool) {
-            chain = ReleaseFidelityTests.masterChain(sr, reference: reference)
+        init(sr: Int) {
+            chain = ReleaseFidelityTests.masterChain(sr)
             fx = TrackFXChain(sampleRate: sr)
-            fx.referenceMode = reference
             var s = FXState()
             s.filterOn = true; s.filterFreq = 3200; s.filterRes = 3
             s.crushOn = true; s.crushBits = 10; s.crushRate = 2
@@ -768,48 +769,50 @@ extension ReleaseFidelityTests {
     }
 
     /// Pass 4 as one call (`processPass4`: master lane FX, the bus, the
-    /// soft clip, the peaks, the copy) against the Swift reference pass 4,
-    /// in release, with the chain's publishes, odd block sizes and a BPM
-    /// change on the master stutter's grid.
-    @Test("release reference vs C++: pass 4", arguments: [44100, 48000, 96000])
+    /// soft clip, the peaks, the copy) against its release fixtures, with
+    /// the chain's publishes, odd block sizes and a BPM change on the
+    /// master stutter's grid.
+    @Test("release pass 4 against its fixtures", arguments: [44100, 48000, 96000])
     func masterPass4(sr: Int) {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         let sizes = [512, 333, 64, 1, 4096, 17]
         let blocks = 1200
         let frames = (0..<blocks).map { sizes[$0 % sizes.count] }
         let input = Self.masterHot(frames: frames.reduce(0, +), sr: sr, seed: 0x9A55 + UInt64(sr))
-        let ref = Pass4Side(sr: sr, reference: true), cpp = Pass4Side(sr: sr, reference: false)
-        var gr = LCG(s: 0xBEEF), gc = LCG(s: 0xBEEF)
+        let cpp = Pass4Side(sr: sr)
+        var gc = LCG(s: 0xBEEF)
         let draws = DrawLog()
         var start = 0
+        let schedule = ReleaseSchedule()
+        var lastConfig = ""
         for b in 0..<blocks {
-            Self.chainPublish(b, ref.chain, sr: sr, &gr)
             Self.chainPublish(b, cpp.chain, sr: sr, &gc, log: draws)
             let n = frames[b]
             let step = b < blocks / 2 ? 700 : 911
-            ref.block(input.l[start..<(start + n)], input.r[start..<(start + n)], stepSamples: step)
+            let config = Self.canonical(cpp.chain.latestConfigForTesting)
+            schedule.block(n, flags: "step=\(step)" + (config == lastConfig ? "" : ";" + config))
+            lastConfig = config
             cpp.block(input.l[start..<(start + n)], input.r[start..<(start + n)], stepSamples: step)
             start += n
         }
-        let masterBad = Self.countDiffering(ref.masterOut, cpp.masterOut)
-        let outBad = Self.countDiffering(ref.out, cpp.out)
-        let peakBad = zip(ref.peaks, cpp.peaks).filter { $0 != $1 }.count
-        let meterBad = zip(ref.meters, cpp.meters).filter { $0 != $1 }.count
         let peak = cpp.out.l.reduce(Float(0)) { max($0, abs($1)) }
-        print("RELEASE FIDELITY master pass 4 \(sr): \(blocks) blocks, \(masterBad + outBad) differing "
-              + "(master \(masterBad), device \(outBad), peaks \(peakBad), meters \(meterBad), peak \(peak))")
-        #expect(masterBad == 0 && outBad == 0 && peakBad == 0 && meterBad == 0, "pass 4 \(sr)")
+        print("RELEASE FIDELITY master pass 4 \(sr): \(blocks) blocks, peak \(peak)")
         #expect(Self.countDiffering(cpp.out, cpp.masterOut) == 0, "pass 4 \(sr): device buffers hold the master")
         #expect(peak > 0.01, "pass 4 \(sr): silent")
         draws.expectCovered("pass 4 \(sr)")
-        #expect(ref.chain.busProbe().processedFrames == 0, "pass 4 \(sr): the reference's C++ bus ran")
+        // The device output (equal to the master buffers, checked above),
+        // the peaks and the meters per block.
+        let key = "masterPass4/\(sr)/pass 4"
+        let floats = { (x: [UInt32]) in x.map { Float(bitPattern: $0) } }
+        Self.releaseFixture("release-pass4", key, cpp: cpp.out,
+                            made: Self.releaseMade(unit: "pass4", type: nil, sr: sr, schedule: schedule, input: input,
+                                                   notes: key),
+                            input: input,
+                            extra: [("peaks", floats(cpp.peaks)), ("gr", floats(cpp.meters.flatMap { $0 }))])
         #expect(cpp.chain.busProbe().processedFrames == Int64(start), "pass 4 \(sr): C++ bus frames")
         let cl = cpp.fx.cppProbe(lane: TrackFXChain.masterLane)
-        let rl = ref.fx.cppProbe(lane: TrackFXChain.masterLane)
         #expect(cl.stutterCaptured || cl.stutterCaptureCount > 0 || cl.crushCounter != 0,
                 "pass 4 \(sr): the C++ master lane never ran")
-        #expect(!rl.stutterCaptured && rl.stutterCaptureCount == 0 && rl.crushCounter == 0,
-                "pass 4 \(sr): the reference's C++ master lane ran")
     }
 
     // MARK: The portable tanh in release
@@ -851,18 +854,17 @@ extension ReleaseFidelityTests {
     ]
 
     /// The Task 2 sweep in release: the golden table, every 97th bit
-    /// pattern in [-10, 10] and every 31st in [0, 18] (exp), the specials,
-    /// and the soft-clip loops (vectorised here) at lengths 1, 3, 7, 513,
-    /// 4096 and offsets 0...3: `gdsp_soft_clip`, `PortableTanh.softClip`
-    /// and the scalar `PortableTanh.tanh(x) * Const.softClipCeiling` all
-    /// bit-equal.
-    @Test("release Swift vs C++: the portable tanh and the soft-clip loops")
+    /// pattern in [-10, 10] and every 31st in [0, 18] (exp), the specials
+    /// (against the `release-tanh` fixtures), and the soft-clip loops
+    /// (vectorised here) at lengths 1, 3, 7, 513, 4096 and offsets 0...3:
+    /// `gdsp_soft_clip` and the scalar `gdsp_portable_tanh(x) *
+    /// Const.softClipCeiling` bit-equal.
+    @Test("release portable tanh and soft-clip loops against their fixtures")
     func portableTanhRelease() {
         guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
         var goldenBad = 0
         for (inBits, outBits) in Self.tanhGolden {
             let x = Float(bitPattern: inBits)
-            if PortableTanh.tanh(x).bitPattern != outBits { goldenBad += 1 }
             if gdsp_portable_tanh(x).bitPattern != outBits { goldenBad += 1 }
         }
         print("RELEASE FIDELITY portable tanh golden: \(Self.tanhGolden.count) values, \(goldenBad) differing")
@@ -875,34 +877,20 @@ extension ReleaseFidelityTests {
             sweep.append(v); sweep.append(-v)
             b &+= 97
         }
-        var tanhBad = 0
-        for x in sweep + Self.tanhSpecials where PortableTanh.tanh(x).bitPattern != gdsp_portable_tanh(x).bitPattern {
-            tanhBad += 1
-        }
-        var expBad = 0, expCount = 0
-        b = 0
-        while b <= Float(18).bitPattern {
-            let x = Float(bitPattern: b)
-            if PortableTanh.exp(x).bitPattern != gdsp_portable_exp(x).bitPattern { expBad += 1 }
-            expCount += 1
-            b &+= 31
-        }
-        print("RELEASE FIDELITY portable tanh scalar: \(sweep.count + Self.tanhSpecials.count) values, \(tanhBad) differing; "
-              + "exp: \(expCount) values, \(expBad) differing")
-        #expect(tanhBad == 0 && expBad == 0)
+        print("RELEASE FIDELITY portable tanh scalar: \(sweep.count + Self.tanhSpecials.count) values")
+        Self.tanhFixtures(sweep: sweep)
         // Specials behave in release as in debug.
         let payload = Float(bitPattern: 0x7FC0_1234)
-        #expect(PortableTanh.tanh(payload).bitPattern == payload.bitPattern)
-        #expect(PortableTanh.tanh(-0.0).bitPattern == (-0.0 as Float).bitPattern)
-        #expect(PortableTanh.tanh(.infinity) == 1 && PortableTanh.tanh(-.infinity) == -1)
+        #expect(gdsp_portable_tanh(payload).bitPattern == payload.bitPattern)
+        #expect(gdsp_portable_tanh(-0.0).bitPattern == (-0.0 as Float).bitPattern)
+        #expect(gdsp_portable_tanh(.infinity) == 1 && gdsp_portable_tanh(-.infinity) == -1)
 
         let values = sweep + Self.tanhSpecials
         let ceiling = Const.softClipCeiling
-        let expected = values.map { PortableTanh.tanh($0) * ceiling }
+        let expected = values.map { gdsp_portable_tanh($0) * ceiling }
         let capacity = 4096 + 8
-        let swiftBuf = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
         let cppBuf = UnsafeMutablePointer<Float>.allocate(capacity: capacity)
-        defer { swiftBuf.deallocate(); cppBuf.deallocate() }
+        defer { cppBuf.deallocate() }
         var total = 0, checked = 0
         for length in [1, 3, 7, 513, 4096] {
             for offset in 0...3 {
@@ -913,17 +901,10 @@ extension ReleaseFidelityTests {
                     let n = min(length, values.count - start)
                     let take = (start / length) % stride == 0 || start + n > values.count - Self.tanhSpecials.count
                     if take {
-                        for i in 0..<n {
-                            swiftBuf[offset + i] = values[start + i]
-                            cppBuf[offset + i] = values[start + i]
-                        }
-                        PortableTanh.softClip(swiftBuf + offset, count: n)
+                        for i in 0..<n { cppBuf[offset + i] = values[start + i] }
                         gdsp_soft_clip(cppBuf + offset, Int32(n))
-                        for i in 0..<n {
-                            let e = expected[start + i].bitPattern
-                            if swiftBuf[offset + i].bitPattern != e || cppBuf[offset + i].bitPattern != e {
-                                mismatches += 1
-                            }
+                        for i in 0..<n where cppBuf[offset + i].bitPattern != expected[start + i].bitPattern {
+                            mismatches += 1
                         }
                         checked += n
                     }
@@ -936,5 +917,174 @@ extension ReleaseFidelityTests {
         print("RELEASE FIDELITY portable tanh soft-clip loops: lengths 1 3 7 513 4096 x offsets 0-3, "
               + "\(checked) samples, \(total) differing")
         #expect(checked > 0)
+    }
+}
+
+// MARK: - Release fixtures (post-migration clean-up A, Task 7)
+
+/// The release families of ruling 8: each case above checks its C++
+/// render (`.long`; `release-tanh` golden and specials `.whole`) against
+/// the stored fixture, recorded while the release Swift reference still
+/// matched it bit for bit (the fixtures are frozen). Events
+/// are not listed (ruling 44): the per-block draws would make the windows
+/// the whole store; the stride, the block peaks and the exact hash cover
+/// them.
+extension ReleaseFidelityTests {
+    /// The canonical schedule of a release render: one part per block.
+    final class ReleaseSchedule {
+        private(set) var parts: [String] = []
+        private(set) var frames = 0
+
+        func block(_ n: Int, params: [String: Double]? = nil, mod: [ModTarget: Double] = [:], flags: String = "") {
+            var s = "\(n)"
+            if let params {
+                s += ";p{" + params.keys.sorted().map { "\($0)=\(params[$0]!)" }.joined(separator: ",") + "}"
+            }
+            if !mod.isEmpty {
+                s += ";m{" + mod.map { "\($0.key.index)=\($0.value)" }.sorted().joined(separator: ",") + "}"
+            }
+            if !flags.isEmpty { s += ";" + flags }
+            parts.append(s)
+            frames += n
+        }
+
+        var blocks: Int { parts.count }
+        var canonical: String { parts.joined(separator: "|") }
+    }
+
+    static func canonical(_ c: MasterBusChain.Config) -> String {
+        "types=\(c.effects.map(\.stageType));bypass=\(c.bypass);reset=\(c.resetGen);gen=\(c.chainGen);"
+            + c.params.keys.sorted().map { "\($0)=\(c.params[$0]!)" }.joined(separator: ",")
+    }
+
+    static func releaseMade(unit: String, type: Int?, sr: Int, schedule: ReleaseSchedule, input: Signal,
+                            notes: String) -> FixtureMade {
+        FixtureMade(unit: unit, type: type, sampleRate: sr, frames: schedule.frames, blocks: schedule.blocks,
+                    settings: [:], notes: notes, events: [], scheduleHash: FixtureIO.scheduleHash(schedule.canonical),
+                    inputHash: FixtureIO.fnv(input.l + input.r))
+    }
+
+    /// Records or checks one release fixture and prints
+    /// `RELEASE FIXTURE <family>/<key>: <dB>` (ruling 8). A missing
+    /// fixture fails.
+    static func releaseFixture(_ family: String, _ key: String, cpp: Signal, made: FixtureMade,
+                               input: Signal, capture: FixtureCapture = .long,
+                               extra: [(name: String, samples: [Float])] = [],
+                               sourceLocation: SourceLocation = #_sourceLocation) {
+        let k = FixtureIO.sanitise(key)
+        let problems = Fixture.evaluate(family, key, l: cpp.l, r: cpp.r, made: made, capture: capture, extra: extra,
+                                        input: input)
+        for p in problems { Issue.record(Comment(rawValue: p), sourceLocation: sourceLocation) }
+        if Fixture.recording {
+            print("RELEASE FIXTURE \(family)/\(k): recorded")
+            return
+        }
+        let r = FixtureIO.check(family: family, key: k, series: FixtureIO.channels(l: cpp.l, r: cpp.r) + extra,
+                                made: made, capture: capture)
+        print("RELEASE FIXTURE \(family)/\(k): \(r.peakDiffDB) dB, exact \(r.exactMatch.map(String.init) ?? "n/a")")
+    }
+
+    /// `release-tanh`: the golden inputs and the specials whole, the sweeps
+    /// (about 22 M values, 90 MB whole) `.long` with their exact hash
+    /// (ruling 44). Left: `gdsp_portable_tanh`; right: `gdsp_soft_clip` of
+    /// the same values (the exp sweep is mono).
+    static func tanhFixtures(sweep: [Float]) {
+        func run(_ key: String, _ values: [Float], capture: FixtureCapture) {
+            let cl = values.map { gdsp_portable_tanh($0) }
+            var cr = values
+            cr.withUnsafeMutableBufferPointer { gdsp_soft_clip($0.baseAddress!, Int32($0.count)) }
+            let schedule = ReleaseSchedule()
+            schedule.block(values.count, flags: key)
+            Self.releaseFixture("release-tanh", "portableTanhRelease/\(key)", cpp: (cl, cr),
+                                made: releaseMade(unit: "table", type: nil, sr: 0, schedule: schedule,
+                                                  input: (values, values), notes: key),
+                                input: (values, values), capture: capture)
+        }
+        run("golden", Self.tanhGolden.map { Float(bitPattern: $0.0) }, capture: .whole)
+        run("specials", Self.tanhSpecials, capture: .whole)
+        run("sweep", sweep, capture: .long)
+        var exps: [Float] = []
+        var b: UInt32 = 0
+        while b <= Float(18).bitPattern {
+            exps.append(Float(bitPattern: b))
+            b &+= 31
+        }
+        let ce = exps.map { gdsp_portable_exp($0) }
+        let schedule = ReleaseSchedule()
+        schedule.block(exps.count, flags: "exp")
+        Self.releaseFixture("release-tanh", "portableTanhRelease/exp", cpp: (ce, ce),
+                            made: releaseMade(unit: "table", type: nil, sr: 0, schedule: schedule,
+                                              input: (exps, exps), notes: "exp"),
+                            input: (exps, exps), capture: .long)
+    }
+
+    /// Ruling 8: the debug `crosscheck` family replayed by the release
+    /// build (tolerance only, the platform tags differ; prints whether the
+    /// exact hash matched too).
+    @Test("release replays the debug cross-check fixtures")
+    func releaseReplaysDebugFixtures() {
+        guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1" else { return }
+        let renders = CrossCheckRenders.all()
+        #expect(renders.count == 8)
+        for c in renders {
+            let r = FixtureIO.check(family: "crosscheck", key: c.key, series: FixtureIO.channels(l: c.l, r: c.r),
+                                    made: c.made, capture: .standard)
+            let exact = FixtureIO.channels(l: c.l, r: c.r).map { FixtureIO.fnv($0.samples) }
+                == (FixtureIO.entry(family: "crosscheck", key: c.key)?.series.map(\.exactHash) ?? [])
+            print("RELEASE FIXTURE crosscheck/\(c.key): \(r.peakDiffDB) dB, exact hash \(exact ? "matches" : "differs")")
+            #expect(r.passes, "\(r.message)")
+        }
+    }
+
+    /// `reverbs(sr:)`'s Plate case at 44.1 kHz again, unstored: the C++
+    /// render and its `made` for the proofs.
+    static func plateProofRender() -> Result {
+        runModulated(type: 5, sr: 44100, blocks: 3000, frames: 128, params: { _, g in
+            ["rv_size": 0.3 + g.unit() * 1.7, "rv_mod": g.unit(), "rv_decay": 0.3 + g.unit() * 9, "rv_damping": g.unit(),
+             "rv_low_cut": 20 + g.unit() * 480, "rv_diffusion": g.unit(), "rv_mix": 1]
+        }, mod: nil, fixture: "reverbs/44100/Plate", store: false)
+    }
+
+    @Test("release fixtures: a -100 dB change fails, a -130 dB one passes elsewhere")
+    func releasePerturbationProof() {
+        guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1", !Fixture.recording else { return }
+        let r = Self.plateProofRender()
+        guard let made = r.made else { Issue.record("no made"); return }
+        FixtureProof.perturbation("release-reverb", "reverbs/44100/Plate", l: r.cpp.l, r: r.cpp.r, made: made,
+                                  capture: .long)
+    }
+
+    @Test("release fixtures: one changed sample outside the capture fails here")
+    func releaseSingleSampleProof() {
+        guard ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1", !Fixture.recording else { return }
+        let r = Self.plateProofRender()
+        guard let made = r.made else { Issue.record("no made"); return }
+        FixtureProof.singleSample("release-reverb", "reverbs/44100/Plate", l: r.cpp.l, r: r.cpp.r, made: made,
+                                  capture: .long)
+    }
+}
+
+/// Ruling 29 for the release families: after
+/// `GROOVY_FIXTURE_AUDIT=<file> GROOVY_BENCH=1 swift test -c release ...`,
+/// `GROOVY_FIXTURE_AUDIT_CHECK=<file> GROOVY_BENCH=1` (release) with `--filter FixtureOrphan` fails on
+/// every `release-*` key no release test asked for.
+@Suite("Release fixture orphans")
+struct ReleaseFixtureOrphanTests {
+    /// Release builds with the benchmark on only: a debug audit never
+    /// touches the release families.
+    static let auditFile = ProcessInfo.processInfo.environment["GROOVY_BENCH"] == "1"
+        ? ProcessInfo.processInfo.environment["GROOVY_FIXTURE_AUDIT_CHECK"] : nil
+
+    @Test("every release manifest key is asked for by a release test", .enabled(if: auditFile != nil))
+    func noOrphans() throws {
+        let file = try #require(Self.auditFile)
+        let touched = Set(try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").map(String.init))
+        var orphans: [String] = []
+        for family in FixtureIO.families() where family.hasPrefix("release-") {
+            for e in FixtureIO.manifest(family: family)?.entries ?? [] where !touched.contains("\(family)/\(e.key)") {
+                orphans.append("\(family)/\(e.key)")
+            }
+        }
+        #expect(orphans.isEmpty, "\(orphans.count) orphan release fixtures: \(orphans.prefix(20))")
     }
 }

@@ -1,3 +1,4 @@
+import Testing
 import Foundation
 import GroovyDSP
 @testable import GroovyBox
@@ -67,20 +68,20 @@ enum KnobStepClick {
         let x = (l: input, r: input)
         switch c.family {
         case .delay:
-            let blocks = (0..<c.blocks).map { i -> DelayFidelity.Block in
-                var b = DelayFidelity.Block(frames: blockSize)
+            let blocks = (0..<c.blocks).map { i -> DelayRender.Block in
+                var b = DelayRender.Block(frames: blockSize)
                 if let p = schedule[i] { b.params = .some(p) }
                 return b
             }
-            let out = DelayFidelity.renderCpp(type: c.type, sampleRate: sampleRate, blocks, input: x)
+            let out = DelayRender.renderCpp(type: c.type, sampleRate: sampleRate, blocks, input: x)
             return (out.render.l, out.render.r)
         case .reverb:
-            let blocks = (0..<c.blocks).map { i -> ReverbFidelity.Block in
-                var b = ReverbFidelity.Block(frames: blockSize)
+            let blocks = (0..<c.blocks).map { i -> ReverbRender.Block in
+                var b = ReverbRender.Block(frames: blockSize)
                 if let p = schedule[i] { b.params = .some(p) }
                 return b
             }
-            let out = ReverbFidelity.renderCpp(type: c.type, sampleRate: sampleRate, blocks, input: x)
+            let out = ReverbRender.renderCpp(type: c.type, sampleRate: sampleRate, blocks, input: x)
             return (out.render.l, out.render.r)
         }
     }
