@@ -12,7 +12,7 @@ extension ManualPage {
     - **The step grid**: one row per track, sixteen steps wide. See [The step grid](manual:grid).
     - **The editor**: opens under the grid when you click a track name. It holds every setting of the selected track.
 
-    What the window shows when Polytope starts depends on the startup choice in [Preferences](manual:preferences): a blank pattern, the pattern you had open when you last quit, or a pattern you picked.
+    What the window shows when Polytope starts depends on the startup choice in [Preferences](manual:preferences): a blank session, the pattern you had open when you last quit, or a pattern you picked.
 
     ## The toolbar
 

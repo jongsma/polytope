@@ -77,9 +77,9 @@ extension ManualPage {
     What you see at the next launch depends on **On launch**, on the General tab of [Preferences](manual:preferences):
 
     - **Last pattern** (the default): the session comes back as you left it.
-    - **Blank pattern**: a fresh pattern from your Session and Tracks defaults.
+    - **Blank session**: a fresh session from your Session and Tracks defaults.
     - **Default preset**: a pattern preset you choose, such as a starting kit you like.
 
-    If the session or the default preset cannot be read, Polytope starts with a blank pattern instead. The session is saved at every quit, whatever On launch is set to, so switching back to Last pattern brings back the pattern you last worked on.
+    If the session or the default preset cannot be read, Polytope starts with a blank session instead. The session is saved at every quit, whatever On launch is set to, so switching back to Last pattern brings back the pattern you last worked on.
     """#)
 }

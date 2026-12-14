@@ -246,7 +246,7 @@ struct NewSessionTests {
     }
 
     /// A blank launch: what `GroovyBoxApp.init` does before `restoreOrSeed`
-    /// with Startup = "Blank pattern".
+    /// with Startup = "Blank session".
     private func launched(_ prefs: Preferences) -> SequencerEngine {
         let e = SequencerEngine()
         e.applyPreferences(prefs)

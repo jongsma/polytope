@@ -92,7 +92,7 @@ struct PresetBaselineTests {
         #expect(!engine.hasUnsavedChanges)
     }
 
-    @Test("a Blank pattern launch sets the baseline")
+    @Test("a Blank session launch sets the baseline")
     func blankLaunchSetsBaseline() {
         let engine = SequencerEngine()
         let p = prefs("launch")

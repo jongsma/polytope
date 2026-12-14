@@ -9,12 +9,12 @@ extension ManualPage {
     ## General
 
     - **Theme**: **System** follows the light or dark appearance of macOS. The four Catppuccin themes (Latte, Frappé, Macchiato and Mocha) also change the accent colour and the track colours.
-    - **On launch**: what Polytope shows when it starts. **Last pattern** carries on where you left off; it is the default. **Blank pattern** starts from your Session and Tracks defaults. **Default preset** opens a pattern preset you pick with **Choose...**; the name of the chosen file shows next to the button. See [Presets and sessions](manual:presets-sessions).
+    - **On launch**: what Polytope shows when it starts. **Last pattern** carries on where you left off; it is the default. **Blank session** starts from your Session and Tracks defaults. **Default preset** opens a pattern preset you pick with **Choose...**; the name of the chosen file shows next to the button. See [Presets and sessions](manual:presets-sessions).
     - **Override theme accent**: replaces the theme's accent colour with one you pick from the row of colours that appears. Window backgrounds stay as they are.
 
     ## Session
 
-    The starting values of a blank pattern: at launch with On launch set to Blank pattern, and for File > New Session.
+    The starting values of a blank session: at launch with On launch set to Blank session, and for File > New Session.
 
     - **Default BPM**: the tempo, from 40 to 240. The default is 120.
     - **Groove**: the groove style: Straight, Swing 55%, Swing 65% or Shuffle. The default is Swing 65%.
@@ -27,8 +27,8 @@ extension ManualPage {
     - **Choke groups, sounds on the same step**: when two tracks of one choke group hit on the same step, either **Both play** (the default) or **Lower track wins**: only the track lower in the grid plays. See [Track settings](manual:track).
     - **Pattern pad click** (Patterns section): what a plain click on a pattern pad does while playing. **Select and queue** (the default) selects the pattern and queues it, and Option-click only selects. **Select only** swaps them. While stopped, a click only selects either way. See [Patterns](manual:patterns).
     - **Track paste** (Patterns section): what Paste Track (Cmd+V) puts on the selected track. **Rhythm and sound** (the default) pastes both; **Rhythm only** pastes the rhythm and keeps the track's own sound. Clear Track empties the rhythm only, either way.
-    - **Default engine per track**: the engine each of the six tracks gets on a blank pattern. **Default** keeps the built-in choice. See [Sound](manual:sound).
-    - **Gain**, **Pan spread** and **Timbre drift**: the starting values for every track on a blank pattern. Gain is the Mixer fader, from 0 to 1.5 (1 is 0 dB). Pan spread and timbre drift are used by Phase and Polyrhythm tracks; they start at 0.6 and 0.15.
+    - **Default engine per track**: the engine each of the six tracks gets on a blank session. **Default** keeps the built-in choice. See [Sound](manual:sound).
+    - **Gain**, **Pan spread** and **Timbre drift**: the starting values for every track on a blank session. Gain is the Mixer fader, from 0 to 1.5 (1 is 0 dB). Pan spread and timbre drift are used by Phase and Polyrhythm tracks; they start at 0.6 and 0.15.
 
     ## Audio
 

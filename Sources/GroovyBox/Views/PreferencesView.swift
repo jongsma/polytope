@@ -92,7 +92,7 @@ private struct GeneralPreferences: View {
             } header: {
                 Text("Startup")
             } footer: {
-                Text("Last pattern resumes where you left off. Blank pattern starts from the Session defaults. Default preset loads the chosen .groovy file.")
+                Text("Last pattern resumes where you left off. Blank session starts from the Session defaults. Default preset loads the chosen .groovy file.")
             }
 
             Section {
@@ -269,7 +269,7 @@ private struct SessionPreferences: View {
             } header: {
                 Text("Master volume")
             } footer: {
-                Text("Used when starting from a blank pattern.")
+                Text("Used when starting from a blank session.")
             }
         }
         .formStyle(.grouped)
