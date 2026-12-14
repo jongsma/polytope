@@ -52,3 +52,6 @@ The PITCH delay is faster with the sound bit identical: GRAIN 20 mean 0.0797 -> 
 Rulings: 8 in the plan. Note: the base itself read under the bar in this session (machine state moves these numbers about 5 %), so the bar is met with margin only on the mean.
 Gotchas: added "release builds GroovyDSP at -Os, which does not unroll small per-channel loops".
 Hand check: none (bit identical).
+
+## Transformer ADAA: waiting for your decision (2026-12-14)
+Not built. Measuring first showed the Transformer does not alias: at the spec's test point (5 kHz, 48 kHz) the alias bins sit at -117 to -122 dB at every DRIVE, and tones from 100 Hz to 3 kHz show only the float noise floor. Its flux integrator divides by the frequency, so high notes barely reach the saturator. The ADAA from the spec would change the default sound a lot (harmonics up to 22 dB); a gentler version is harmless but has nothing to fix. Recommended: drop the item and correct the docs note that says it folds harmonics at DRIVE 3+. Alternatives: respec with another target, or ship the gentle version as hygiene.
