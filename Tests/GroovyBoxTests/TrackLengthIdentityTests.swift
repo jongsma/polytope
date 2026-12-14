@@ -156,7 +156,7 @@ struct TrackLengthIdentityTests {
     /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func old16Mix() throws {
         try Self.run("old16 mix", Self.old16(), steps: 16, output: .mix,
-                      mix: 0xc487_ace0_0098_a2e7)
+                      mix: 0xf6c8_4353_d038_ff7b)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
@@ -177,7 +177,7 @@ struct TrackLengthIdentityTests {
     /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
     @Test func old32Mix() throws {
         try Self.run("old32 mix", Self.old32(), steps: 32, output: .mix,
-                      mix: 0xb79e_fa33_bae5_4175)
+                      mix: 0x610e_a4cb_c10c_aee5)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).

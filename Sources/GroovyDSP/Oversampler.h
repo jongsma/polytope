@@ -99,6 +99,25 @@ struct Oversampler2x {
         return convolve(downStream, downPos);
     }
 
+    /// The first half of `process`: both 2x phases of `x`.
+    void up(float x, float *out2) GDSP_NONBLOCKING {
+        upPos = (upPos + 1) % kCap;
+        upStream[upPos] = x;
+        out2[0] = convolve(upStream, upPos) * 2;
+        upPos = (upPos + 1) % kCap;
+        upStream[upPos] = 0;
+        out2[1] = convolve(upStream, upPos) * 2;
+    }
+
+    /// The second half of `process`: decimate the two shaped phases.
+    float down(float y0, float y1) GDSP_NONBLOCKING {
+        downPos = (downPos + 1) % kCap;
+        downStream[downPos] = y0;
+        downPos = (downPos + 1) % kCap;
+        downStream[downPos] = y1;
+        return convolve(downStream, downPos);
+    }
+
     void reset() GDSP_NONBLOCKING {
         for (int32_t i = 0; i < kCap; ++i) { upStream[i] = 0; }
         for (int32_t i = 0; i < kCap; ++i) { downStream[i] = 0; }
@@ -119,6 +138,24 @@ struct Oversampler4x {
     template <class F>
     float process(float x, F &&f) GDSP_NONBLOCKING {
         return outer.process(x, [&](float y) GDSP_NONBLOCKING { return inner.process(y, f); });
+    }
+
+    /// `process` in two halves, so a caller can shape the four 4x points
+    /// of a base sample in one batch (Valve: both channels, eight points,
+    /// one vectorised curve). The up lines never see the shaped values and
+    /// the down lines only them, so `down4(f(up4(x)))` runs every line's
+    /// operations in `process`'s order: the same bits.
+    void up4(float x, float *out4) GDSP_NONBLOCKING {
+        float o[2];
+        outer.up(x, o);
+        inner.up(o[0], out4);
+        inner.up(o[1], out4 + 2);
+    }
+
+    float down4(const float *in4) GDSP_NONBLOCKING {
+        const float y0 = inner.down(in4[0], in4[1]);
+        const float y1 = inner.down(in4[2], in4[3]);
+        return outer.down(y0, y1);
     }
 
     void reset() GDSP_NONBLOCKING {

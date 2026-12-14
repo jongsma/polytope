@@ -149,7 +149,7 @@ struct PatternPresetTests {
         }
         let b = render()
         CleanupRenderIdentityTests.expectAudible("old16 over a busy session", b)
-        CleanupRenderIdentityTests.check("old16 over a busy session", b, 0xc487_ace0_0098_a2e7)
+        CleanupRenderIdentityTests.check("old16 over a busy session", b, 0xf6c8_4353_d038_ff7b)
     }
 
     @Test func factoryPresetsOpenAsPattern1() throws {

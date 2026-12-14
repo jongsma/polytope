@@ -1,5 +1,6 @@
 #include "Reverb.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::reverb;
@@ -9,9 +10,10 @@ using namespace gdsp::reverb;
 // BOUNCE rotation (Rodrigues about the (1,1,1) axis), the TONE tilt, the
 // TENSION glides and the five block ramps plus the MIX ramp. Bit-identical
 // to the Swift original when ported, pinned since by the `reverb` fixtures
-// (-ffp-contract=off, the same libm; cos and sin of
-// one theta adjacent in one block, so clang fuses them into one sincos
-// call exactly as swiftc does, plan "Fused sin / cos").
+// (-ffp-contract=off). The rotation's cos and sin are the portable ones
+// (PortableMath.h, post-migration clean-up B; before, Darwin fused the
+// pair into one sincos call); still libm: tanhf per sample in the driver
+// and expf per block.
 
 namespace gdsp::reverb {
 
@@ -30,8 +32,8 @@ struct Rotation {
 
 inline Rotation rotation(float bounce) GDSP_NONBLOCKING {
     const float theta = bounce * (2 * kSwiftPi / 3);
-    const float cosT = std::cos(theta);
-    const float sinT = std::sin(theta);
+    const float cosT = portableCos(theta);
+    const float sinT = portableSin(theta);
     const float rotDiagBase = (1 - cosT) / 3;
     const float rotCosScaled = cosT;
     const float rotOff = (1 - cosT) / 3;

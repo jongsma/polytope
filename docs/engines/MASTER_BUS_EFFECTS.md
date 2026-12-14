@@ -136,6 +136,13 @@ because the limiter keeps working.
 
 `reset()` clears both envelopes and the meter.
 
+**Non-finite input:** at the end of every block the stage checks both
+envelopes; if one is not finite (a NaN or infinity on the input, or a NaN
+ATTACK, RATIO or RELEASE param) it runs its own reset, so the next block
+compresses from a clean envelope ("Non-finite input", below). The meter keeps
+that block's peak. A NaN on the right channel alone never reaches the
+detector and flushes nothing.
+
 ---
 
 ### 2. Tape (`TapeMachine`) -- hysteresis, head bump, wow and flutter, hiss
@@ -175,7 +182,9 @@ speed changes, through `updateCoefficients(from:)`, which keeps the filter
 state, so a knob move does not click.
 
 **c) Wow and flutter.** A modulated read from a 0.5 s `CircularBuffer`
-(`readLinear`), nominal delay 256 samples.
+(`readLinear`), nominal delay `round(256 * sr / 44100)` samples (256 at
+44.1 kHz, 279 at 48 kHz, 557 at 96 kHz, 1115 at 192 kHz: 5.8 ms at every
+rate).
 
 - Depth knobs are peak speed deviation (0.001 = 0.1%). A delay modulated by
   `A * sin(2 pi f t)` deviates pitch by `A * 2 pi f / sr`, so
@@ -191,9 +200,15 @@ state, so a knob move does not click.
 - Transient boost: a 2 ms / 120 ms envelope of the undelayed dry mono level
   multiplies the flutter and jitter sum by `1 + min(1, 2 * env)` (1 in
   silence, up to 2 on a loud hit). Built in, no knob.
-- Headroom: worst case at max wow and 30 ips is about 176 samples of wow plus
-  about 4 of flutter and jitter, inside the 256-sample nominal delay; the read
-  offset clamp is defensive only.
+- Headroom: the excursion and the nominal delay both scale with the sample
+  rate, so the headroom is the same at every rate. Worst case at max wow and
+  30 ips is `0.0040 * sr` samples of wow plus `0.0001 * sr` of flutter and
+  jitter (about 176 + 4 samples at 44.1 kHz, 764 + 17 at 192 kHz), inside the
+  nominal delay of `0.0058 * sr` (256 and 1115 samples); the longest read,
+  `0.0099 * sr`, is far inside the 0.5 s line. The read offset clamp is
+  defensive only. (Until clean-up B the nominal delay was 256 samples at
+  every rate, so above WOW 0.0134 at 96 kHz and 0.0067 at 192 kHz the read
+  offset sat on its floor and the wow flat-topped; `TapeWowRateTests`.)
 
 **d) Noise.** A three-stage pink approximation (one-pole filtered white
 sources with poles 0.99 / 0.96 / 0.85) fed by a second LCG (`pinkRngState`),
@@ -213,12 +228,14 @@ output high-pass and the makeup.
 There is no speed-dependent HF roll-off.
 
 **Makeup (1.70) and the dry-path delay.** The wet path reads the delay line
-255 samples late (`nominalDelay` 256 in the `CircularBuffer` read
-convention). The dry is delayed to match: `dryLineL/R`, a 260-sample
-`CircularBuffer` written then read at offset 256, so MIX below 1 blends two
+`nominalDelay - 1` samples late (255 at 44.1 kHz: `nominalDelay` 256 in the
+`CircularBuffer` read convention). The dry is delayed to match: `dryLineL/R`,
+a `CircularBuffer` of `nominalDelay + 4` samples (260 at 44.1 kHz, sized at
+create) written then read at offset `nominalDelay`, so MIX below 1 blends two
 aligned copies instead of combing. The input envelope still reads the
-undelayed dry. The mixed output is therefore 255 samples (5.8 ms) later than
-the input; bypass is an undelayed pass-through.
+undelayed dry. The mixed output is therefore 5.8 ms later than the input at
+every rate (255 samples at 44.1 kHz, 1114 at 192 kHz); bypass is an
+undelayed pass-through.
 
 Tape is a level-dependent saturator: Jiles-Atherton loss depends on amplitude
 and spectrum, so no single makeup is neutral at every level. The makeup is
@@ -258,6 +275,12 @@ The input and output high-pass, head-bump Q and the JA alpha are fixed.
 delay lines and both dry lines, all biquads and the pink state, re-seeds both
 LCGs to their initial values (so every re-enable produces the same noise),
 and marks the head-bump coefficients stale.
+
+**Non-finite input:** at the end of every block the stage checks the input
+high-pass, the magnetisation and its previous field, the input envelope, the
+head bump and the output high-pass, on both channels; if one is not finite
+it runs its own reset ("Non-finite input", below), which also empties the
+wow ring and the dry lines.
 
 ---
 
@@ -343,6 +366,11 @@ absolute on all of them. HP and bandpass coefficient changes go through
 
 `reset()` clears flux, flux history, the x^2 mean, both RESO envelopes, the
 HP and bandpass states, and marks the coefficients stale.
+
+**Non-finite input:** at the end of every block the stage checks the input
+high-pass, the flux, its previous value, the x^2 mean, the RESO envelopes and
+the bandpass, on both channels; if one is not finite it runs its own reset
+("Non-finite input", below).
 
 ---
 
@@ -447,6 +475,11 @@ later than its input while it is on.
 `reset()` clears both high-passes, both oversamplers, the sag envelopes and
 states, and the dry ring buffers and their position.
 
+**Non-finite input:** at the end of every block the stage checks the input
+and output high-passes and the sag envelopes and states, on both channels;
+if one is not finite it runs its own reset ("Non-finite input", below),
+which also empties the oversampler rings and the dry ring.
+
 ---
 
 ### 5. Console Bus (`ConsoleBusAccumulation`) -- analog summing glue
@@ -508,6 +541,12 @@ Models the sum of many small console-channel effects that together give the
 
 `reset()` clears the slew, density and DC-blocker states and the shelf
 biquads, and marks the shelf coefficients stale.
+
+**Non-finite input:** at the end of every block the stage checks the slew,
+density and DC-blocker states and the shelf, on both channels; if one is not
+finite it runs its own reset ("Non-finite input", below). A NaN gets there
+through the slew limiter. An infinity is absorbed by the slew's soft knee
+while SLEW is below 1, so no state holds it and nothing is flushed.
 
 ---
 
@@ -576,7 +615,9 @@ keep-current-on-missing rule), the bypass flags and reset counts.
 rebuild) builds a new `MasterChainUnit` off the audio thread: a Swift class
 owning one `GDSPMasterUnit` (`gdsp_master_unit_create`, the stages in chain
 order, dispatched on their stage type, all storage allocated and touched at
-create, the rate fixed at create). The unit rides in the config slot and is
+create, the rate fixed at create: the FX units' shared rule, `clampRate` in
+`DSPCore.h`, <= 0 is 44100 and above 192 kHz clamps to 192 kHz; the app
+creates it at `Const.sampleRate`, 44100). The unit rides in the config slot and is
 carried forward by every edit of the same chain, so the `TripleBuffer`
 release rule frees it on the writer's thread; the audio thread never frees
 one.
@@ -679,16 +720,59 @@ ports, named in the paragraph below.
 | `WaveshaperOversampler4x` (two cascaded 43-tap halfband 2x stages) | Valve |
 
 The C++ ports use `gdsp::SwiftBiquad` (`SwiftBiquad.h`: the Swift
-`BiquadFilter`'s factories and arithmetic, the sin / cos of each factory
-adjacent so both compilers fuse them the same way), the oversampler in
+`BiquadFilter`'s factories and arithmetic, with the portable sin / cos of
+`PortableMath.h`), the oversampler in
 `Oversampler.h` (the 43 taps as a table of the Swift-computed bit
 patterns, no libm; pinned by `gdsp_master_os_taps` and the 4x cascade
 tests), and their own ports of the circular buffer and the envelope
 followers (`envCoeff` in `Master.h`, `EnvelopeFollower` in
-`MasterTransformer.cpp`). Per-sample libm
-`tanhf` (Tape, Transformer, Valve, Console), `sinf` (Tape), `log10f` and
-`powf(10, x)` (Compressor, Limiter) stay libm, as in the Swift: on macOS
-they are the same Darwin functions.
+`MasterTransformer.cpp`).
+
+**Portable math (post-migration clean-up B).** The stages no longer depend
+on Darwin's libm where it rewrote calls or ran per sample: every tanh in
+Tape (the Langevin function), Transformer (flux knee, guard), Valve (the
+oversampled headroom curve) and Console (slew knee, saturation and its
+per-block `tanh(bias)`, guard) is the soft clip's portable tanh
+(`PortableTanh.h`), called as `portableTanhScalar` (`PortableMath.h`: the
+same expressions branched instead of selected, the same bits, cheaper for
+one value at a time), except in Valve, which shapes the eight 4x points of
+a frame (four per channel) in one loop with the branch-free `portableTanh`
+so the curve vectorises (`Oversampler4x::up4` / `down4`: the oversampler
+in two halves, the same bits as point by point); the biquad factories take `portableSin` / `portableCos`
+and Valve's bias curve `portableExp2` (`PortableMath.h`: float in and out,
+double arithmetic inside, no libm, every constant a bit pattern, within
+half an ulp of the true value; `PortableMathTests`). The sound moved by
+last bits only, but the stages amplify a last bit: sample for sample the
+renders moved by up to -46 dB (Tape alone) and -27 dB (a hot chain), with
+levels unchanged within 0.03 dB (measured in
+`docs/plans/2026-12-13-post-migration-cleanup-b-plan.md`, As built). The
+rest of the master path followed in the same clean-up: Tape's four
+per-sample wow / flutter sins (`portableSinScalar`, the branched form of
+`portableSin`, the same bits), the Compressor's and Limiter's per-sample
+dB conversions (`portableLog10`, `portableExp10`), the peak and shelf
+`10^x` of the biquad factories, and every coefficient `exp`
+(`portableExpWide`: `envCoeff`, the Compressor's and Limiter's time
+constants, Tape's and Console's one-poles). The Compressor and Limiter
+alone moved by -110 dB or less; behind them Tape and the hot chain again
+moved sample for sample as above. One libm call is left in the master
+stages: Valve's `powf(mu / 100, 0.25)` per block (four fixed tube values),
+besides `sqrt`, which IEEE defines exactly.
+
+### Non-finite input
+
+A NaN or infinity on the input used to stay in a stage's recursive state
+(an envelope, a filter, the flux) until the stage was reset: the Compressor
+stopped compressing, Tape and Valve played on changed, the Transformer and
+the Console put out NaN from then on. Now the Compressor, Tape, Transformer,
+Valve and Console check their recursive states at the end of every process
+call (a handful of `isfinite` per block, nothing per sample; `allFinite` and
+`biquadFinite` in `Master.h`) and run their own reset when one is not finite,
+the same function a chain reset runs, so params, seeds and coefficients are
+as after a reset. The block that holds the bad sample may be bad from that
+sample on; the next block starts from a reset stage and is bit identical to
+a render that reset the stage there. A bad sample no state holds triggers
+nothing. The Limiter needs no flush: its sidechain guard and brickwall clamp
+handle it (section 6). Proof: `MasterNaNRecoveryTests`.
 
 ### Audio-thread rules
 

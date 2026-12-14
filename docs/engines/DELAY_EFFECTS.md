@@ -29,7 +29,12 @@ each missing key replaced in Swift by that type's default,
 `GDSPDelayParams(type:params:bank:)` in `DSP/DelayParams.swift`; for
 Euclidean also the Bjorklund layout as a fixed `pattern[32]`), the
 `DelayUnit` that owns the C++ unit (`GDSPDelay`, one type at one sample
-rate, created on the UI thread at a type change) and, for Per-Band, the
+rate, created on the UI thread at a type change; the rate follows the FX
+units' shared rule, `clampRate` in `DSPCore.h`: <= 0 is 44100, above
+192 kHz clamps to 192 kHz, and every line is sized at create for that
+rate, so a 192 kHz host gets every time at full length,
+`HighRateFXTests`; `gdsp_delay_longest_samples` answers in samples at the
+unit's own rate) and, for Per-Band, the
 `DelayBank` (`GDSPDelayBank`) the unit borrows. C++ applies each type's
 clamps and conversions (ported from the Swift `updateParams`). Once per block, right before the
 lane call, `TrackDelay.acquire` adopts the newest slot and hands the unit
@@ -117,7 +122,7 @@ maximally even but never isochronous unless taps divide steps exactly.
    throughout.
 
 **Sync-time clamping:** `samplesPerStep` is clamped so `steps * spp < capacity`
-(8 s buffer at 44100 Hz). Long sync divisions (e.g. 1/4 at 60 BPM = 1000 ms/step,
+(8 s buffer at the unit's rate). Long sync divisions (e.g. 1/4 at 60 BPM = 1000 ms/step,
 16 steps = 16 000 ms >> 8 s) compress the grid to fit the buffer rather than
 wrapping taps. The relative Euclidean pattern is preserved.
 
@@ -137,12 +142,16 @@ wrapping taps. The relative Euclidean pattern is preserved.
 second Euclidean layer (`n_taps2` / `layer2_mix`). These remain proposal-only;
 spec any implementation in `docs/plans/` first.
 
-**Sample rate (VST3 note):** `rebuildTaps` builds the tap grid at a literal
-44100 in the C++ unit, as in the Swift original (plan ruling 5, mirrored, not
-fixed), while each unit renders at its creation rate (`Const.sampleRate`,
-44100 in the app). A host rate other than 44.1 kHz would play the taps at
-the wrong spacing; the plugin project fixes it, by ear (design "VST3
-notes").
+**Sample rate (VST3 note):** `rebuildTaps` builds the tap grid at the
+unit's own sample rate (its creation rate, clamped by `clampRate`), in
+create, update, reset and process alike, so a tap sits at the same
+milliseconds at 44.1, 48 and 96 kHz (`EuclideanRateTests`). The Swift
+original and the first C++ port used a literal 44100, which played every
+tap 8.1 % early at 48 kHz; post-migration clean-up B fixed it
+(`docs/plans/2026-12-13-post-migration-cleanup-b-plan.md`, Task 2). At
+44.1 kHz nothing changed, and the app creates its units at
+`Const.sampleRate` (44100), so the change matters only for a host at
+another rate (the plugin).
 
 **Implementation notes:**
 - `EuclideanGenerator` (the sequencer's Bjorklund generator), called only
@@ -321,7 +330,11 @@ frequencies arrive at a different time than highs, creating a dispersive,
    Crossover frequencies: 2 bands `[1200]`, 3 bands (default) `[400, 3000]`,
    4 bands `[300, 1200, 5000]` Hz. Each crossover is two cascaded
    Butterworth biquad lowpasses; the split is successive (each band takes
-   the low part of what remains, the top band takes the remainder).
+   the low part of what remains, the top band takes the remainder). The
+   crossover coefficients take the portable sin / cos (`PortableMath.h`,
+   post-migration clean-up B: no libm, the same bits on every platform;
+   before, Darwin fused the pair into one call). No stored Per-Band render
+   moved by a bit.
 2. Band `i`'s delay is `base + spread * i / (bands - 1)` ms (clamped to the
    1.5 s line). Per band: read the delayed sample, write dry-band + feedback
    into its `CircularBuffer`.
@@ -744,7 +757,7 @@ Since the knob length glide (2026-12-11, `docs/plans/2026-12-11-knob-length-glid
 | `SwiftBiquad` | `GroovyDSP/SwiftBiquad.h` (the Swift `BiquadFilter`'s arithmetic) | Per-Band crossovers |
 | `EuclideanGenerator` | `RhythmGenerators/EuclideanGenerator.swift` | Euclidean (off the audio thread only, into `GDSPDelayParams.pattern`) |
 | `Slew` | `GroovyDSP/DelayCore.h` (ported from the Swift `SlewedLength`) | Line-length glides in Euclidean, BBD, Per-Band, Waveguide (PITCH slews in its unit) |
-| `Ramp` | `GroovyDSP/DelayCore.h` (ported from the Swift `BlockRamp`) | MIX ramps in every type (PITCH passes the block's start and end to its unit) |
+| `Ramp` | `GroovyDSP/DelayCore.h` (ported from the Swift `BlockRamp`; exact since clean-up B: sample `i` of `n` is `start + i * ((target - start) / n)` and the target itself from `n` on, `rampAt`, so it lands on its target bit for bit and nothing accumulates; `ExactRampTests`) | MIX ramps in every type (PITCH passes the block's start and end to its unit and ramps them itself as `a + d * (i + 1) / n`, which already lands) |
 | `SendGate` | `GroovyDSP/SendGate.h/.cpp` (ported from the Swift `FXSendGate`), in each track lane | Bypass send |
 
 BBD and Waveguide each carry a private `tanhApprox` (Pade approximant,

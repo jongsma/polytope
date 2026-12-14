@@ -10,8 +10,10 @@ using namespace gdsp::master;
 // values moved, the finiteness-guarded sidechain (clamped to 8.0), the
 // 0.1 ms / 50 ms envelope, the 3 dB soft knee and the brickwall clamp.
 // Bit-identical to the Swift original when ported, pinned since by the
-// `master-stage` fixtures (-ffp-contract=off, the same libm: expf, log10f
-// and pow(10, x) written as Swift wrote them).
+// `master-stage` fixtures (-ffp-contract=off). Since post-migration
+// clean-up B the per-sample log10 and 10^x and the per-block exps are
+// portable (PortableMath.h: portableLog10, portableExp10,
+// portableExpWide): no libm left.
 
 namespace gdsp::master {
 
@@ -56,13 +58,13 @@ void limiterProcess(LimiterStage *sp, float *left, float *right, int32_t frameCo
     LimiterStage &s = *sp;
     const float sr = float(s.sampleRate);
 
-    const float smoothCoeff = 1.0f - std::exp(-1.0f / (sr * 0.005f));
+    const float smoothCoeff = 1.0f - portableExpWide(-1.0f / (sr * 0.005f));
 
     if (std::isnan(s.currentCeilingDb)) { s.currentCeilingDb = s.targetCeilingDb; }
     if (std::isnan(s.currentDriveDb)) { s.currentDriveDb = s.targetDriveDb; }
 
-    const float attackCoeff = 1.0f - std::exp(-1.0f / (sr * 0.0001f));
-    const float releaseCoeff = 1.0f - std::exp(-1.0f / (sr * 0.050f));
+    const float attackCoeff = 1.0f - portableExpWide(-1.0f / (sr * 0.0001f));
+    const float releaseCoeff = 1.0f - portableExpWide(-1.0f / (sr * 0.050f));
     const float kneeWidth = 3.0f;
     const float kneeHalf = kneeWidth / 2.0f;
 
@@ -75,8 +77,8 @@ void limiterProcess(LimiterStage *sp, float *left, float *right, int32_t frameCo
     float peakGR = 0;
     float lastCeilingDb = currentCeilingDb;
     float lastDriveDb = currentDriveDb;
-    float ceilingLinear = std::pow(10.0f, currentCeilingDb / 20.0f);
-    float driveLinear = std::pow(10.0f, currentDriveDb / 20.0f);
+    float ceilingLinear = portableExp10(currentCeilingDb / 20.0f);
+    float driveLinear = portableExp10(currentDriveDb / 20.0f);
 
     for (int32_t i = 0; i < frameCount; ++i) {
         currentCeilingDb += (targetCeilingDb - currentCeilingDb) * smoothCoeff;
@@ -90,11 +92,11 @@ void limiterProcess(LimiterStage *sp, float *left, float *right, int32_t frameCo
 
         if (currentCeilingDb != lastCeilingDb) {
             lastCeilingDb = currentCeilingDb;
-            ceilingLinear = std::pow(10.0f, currentCeilingDb / 20.0f);
+            ceilingLinear = portableExp10(currentCeilingDb / 20.0f);
         }
         if (currentDriveDb != lastDriveDb) {
             lastDriveDb = currentDriveDb;
-            driveLinear = std::pow(10.0f, currentDriveDb / 20.0f);
+            driveLinear = portableExp10(currentDriveDb / 20.0f);
         }
 
         const float ceilingDb = currentCeilingDb;
@@ -108,21 +110,21 @@ void limiterProcess(LimiterStage *sp, float *left, float *right, int32_t frameCo
         const float coeff = sidechain > envelope ? attackCoeff : releaseCoeff;
         envelope += (sidechain - envelope) * coeff;
 
-        const float dbInput = 20.0f * std::log10(swiftMax(envelope, 1e-6f));
+        const float dbInput = 20.0f * portableLog10(swiftMax(envelope, 1e-6f));
 
         float gain;
         if (dbInput < ceilingDb - kneeHalf) {
             gain = 1.0f;
         } else if (dbInput > ceilingDb + kneeHalf) {
-            gain = std::pow(10.0f, (ceilingDb - dbInput) / 20.0f);
+            gain = portableExp10((ceilingDb - dbInput) / 20.0f);
         } else {
             const float x = dbInput - (ceilingDb - kneeHalf);
             const float dbReduction = (x * x) / (2.0f * kneeWidth);
-            gain = std::pow(10.0f, -dbReduction / 20.0f);
+            gain = portableExp10(-dbReduction / 20.0f);
         }
 
         if (gain < 1.0f) {
-            const float grDb = -20.0f * std::log10(gain);
+            const float grDb = -20.0f * portableLog10(gain);
             if (grDb > peakGR) { peakGR = grDb; }
         }
 

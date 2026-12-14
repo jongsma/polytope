@@ -13,10 +13,13 @@ using namespace gdsp::master;
 // before write) mixed against the clamped wet.
 //
 // Bit-identical to the Swift original when ported, pinned since by the
-// `master-stage` fixtures (-ffp-contract=off, the same libm:
-// tanhf four times per sample per channel inside the oversampler, sqrtf per
-// oversampled sample, exp2f, powf(x, 0.25), sqrtf and expf per block; the
-// biquads are SwiftBiquad). Params clamp in Double as the Swift did;
+// `master-stage` fixtures (-ffp-contract=off). Since post-migration
+// clean-up B the headroom tanh (four times per sample per channel inside
+// the oversampler) is the portable one (PortableTanh.h) and the bias curve
+// 2^x is portableExp2 (PortableMath.h); sqrtf (per oversampled sample and
+// per block) is exact everywhere and the envelope coefficients' exp is
+// portableExpWide (envCoeff, Master.h); still libm: powf(x, 0.25) per
+// block (four fixed arguments, the tube table). The biquads are SwiftBiquad, their sin / cos portable. Params clamp in Double as the Swift did;
 // `Int(valve_tube)`, where Swift trapped on NaN, inf or a huge value,
 // saturates here (ruling 15). Every block renders at the creation rate
 // (ruling 5).
@@ -120,7 +123,7 @@ void valveProcess(ValveStage *sp, float *left, float *right, int32_t frameCount)
     const float sagRel = envCoeff(s.sagRelMs, sr);
 
     // Per-block curve constants, in the Swift order.
-    const float q = std::exp2((s.bias - 0.5f) * 5.0f);
+    const float q = portableExp2((s.bias - 0.5f) * 5.0f);
     const int32_t tube = s.tubeIdx < 0 ? 0 : (s.tubeIdx > kTubeCount - 1 ? kTubeCount - 1 : s.tubeIdx);
     const float mu = kTubeMus[tube];
     const float asym = kTubeAsyms[tube];
@@ -135,10 +138,9 @@ void valveProcess(ValveStage *sp, float *left, float *right, int32_t frameCount)
     const float sagDepth = 3.0f * sagAmt * sagAmt;
 
     // The oversampled composite: triode curve, wet makeup, headroom tanh.
-    auto curve = [&](float x) GDSP_NONBLOCKING {
-        const float sh = triodeShape(x * driveEff, qp, qn, g0, norm) * makeup;
-        return headroomK * std::tanh(sh / headroomK);
-    };
+    // It runs on the eight 4x points of a frame (four per channel) in one
+    // loop with the branch-free portableTanh, which vectorises; the same
+    // bits as one point at a time (Oversampler4x::up4 / down4).
 
     for (int32_t i = 0; i < frameCount; ++i) {
         const float dryL = left[i];
@@ -148,8 +150,15 @@ void valveProcess(ValveStage *sp, float *left, float *right, int32_t frameCount)
         const float hpL = s.inHPL.process(dryL);
         const float hpR = s.inHPR.process(dryR);
 
-        float outL = s.osL.process(hpL, curve);
-        float outR = s.osR.process(hpR, curve);
+        float pts[8];
+        s.osL.up4(hpL, pts);
+        s.osR.up4(hpR, pts + 4);
+        for (int32_t j = 0; j < 8; ++j) {
+            const float sh = triodeShape(pts[j] * driveEff, qp, qn, g0, norm) * makeup;
+            pts[j] = headroomK * portableTanh(sh / headroomK);
+        }
+        float outL = s.osL.down4(pts);
+        float outR = s.osR.down4(pts + 4);
 
         // Plate sag envelope.
         s.envL += (std::fabs(outL) - s.envL) * envAtk;
@@ -186,6 +195,20 @@ void valveProcess(ValveStage *sp, float *left, float *right, int32_t frameCount)
         left[i] = delayedDryL * (1 - mix) + cL * mix;
         right[i] = delayedDryR * (1 - mix) + cR * mix;
     }
+
+    // Block-end flush (Master.h). Recursive states, each on both channels:
+    // the input high-pass (`inHPL` / `inHPR`, through y1), the sag
+    // envelopes (`env`, `sag`) and the output high-pass (through y1). The
+    // input high-pass is the input-facing one: every input sample runs
+    // through it, so a bad sample in any frame, the last included, shows
+    // there, and the reset then clears what is not recursive but still
+    // holds the sample for up to 31 frames (the oversampler rings, which
+    // are FIR, and the dry ring).
+    if (!(biquadFinite(s.inHPL) && biquadFinite(s.inHPR)
+          && allFinite(s.envL, s.envR, s.sagL, s.sagR)
+          && biquadFinite(s.outHPL) && biquadFinite(s.outHPR))) {
+        valveReset(sp);
+    }
 }
 
 void valveProbe(const ValveStage *s, GDSPMasterStageProbe *out) {
@@ -209,10 +232,23 @@ void gdsp_master_os4x_run(int32_t curve, float drive, const float *in, float *ou
     Oversampler4x os;
     for (int32_t i = 0; i < frames; ++i) {
         if (curve == 1) {
-            out[i] = os.process(in[i], [&](float x) GDSP_NONBLOCKING { return 2 * std::tanh(x * drive / 2); });
+            out[i] = os.process(in[i], [&](float x) GDSP_NONBLOCKING { return 2 * portableTanhScalar(x * drive / 2); });
         } else {
             out[i] = os.process(in[i], [](float x) GDSP_NONBLOCKING { return x; });
         }
+    }
+}
+
+void gdsp_master_os4x_run_split(int32_t curve, float drive, const float *in, float *out, int32_t frames) {
+    if (!in || !out || frames <= 0) { return; }
+    Oversampler4x os;
+    for (int32_t i = 0; i < frames; ++i) {
+        float p[4];
+        os.up4(in[i], p);
+        if (curve == 1) {
+            for (int32_t k = 0; k < 4; ++k) { p[k] = 2 * portableTanhScalar(p[k] * drive / 2); }
+        }
+        out[i] = os.down4(p);
     }
 }
 

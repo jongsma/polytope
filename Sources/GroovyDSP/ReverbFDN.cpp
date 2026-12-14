@@ -44,8 +44,8 @@ struct FDNUnit {
     float lineReadOffsets[8] = {};
     float preTarget = 0;
 
-    float rampGains[8] = {};
-    float gainStep[8] = {};
+    // The per-line gain ramps (the shared exact Ramp, one per line).
+    Ramp gainRamp[8];
     bool gainRampLast = false;
 };
 
@@ -160,17 +160,16 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
             for (int t = 0; t < 4; ++t) { u.tapSlews[t].reset(float(u.lineLengths[2 * t] / 3)); }
         }
         if (fresh) {
-            for (int j = 0; j < 8; ++j) { u.rampGains[j] = u.lineGains[j]; }
+            for (int j = 0; j < 8; ++j) { u.gainRamp[j].snap(u.lineGains[j]); }
         }
     }
     const bool sizeGlide = o.size != 0 || !sizeSlewsSettled(u);
     const bool gainsModulated = sizeGlide || o.decay != 0;
     const bool gainRamp = gainsModulated || u.gainRampLast;
     u.gainRampLast = gainsModulated;
-    const float invFrames = 1 / float(frameCount > 1 ? frameCount : 1);
     for (int j = 0; j < 8; ++j) {
-        if (gainRamp) { u.gainStep[j] = (u.lineGains[j] - u.rampGains[j]) * invFrames; }
-        else { u.rampGains[j] = u.lineGains[j]; }
+        if (gainRamp) { u.gainRamp[j].begin(u.lineGains[j], frameCount); }
+        else { u.gainRamp[j].snap(u.lineGains[j]); }
     }
 
     const int64_t pre = swiftInt(float(predelayMs) * sr / 1000.0f);
@@ -226,16 +225,16 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
         }
 
         if (gainRamp) {
-            for (int j = 0; j < 8; ++j) { u.rampGains[j] += u.gainStep[j]; }
+            for (int j = 0; j < 8; ++j) { u.gainRamp[j].next(); }
         }
-        float x0 = u.lossStates[0] * (gainRamp ? u.rampGains[0] : u.lineGains[0]);
-        float x1 = u.lossStates[1] * (gainRamp ? u.rampGains[1] : u.lineGains[1]);
-        float x2 = u.lossStates[2] * (gainRamp ? u.rampGains[2] : u.lineGains[2]);
-        float x3 = u.lossStates[3] * (gainRamp ? u.rampGains[3] : u.lineGains[3]);
-        float x4 = u.lossStates[4] * (gainRamp ? u.rampGains[4] : u.lineGains[4]);
-        float x5 = u.lossStates[5] * (gainRamp ? u.rampGains[5] : u.lineGains[5]);
-        float x6 = u.lossStates[6] * (gainRamp ? u.rampGains[6] : u.lineGains[6]);
-        float x7 = u.lossStates[7] * (gainRamp ? u.rampGains[7] : u.lineGains[7]);
+        float x0 = u.lossStates[0] * (gainRamp ? u.gainRamp[0].current : u.lineGains[0]);
+        float x1 = u.lossStates[1] * (gainRamp ? u.gainRamp[1].current : u.lineGains[1]);
+        float x2 = u.lossStates[2] * (gainRamp ? u.gainRamp[2].current : u.lineGains[2]);
+        float x3 = u.lossStates[3] * (gainRamp ? u.gainRamp[3].current : u.lineGains[3]);
+        float x4 = u.lossStates[4] * (gainRamp ? u.gainRamp[4].current : u.lineGains[4]);
+        float x5 = u.lossStates[5] * (gainRamp ? u.gainRamp[5].current : u.lineGains[5]);
+        float x6 = u.lossStates[6] * (gainRamp ? u.gainRamp[6].current : u.lineGains[6]);
+        float x7 = u.lossStates[7] * (gainRamp ? u.gainRamp[7].current : u.lineGains[7]);
 
         // Hadamard butterfly (3 stages for N = 8).
         const float y0 = x0 + x1, y1 = x0 - x1;
@@ -290,7 +289,7 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
     }
     if (mixRamping) { u.mixRamp.land(); }
     if (gainRamp) {
-        for (int j = 0; j < 8; ++j) { u.rampGains[j] = u.lineGains[j]; }
+        for (int j = 0; j < 8; ++j) { u.gainRamp[j].land(); }
     }
 }
 

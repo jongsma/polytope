@@ -82,7 +82,7 @@ struct CleanupRenderIdentityTests {
     @Test func defaultMix() {
         let b = Self.render(output: .mix)
         Self.expectAudible("default mix", b)
-        Self.check("default mix", b, 0x48e4_d412_ac9f_2f95)
+        Self.check("default mix", b, 0x51c0_dbf2_08fc_00d1)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
@@ -99,7 +99,7 @@ struct CleanupRenderIdentityTests {
     @Test func steadyFilter() {
         let b = Self.render(output: .mix, configure: Self.filtered)
         Self.expectAudible("steady filter", b)
-        Self.check("steady filter", b, 0xa957_21aa_e123_0e2e)
+        Self.check("steady filter", b, 0xae8c_f1d4_f360_e4f7)
     }
 
     /// RING OUT with FREQ LFOs on kick and snare. Re-recorded for C1 (RING
@@ -120,7 +120,7 @@ struct CleanupRenderIdentityTests {
         ]
         let b = Self.render(output: .mix, lfos: [lfo], configure: Self.filtered)
         Self.expectAudible("lfo filter", b)
-        Self.check("lfo filter", b, 0x9b5c_df7d_baa3_5f56)
+        Self.check("lfo filter", b, 0x4f70_403d_2940_fc40)
     }
 
     /// The filtered setup reaches the tracks: kick and snare stems change,

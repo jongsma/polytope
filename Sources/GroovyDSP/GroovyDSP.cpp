@@ -1,8 +1,49 @@
 #include "GroovyDSP.h"
 #include "DSPCore.h"
+#include "DelayCore.h"
+#include "PortableMath.h"
 #include <atomic>
 
-extern "C" int32_t gdsp_abi_version(void) { return 19; }
+extern "C" int32_t gdsp_abi_version(void) { return 20; }
+
+// Test seam (ABI 20): the shared block ramp of the delays and reverbs
+// (gdsp::delay::Ramp), driven as its callers drive it. Setup only.
+extern "C" void gdsp_debug_ramp(int32_t mode, float start, float target, int32_t frames, int32_t calls,
+                                float *out) {
+    if (!out || calls <= 0) { return; }
+    gdsp::delay::Ramp r;
+    if (mode == 1) {
+        // An unprimed ramp: beginBlock snaps, and its caller still calls
+        // next() every sample.
+        r.beginBlock(target, true, frames);
+    } else {
+        r.snap(start);
+        r.begin(target, frames);
+        if (mode == 2) {
+            for (int32_t i = 0; i < frames; ++i) { r.next(); }
+            r.land();
+            r.snap(start);
+        } else if (mode == 3) {
+            // Part-way (frames / 2 calls), then reset(): next() holds the
+            // value the ramp had reached.
+            for (int32_t i = 0; i < frames / 2; ++i) { r.next(); }
+            r.reset();
+        }
+    }
+    for (int32_t i = 0; i < calls; ++i) { out[i] = r.next(); }
+}
+
+// Pins (ABI 20), eight: the portable sin, cos, exp2, exp, 10^x and log10
+// of PortableMath.h, and the scalar (branched) sin and tanh, which
+// PortableMathTests holds to the branch-free ones bit for bit.
+extern "C" float gdsp_portable_sin(float x) GDSP_NONBLOCKING { return gdsp::portableSin(x); }
+extern "C" float gdsp_portable_cos(float x) GDSP_NONBLOCKING { return gdsp::portableCos(x); }
+extern "C" float gdsp_portable_exp2(float x) GDSP_NONBLOCKING { return gdsp::portableExp2(x); }
+extern "C" float gdsp_portable_exp_wide(float x) GDSP_NONBLOCKING { return gdsp::portableExpWide(x); }
+extern "C" float gdsp_portable_exp10(float x) GDSP_NONBLOCKING { return gdsp::portableExp10(x); }
+extern "C" float gdsp_portable_log10(float x) GDSP_NONBLOCKING { return gdsp::portableLog10(x); }
+extern "C" float gdsp_portable_sin_scalar(float x) GDSP_NONBLOCKING { return gdsp::portableSinScalar(x); }
+extern "C" float gdsp_portable_tanh_scalar(float x) GDSP_NONBLOCKING { return gdsp::portableTanhScalar(x); }
 
 extern "C" float gdsp_velocity_gain(float velocity) { return gdsp::velocityGain(velocity); }
 

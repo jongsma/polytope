@@ -59,7 +59,35 @@ inline float swiftFloat(double d) GDSP_NONBLOCKING {
 /// coefficient, 1 for a time that is not positive (NaN included).
 inline float envCoeff(float timeMs, float sampleRate) GDSP_NONBLOCKING {
     if (!(timeMs > 0)) { return 1; }
-    return 1 - std::exp(-1 / (sampleRate * timeMs / 1000));
+    return 1 - portableExpWide(-1 / (sampleRate * timeMs / 1000));
+}
+
+/// The block-end flush (post-migration clean-up B, quirk 3). A non-finite
+/// input sample (NaN, +-inf) used to stay in a stage's recursive state for
+/// good: a NaN envelope or filter state never decays. The Compressor, Tape,
+/// Transformer, Valve and Console now check their recursive scalar states
+/// at the end of every process call, a handful of isfinite per block and
+/// nothing per sample, and run their own reset (the function
+/// gdsp_master_unit_reset runs for them: params and seeds as there) when
+/// one is not finite. The block that holds the bad sample may stay bad from
+/// that sample on; the next block starts from a reset stage. A non-finite
+/// sample that no state holds triggers nothing. The Limiter keeps its own
+/// sidechain guard. Each stage lists the states it checks at its check.
+/// Worst case considered: a sustained non-finite input makes a stage reset
+/// at the end of every block. The dearest reset is Tape's, a memset of its
+/// wow rings (about 176 KB at 44.1 kHz, 768 KB at 192 kHz) per block:
+/// bounded, and allocation free.
+template <class... T>
+inline bool allFinite(T... v) GDSP_NONBLOCKING {
+    return (std::isfinite(v) && ...);
+}
+
+/// Whether a biquad's state is finite. `y1` alone answers for all four:
+/// it is the sum of products of x1, x2, y2 and the newest input as they
+/// stood one sample ago, and a product with a non-finite factor is never
+/// finite (0 * inf is NaN), so a finite y1 means x1, x2 and y2 are finite.
+inline bool biquadFinite(const SwiftBiquad &f) GDSP_NONBLOCKING {
+    return std::isfinite(f.y1);
 }
 
 /// Whether key `k` (a GDSP_MP_*) is in the published dict.

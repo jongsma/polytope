@@ -47,8 +47,8 @@ struct DiffusionUnit {
     Slew allpassSlews[2];
     Slew decorrSlew;
 
-    float rampGains[4] = {};
-    float gainStep[4] = {};
+    // The per-comb gain ramps (the shared exact Ramp, one per comb).
+    Ramp gainRamp[4];
     bool gainRampLast = false;
 };
 
@@ -156,17 +156,16 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
             u.decorrSlew.reset(float(u.decorrLength));
         }
         if (fresh) {
-            for (int c = 0; c < 4; ++c) { u.rampGains[c] = u.combGains[c]; }
+            for (int c = 0; c < 4; ++c) { u.gainRamp[c].snap(u.combGains[c]); }
         }
     }
     const bool sizeGlide = o.size != 0 || !sizeSlewsSettled(u);
     const bool gainsModulated = sizeGlide || o.decay != 0;
     const bool gainRamp = gainsModulated || u.gainRampLast;
     u.gainRampLast = gainsModulated;
-    const float invFrames = 1 / float(frameCount > 1 ? frameCount : 1);
     for (int c = 0; c < 4; ++c) {
-        if (gainRamp) { u.gainStep[c] = (u.combGains[c] - u.rampGains[c]) * invFrames; }
-        else { u.rampGains[c] = u.combGains[c]; }
+        if (gainRamp) { u.gainRamp[c].begin(u.combGains[c], frameCount); }
+        else { u.gainRamp[c].snap(u.combGains[c]); }
     }
 
     const float dampCoeff = 0.1f + damping * 0.7f;
@@ -209,8 +208,7 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
             u.combStates[c] = dampCoeff * u.combStates[c] + (1 - dampCoeff) * delayed;
             const float filtered = u.combStates[c];
             if (gainRamp) {
-                u.rampGains[c] += u.gainStep[c];
-                u.combs[c].write(monoIn + filtered * u.rampGains[c]);
+                u.combs[c].write(monoIn + filtered * u.gainRamp[c].next());
             } else {
                 u.combs[c].write(monoIn + filtered * u.combGains[c]);
             }
@@ -255,7 +253,7 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
     }
     if (mixRamping) { u.mixRamp.land(); }
     if (gainRamp) {
-        for (int c = 0; c < 4; ++c) { u.rampGains[c] = u.combGains[c]; }
+        for (int c = 0; c < 4; ++c) { u.gainRamp[c].land(); }
     }
 }
 

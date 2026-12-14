@@ -553,8 +553,10 @@ typedef struct {
 } GDSPFXLaneProbe;
 typedef struct GDSPTrackFX GDSPTrackFX;
 
-/* Setup only. Stutter storage: 4 s per side at the sample rate (clamped
-   to 96 kHz), allocated and touched here. */
+/* Setup only. The sample rate follows the FX units' shared rule
+   (clampRate: <= 0 is 44100, above 192 kHz clamps). Stutter storage: 4 s
+   per side at that rate, allocated and touched here (7 lanes x 2 sides:
+   9.9 MB at 44.1 kHz, 43 MB at 192 kHz). */
 GDSPTrackFX *gdsp_fx_create(int32_t sampleRate);
 void gdsp_fx_destroy(GDSPTrackFX *fx);
 /* The chain's filter bank (owned by the chain; valid until destroy). */
@@ -662,10 +664,12 @@ typedef struct {
 } GDSPDelayProbe;
 
 /* Setup only. NULL for OFF (0) or an out-of-range type. Storage sized for
-   the sample rate (clamped to 96 kHz), allocated and touched here. */
+   the sample rate (<= 0 is 44100, above 192 kHz clamps), allocated and
+   touched here. */
 GDSPDelay *gdsp_delay_create(int32_t type, int32_t sampleRate);
 void gdsp_delay_destroy(GDSPDelay *d);
-/* Setup only: a Per-Band bank of `bands` (2...4) bands. */
+/* Setup only: a Per-Band bank of `bands` (2...4) bands, at the sample
+   rate clamped as gdsp_delay_create. */
 GDSPDelayBank *gdsp_delay_bank_create(int32_t bands, int32_t sampleRate);
 void gdsp_delay_bank_destroy(GDSPDelayBank *b);
 int32_t gdsp_delay_type(const GDSPDelay *d);
@@ -683,7 +687,9 @@ void gdsp_delay_modulate(GDSPDelay *d, const double *modRow) GDSP_NONBLOCKING;
 void gdsp_delay_process(GDSPDelay *d, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 /* Setup only (quiescent): DelayEffect.reset. */
 void gdsp_delay_reset(GDSPDelay *d);
-/* DelayEffect.longestDelaySamples at `sampleRate` (Const.sampleRate). */
+/* DelayEffect.longestDelaySamples, in samples at the unit's own rate (the
+   clamped rate it was created at). `sampleRate` is ignored: callers pass
+   the unit's rate, and the unit answers for the rate it plays at. */
 int32_t gdsp_delay_longest_samples(const GDSPDelay *d, int32_t sampleRate);
 /* Tests (quiescent). */
 void gdsp_delay_probe(const GDSPDelay *d, GDSPDelayProbe *out);
@@ -734,7 +740,8 @@ void gdsp_fx_delay_settle(GDSPTrackFX *fx, int32_t lane);
 /* Quiescent: DelayProcessor.reset after adoption (unit reset, gate settled). */
 void gdsp_fx_delay_reset(GDSPTrackFX *fx, int32_t lane);
 /* Quiescent: DelayProcessor.longestDelaySamples (0 with no unit, type OFF
-   or a send target <= 0). */
+   or a send target <= 0; else gdsp_delay_longest_samples, which ignores
+   `sampleRate`). */
 int32_t gdsp_fx_delay_longest(const GDSPTrackFX *fx, int32_t lane, int32_t sampleRate);
 /* Tests (quiescent): the lane's unit probe (zeros with none), the frames
    the C++ delay stage ran and the send's target and gain. */
@@ -798,19 +805,20 @@ void gdsp_reverb_modulate(GDSPReverb *r, const double *modRow) GDSP_NONBLOCKING;
 void gdsp_reverb_process(GDSPReverb *r, float *left, float *right, int32_t frames) GDSP_NONBLOCKING;
 /* Setup only (quiescent): ReverbEffect.reset. */
 void gdsp_reverb_reset(GDSPReverb *r);
-/* ReverbEffect.predelaySamples at `sampleRate` (FDN; else 0). */
+/* ReverbEffect.predelaySamples (FDN; else 0), in samples at the unit's
+   own rate; `sampleRate` is ignored, as gdsp_delay_longest_samples. */
 int32_t gdsp_reverb_predelay_samples(const GDSPReverb *r, int32_t sampleRate);
 /* Tests (quiescent). Zeros with no unit. */
 void gdsp_reverb_probe(const GDSPReverb *r, GDSPReverbProbe *out);
 /* Pins (tests): SpringReverb.driveMakeup, and the BOUNCE rotation
    coefficients rotDiag, rotFwd, rotBwd as SpringReverb.process computes
-   them (fused sin / cos of one theta). */
+   them (the portable sin / cos of one theta, ABI 20). */
 float gdsp_reverb_spring_drive_makeup(float drive) GDSP_NONBLOCKING;
 void gdsp_reverb_spring_rotation(float bounce, float out[3]);
 /* Pins (tests): ModalReverb's mode ratios of `preset` (0...4) into `out`,
    returning the count (0 for another preset); and BiquadFilter.bandpass's
    b0, b1, b2, a1, a2 as the Modal bank computes them (Swift-exact
-   bandpass, fused sin / cos of one w0). */
+   bandpass, the portable sin / cos of one w0, ABI 20). */
 int32_t gdsp_reverb_modal_ratios(int32_t preset, float out[12]);
 void gdsp_reverb_modal_bandpass(float center, float bandwidth, float sampleRate, float out[5]);
 /* Pin (tests, quiescent): a Modal unit's per-mode output gains (modeGain,
@@ -841,7 +849,8 @@ void gdsp_fx_reverb_settle(GDSPTrackFX *fx, int32_t lane);
 /* Quiescent: ReverbProcessor.reset after adoption (unit reset, gate settled). */
 void gdsp_fx_reverb_reset(GDSPTrackFX *fx, int32_t lane);
 /* Quiescent: ReverbProcessor.predelaySamples (0 with no unit, type OFF or
-   a send target <= 0; else gdsp_reverb_predelay_samples). */
+   a send target <= 0; else gdsp_reverb_predelay_samples, which ignores
+   `sampleRate`). */
 int32_t gdsp_fx_reverb_predelay(const GDSPTrackFX *fx, int32_t lane, int32_t sampleRate);
 /* Tests (quiescent): the lane's unit probe (zeros with none), the frames
    the C++ reverb stage ran and the send's target and gain. */
@@ -938,7 +947,7 @@ typedef struct GDSPMasterUnit GDSPMasterUnit;
 
 /* Setup (off the audio thread). `count` is clamped to 0...8; `types` may
    be NULL (every stage NONE). The rate follows gdsp_reverb_create's rule
-   (<= 0 is 44100, above 96000 clamps). Never NULL. */
+   (<= 0 is 44100, above 192000 clamps). Never NULL. */
 GDSPMasterUnit *gdsp_master_unit_create(const int32_t *types, int32_t count, int32_t sampleRate);
 void gdsp_master_unit_destroy(GDSPMasterUnit *u);
 int32_t gdsp_master_unit_count(const GDSPMasterUnit *u);
@@ -1033,8 +1042,61 @@ float gdsp_master_swift_float(double d);
    of WaveshaperOversampler2x.taps); returns 43. */
 int32_t gdsp_master_os_taps(float out[43]);
 /* Pin: a fresh Oversampler4x over `in` (frames samples) into `out`, with
-   curve 0 identity or 1 `2 * tanhf(x * drive / 2)`. Setup-thread test seam. */
+   curve 0 identity or 1 `2 * portableTanhScalar(x * drive / 2)` (the
+   portable tanh since ABI 20). Setup-thread test seam. */
 void gdsp_master_os4x_run(int32_t curve, float drive, const float *in, float *out, int32_t frames);
+/* Pin: the same over the split form Valve runs (Oversampler4x::up4, the
+   curve on the four 4x points, down4); bit identical to
+   gdsp_master_os4x_run. Setup-thread test seam. */
+void gdsp_master_os4x_run_split(int32_t curve, float drive, const float *in, float *out, int32_t frames);
+
+/* ---- ABI 20 (post-migration clean-up B) ---- */
+
+/* Test-only, setup thread. The block ramp shared by the delays and the
+   reverbs (gdsp::delay::Ramp, DelayCore.h): sample i (1-based) of an
+   n-frame ramp is start + i * ((target - start) / n) below n and exactly
+   the target from n on. Writes `calls` values of next() to `out`.
+   mode 0: a ramp snapped at `start`, begin(target, frames).
+   mode 1: an unprimed ramp, beginBlock(target, modulated = true, frames),
+           which snaps: every value is the target (`start` is unused).
+   mode 2: mode 0 run for `frames` calls, then land() and snap(start):
+           every value is `start`.
+   mode 3: mode 0 run for `frames / 2` calls, then reset(): every value is
+           the one the ramp had reached (`start` when frames / 2 is 0).
+   frames <= 0 is a one-frame ramp (the first next() is the target).
+   NULL out or calls <= 0: no-op. */
+void gdsp_debug_ramp(int32_t mode, float start, float target, int32_t frames, int32_t calls, float *out);
+
+/* Pins: the portable sin, cos and exp2 (PortableMath.h; no libm, every
+   constant a bit pattern, the same bits on every IEEE-754 platform). They
+   stand at the FX sites Darwin used to rewrite: the biquad factories,
+   Spring's rotation, Modal's bank, the Per-Band crossover (sin / cos of one
+   value, fused into __sincosf_stret) and Valve's bias curve and Granular's
+   pitch ratios (pow(2, x), rewritten to exp2f).
+   sin / cos: within about half an ulp for |x| < 2^20; from there on sin
+   is a signed 0 and cos 1; an infinity gives NaN, NaN returns the input;
+   sin(-0) is -0.
+   exp2: [-126, 128); below it 0, at or above it +inf; NaN returns the
+   input. */
+float gdsp_portable_sin(float x) GDSP_NONBLOCKING;
+float gdsp_portable_cos(float x) GDSP_NONBLOCKING;
+float gdsp_portable_exp2(float x) GDSP_NONBLOCKING;
+/* Pins: the portable exp (any argument; gdsp_portable_exp above is the
+   soft clip's [0, 18] helper), 10^x and log10 of the master path
+   (PortableMath.h), each within about half an ulp.
+   exp_wide: 0 below -87.25, +inf from 88.7228394 on.
+   exp10: 0 below -37.875, +inf from 38.5318413 on.
+   log10: subnormals included; 0 gives -inf, a negative number NaN, +inf
+   itself. NaN returns the input in all three. */
+float gdsp_portable_exp_wide(float x) GDSP_NONBLOCKING;
+float gdsp_portable_exp10(float x) GDSP_NONBLOCKING;
+float gdsp_portable_log10(float x) GDSP_NONBLOCKING;
+/* Pin: portableSinScalar, the branched form of gdsp_portable_sin that
+   Tape's wow / flutter calls; the same bits. */
+float gdsp_portable_sin_scalar(float x) GDSP_NONBLOCKING;
+/* Pin: portableTanhScalar, the branched form of gdsp_portable_tanh that
+   the master stages call per sample; the same bits for every input. */
+float gdsp_portable_tanh_scalar(float x) GDSP_NONBLOCKING;
 
 #if defined(__cplusplus)
 }

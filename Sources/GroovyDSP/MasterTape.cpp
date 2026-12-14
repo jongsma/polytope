@@ -13,11 +13,21 @@ using gdsp::delay::CircBuf;
 // output high-pass and makeup, the 0.98 clamp and the dry line aligned to
 // the wet read. Both LCGs are uint32 wrapping arithmetic.
 //
+// The nominal read offset scales with the rate (clean-up B, Task 3 review):
+// round(256 * sr / 44100) samples, 256 at 44.1 kHz as in the Swift. The wow
+// excursion is `depth * stability * sr / (2 pi rate)` samples, so a fixed
+// 256 flat-topped at the read floor above WOW 0.0134 at 96 kHz and 0.0067
+// at 192 kHz. Both now scale together: the worst excursion (WOW 0.02 at
+// 30 ips plus flutter, jitter and the transient boost) is 0.0041 * sr
+// against a nominal 0.0058 * sr, so the floor is never reached at any rate
+// and the longest read, 0.0099 * sr, sits far inside the 0.5 s ring.
+//
 // Bit-identical to the Swift original when ported, pinned since by the
-// `master-stage` fixtures (-ffp-contract=off, the same libm):
-// the four per-sample sinf calls take four different arguments (no sin /
-// cos fusion), tanhf in langevin, expf per block; the biquads are
-// SwiftBiquad. Params clamp in Double as the Swift did (`Float(max(lo,
+// `master-stage` fixtures (-ffp-contract=off). Since post-migration
+// clean-up B the tanh in langevin is the portable one (PortableTanh.h) and
+// the biquads' sin / cos, the four per-sample sins of the wow / flutter and
+// the per-block exps are portable (PortableMath.h), so the stage calls no
+// libm but sqrt. The biquads are SwiftBiquad. Params clamp in Double as the Swift did (`Float(max(lo,
 // min(hi, v)))`), so a NaN maps to the same end; `Int(tape_speed)`, where
 // Swift trapped on NaN, inf or a huge value, saturates here (ruling 15).
 
@@ -53,7 +63,10 @@ struct TapeStage {
     uint32_t rngState = 0x9E3779B9u;
     uint32_t pinkRngState = 0x12345678u;
     float inputEnv = 0;
-    // Rings: the wow / flutter line (Int(sr * 0.5) + 4) and the dry lines (260).
+    // The nominal read offset in samples: round(256 * sr / 44100).
+    int32_t nominalDelay = 256;
+    // Rings: the wow / flutter line (Int(sr * 0.5) + 4) and the dry lines
+    // (nominalDelay + 4; 260 at 44.1 kHz).
     CircBuf bufL, bufR;
     CircBuf dryLineL, dryLineR;
     // Filters.
@@ -71,8 +84,13 @@ TapeStage *tapeCreate(int32_t sampleRate) {
     const int64_t maxSamples = swiftInt(sr * 0.5f) + 4;
     s->bufL.init(maxSamples);
     s->bufR.init(maxSamples);
-    s->dryLineL.init(260);
-    s->dryLineR.init(260);
+    // Integer round-half-up; exact, 256 at 44.1 kHz. At least 1: below
+    // 87 Hz the rounding gives 0, and the dry line must not be read at
+    // offset 0 (the sample it has not written yet).
+    const int32_t rounded = int32_t((int64_t(256) * sampleRate + 22050) / 44100);
+    s->nominalDelay = rounded < 1 ? 1 : rounded;
+    s->dryLineL.init(s->nominalDelay + 4);
+    s->dryLineR.init(s->nominalDelay + 4);
     // The head bump's init coefficients never reach audio: the cache
     // sentinels force a rebuild from the params in the first process.
     s->headBumpL = SwiftBiquad::peak(120, 3, 1, sr);
@@ -136,7 +154,7 @@ void tapeUpdate(TapeStage *s, const GDSPMasterParams &p) GDSP_NONBLOCKING {
 static inline float langevin(float x, float a) GDSP_NONBLOCKING {
     if (std::fabs(x) < 1e-5f) { return x / (3 * a); }
     const float xa = x / a;
-    return 1 / std::tanh(xa) - a / x;
+    return 1 / portableTanhScalar(xa) - a / x;
 }
 
 void tapeProcess(TapeStage *sp, float *left, float *right, int32_t frameCount) GDSP_NONBLOCKING {
@@ -182,12 +200,12 @@ void tapeProcess(TapeStage *sp, float *left, float *right, int32_t frameCount) G
     const float flAmp2 = 0.28f * effFlutterDepth * sr / (2 * kSwiftPi * f2);
     const float flAmp3 = 0.17f * effFlutterDepth * sr / (2 * kSwiftPi * f3);
     const float jitterAmp = 0.2f * effFlutterDepth * sr / (2 * kSwiftPi * scrapeRate);
-    const float jitterCoeff = std::exp(-2 * kSwiftPi * scrapeRate / sr);
-    const float envAttack = std::exp(-1 / (0.002f * sr));
-    const float envRelease = std::exp(-1 / (0.120f * sr));
+    const float jitterCoeff = portableExpWide(-2 * kSwiftPi * scrapeRate / sr);
+    const float envAttack = portableExpWide(-1 / (0.002f * sr));
+    const float envRelease = portableExpWide(-1 / (0.120f * sr));
 
-    const float nominalDelay = 256;
-    const int64_t dryOffset = int64_t(nominalDelay);
+    const float nominalDelay = float(s.nominalDelay);
+    const int64_t dryOffset = s.nominalDelay;
     const float maxOffset = float(s.bufL.capacity - 2);
     const float makeupGain = 1.70f;
 
@@ -247,10 +265,10 @@ void tapeProcess(TapeStage *sp, float *left, float *right, int32_t frameCount) G
         const float white = float(s.rngState >> 8) / float(1 << 24) * 2 - 1;
         s.jitterLP = jitterCoeff * s.jitterLP + (1 - jitterCoeff) * white;
 
-        const float wowMod = std::sin(2 * kSwiftPi * s.wowPhase) * wowAmp;
-        const float sin1 = std::sin(2 * kSwiftPi * s.flutterPhase1);
-        const float sin2 = std::sin(2 * kSwiftPi * s.flutterPhase2);
-        const float sin3 = std::sin(2 * kSwiftPi * s.flutterPhase3);
+        const float wowMod = portableSinScalar(2 * kSwiftPi * s.wowPhase) * wowAmp;
+        const float sin1 = portableSinScalar(2 * kSwiftPi * s.flutterPhase1);
+        const float sin2 = portableSinScalar(2 * kSwiftPi * s.flutterPhase2);
+        const float sin3 = portableSinScalar(2 * kSwiftPi * s.flutterPhase3);
         const float flutterMod = (sin1 * flAmp1
             + sin2 * flAmp2
             + sin3 * flAmp3
@@ -286,6 +304,24 @@ void tapeProcess(TapeStage *sp, float *left, float *right, int32_t frameCount) G
         const float alignedDryR = s.dryLineR.read(dryOffset);
         left[i] = alignedDryL * (1 - mix) + cL * mix;
         right[i] = alignedDryR * (1 - mix) + cR * mix;
+    }
+
+    // Block-end flush (Master.h). Recursive states a non-finite input can
+    // reach, each on both channels where it has two: the input high-pass
+    // (`inHPL` / `inHPR`, through y1), the hysteresis (`magL` / `magR`,
+    // `hPrevL` / `hPrevR`), the head bump and the output high-pass
+    // (through y1), and the transient envelope `inputEnv` (fed by L + R).
+    // The input high-pass is the input-facing one: every input sample runs
+    // through it, so a bad sample in any frame, the last included, shows
+    // there, and the reset then clears what is not recursive but still
+    // holds the sample (the dry lines, the wow ring). Not reachable from
+    // the input, so not checked: the wow / flutter phases, `jitterLP` and
+    // the pink states (constants and the two LCGs only).
+    if (!(biquadFinite(s.inHPL) && biquadFinite(s.inHPR)
+          && allFinite(s.magL, s.magR, s.hPrevL, s.hPrevR, s.inputEnv)
+          && biquadFinite(s.headBumpL) && biquadFinite(s.headBumpR)
+          && biquadFinite(s.outHPL) && biquadFinite(s.outHPR))) {
+        tapeReset(sp);
     }
 }
 

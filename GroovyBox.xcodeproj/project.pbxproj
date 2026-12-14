@@ -90,6 +90,7 @@
 		37E0181F330DB01EF75B0F75 /* Modal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 11178AE80D0D5B5EFAAAD29B /* Modal.cpp */; };
 		384B3E2B81A7EA63C1218EC7 /* Quindar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 584EDD7006C0FD7C1CFEDCA5 /* Quindar.cpp */; };
 		39131F35EF97B708A969B73D /* StarterAksak78.swift in Sources */ = {isa = PBXBuildFile; fileRef = 521FE31DF1F15E99DFD2D11D /* StarterAksak78.swift */; };
+		3A032C08DE932A2AB481DE05 /* PortableMath.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = 9F4E5C58FC5271ADF5E2BEBF /* PortableMath.h */; };
 		3A142DDF3BF89D251F9EF234 /* ManualWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B837179B9301F9C6DCECC99C /* ManualWindow.swift */; };
 		3A82AD60B459B05F2107EA89 /* DepthDrumsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 448E3C648C7ED0EA45518B82 /* DepthDrumsPage.swift */; };
 		3ADB78B58DF8A5BFA6EF9EA2 /* Scream.cpp in Sources */ = {isa = PBXBuildFile; fileRef = B530CA862DF0EE31937106FF /* Scream.cpp */; };
@@ -389,6 +390,7 @@
 				A4BE00DCA460A89044AE5974 /* PhaseDist.h in CopyFiles */,
 				3B10B272492E52AC1F0E19D7 /* PitchShift.h in CopyFiles */,
 				FBB5D3ECC910D416AAD20ADC /* PitchSweepDrum.h in CopyFiles */,
+				3A032C08DE932A2AB481DE05 /* PortableMath.h in CopyFiles */,
 				81A94579E55650A396DE494C /* PortableTanh.h in CopyFiles */,
 				DB0F36F4B227C667565ABC81 /* Pulsar.h in CopyFiles */,
 				4A09C49FA67C8596D2948E4B /* Quindar.h in CopyFiles */,
@@ -620,6 +622,7 @@
 		9C036250EB119D59D17ACAFA /* StartupMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupMode.swift; sourceTree = "<group>"; };
 		9F0644384A13B8D70E6F5F2E /* OfflineRender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineRender.swift; sourceTree = "<group>"; };
 		9F22AAE9EF044AF8ADA12333 /* SoundPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPage.swift; sourceTree = "<group>"; };
+		9F4E5C58FC5271ADF5E2BEBF /* PortableMath.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PortableMath.h; sourceTree = "<group>"; };
 		9FFE2E17A6B89A36EC5224AC /* DSPSaturation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSPSaturation.swift; sourceTree = "<group>"; };
 		A07D540D3551C9F9532239AA /* KarplusStrongEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KarplusStrongEngine.swift; sourceTree = "<group>"; };
 		A1DE0738BC45AF7555FD814A /* DepthPhysicalPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepthPhysicalPage.swift; sourceTree = "<group>"; };
@@ -958,6 +961,7 @@
 				363512664A785FB24DE9570B /* PitchShift.h */,
 				5A975F73111653B6D2A071E2 /* PitchSweepDrum.cpp */,
 				E7FD22637461DA099621AA03 /* PitchSweepDrum.h */,
+				9F4E5C58FC5271ADF5E2BEBF /* PortableMath.h */,
 				56424A531AF8466DAD1E9BB9 /* PortableTanh.h */,
 				C8DA42A23E152D3D35628A68 /* Pulsar.cpp */,
 				D2DE58A1369D7954CCA591CA /* Pulsar.h */,

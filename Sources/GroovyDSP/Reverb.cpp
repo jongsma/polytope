@@ -111,10 +111,11 @@ extern "C" void gdsp_reverb_reset(GDSPReverb *r) {
     }
 }
 
-extern "C" int32_t gdsp_reverb_predelay_samples(const GDSPReverb *r, int32_t sampleRate) {
+extern "C" int32_t gdsp_reverb_predelay_samples(const GDSPReverb *r, int32_t /* sampleRate */) {
     if (!r) { return 0; }
     switch (r->type) {
-    case GDSP_REVERB_FDN: return fdnPredelaySamples(static_cast<const FDNUnit *>(r->unit), sampleRate);
+    // The unit's own (clamped) rate, as gdsp_delay_longest_samples.
+    case GDSP_REVERB_FDN: return fdnPredelaySamples(static_cast<const FDNUnit *>(r->unit), r->sampleRate);
     default: return 0;
     }
 }

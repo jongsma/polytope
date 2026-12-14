@@ -149,12 +149,14 @@ enum MasterRender {
     /// engaged check compares against what a passthrough of the same
     /// latency would give (Tasks 8-9 review: against the undelayed input
     /// Valve's 31 samples alone read as engaged). Valve: the 4x
-    /// oversampler's group delay (31); Tape: the dry read at 256 (255
-    /// samples, `tapeMixZeroIsDelayedDry`); the others 0.
-    static func latency(_ stage: Int32) -> Int {
+    /// oversampler's group delay (31); Tape: the dry read at the nominal
+    /// offset, round(256 * rate / 44100), less one (255 samples at
+    /// 44.1 kHz, `tapeMixZeroIsDelayedDry`; `TapeWowRateTests` at the
+    /// other rates); the others 0.
+    static func latency(_ stage: Int32, sampleRate: Int = 44100) -> Int {
         switch Int(stage) {
         case Int(GDSP_MASTER_VALVE): return 31
-        case Int(GDSP_MASTER_TAPE): return 255
+        case Int(GDSP_MASTER_TAPE): return (256 * sampleRate + 22050) / 44100 - 1
         default: return 0
         }
     }
@@ -183,7 +185,7 @@ enum MasterRender {
         case .engaged:
             let engaged = meters
                 ? c.probes.contains { $0.gainReductionDb > 0 }
-                : diffFromInputDB(c.render, input, delay: latency(stage)) > -40
+                : diffFromInputDB(c.render, input, delay: latency(stage, sampleRate: sampleRate)) > -40
             #expect(engaged, "\(label): stage not engaged", sourceLocation: sourceLocation)
         case .neutral:
             #expect(c.probes.last?.processedFrames == Int64(total), "\(label): frames",
@@ -376,8 +378,9 @@ enum MasterRender {
 
     /// 30 blocks of 512 of `hot` with `params` on the first; block 5 holds
     /// non-finite samples on both channels: against the fixture, NaN outputs
-    /// included (no engaged check: a NaN in a filter's state may stay
-    /// there). The first NaN poisons the IIR state, so each value gets its
+    /// included (no engaged check: the rest of block 5 may be bad; the stage
+    /// flushes at its end, `MasterNaNRecoveryTests`). The first NaN poisons
+    /// the IIR state for that block, so each value gets its
     /// own fresh-stage render (each value alone, on both channels, at
     /// several positions, Tasks 8-9 review), and three mixed renders start
     /// with a different value (NaN first, inf first, payload first), so

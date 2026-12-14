@@ -35,7 +35,11 @@ each missing key replaced in Swift by that type's default (the former Swift `upd
 `GDSPReverbParams(type:params:)` in `DSP/ReverbParams.swift`; `hasParams`
 0 when the dictionary is nil) and the `ReverbUnit` that owns the C++ unit
 (`GDSPReverb`, one type at one sample rate, created on the UI thread at a
-type change and carried forward across param publishes). C++ applies each
+type change and carried forward across param publishes; the rate follows
+the FX units' shared rule, `clampRate` in `DSPCore.h`: <= 0 is 44100, above
+192 kHz clamps to 192 kHz, and every line is sized at create for that rate,
+so a 192 kHz host gets full-length rooms, `HighRateFXTests`; the app
+creates its units at `Const.sampleRate`, 44100). C++ applies each
 type's clamps and conversions (ported from the Swift `updateParams`), and
 saturates where Swift would have trapped (`Int(rv_modes)` on NaN, inf or out of range). `rv_tone` is one
 field, read as 0...1 by Spring and as Hz by Modal, as the one Swift key is.
@@ -65,15 +69,24 @@ megabytes). No reverb has a `prepare` step or a bank.
 
 Units are stateful and allocate all their storage at `gdsp_reverb_create`.
 
-**libm.** The units call libm (`sinf`, `cosf`, `expf`, `tanhf`, `powf`)
-with float arguments, as the Swift originals did, which on macOS agreed bit
-for bit. Spring's rotation and Modal's bandpass take sin and cos of one
-value in one block, which LLVM fuses into `__sincosf_stret` (as it did in
-the Swift); the C++ keeps that layout, and coefficient pins (`springRotationPinned`,
-`modalBandpassPinned`) guard it; `diffusionModSinPinned` pins Diffusion's
-`sinf` read offsets. Granular's `pow(2, x)` is written
-`std::pow(2.0f, x)` so the optimiser makes the same `exp2f` rewrite.
-Another platform's libm will differ (design, "VST3 notes").
+**libm and portable math.** The units call libm (`sinf`, `cosf`, `expf`,
+`tanhf`, `powf`) with float arguments, as the Swift originals did. The
+sites that depended on a Darwin rewrite are portable since post-migration
+clean-up B (`PortableMath.h`: no libm, every constant a bit pattern, within
+half an ulp): Spring's rotation and Modal's bank (the bandpass and the
+mode-gain sin; before, sin and cos of one value fused into
+`__sincosf_stret`) take `portableSin` / `portableCos`, and Granular's pitch
+ratios `portableExp2` (before, a `pow(2, x)` rewritten to `exp2f`).
+Coefficient pins guard them (`springRotationPinned`, `modalBandpassPinned`,
+`modalModeGainsPinned`); `diffusionModSinPinned` pins Diffusion's `sinf`
+read offsets. Spring's rotation table and the Granular renders did not
+move by a bit; 0.05 % of Modal's bandpass coefficients moved by a last
+bit, and a high-Q mode never reconverges after that, so some Modal renders
+differ sample for sample (levels unchanged; measured in
+`docs/plans/2026-12-13-post-migration-cleanup-b-plan.md`, As built). Still
+libm, so another platform's libm will differ there (design, "VST3
+notes"): the per-sample `sinf` / `cosf` of Plate, Diffusion and Granular,
+the per-sample `tanhf` of Spring and Modal, `expf` and `powf` per block.
 
 FDN is the reference engine; wet level calibration for Diffusion and other
 engines is measured against FDN's output RMS.
@@ -709,6 +722,21 @@ writer overwrites a slot. `reset()` adopts while no thread renders. No
 reverb allocates, locks or frees on the audio thread, type-switch flurries
 included; `AudioThreadSafetyTests` and each type's `UnitDoesNotAllocate`
 case check this.
+
+**Exact ramps (post-migration clean-up B).** Every per-sample ramp of the
+reverbs (MIX in all six, the FDN and Diffusion line gains, Plate's tank
+feedback, Spring's feedback, tone, tone coefficient, drive and makeup,
+Modal's drive,
+Granular's density and feedback) is one shared `Ramp` (`DelayCore.h`):
+sample `i` (1-based) of an `n`-frame block is `start + i * ((target -
+start) / n)` and exactly the target from `n` on (`rampAt`). Nothing
+accumulates, so a ramp lands on its target bit for bit and holds it
+however often it is called; after a snap or a land `next()` returns the
+value left there. Before, each sample added the step to the last one, which
+drifted off the line by rounding (the FDN and Diffusion gains kept their
+own accumulator, stepped by `* (1 / n)`). The change is at most -62 dB on
+any stored render (`ExactRampTests`; measured in
+`docs/plans/2026-12-13-post-migration-cleanup-b-plan.md`, As built).
 
 **Sample-rate change (A14, v0.9 clean-ups).** A change of the `sampleRate`
 passed to `process` counts as a fresh start in FDN, Diffusion, Plate and

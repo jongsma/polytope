@@ -61,7 +61,12 @@ struct HandoffIdentityTests {
         ]
         let b = CleanupRenderIdentityTests.render(output: .mix, lfos: [lfo], configure: Self.fxKit)
         CleanupRenderIdentityTests.expectAudible("fx kit", b)
-        CleanupRenderIdentityTests.check("fx kit", b, 0x5ccb_9030_b779_2c85)
+        // Re-pinned for the exact ramps (clean-up B, quirk 4; was
+        // 0x5ccb_9030_b779_2c85) and for the portable tanh, sin, cos and
+        // exp2 (quirk 2; was 0x3726_8218_7aa4_a842), and for the portable
+        // log10, 10^x, sin and exp of the master path (quirk 2, second
+        // half; was 0x4263_c9e5_d40d_6298).
+        CleanupRenderIdentityTests.check("fx kit", b, 0x58a1_da68_7956_171d)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known
@@ -74,7 +79,10 @@ struct HandoffIdentityTests {
     /// with a large roundoff noise gain) amplify that last bit to about
     /// -83 dB, and it never reconverges (each stage alone: Tape -79.8,
     /// Transformer -82.4, Valve -83.5, Console Bus -133.6 dB). Re-recorded
-    /// for the portable soft clip (FX to C++ item 4, Task 2).
+    /// for the portable soft clip (FX to C++ item 4, Task 2), and for the
+    /// portable tanh of the master stages (clean-up B, quirk 2; was
+    /// 0x5575_7bd1_32a7_9d72), and for the portable log10, 10^x, sin and exp
+    /// of the master path (quirk 2, second half; was 0x1dd9_867c_7909_2c16).
     @Test func liveEditScriptIdentity() {
         let r = Self.liveScript(analog: true)
         CleanupRenderIdentityTests.expectAudible("live edit script", [StereoBuffer(left: r.left, right: r.right, name: "mix")])
@@ -88,7 +96,7 @@ struct HandoffIdentityTests {
         let clap = r.peaks[Self.index("clap")]
         #expect(clap[151..<160].max()! > clap[140..<150].max()!, "the clap step added at block 118 plays")
         let h = FMBitIdentityTests.fnv(r.left + r.right)
-        #expect(h == 0x5575_7bd1_32a7_9d72, "live edit script: got 0x\(String(h, radix: 16))")
+        #expect(h == 0x8b90_5636_5a85_73ce, "live edit script: got 0x\(String(h, radix: 16))")
         EngineFixture.expectLive("liveEditScriptIdentity/live", cpp: (r.left, r.right),
                                  schedule: r.schedule, description: "the Handoff live edit script, analog on")
     }

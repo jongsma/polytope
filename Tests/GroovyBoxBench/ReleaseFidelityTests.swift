@@ -16,7 +16,7 @@ import GroovyDSP
 /// modulate / process (no lane or send gate; those are proven in debug)
 /// and takes its audibility peak from the left channel. The unmodulated
 /// cases sweep params; the modulated cases (Modal and Spring, where the
-/// fused sin / cos sites are: Modal's bank rebuild under a TONE / INHARM
+/// sin / cos sites are, portable since post-migration clean-up B: Modal's bank rebuild under a TONE / INHARM
 /// offset, through its 32-sample bank ramp on blocks that are not a
 /// multiple of 32, and Spring's BOUNCE rotation) drive a non-zero offset
 /// row through `gdsp_reverb_modulate`, and prove the offsets changed the
@@ -573,6 +573,8 @@ extension ReleaseFidelityTests {
                ("payload first", [v[1], v[3], v[2], v[4], v[0]])]
         for (type, name) in Self.masterStageNames {
             var nonFinite = 0
+            var lateNonFinite = 0
+            var latePeak: Float = 0
             for (label, values) in orders {
                 var input = Self.masterHot(frames: 30 * 512, sr: sr, seed: 0xC0 + UInt64(type))
                 for (k, i) in stride(from: 5 * 512, to: 5 * 512 + 40, by: 3).enumerated() {
@@ -586,18 +588,39 @@ extension ReleaseFidelityTests {
                                             fixtureMeters: false)
                 #expect(r.peak > 0.01, "\(name) \(sr) \(label): silent")
                 nonFinite += r.nonFinite
+                // From the block after the bad one on (blocks 6...29).
+                var late = 0
+                var peak: Float = 0
+                for i in (6 * 512)..<(30 * 512) {
+                    if r.cpp.l[i].isFinite && r.cpp.r[i].isFinite {
+                        peak = max(peak, abs(r.cpp.l[i]), abs(r.cpp.r[i]))
+                    } else {
+                        late += 1
+                    }
+                }
+                lateNonFinite += late
+                latePeak = max(latePeak, peak)
+                #expect(late == 0, "\(name) \(sr) \(label): \(late) non-finite frames after the bad block")
+                #expect(peak > 0.01, "\(name) \(sr) \(label): silent after the bad block (peak \(peak))")
             }
             print("RELEASE FIDELITY master \(name) non-finite input \(sr): \(orders.count) renders of 30 blocks, "
-                  + "\(nonFinite) non-finite output samples")
-            // Only the Limiter sanitises: its brickwall clamp
-            // (`max(-c, min(c, x))`) maps NaN and +-inf to the ceiling.
-            // Every other stage passes the non-finite values on, so the
-            // fixtures above cover NaN payloads and infinities in their
-            // output.
+                  + "\(nonFinite) non-finite output samples, \(lateNonFinite) after the bad block "
+                  + "(peak there \(latePeak))")
+            // The Limiter sanitises every sample: its brickwall clamp
+            // (`max(-c, min(c, x))`) maps NaN and +-inf to the ceiling. The
+            // other five stages pass the bad samples on inside block 5 (the
+            // fixtures hold those NaN payloads and infinities) and flush at
+            // its end (post-migration clean-up B, quirk 3), so every render
+            // is finite and audible from block 6 on, checked per render
+            // above. One stage puts out no bad sample at all: Tape at
+            // 96 kHz and above holds the NaN in its wow line (557 samples
+            // nominal at 96 kHz) past block 5, and the flush clears it
+            // first. Every other flushing render shows bad samples in
+            // block 5, so the fixtures do hold the non-finite classes.
             if type == Int32(GDSP_MASTER_LIMITER) {
                 #expect(nonFinite == 0, "\(name) \(sr): the brickwall clamp let \(nonFinite) non-finite samples out")
-            } else {
-                #expect(nonFinite > 0, "\(name) \(sr): no non-finite output, the NaN comparison is vacuous")
+            } else if !(type == Int32(GDSP_MASTER_TAPE) && sr >= 96000) {
+                #expect(nonFinite > 0, "\(name) \(sr): no non-finite sample reached the output")
             }
         }
     }

@@ -8,8 +8,10 @@ using namespace gdsp::master;
 // envelope whose attack is 30x the fast one, the dB gain computer, the
 // makeup and the NY parallel mix below 100% written as two roundings
 // (ruling 10). Bit-identical to the Swift original when ported, pinned
-// since by the `master-stage` fixtures (-ffp-contract=off, the same libm:
-// expf, log10f and pow(10, x) written as Swift wrote them). The Swift
+// since by the `master-stage` fixtures (-ffp-contract=off). Since
+// post-migration clean-up B the per-sample log10 and 10^x and the
+// per-block exps are portable (PortableMath.h: portableLog10,
+// portableExp10, portableExpWide): no libm left. The Swift
 // chunked its loop at 8192 frames; the envelopes are instance state, so the
 // result does not depend on it and the port runs one loop.
 
@@ -39,9 +41,15 @@ CompressorStage *compressorCreate(int32_t sampleRate) {
 
 void compressorDestroy(CompressorStage *s) { delete s; }
 
+/// The stage's recursive state: the two envelopes. Shared by the reset and
+/// the block-end flush, so the two cannot drift apart.
+static inline void clearEnvelopes(CompressorStage &s) GDSP_NONBLOCKING {
+    s.envelope = 0;
+    s.slowEnvelope = 0;
+}
+
 void compressorReset(CompressorStage *s) GDSP_NONBLOCKING {
-    s->envelope = 0;
-    s->slowEnvelope = 0;
+    clearEnvelopes(*s);
     s->gainReductionDb.store(0, std::memory_order_relaxed);
 }
 
@@ -69,7 +77,7 @@ void compressorProcess(CompressorStage *sp, float *left, float *right, int32_t f
     const float mix = s.mix;
 
     const float sr = float(s.sampleRate);
-    const float attackCoeff = 1.0f - std::exp(-1.0f / (sr * attackMs / 1000.0f));
+    const float attackCoeff = 1.0f - portableExpWide(-1.0f / (sr * attackMs / 1000.0f));
 
     const bool autoRelease = releaseMs < 1.0f;
     const float fastReleaseMs = 50;
@@ -80,16 +88,16 @@ void compressorProcess(CompressorStage *sp, float *left, float *right, int32_t f
     float slowReleaseCoeff;
     float slowAttackCoeff;
     if (autoRelease) {
-        releaseCoeff = 1.0f - std::exp(-1.0f / (sr * fastReleaseMs / 1000.0f));
-        slowReleaseCoeff = 1.0f - std::exp(-1.0f / (sr * slowReleaseMs / 1000.0f));
-        slowAttackCoeff = 1.0f - std::exp(-1.0f / (sr * slowAttackMs / 1000.0f));
+        releaseCoeff = 1.0f - portableExpWide(-1.0f / (sr * fastReleaseMs / 1000.0f));
+        slowReleaseCoeff = 1.0f - portableExpWide(-1.0f / (sr * slowReleaseMs / 1000.0f));
+        slowAttackCoeff = 1.0f - portableExpWide(-1.0f / (sr * slowAttackMs / 1000.0f));
     } else {
-        releaseCoeff = 1.0f - std::exp(-1.0f / (sr * releaseMs / 1000.0f));
+        releaseCoeff = 1.0f - portableExpWide(-1.0f / (sr * releaseMs / 1000.0f));
         slowReleaseCoeff = releaseCoeff;
         slowAttackCoeff = attackCoeff;  // unused in manual mode
     }
 
-    const float makeupLinear = std::pow(10.0f, makeupDb / 20.0f);
+    const float makeupLinear = portableExp10(makeupDb / 20.0f);
     const float dryMix = 1.0f - mix;
     const float wetMix = mix;
     const bool parallel = mix < 0.999f;
@@ -108,16 +116,16 @@ void compressorProcess(CompressorStage *sp, float *left, float *right, int32_t f
             const float slowCoeff = sidechain > slowEnvelope ? slowAttackCoeff : slowReleaseCoeff;
             slowEnvelope += (sidechain - slowEnvelope) * slowCoeff;
             const float effectiveEnv = swiftMax(envelope, slowEnvelope);
-            const float dbInput = 20.0f * std::log10(swiftMax(effectiveEnv, 1e-6f));
+            const float dbInput = 20.0f * portableLog10(swiftMax(effectiveEnv, 1e-6f));
             const float dbOver = swiftMax(0.0f, dbInput - threshold);
             dbGain = dbOver * (1.0f - 1.0f / ratio);
         } else {
-            const float dbInput = 20.0f * std::log10(swiftMax(envelope, 1e-6f));
+            const float dbInput = 20.0f * portableLog10(swiftMax(envelope, 1e-6f));
             const float dbOver = swiftMax(0.0f, dbInput - threshold);
             dbGain = dbOver * (1.0f - 1.0f / ratio);
         }
 
-        const float gain = std::pow(10.0f, -dbGain / 20.0f) * makeupLinear;
+        const float gain = portableExp10(-dbGain / 20.0f) * makeupLinear;
         if (parallel) {
             const float dl = left[i];
             const float dr = right[i];
@@ -133,6 +141,21 @@ void compressorProcess(CompressorStage *sp, float *left, float *right, int32_t f
     }
     s.envelope = envelope;
     s.slowEnvelope = slowEnvelope;
+
+    // Block-end flush (Master.h). Recursive states: `envelope` and
+    // `slowEnvelope` (the slow one only moves at auto release), both fed by
+    // the one detector max(|L|, |R|), so they answer for both channels. A
+    // NaN on the right alone never reaches them (Swift's max drops a NaN
+    // second argument): nothing to flush. The stage has no other state.
+    // The flush is compressorReset without its meter store
+    // (clearEnvelopes), so the meter is stored once per block and
+    // its last store is the block's peak gain reduction (never NaN: a NaN
+    // loses every comparison), on a flushing block too. It can be +inf:
+    // an infinite input makes the envelope, and so dbGain and peakGR,
+    // infinite for that block, and the meter reads +inf until the next
+    // block's store (as before the flush; the meter is UI only, the audio
+    // of the following blocks is clean).
+    if (!allFinite(s.envelope, s.slowEnvelope)) { clearEnvelopes(s); }
     s.gainReductionDb.store(peakGR, std::memory_order_relaxed);
 }
 

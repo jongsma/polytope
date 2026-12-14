@@ -13,8 +13,10 @@ using namespace gdsp::reverb;
 // MIX ramp. The resonators use the shared Swift-exact biquad (SwiftBiquad.h,
 // item 4 ruling 12; item 3 ruling 11: kSwiftPi, swiftMin / swiftMax, zero
 // coefficients at init as BiquadFilter()), not DSPCore.h's Biquad. Bit-identical to the Swift
-// original when ported (-ffp-contract=off, the same libm); the `reverb`
-// fixtures pin it.
+// original when ported (-ffp-contract=off); the `reverb` fixtures pin it.
+// The bank's sin / cos (the bandpass and the mode gain) are the portable
+// ones (PortableMath.h, post-migration clean-up B); still libm: powf in
+// the bank, tanhf per sample at the output.
 
 namespace gdsp::reverb {
 
@@ -105,17 +107,15 @@ void rebuildBank(ModalUnit &u, float sampleRate, int32_t preset, double tone, fl
             u.filtersR[idx] = fresh;
         }
 
-        // A second, separate sin of its own w0, written exactly as Swift's
-        // ModalReverb.rebuildBank writes it (plain sinf there, no cos of the
-        // same value nearby). Keep it a lone std::sin of this w0: reusing the
-        // bandpass's w0 or its fused sin / cos (__sincosf_stret, one ulp off
-        // sinf in about 1.3% of arguments) would move modeGain once alpha
-        // can pass 1/80. Today it cannot (DECAY >= 0.3 s keeps alpha below
-        // about 0.0063, so impulseMakeup is always the 80 cap), but a wider
-        // range would expose it. Pinned by ReverbFixtureTests "Modal: the
-        // mode gains match their table fixture".
+        // A second sin, of its own w0 (the 0.45 Nyquist bound, not the
+        // bandpass's 0.49). It is the same portable sin as the bandpass's
+        // (PortableMath.h), so the two no longer differ by which libm entry
+        // the compiler picked. Today alpha cannot pass 1/80 (DECAY >= 0.3 s
+        // keeps it below about 0.0063, so impulseMakeup is always the 80
+        // cap). Pinned by ReverbFixtureTests "Modal: the mode gains match
+        // their table fixture".
         const float w0 = 2 * kSwiftPi * swiftMin(freq, sampleRate * 0.45f) / sampleRate;
-        const float alpha = swiftMax(std::sin(w0) / (2 * q), 1e-4f);
+        const float alpha = swiftMax(portableSin(w0) / (2 * q), 1e-4f);
         const float impulseMakeup = swiftMin(1.0f / alpha, 80.0f);
 
         const float dampGain = std::pow(swiftMax(1 - damping * 0.85f, 0.0f), idxF - 1);

@@ -222,8 +222,12 @@ extern "C" void gdsp_delay_reset(GDSPDelay *d) {
     }
 }
 
-extern "C" int32_t gdsp_delay_longest_samples(const GDSPDelay *d, int32_t sampleRate) {
+extern "C" int32_t gdsp_delay_longest_samples(const GDSPDelay *d, int32_t /* sampleRate */) {
     if (!d) { return 0; }
+    // The unit's own (clamped) rate, not the caller's: the answer is the
+    // length the unit plays, and the Euclidean grid clamp is in the unit's
+    // samples (clean-up B, Task 3; every caller passes the unit's rate).
+    const int32_t sampleRate = d->sampleRate;
     int64_t n = 0;
     switch (d->type) {
     case GDSP_DELAY_EUCLIDEAN: n = euclidLongest(static_cast<const EuclidUnit *>(d->unit), sampleRate); break;

@@ -1,5 +1,6 @@
 #include "Reverb.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::reverb;
@@ -9,9 +10,10 @@ using namespace gdsp::reverb;
 // order offsetL, scatter, pan, jitter), the DECAY feedback through a
 // one-pole high-pass, the DENSITY-norm / feedback / MIX block ramps and the
 // end-of-block NaN guard. Bit-identical to the Swift original when ported
-// (-ffp-contract=off, the same libm); the `reverb` fixtures pin it.
-// `std::pow(2.0f, x)` is written exactly so: clang rewrites it to exp2f as
-// swiftc rewrote Swift's `pow(2.0, x)` (plan Global Constraints).
+// (-ffp-contract=off); the `reverb` fixtures pin it. The pitch ratios 2^x
+// are portableExp2 (PortableMath.h, post-migration clean-up B; before, a
+// pow(2, x) that Darwin rewrote to exp2f); still libm: the grain window's
+// per-sample cosf and expf per block.
 
 namespace gdsp::reverb {
 
@@ -110,7 +112,7 @@ void granularProcess(GranularUnit *up, float *left, float *right, int32_t frameC
     const float grainsActive = 1.0f + density * 7.0f;
     const int64_t spawnSteps = swiftInt(float(grainSamples) / grainsActive);
     const int64_t spawnInterval = spawnSteps >= 32 ? spawnSteps : 32;
-    const float basePitchRatio = std::pow(2.0f, float(pitchSemis) / 12.0f);
+    const float basePitchRatio = portableExp2(float(pitchSemis) / 12.0f);
     const int64_t capOffset = u.bufferL.capacity - grainSamples - 4;
     const int64_t sizeOffset = swiftInt(float(sizeS) * sr);
     const float maxOffset = float(sizeOffset < capOffset ? sizeOffset : capOffset);
@@ -145,7 +147,7 @@ void granularProcess(GranularUnit *up, float *left, float *right, int32_t frameC
             const float pan = 0.5f + (nextRand(u) - 0.5f) * spread;
 
             const float jitter = (nextRand(u) - 0.5f) * 2;
-            const float grainRatio = basePitchRatio * std::pow(2.0f, float(pitchSemis) * jitter * 0.04f / 12.0f);
+            const float grainRatio = basePitchRatio * portableExp2(float(pitchSemis) * jitter * 0.04f / 12.0f);
 
             Grain &g = u.voices[slot];
             g.active = true;

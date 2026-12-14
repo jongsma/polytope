@@ -12,9 +12,11 @@ using namespace gdsp::master;
 // guardKnee * tanh guard and the dry / wet mix.
 //
 // Bit-identical to the Swift original when ported, pinned since by the
-// `master-stage` fixtures (-ffp-contract=off, the same libm:
-// tanhf in the guard and above the flux knee, expf in the envelope
-// coefficients; the biquads are SwiftBiquad). Params clamp in Double as
+// `master-stage` fixtures (-ffp-contract=off). Since post-migration
+// clean-up B the tanh in the guard and above the flux knee is the portable
+// one (PortableTanh.h) and the envelope coefficients' exp is portableExpWide
+// (envCoeff, Master.h): no libm left but sqrt. The
+// biquads are SwiftBiquad, their sin / cos portable (PortableMath.h). Params clamp in Double as
 // the Swift did; `Int(xform_core)`, where Swift trapped on NaN, inf or a
 // huge value, saturates here (ruling 15).
 
@@ -64,7 +66,7 @@ inline float fluxSaturate(float x, float sat) GDSP_NONBLOCKING {
 inline float fluxSoftCeil(float x, float knee, float span) GDSP_NONBLOCKING {
     const float ax = std::fabs(x);
     if (!(ax > knee)) { return x; }
-    return (x > 0 ? 1.0f : -1.0f) * (knee + span * std::tanh((ax - knee) / span));
+    return (x > 0 ? 1.0f : -1.0f) * (knee + span * portableTanhScalar((ax - knee) / span));
 }
 } // namespace
 
@@ -233,13 +235,28 @@ void transformerProcess(TransformerStage *sp, float *left, float *right, int32_t
         // Normalise, guard, restore level.
         outL *= wetNorm;
         outR *= wetNorm;
-        outL = kGuardKnee * std::tanh(outL / kGuardKnee);
-        outR = kGuardKnee * std::tanh(outR / kGuardKnee);
+        outL = kGuardKnee * portableTanhScalar(outL / kGuardKnee);
+        outR = kGuardKnee * portableTanhScalar(outR / kGuardKnee);
         outL *= wetTrim;
         outR *= wetTrim;
 
         left[i] = dryL * (1 - mix) + outL * mix;
         right[i] = dryR * (1 - mix) + outR * mix;
+    }
+
+    // Block-end flush (Master.h). Recursive states, each on both channels:
+    // the input high-pass (`hpL` / `hpR`, through y1), the flux integrator
+    // (`flux`), its previous value for the differentiator (`fluxPrev`), the
+    // mean-square follower of the even term (`fluxMsq`), the RESO envelope
+    // followers (`resoEnv`, fed by the dry input) and the self-resonance
+    // bandpass (`resonantL` / `resonantR`, through y1). The input high-pass
+    // and the envelope followers are input-facing: every input sample runs
+    // through them, so a bad sample in any frame, the last included, shows.
+    if (!(biquadFinite(s.hpL) && biquadFinite(s.hpR)
+          && allFinite(s.fluxL, s.fluxR, s.fluxPrevL, s.fluxPrevR, s.fluxMsqL, s.fluxMsqR,
+                       s.resoEnvL.state, s.resoEnvR.state)
+          && biquadFinite(s.resonantL) && biquadFinite(s.resonantR))) {
+        transformerReset(sp);
     }
 }
 

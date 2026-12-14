@@ -46,7 +46,7 @@ struct VelocityIdentityTests {
     @Test func fullVelocityMix() {
         let b = Self.renderGuard(.mix)
         CleanupRenderIdentityTests.expectAudible("full velocity mix", b)
-        CleanupRenderIdentityTests.check("full velocity mix", b, 0x40c7_ff0b_3742_2455)
+        CleanupRenderIdentityTests.check("full velocity mix", b, 0x9da6_015d_8b59_0905)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
@@ -67,6 +67,6 @@ struct VelocityIdentityTests {
         let b = ExportTestSupport.render(pattern: p, trackIndices: Array(p.tracks.indices),
                                          steps: 32, dry: false, tail: .ringOut, output: .mix)
         CleanupRenderIdentityTests.expectAudible("old session full velocity mix", b)
-        CleanupRenderIdentityTests.check("old session full velocity mix", b, 0x7e35_3fe3_73d4_b305)
+        CleanupRenderIdentityTests.check("old session full velocity mix", b, 0xfcca_e28c_097a_cfb5)
     }
 }

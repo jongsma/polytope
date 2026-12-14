@@ -7,7 +7,9 @@ using namespace gdsp::delay;
 // EuclideanDelay (DSP/EuclideanDelay.swift), line for line: the taps of a
 // Euclidean pattern on a step grid, the one-block (512-sample) tap-set
 // crossfade, the TIME glide (A11) and the MIX ramp. Bit-identical to the
-// Swift original when ported (-ffp-contract=off, the same libm); the
+// Swift original when ported (-ffp-contract=off, the same libm), except
+// that the tap grid is built at the unit's sample rate (post-migration
+// clean-up B; Swift used a literal 44100, identical at 44.1 kHz); the
 // `delay` fixtures pin it.
 
 namespace gdsp::delay {
@@ -177,7 +179,7 @@ EuclidUnit *euclidCreate(int32_t sampleRate) {
     for (int i = 0; i < 16; ++i) { u->patternBuf[i] = kDefaultPattern[i]; }
     u->patternSteps = 16;
     u->patternTaps = 5;
-    rebuildTaps(*u, 44100);  // Swift's literal rate (ruling 5)
+    rebuildTaps(*u, u->sampleRate);  // the unit's rate (clean-up B: Swift used a literal 44100)
     u->sppSlew.reset(u->baseSpp);
     u->slewBase = u->baseSpp;
     return u;
@@ -208,7 +210,7 @@ void euclidUpdate(EuclidUnit *u, const GDSPDelayParams &p) GDSP_NONBLOCKING {
         u->steps = u->patternSteps;
         u->taps = u->patternTaps;
     }
-    rebuildTaps(*u, 44100);
+    rebuildTaps(*u, u->sampleRate);
 }
 
 void euclidModulate(EuclidUnit *u, const double *row) GDSP_NONBLOCKING {
@@ -372,7 +374,7 @@ void euclidReset(EuclidUnit *u) {
     u->crossfadeSlots = false;
     u->off = Offsets();
     u->mixRamp.reset();
-    rebuildTaps(*u, 44100);
+    rebuildTaps(*u, u->sampleRate);
     u->sppSlew.reset(u->baseSpp);
     u->slewBase = u->baseSpp;
 }

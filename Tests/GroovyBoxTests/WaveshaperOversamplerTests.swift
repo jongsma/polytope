@@ -21,7 +21,7 @@ struct WaveshaperOversamplerTests {
     private let sr = 44100
 
     /// A fresh C++ 4x oversampler over `input`: curve 0 identity, 1
-    /// `2 * tanhf(x * drive / 2)`.
+    /// `2 * portableTanhScalar(x * drive / 2)`.
     private func run4x(curve: Int32, drive: Float = 1, _ input: [Float]) -> [Float] {
         var out = [Float](repeating: 0, count: input.count)
         input.withUnsafeBufferPointer { ip in
@@ -71,7 +71,7 @@ struct WaveshaperOversamplerTests {
 
     @Test("4x keeps HF alias folding below -38 dB on a steep curve")
     func fourXFoldsLowOnSteepCurve() {
-        // A steep saturating curve (curve 1 at drive 12: 2 * tanhf(6 * x)) at
+        // A steep saturating curve (curve 1 at drive 12: 2 * portableTanhScalar(6 * x)) at
         // a near-Nyquist input (12 kHz) generates harmonics above the 2x
         // clean band; 4x pushes them into the cascade's stopband. Measured
         // on the Swift oversamplers: no-OS -10.8 dB, 2x -23.4 dB, 4x -42.3 dB
@@ -81,5 +81,37 @@ struct WaveshaperOversamplerTests {
         let fold4 = worstNonHarmonicFoldDb(out4, fundamental: 12000, sr: sr)
         #expect(fold4 < -38,
                 "4x worst fold = \(fold4) dB; must be below -38 dB (measured -42.3 dB)")
+    }
+
+    /// Valve runs the oversampler in its split form (`Oversampler4x::up4`,
+    /// the curve on the four 4x points, `down4`) so it can shape a frame's
+    /// points in one vectorised loop. The split form is `process` bit for
+    /// bit: same input, same curve, a fresh oversampler each.
+    @Test("up4 / down4 give the bits of process", arguments: [
+        (Int32(0), Float(1)), (1, 1), (1, 12), (1, 0.25),
+    ])
+    func splitFormMatchesProcess(curve: Int32, drive: Float) {
+        // Noise with steps and silence: full-band, so every tap of both
+        // stages' up and down lines carries a value, for more than one
+        // wrap of the 64-sample rings.
+        var rng = SplitMix64(seed: 0x05_4A)
+        var input = (0..<4096).map { _ in Float.random(in: -1.5...1.5, using: &rng) }
+        for i in 1000..<1100 { input[i] = 0 }
+        for i in 2000..<2050 { input[i] = 4 }
+        input[3000] = -8
+
+        let whole = run4x(curve: curve, drive: drive, input)
+        var split = [Float](repeating: 0, count: input.count)
+        input.withUnsafeBufferPointer { ip in
+            split.withUnsafeMutableBufferPointer { op in
+                gdsp_master_os4x_run_split(curve, drive, ip.baseAddress, op.baseAddress, Int32(input.count))
+            }
+        }
+        // Audible and shaped, so the comparison is not of silence or of an
+        // unshaped signal.
+        #expect(whole.contains { abs($0) > 0.1 })
+        if curve == 1 { #expect(whole != run4x(curve: 0, input)) }
+        let differing = zip(whole, split).filter { $0.bitPattern != $1.bitPattern }.count
+        #expect(differing == 0, "\(differing) of \(input.count) samples differ")
     }
 }

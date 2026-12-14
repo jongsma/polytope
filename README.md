@@ -267,7 +267,7 @@ polytope/
 │   │                           BBD, Euclidean, PerBand, Waveguide), Reverb* (Reverb, Diffusion, FDN,
 │   │                           Granular, Modal, Plate, Spring); master bus: Master (the bus and
 │   │                           pass 4), MasterCompressor / Tape / Transformer / Valve / Console /
-│   │                           Limiter, Oversampler; portable math: PortableTanh, SwiftBiquad
+│   │                           Limiter, Oversampler; portable math: PortableTanh, PortableMath, SwiftBiquad
 │   └── GroovyBox/              the Swift app
 │       ├── GroovyBoxApp.swift, ContentView.swift, KeyboardNavigation.swift
 │       ├── Sequencer/          the audio engine: SequencerEngine (AVAudioEngine), SequencerCallback

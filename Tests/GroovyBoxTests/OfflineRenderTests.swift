@@ -778,6 +778,6 @@ struct OfflineRenderTests {
         }
         let b = render()
         CleanupRenderIdentityTests.expectAudible("loop prime", b)
-        CleanupRenderIdentityTests.check("loop prime", b, 0xd1f8_aa0d_f325_cae9)
+        CleanupRenderIdentityTests.check("loop prime", b, 0x362d_2082_1ec0_6073)
     }
 }

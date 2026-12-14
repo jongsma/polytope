@@ -147,8 +147,9 @@ by the `trackfx` fixtures (ported from the former Swift
 LEN is the only knob. The loop length is
 `LEN * stepSamples` samples, where `stepSamples` is the sequencer's
 sixteenth-step length (so the loop tracks BPM), capped at the buffer
-capacity of 4 s at the sample rate (176 400 samples at 44.1 kHz,
-`gdsp_fx_stutter_capacity`, `Const.maxStutterSamples` in Swift: a
+capacity of 4 s at the chain's sample rate (176 400 samples at 44.1 kHz,
+the app's rate; the rate follows the FX units' shared `clampRate`, at most
+192 kHz, where it is 768 000 samples; `gdsp_fx_stutter_capacity`, `Const.maxStutterSamples` in Swift: a
 16-step loop at 60 BPM fits exactly; slower tempos are cut to 4 s).
 
 **Capture and loop cycle.** Each track (and the master) has two

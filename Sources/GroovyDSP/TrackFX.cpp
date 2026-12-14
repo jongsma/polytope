@@ -400,7 +400,7 @@ GDSPFXControls defaultControls() GDSP_NONBLOCKING {
 } // namespace gdsp::fx
 
 extern "C" GDSPTrackFX *gdsp_fx_create(int32_t sampleRate) {
-    const int32_t sr = sampleRate > 0 ? (sampleRate < kMaxSampleRate ? sampleRate : kMaxSampleRate) : 44100;
+    const int32_t sr = clampRate(sampleRate);
     auto *fx = new GDSPTrackFX();
     // Ruling 6: 4 s per side (176 400 at 44.1 kHz, Const.maxStutterSamples).
     fx->capacity = 4 * sr;

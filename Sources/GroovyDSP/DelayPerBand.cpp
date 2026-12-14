@@ -1,5 +1,6 @@
 #include "Delay.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::delay;
@@ -9,8 +10,10 @@ using namespace gdsp::delay;
 // crossover per channel), a delay line and feedback one-pole per band, the
 // BASE / SPREAD glides and the MIX ramp. The unit owns its initial 3-band
 // bank and borrows a published one (plan ruling 2). Bit-identical to the
-// Swift original when ported (-ffp-contract=off, the same libm); the
-// `delay` and `release-perband` fixtures pin it.
+// Swift original when ported (-ffp-contract=off); the `delay` and
+// `release-perband` fixtures pin it. The crossover's sin / cos are the
+// portable ones (PortableMath.h, post-migration clean-up B); still libm:
+// powf and expf per block.
 
 namespace gdsp::delay {
 
@@ -25,8 +28,8 @@ struct LPBiquad {
     void setLowpass(float cutoff, float sampleRate) {
         constexpr float q = 0.707f;
         const float w0 = 2 * kSwiftPi * swiftMin(cutoff, sampleRate * 0.49f) / sampleRate;
-        const float alpha = std::sin(w0) / (2 * q);
-        const float cosw0 = std::cos(w0);
+        const float alpha = portableSin(w0) / (2 * q);
+        const float cosw0 = portableCos(w0);
         const float a0 = 1 + alpha;
         b0 = ((1 - cosw0) / 2) / a0;
         b1 = (1 - cosw0) / a0;

@@ -96,7 +96,7 @@ struct SongPresetTests {
         }
         let b = render()
         CleanupRenderIdentityTests.expectAudible("old16 over a song session", b)
-        CleanupRenderIdentityTests.check("old16 over a song session", b, 0xc487_ace0_0098_a2e7)
+        CleanupRenderIdentityTests.check("old16 over a song session", b, 0xf6c8_4353_d038_ff7b)
 
         // A plain session saves no song at all.
         let plain = SequencerEngine()

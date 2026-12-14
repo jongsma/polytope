@@ -11,10 +11,12 @@ using namespace gdsp::master;
 // kept), the 4.5 * tanh(x / 4.5) guard, the ~5 Hz DC blocker and the mix.
 //
 // Bit-identical to the Swift original when ported, pinned since by the
-// `master-stage` fixtures (-ffp-contract=off, the same libm:
-// tanhf twice per sample per channel plus once above the slew knee, tanhf
-// and expf per block / at create; the shelf is SwiftBiquad, its fused sin /
-// cos pinned by biquadCoefficientsPinned). Params clamp in Double as the
+// `master-stage` fixtures (-ffp-contract=off). Since post-migration
+// clean-up B every tanh is the portable one (PortableTanh.h: twice per
+// sample per channel plus once above the slew knee, and the per-block
+// tanh(bias) they are measured against, so zero in stays zero out), and
+// the exp at create is portableExpWide: no libm left. The shelf is SwiftBiquad, its sin / cos portable
+// (PortableMath.h), pinned by biquadCoefficientsPinned. Params clamp in Double as the
 // Swift did; `Int(bus_channels)`, where Swift trapped on NaN, inf or a huge
 // value, saturates here (ruling 15). The stage renders at its creation
 // rate, as the Swift effect did (its `sampleRate` was the init rate).
@@ -34,7 +36,7 @@ constexpr float kGuardCeil = 4.5f;
 inline float softKneeDelta(float d, float knee, float span) GDSP_NONBLOCKING {
     const float ad = std::fabs(d);
     if (!(ad > knee)) { return d; }
-    return (d > 0 ? 1.0f : -1.0f) * (knee + span * std::tanh((ad - knee) / span));
+    return (d > 0 ? 1.0f : -1.0f) * (knee + span * portableTanhScalar((ad - knee) / span));
 }
 } // namespace
 
@@ -69,7 +71,7 @@ ConsoleStage *consoleCreate(int32_t sampleRate) {
     // rebuild from the Double knobs in the first process.
     s->airL = SwiftBiquad::highShelf(14000, 1.5f, 0.707f, sr);
     s->airR = SwiftBiquad::highShelf(14000, 1.5f, 0.707f, sr);
-    s->densLpCoeff = 1 - std::exp(-2 * kSwiftPi * 120 / sr);
+    s->densLpCoeff = 1 - portableExpWide(-2 * kSwiftPi * 120 / sr);
     s->dcBlockR = 1 - 2 * kSwiftPi * 5 / sr;
     return s;
 }
@@ -132,7 +134,7 @@ void consoleProcess(ConsoleStage *sp, float *left, float *right, int32_t frameCo
     // DRIVE / ASYM operating point.
     const float satGain = kSatScale * (1 + kDriveGamma * (drive - 1));
     const float biasB = kAsymBias * asym;
-    const float tanhB = std::tanh(biasB);
+    const float tanhB = portableTanhScalar(biasB);
     const float satNormInv = 1 / (satGain * (1 - tanhB * tanhB));
 
     const float lpCoeff = s.densLpCoeff;
@@ -171,16 +173,16 @@ void consoleProcess(ConsoleStage *sp, float *left, float *right, int32_t frameCo
         s.densLpR += (dR - s.densLpR) * lpCoeff;
 
         // 3. Summing-bus saturation.
-        const float satL = (std::tanh(satGain * dL + biasB) - tanhB) * satNormInv;
-        const float satR = (std::tanh(satGain * dR + biasB) - tanhB) * satNormInv;
+        const float satL = (portableTanhScalar(satGain * dL + biasB) - tanhB) * satNormInv;
+        const float satR = (portableTanhScalar(satGain * dR + biasB) - tanhB) * satNormInv;
 
         // 4. Air shelf.
         const float airOutL = s.airL.process(satL);
         const float airOutR = s.airR.process(satR);
 
         // 5. Soft output guard.
-        const float gL = guardCeil * std::tanh(airOutL * invGuardCeil);
-        const float gR = guardCeil * std::tanh(airOutR * invGuardCeil);
+        const float gL = guardCeil * portableTanhScalar(airOutL * invGuardCeil);
+        const float gR = guardCeil * portableTanhScalar(airOutR * invGuardCeil);
 
         // 6. DC blocker.
         const float dcL = gL - s.dcX1L + dcCoef * s.dcY1L;
@@ -190,6 +192,19 @@ void consoleProcess(ConsoleStage *sp, float *left, float *right, int32_t frameCo
 
         left[i] = dryL * (1 - mix) + dcL * mix;
         right[i] = dryR * (1 - mix) + dcR2 * mix;
+    }
+
+    // Block-end flush (Master.h). Recursive states, each on both channels:
+    // the slew limiter's previous output (`slewPrev`), the density one-pole
+    // (`densLp`), the air shelf (`airL` / `airR`, through y1) and the DC
+    // blocker (`dcX1`, `dcY1`). The slew state is the input-facing one: a
+    // NaN passes the soft knee into it, in the block's last frame too. An
+    // infinity is absorbed there while SLEW is below 1 (the knee's tanh),
+    // so no state holds it and nothing flushes; at SLEW 1 it reaches
+    // `slewPrev` and `densLp` and flushes.
+    if (!(allFinite(s.slewPrevL, s.slewPrevR, s.densLpL, s.densLpR, s.dcX1L, s.dcX1R, s.dcY1L, s.dcY1R)
+          && biquadFinite(s.airL) && biquadFinite(s.airR))) {
+        consoleReset(sp);
     }
 }
 

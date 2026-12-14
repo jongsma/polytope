@@ -1,16 +1,18 @@
 #pragma once
 #include "DSPCore.h"
+#include "PortableMath.h"
 
 // The Swift-exact biquad (FX to C++ item 4, ruling 12): BiquadFilter
 // (DSP/DSPFilters.swift) line for line, shared by the Modal reverb and the
 // master stages. Zero coefficients and state at init (as BiquadFilter()),
 // Swift's Float.pi (kSwiftPi), Swift min / max (swiftMin / swiftMax, same
 // argument order), the 0.49 Nyquist safety and the factories' arithmetic in
-// Swift's order (-ffp-contract=off). In every factory sin and cos of the one
-// w0 sit in one straight-line block, so clang fuses them into
-// __sincosf_stret as swiftc does; `pow(10, x)` is `std::pow(10.0f, x)` as in
-// Swift (plan Global Constraints). Pinned bit for bit against the Swift
-// BiquadFilter factories by MasterFixtureTests.biquadCoefficientsPinned
+// Swift's order (-ffp-contract=off). In every factory sin and cos of w0 are
+// the portable ones (PortableMath.h, post-migration clean-up B; before,
+// Darwin fused the pair into __sincosf_stret), so the coefficients are the
+// same bits on every platform; `pow(10, x)` of the peak and the shelf is
+// `portableExp10` (ruling 7 (d)).
+// Pinned by MasterFixtureTests.biquadCoefficientsPinned
 // (the Swift high shelf is test support now,
 // Tests/GroovyBoxTests/Support/BiquadTestSupport.swift).
 //
@@ -56,8 +58,8 @@ struct SwiftBiquad {
     static SwiftBiquad lowpass(float cutoff, float sampleRate, float q = kButterworthQ) GDSP_NONBLOCKING {
         SwiftBiquad f;
         const float w0 = 2 * kSwiftPi * swiftMin(cutoff, sampleRate * kNyquistSafety) / sampleRate;
-        const float alpha = std::sin(w0) / (2 * q);
-        const float cosw0 = std::cos(w0);
+        const float alpha = portableSin(w0) / (2 * q);
+        const float cosw0 = portableCos(w0);
         const float a0 = 1 + alpha;
         f.b0 = ((1 - cosw0) / 2) / a0;
         f.b1 = (1 - cosw0) / a0;
@@ -71,8 +73,8 @@ struct SwiftBiquad {
     static SwiftBiquad highpass(float cutoff, float sampleRate, float q = kButterworthQ) GDSP_NONBLOCKING {
         SwiftBiquad f;
         const float w0 = 2 * kSwiftPi * swiftMin(cutoff, sampleRate * kNyquistSafety) / sampleRate;
-        const float alpha = std::sin(w0) / (2 * q);
-        const float cosw0 = std::cos(w0);
+        const float alpha = portableSin(w0) / (2 * q);
+        const float cosw0 = portableCos(w0);
         const float a0 = 1 + alpha;
         f.b0 = ((1 + cosw0) / 2) / a0;
         f.b1 = (-(1 + cosw0)) / a0;
@@ -88,12 +90,12 @@ struct SwiftBiquad {
         const float w0 = 2 * kSwiftPi * swiftMin(center, sampleRate * kNyquistSafety) / sampleRate;
         const float bw = swiftMax(bandwidth, 0.1f);
         const float q = center / bw;
-        const float alpha = std::sin(w0) / (2 * swiftMax(q, 0.1f));
+        const float alpha = portableSin(w0) / (2 * swiftMax(q, 0.1f));
         const float a0 = 1 + alpha;
         f.b0 = alpha / a0;
         f.b1 = 0;
         f.b2 = -alpha / a0;
-        f.a1 = (-2 * std::cos(w0)) / a0;
+        f.a1 = (-2 * portableCos(w0)) / a0;
         f.a2 = (1 - alpha) / a0;
         return f;
     }
@@ -101,10 +103,10 @@ struct SwiftBiquad {
     /// BiquadFilter.peak(freq:gain_dB:q:sampleRate:).
     static SwiftBiquad peak(float freq, float gainDb, float q, float sampleRate) GDSP_NONBLOCKING {
         SwiftBiquad f;
-        const float A = std::pow(10.0f, gainDb / 40);
+        const float A = portableExp10(gainDb / 40);
         const float w0 = 2 * kSwiftPi * swiftMin(freq, sampleRate * kNyquistSafety) / sampleRate;
-        const float alpha = std::sin(w0) / (2 * q);
-        const float cosw0 = std::cos(w0);
+        const float alpha = portableSin(w0) / (2 * q);
+        const float cosw0 = portableCos(w0);
         const float a0 = 1 + alpha / A;
         f.b0 = (1 + alpha * A) / a0;
         f.b1 = (-2 * cosw0) / a0;
@@ -117,10 +119,10 @@ struct SwiftBiquad {
     /// BiquadFilter.highShelf(freq:gain_dB:q:sampleRate:) (now test support).
     static SwiftBiquad highShelf(float freq, float gainDb, float q, float sampleRate) GDSP_NONBLOCKING {
         SwiftBiquad f;
-        const float A = std::pow(10.0f, gainDb / 40);
+        const float A = portableExp10(gainDb / 40);
         const float w0 = 2 * kSwiftPi * swiftMin(freq, sampleRate * kNyquistSafety) / sampleRate;
-        const float alpha = std::sin(w0) / (2 * q);
-        const float cosw0 = std::cos(w0);
+        const float alpha = portableSin(w0) / (2 * q);
+        const float cosw0 = portableCos(w0);
         const float sqA = std::sqrt(A);
         const float a0 = (A + 1) - (A - 1) * cosw0 + 2 * sqA * alpha;
         f.b0 = A * ((A + 1) + (A - 1) * cosw0 + 2 * sqA * alpha) / a0;

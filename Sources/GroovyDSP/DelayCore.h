@@ -78,36 +78,58 @@ struct Slew {
     bool isSettled(float target) const GDSP_NONBLOCKING { return current == target; }
 };
 
-/// BlockRamp (DSP/BlockRamp.swift), including the trailing-glide rule of
-/// `beginBlock` and the unprimed first block.
+/// Sample `i` (1-based) of an `n`-sample ramp from `start`, with
+/// `step = (target - start) / float(n)`: exactly the target from `n` on,
+/// so a ramp lands on its target and holds it however often it is called
+/// (post-migration clean-up B, quirk 4). Nothing accumulates: each sample
+/// is one multiply and one add from the block's start.
+inline float rampAt(float start, float step, float target, int32_t i, int32_t n) GDSP_NONBLOCKING {
+    return i >= n ? target : start + float(i) * step;
+}
+
+/// The block ramp of the delays and reverbs (the former Swift BlockRamp),
+/// including the trailing-glide rule of `beginBlock` and the unprimed first
+/// block. `next()` is `rampAt` of its call count since `begin`; after
+/// `snap`, `land` or `reset` the count is 0 of 0, so `next()` returns the
+/// value they left (an unprimed `beginBlock` snaps and its caller still
+/// calls `next()` every sample).
 struct Ramp {
     float current = 0;
     float target = 0;
+    float start = 0;
     float step = 0;
+    int32_t index = 0;
+    int32_t count = 0;
     bool primed = false;
     bool rampedLast = false;
     bool lastBlockRamped = false;
 
     void begin(float t, int32_t frames) GDSP_NONBLOCKING {
+        count = frames > 1 ? frames : 1;
+        start = current;
         target = t;
-        step = (t - current) / float(frames > 1 ? frames : 1);
+        step = (t - start) / float(count);
+        index = 0;
     }
     float next() GDSP_NONBLOCKING {
-        current += step;
+        current = rampAt(start, step, target, ++index, count);
         return current;
     }
-    void land() GDSP_NONBLOCKING {
-        current = target;
-        step = 0;
-    }
-    void snap(float v) GDSP_NONBLOCKING {
+    void hold(float v) GDSP_NONBLOCKING {
         current = v;
         target = v;
+        start = v;
         step = 0;
+        index = 0;
+        count = 0;
+    }
+    void land() GDSP_NONBLOCKING { hold(target); }
+    void snap(float v) GDSP_NONBLOCKING {
+        hold(v);
         primed = true;
     }
     void reset() GDSP_NONBLOCKING {
-        step = 0;
+        hold(current);
         primed = false;
         rampedLast = false;
     }

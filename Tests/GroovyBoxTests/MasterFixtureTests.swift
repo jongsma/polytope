@@ -131,7 +131,10 @@ struct MasterFixtureTests {
         return [c.b0, c.b1, c.b2, c.a1, c.a2].map(\.bitPattern)
     }
 
-    @Test("The shared biquad's factories equal BiquadFilter's bit for bit (fused sin / cos sites)")
+    /// Since post-migration clean-up B the factories take the portable sin
+    /// and cos (PortableMath.h); `PortableBiquad` (test support) is the same
+    /// formula in Swift, so this pins the arithmetic around them.
+    @Test("The shared biquad's factories equal the BiquadFilter formulas bit for bit (portable sin / cos)")
     func biquadCoefficientsPinned() {
         var mismatches: [String] = []
         func check(_ name: String, _ a: [UInt32], _ b: [UInt32]) {
@@ -144,11 +147,11 @@ struct MasterFixtureTests {
             for i in 0...220 {
                 let f = 10 + Float(i) * 0.5
                 check("hp \(f) @\(sr)", Self.cpp(1, f, 0, q, sr),
-                      Self.bits(.highpass(cutoff: f, sampleRate: sr)))
+                      Self.bits(PortableBiquad.highpass(cutoff: f, sampleRate: sr)))
             }
             for f: Float in [20, 30] {
                 check("hp \(f) @\(sr)", Self.cpp(1, f, 0, q, sr),
-                      Self.bits(.highpass(cutoff: f, sampleRate: sr)))
+                      Self.bits(PortableBiquad.highpass(cutoff: f, sampleRate: sr)))
             }
         }
         // peak: 60 / 120 / 240 Hz x 0...8 dB step 0.01, q 1, at each rate.
@@ -157,7 +160,7 @@ struct MasterFixtureTests {
                 for i in 0...800 {
                     let g = Float(Double(i) * 0.01)
                     check("peak \(f) \(g) @\(sr)", Self.cpp(3, f, g, 1, sr),
-                          Self.bits(.peak(freq: f, gain_dB: g, q: 1, sampleRate: sr)))
+                          Self.bits(PortableBiquad.peak(freq: f, gain_dB: g, q: 1, sampleRate: sr)))
                 }
             }
         }
@@ -165,7 +168,7 @@ struct MasterFixtureTests {
         for sr in rates {
             for f: Float in [7000, 9000, 10000, 12000] {
                 check("bp \(f) @\(sr)", Self.cpp(2, f, 6000, 0, sr),
-                      Self.bits(.bandpass(center: f, bandwidth: 6000, sampleRate: sr)))
+                      Self.bits(PortableBiquad.bandpass(center: f, bandwidth: 6000, sampleRate: sr)))
             }
         }
         // highShelf: 8000...20000 Hz step 10 x -3...6 dB step 0.05, q 0.707,
@@ -176,7 +179,7 @@ struct MasterFixtureTests {
                 for gi in 0...180 {
                     let g = Float(-3 + Double(gi) * 0.05)
                     check("shelf \(f) \(g) @\(sr)", Self.cpp(4, f, g, 0.707, sr),
-                          Self.bits(.highShelf(freq: f, gain_dB: g, q: 0.707, sampleRate: sr)))
+                          Self.bits(PortableBiquad.highShelf(freq: f, gain_dB: g, q: 0.707, sampleRate: sr)))
                 }
             }
         }
@@ -185,7 +188,7 @@ struct MasterFixtureTests {
         for f in 20...20000 {
             let ff = Float(f)
             check("lp \(f)", Self.cpp(0, ff, 0, q, 44100),
-                  Self.bits(.lowpass(cutoff: ff, sampleRate: 44100)))
+                  Self.bits(PortableBiquad.lowpass(cutoff: ff, sampleRate: 44100)))
         }
         // Every kind above the Nyquist safety (22 and 30 kHz: the swiftMin
         // clamp at 44.1 and 48 kHz) and at a NaN frequency (swiftMin keeps
@@ -193,15 +196,15 @@ struct MasterFixtureTests {
         for sr in rates {
             for f: Float in [22000, 30000, .nan] {
                 check("lp \(f) @\(sr)", Self.cpp(0, f, 0, q, sr),
-                      Self.bits(.lowpass(cutoff: f, sampleRate: sr)))
+                      Self.bits(PortableBiquad.lowpass(cutoff: f, sampleRate: sr)))
                 check("hp \(f) @\(sr)", Self.cpp(1, f, 0, q, sr),
-                      Self.bits(.highpass(cutoff: f, sampleRate: sr)))
+                      Self.bits(PortableBiquad.highpass(cutoff: f, sampleRate: sr)))
                 check("bp \(f) @\(sr)", Self.cpp(2, f, 6000, 0, sr),
-                      Self.bits(.bandpass(center: f, bandwidth: 6000, sampleRate: sr)))
+                      Self.bits(PortableBiquad.bandpass(center: f, bandwidth: 6000, sampleRate: sr)))
                 check("peak \(f) @\(sr)", Self.cpp(3, f, 4, 1, sr),
-                      Self.bits(.peak(freq: f, gain_dB: 4, q: 1, sampleRate: sr)))
+                      Self.bits(PortableBiquad.peak(freq: f, gain_dB: 4, q: 1, sampleRate: sr)))
                 check("shelf \(f) @\(sr)", Self.cpp(4, f, 3, 0.707, sr),
-                      Self.bits(.highShelf(freq: f, gain_dB: 3, q: 0.707, sampleRate: sr)))
+                      Self.bits(PortableBiquad.highShelf(freq: f, gain_dB: 3, q: 0.707, sampleRate: sr)))
             }
         }
         #expect(mismatches.isEmpty, "\(mismatches)")
@@ -209,7 +212,7 @@ struct MasterFixtureTests {
         #expect(Self.cpp(99, 1000, 0, q, 44100) == [0, 0, 0, 0, 0])
     }
 
-    @Test("Modal's bandpass still matches BiquadFilter after the move to SwiftBiquad")
+    @Test("Modal's bandpass still matches the BiquadFilter formula after the move to SwiftBiquad")
     func modalStillIdentical() {
         // The whole Modal render is pinned by ReverbFixtureTests; this pins
         // its bandpass pin path through the shared header.
@@ -218,7 +221,7 @@ struct MasterFixtureTests {
                 var out = [Float](repeating: .nan, count: 5)
                 gdsp_reverb_modal_bandpass(f, bw, 44100, &out)
                 #expect(out.map(\.bitPattern)
-                        == Self.bits(.bandpass(center: f, bandwidth: bw, sampleRate: 44100)))
+                        == Self.bits(PortableBiquad.bandpass(center: f, bandwidth: bw, sampleRate: 44100)))
                 #expect(out.map(\.bitPattern) == Self.cpp(2, f, bw, 0, 44100))
             }
         }
@@ -323,7 +326,7 @@ struct MasterFixtureTests {
 
         // Rate: gdsp_reverb_create's rule.
         for (asked, got) in [(0, 44100), (-5, 44100), (44100, 44100), (48000, 48000),
-                             (96000, 96000), (192000, 96000)] {
+                             (96000, 96000), (192000, 192000), (400000, 192000)] {
             let unit = gdsp_master_unit_create(nil, 0, Int32(asked))!
             #expect(gdsp_master_unit_rate(unit) == Int32(got), "rate \(asked)")
             gdsp_master_unit_destroy(unit)
@@ -1133,7 +1136,7 @@ extension MasterFixtureTests {
                                            neutral: ["valve_mix=0.0"])
 
     /// The C++ 4x cascade over `input`, fresh, with the pin's curve:
-    /// 0 identity, 1 `2 * tanhf(x * drive / 2)`.
+    /// 0 identity, 1 `2 * portableTanhScalar(x * drive / 2)`.
     static func cppOS4x(curve: Int32, drive: Float, _ input: [Float]) -> [Float] {
         var out = [Float](repeating: 0, count: input.count)
         input.withUnsafeBufferPointer { ip in
@@ -1424,7 +1427,7 @@ extension MasterFixtureTests {
             // The literal shelf itself (constant-folded on the Swift side)
             // against the C++ factory at runtime arguments.
             let sr = Float(rate)
-            let swift = BiquadFilter.highShelf(freq: 14000, gain_dB: 1.5, q: 0.707, sampleRate: sr)
+            let swift = PortableBiquad.highShelf(freq: 14000, gain_dB: 1.5, q: 0.707, sampleRate: sr)
                 .coefficientsForTesting
             var out = [Float](repeating: .nan, count: 5)
             gdsp_master_biquad(4, 14000, 1.5, 0.707, sr, &out)

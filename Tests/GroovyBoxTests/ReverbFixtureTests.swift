@@ -1322,7 +1322,11 @@ extension ReverbFixtureTests {
         #expect(gdsp_reverb_modal_ratios(-1, &out) == 0)
     }
 
-    @Test("Modal: the bandpass coefficients match BiquadFilter.bandpass bit for bit", arguments: [44100, 96000])
+    /// Since post-migration clean-up B the bandpass takes the portable sin
+    /// and cos; `PortableBiquad.bandpass` (test support) is the same formula
+    /// in Swift. The count that differs from the source `BiquadFilter`
+    /// (Darwin's fused sin / cos) is printed, not asserted.
+    @Test("Modal: the bandpass coefficients match the BiquadFilter.bandpass formula bit for bit", arguments: [44100, 96000])
     func modalBandpassPinned(sampleRate: Int) {
         // Every integer tone 20...4000 times every preset's ratios and
         // stretch at INHARM 0 and 1, with the q and bandwidth rebuildBank
@@ -1330,6 +1334,7 @@ extension ReverbFixtureTests {
         let sr = Float(sampleRate)
         var mismatches = 0
         var checked = 0
+        var darwinDiffers = 0
         var out = [Float](repeating: 0, count: 5)
         for ratios in Self.modeSets {
             for inharm: Float in [0, 1] {
@@ -1342,8 +1347,12 @@ extension ReverbFixtureTests {
                             let decayPerMode = Float(decayS) / idxF
                             let q = max(Float.pi * freq * decayPerMode / 6.908, 0.5)
                             let bw = freq / q
-                            let s = BiquadFilter.bandpass(center: freq, bandwidth: bw, sampleRate: sr)
+                            let s = PortableBiquad.bandpass(center: freq, bandwidth: bw, sampleRate: sr)
                                 .coefficientsForTesting
+                            let d = BiquadFilter.bandpass(center: freq, bandwidth: bw, sampleRate: sr)
+                                .coefficientsForTesting
+                            if d.b0.bitPattern != s.b0.bitPattern || d.a1.bitPattern != s.a1.bitPattern
+                                || d.a2.bitPattern != s.a2.bitPattern { darwinDiffers += 1 }
                             gdsp_reverb_modal_bandpass(freq, bw, sr, &out)
                             checked += 1
                             if out[0].bitPattern != s.b0.bitPattern || out[1].bitPattern != s.b1.bitPattern
@@ -1358,12 +1367,13 @@ extension ReverbFixtureTests {
             }
         }
         #expect(checked == 3981 * 36 * 6)
+        print("PORTABLEMATH modal bandpass at \(sampleRate): \(darwinDiffers) of \(checked) differ from the Darwin BiquadFilter")
         // Out-of-range arguments pin the clamps: max(bandwidth, 0.1),
         // max(q, 0.1) and min(center, 0.49 x sr).
         let edges: [(Float, Float)] = [(1000, 0.01), (500, 0.05), (0.05, 1), (0.01, 0.2), (0.02, 0.01),
                                        (sr * 0.495, 50), (sr * 0.6, 200), (sr * 0.49, 0.01), (100, 5000)]
         for (center, bw) in edges {
-            let s = BiquadFilter.bandpass(center: center, bandwidth: bw, sampleRate: sr).coefficientsForTesting
+            let s = PortableBiquad.bandpass(center: center, bandwidth: bw, sampleRate: sr).coefficientsForTesting
             gdsp_reverb_modal_bandpass(center, bw, sr, &out)
             if out[0].bitPattern != s.b0.bitPattern || out[1].bitPattern != s.b1.bitPattern
                 || out[2].bitPattern != s.b2.bitPattern || out[3].bitPattern != s.a1.bitPattern
@@ -1377,8 +1387,9 @@ extension ReverbFixtureTests {
 
     @Test("Modal: the mode gains match their table fixture", arguments: [44100, 96000])
     func modalModeGainsPinned(sampleRate: Int) {
-        // The bank's second sin(w0) (the impulse makeup) is a lone sinf; C++
-        // must not fold it into the bandpass's fused sin / cos. Every integer
+        // The bank's second sin(w0) (the impulse makeup), the portable sin
+        // since post-migration clean-up B (before: a lone sinf beside the
+        // bandpass's fused sin / cos). Every integer
         // tone 20...4000 on every preset at INHARM 0 and 1 and DECAY 0.3, 2
         // and 10, the unit rebuilt in place by a 1-frame process, the gains
         // pinned by the table fixture. Today alpha stays below
@@ -1434,8 +1445,10 @@ extension ReverbFixtureTests {
             }
         }
         #expect(checked == 3981 * 6 * 5)
+        // History: the sweep reaches arguments where Darwin's fused sin and
+        // its sinf differ, which is why the site is portable now.
         #expect(fusedDiffers > 0, "the sweep reaches arguments where the fused sin differs")
-        #expect(maxAlpha < 1.0 / 80, "alpha \(maxAlpha) passes the makeup cap: the lone sin now reaches the gain")
+        #expect(maxAlpha < 1.0 / 80, "alpha \(maxAlpha) passes the makeup cap: the sin now reaches the gain")
         print("Modal mode gains sr \(sampleRate): \(checked) rebuilds, \(fusedDiffers) fused-differing w0, "
               + "max alpha \(maxAlpha)")
     }

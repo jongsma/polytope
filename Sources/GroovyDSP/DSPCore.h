@@ -51,8 +51,14 @@ struct Rng {
 /// within a hit (B2 ruling H; Waveguide wg_excite_time and wg_position).
 /// The highest sample rate voice storage is sized for (A2). Voices derive
 /// their line lengths and masks from the pool's own rate; above this rate
-/// lengths are clamped to the storage, never overrun.
+/// lengths are clamped to the storage, never overrun. Voice storage only:
+/// the FX units have their own cap, kMaxFXSampleRate.
 inline constexpr int kMaxSampleRate = 96000;
+/// The highest sample rate an FX unit runs at (clampRate): the track FX,
+/// the delays, the reverbs and the master units. Every unit sizes its
+/// storage at create for its own (clamped) rate, so only a unit created
+/// at a high rate pays for it.
+inline constexpr int kMaxFXSampleRate = 192000;
 
 struct SlotInfo {
     const char *key; float lo; float hi; float curve; bool target = true; bool atTrigger = false;
@@ -487,11 +493,12 @@ inline int64_t swiftInt(double x) GDSP_NONBLOCKING {
 }
 inline int64_t swiftInt(float x) GDSP_NONBLOCKING { return swiftInt(double(x)); }
 
-/// The FX units' sample-rate rule (gdsp_delay_create, gdsp_reverb_create,
-/// the master bus): <= 0 is 44100, above kMaxSampleRate clamps.
+/// The FX units' sample-rate rule (gdsp_fx_create for the track FX,
+/// gdsp_delay_create, gdsp_delay_bank_create, gdsp_reverb_create, the
+/// master unit): <= 0 is 44100, above kMaxFXSampleRate (192 kHz) clamps.
 inline int32_t clampRate(int32_t sampleRate) {
     if (sampleRate <= 0) { return 44100; }
-    return sampleRate < kMaxSampleRate ? sampleRate : kMaxSampleRate;
+    return sampleRate < kMaxFXSampleRate ? sampleRate : kMaxFXSampleRate;
 }
 
 /// max |x| over `n` samples into `acc` (plan ruling 16): four independent
