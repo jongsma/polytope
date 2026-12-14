@@ -336,8 +336,12 @@ flux  = (xs * (1 - sat*xs^2 * (1 - sat*xs^2 * 0.333)) + even) / 150
   17.6 dB to under 1 dB.
 - **Not oversampled.** The integrate, saturate and differentiate loop is a
   per-sample feedback path; the oversampler's 31-sample group delay inside it
-  would shift the in-band harmonic profile. A future anti-aliasing fix would
-  have to be ADAA inside the polynomial.
+  would shift the in-band harmonic profile. It needs none: the integrator
+  divides by 2 pi f, so high notes barely reach the saturator. Measured
+  2026-12-14, a 5 kHz sine at 48 kHz leaves alias bins at -117 to -122 dB at
+  every DRIVE, and 100-2930 Hz tones show only the float noise floor. ADAA on
+  the polynomial was specced and dropped: it moved default-drive harmonics by
+  up to 22 dB (`docs/plans/2026-12-12-transformer-adaa-design.md`).
 
 **Core presets (`xform_core`, the CORE menu):**
 

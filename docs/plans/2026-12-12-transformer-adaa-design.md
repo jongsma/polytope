@@ -1,6 +1,6 @@
 # Transformer ADAA: less aliasing at extreme drive
 
-Status: specced 2026-12-12 with the user, one Loop queue item. Runs after the post-migration clean-up (`2026-12-12-post-migration-cleanup-design.md`, item A), so it changes the C++ unit only.
+Status: dropped 2026-12-14. Measured before planning: the Transformer does not alias (a 5 kHz sine at 48 kHz leaves alias bins at -117 to -122 dB at every DRIVE; the flux integrator divides by 2 pi f, so high notes barely reach the saturator), and ADAA on the whole curve moved default-drive harmonics by up to 22 dB. The premise below ("folds audible high harmonics at DRIVE >= 3") was wrong. Originally specced 2026-12-12 with the user as one Loop queue item.
 
 ## Why
 
