@@ -1,4 +1,4 @@
-# Testing -- groovy.swift
+# Testing -- Polytope
 
 The test suite lives in `Tests/GroovyBoxTests/` and uses Swift Testing
 (`import Testing`, `@Suite`, `@Test`, `#expect`). One legacy XCTest placeholder

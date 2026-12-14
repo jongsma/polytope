@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-**Naming: the shipped app is Polytope, the codebase is GroovyBox.** Users see "Polytope" (App Store listing "Polytope: Drum Machine", menu bar, `Polytope.app`, the SwiftPM `Polytope` product); the repo (`groovy.swift`), module/target/source folder (`GroovyBox`), Xcode project, bundle id (`com.tonefreak.groovybox`), Application Support folder and `.groovy` preset extension all keep the old name on purpose. Use "Polytope" in user-facing strings, "GroovyBox" in code. Never change the bundle id, session folder, or preset extension. Full table: README.md "Naming".
+**Naming: the shipped app is Polytope, the codebase is GroovyBox.** Users see "Polytope" (App Store listing "Polytope: Drum Machine", menu bar, `Polytope.app`, the SwiftPM `Polytope` product), and the repository is named after the app too (`polytope`, https://codeberg.org/jongsma/polytope, renamed from `groovy.swift`); the module/target/source folder (`GroovyBox`), Xcode project, bundle id (`com.tonefreak.groovybox`), Application Support folder and `.groovy` preset extension all keep the old name on purpose. Use "Polytope" in user-facing strings, "GroovyBox" in code. Never change the bundle id, session folder, or preset extension. Full table: README.md "Naming".
 
-`groovy.swift` / GroovyBox -- native macOS drum machine and synthesizer (SwiftUI + AVFoundation, with a C++20 real-time render core, GroovyDSP). Swift and C++, no external dependencies. Requires macOS 14+ and Swift 6 (Xcode 16+). Swift fork of the Python-based Groovy Box; any references to Python, `pip`, or tkinter in older docs (e.g. `docs/testing.md`) are stale and do not apply to this codebase.
+Polytope (codebase GroovyBox) -- native macOS drum machine and synthesizer (SwiftUI + AVFoundation, with a C++20 real-time render core, GroovyDSP). Swift and C++, no external dependencies. Requires macOS 14+ and Swift 6 (Xcode 16+). Swift fork of the Python-based Groovy Box; any references to Python, `pip`, or tkinter in older docs (e.g. `docs/testing.md`) are stale and do not apply to this codebase.
 
 ## Build, Run, Test
 

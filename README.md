@@ -64,7 +64,7 @@ generators better anyway. The code was deliberately not renamed. See
 | App bundle on disk | `Polytope.app` |
 | SwiftPM executable (`swift run`) | `Polytope` (product in `Package.swift`) |
 | Bundle identifier | `com.tonefreak.groovybox` -- **never change it**: a new id means a new App Store record and loses the TestFlight history |
-| Repository | `groovy.swift` |
+| Repository | `polytope` ([codeberg.org/jongsma/polytope](https://codeberg.org/jongsma/polytope)) |
 | Swift module, SwiftPM target, source folder | `GroovyBox` (`Sources/GroovyBox`, `@testable import GroovyBox`) |
 | Test target | `GroovyBoxTests` |
 | Xcode project and target | `GroovyBox.xcodeproj`, target `GroovyBox` (from `project.yml`) |
@@ -91,8 +91,8 @@ swift --version           # should print Swift 6.x
 ### 2. Clone, build, and run
 
 ```bash
-git clone https://codeberg.org/jongsma/groovy.swift.git
-cd groovy.swift
+git clone https://codeberg.org/jongsma/polytope.git
+cd polytope
 swift build    # first build takes a moment
 swift run      # launches the app
 ```
@@ -252,7 +252,7 @@ some sounds are too iconic not to synthesize. If you know who to call, you might
 A folder map; files come and go, folders rarely do. The code keeps the old name GroovyBox (see Naming).
 
 ```
-groovy.swift/
+polytope/
 ├── Package.swift               SwiftPM package: the dev, test and CI path (`swift build`, `swift test`)
 ├── project.yml                 xcodegen spec for the Xcode app target (TestFlight archives)
 ├── GroovyBox.xcodeproj/        generated from project.yml, committed

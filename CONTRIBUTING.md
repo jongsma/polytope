@@ -1,4 +1,4 @@
-# Contributing to groovy.swift
+# Contributing to Polytope
 
 Thanks for your interest in contributing. This document covers setup, workflow, and conventions.
 
@@ -20,8 +20,8 @@ No external dependencies. No Python, no pip, no venv.
 ## Setup
 
 ```bash
-git clone https://codeberg.org/jongsma/groovy.swift.git
-cd groovy.swift
+git clone https://codeberg.org/jongsma/polytope.git
+cd polytope
 swift build
 swift test
 ```
