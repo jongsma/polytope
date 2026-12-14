@@ -175,23 +175,6 @@ float softSat(float v) GDSP_NONBLOCKING {
     return kCeiling * std::tanh(v / kCeiling);
 }
 
-float readLinear(const PitchShiftChannel &c, int32_t mask, double d) GDSP_NONBLOCKING {
-    const double pos = double(c.w) - d;
-    const double fl = std::floor(pos);
-    const int64_t i0 = int64_t(fl);
-    const float frac = float(pos - fl);
-    const float a = c.buf[i0 & mask];
-    const float b = c.buf[(i0 + 1) & mask];
-    return a + frac * (b - a);
-}
-
-void writeSample(PitchShiftChannel &c, const GDSPPitchShift &p, float v) GDSP_NONBLOCKING {
-    const int32_t idx = int32_t(c.w & p.mask);
-    c.buf[idx] = v;
-    if (idx < p.guard) { c.buf[idx + p.n] = v; }
-    c.w += 1;
-}
-
 void clearChannel(PitchShiftChannel &c, const GDSPPitchShift &p, double d) GDSP_NONBLOCKING {
     const int32_t total = p.n + p.guard;
     for (int32_t i = 0; i < total; ++i) { c.buf[i] = 0; }
@@ -417,6 +400,106 @@ double place(GDSPPitchShift &p, PitchShiftChannel &c, double dOut, double dNom, 
     if (off > p.maxAbsOffset) { p.maxAbsOffset = off; }
     return dIn;
 }
+
+/// The per-sample state of one channel, held in locals by the process loop.
+struct Lane {
+    float *buf;
+    int64_t w;
+    double d0, d1;
+    float lp, hx, hy, hpMix, satMix;
+};
+
+inline Lane loadLane(const PitchShiftChannel &c) GDSP_NONBLOCKING {
+    return {c.buf, c.w, c.d[0], c.d[1], c.lp, c.hx, c.hy, c.hpMix, c.satMix};
+}
+
+inline void storeLane(PitchShiftChannel &c, const Lane &l) GDSP_NONBLOCKING {
+    c.w = l.w;
+    c.d[0] = l.d0;
+    c.d[1] = l.d1;
+    c.lp = l.lp;
+    c.hx = l.hx;
+    c.hy = l.hy;
+    c.hpMix = l.hpMix;
+    c.satMix = l.satMix;
+}
+
+/// Linear read of a channel's ring `d` samples behind its write count `w`
+/// (`mask` wraps the index).
+inline float readAt(const float *buf, int64_t w, int32_t mask, double d) GDSP_NONBLOCKING {
+    const double pos = double(w) - d;
+    const double fl = std::floor(pos);
+    const int64_t i0 = int64_t(fl);
+    const float frac = float(pos - fl);
+    const float a = buf[i0 & mask];
+    const float b = buf[(i0 + 1) & mask];
+    return a + frac * (b - a);
+}
+
+/// Block constants of the per-sample loop.
+struct Block {
+    float coeff, loopGain, gain0, hpR, hpTarget, hpStep;
+    int32_t frames, mask, guard, n;
+    double dMax;
+    bool plain, gainRamp;
+};
+
+// The saturator engages above this loop gain (blend ramp: hpStep).
+constexpr float kSatGain = 0.95f;
+
+/// One channel's sample i: read, feedback, write, advance the heads.
+__attribute__((always_inline)) inline void stepChannel(Lane &c, float *io, int32_t i, int32_t inHead, float wIn,
+        float wOut, float mix, double step, const Block &k, int64_t &clamps) GDSP_NONBLOCKING {
+    const float dry = io[i];
+    const double dHin = inHead == 0 ? c.d0 : c.d1;
+    const double dHout = inHead == 0 ? c.d1 : c.d0;
+    float wet = wIn * readAt(c.buf, c.w, k.mask, dHin) + wOut * readAt(c.buf, c.w, k.mask, dHout);
+    if (!std::isfinite(wet)) { wet = 0; }
+    c.lp += k.coeff * (wet - c.lp);
+    if (std::fabs(c.lp) < 1e-20f) { c.lp = 0; }
+    float in;
+    if (k.plain) {
+        in = dry + k.loopGain * c.lp;
+    } else {
+        const float hp = c.lp - c.hx + k.hpR * c.hy;
+        c.hx = c.lp;
+        c.hy = std::fabs(hp) < 1e-20f ? 0.0f : hp;
+        if (c.hpMix != k.hpTarget) {
+            c.hpMix = k.hpTarget > c.hpMix ? std::fmin(c.hpMix + k.hpStep, 1.0f)
+                                           : std::fmax(c.hpMix - k.hpStep, 0.0f);
+        }
+        const float src = c.hpMix == 0 ? c.lp : c.lp + c.hpMix * (c.hy - c.lp);
+        const float g = k.gainRamp ? k.gain0 + (k.loopGain - k.gain0) * float(i + 1) / float(k.frames) : k.loopGain;
+        const float satTarget = g > kSatGain || c.hpMix > 0 ? 1.0f : 0.0f;
+        if (c.satMix != satTarget) {
+            c.satMix = satTarget > c.satMix ? std::fmin(c.satMix + k.hpStep, 1.0f)
+                                            : std::fmax(c.satMix - k.hpStep, 0.0f);
+        }
+        const float v = g * src;
+        // Above FDBK 1 the knee law blends into the soft law with the
+        // high-pass blend (same 10 ms ramp), so the steady wash level
+        // follows FDBK; both laws stay under the 0.6 ceiling.
+        float sat = v;
+        if (c.satMix != 0) {
+            const float kn = kneeSat(v);
+            sat = c.hpMix == 0 ? kn : kn + c.hpMix * (softSat(v) - kn);
+        }
+        in = dry + (c.satMix == 0 ? v : v + c.satMix * (sat - v));
+    }
+    if (!std::isfinite(in)) { in = 0; }
+    const int32_t idx = int32_t(c.w & k.mask);
+    c.buf[idx] = in;
+    if (idx < k.guard) { c.buf[idx + k.n] = in; }
+    c.w += 1;
+    io[i] = dry * (1.0f - mix) + wet * mix;
+    c.d0 += step;
+    if (c.d0 < 2.0) { c.d0 = 2.0; clamps += 1; }
+    else if (c.d0 > k.dMax) { c.d0 = k.dMax; clamps += 1; }
+    c.d1 += step;
+    if (c.d1 < 2.0) { c.d1 = 2.0; clamps += 1; }
+    else if (c.d1 > k.dMax) { c.d1 = k.dMax; clamps += 1; }
+}
+
 } // namespace
 
 extern "C" GDSPPitchShift *gdsp_pitchshift_create(int32_t sampleRate) {
@@ -487,8 +570,6 @@ extern "C" void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *r
     const float hpR = std::exp(-2.0f * float(kPi) * 20.0f / sr);
     const float hpTarget = fb > 1.0f ? 1.0f : 0.0f;
     const float hpStep = p->hardBlends ? 1.0f : 1.0f / (0.010f * sr);
-    // The saturator engages above this loop gain (blend ramp: hpStep).
-    constexpr float kSatGain = 0.95f;
     // Plain block: the loop gain stays at or below kSatGain and both blends
     // are 0, so the loop is `dry + FDBK * lp` and the high-pass is skipped
     // (CPU). Its state is re-seeded (x1 = lp, y1 = 0) when a block needs it
@@ -540,83 +621,73 @@ extern "C" void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *r
         }
     }
 
+    // The per-sample loop keeps each channel's state in its own locals, one
+    // inlined step per channel, so at -Os it stays in registers (a loop over
+    // the two channels is not unrolled there, and its state is stored and
+    // reloaded every sample on the lp recursion); the MIX ramp sits under a
+    // real branch, or it becomes a per-sample divide. The values and the
+    // order of every operation are those of a plain per-channel loop;
+    // the locals are written back before a splice placement (which reads the
+    // struct) and at the end.
+    Lane lane0 = loadLane(p->ch[0]), lane1 = loadLane(p->ch[1]);
+    double centre = p->centre, phi = p->phi, cosPhi = p->cosPhi, sinPhi = p->sinPhi;
+    int32_t inHead = p->inHead;
+    int64_t clamps = 0;
+    const Block k{coeff, loopGain, gain0, hpR, hpTarget, hpStep, frames, p->mask, p->guard, p->n, p->dMax,
+                  plain, gainRamp};
+    const bool mixRamp = mix0 != mix1;
     for (int32_t i = 0; i < frames; ++i) {
-        double dD = target - p->centre;
-        if (dD > 0.5) { dD = 0.5; p->centre += dD; }
-        else if (dD < -0.5) { dD = -0.5; p->centre += dD; }
-        else { p->centre = target; }
-        const float wIn = 0.5f - 0.5f * float(p->cosPhi);
+        double dD = target - centre;
+        if (dD > 0.5) { dD = 0.5; centre += dD; }
+        else if (dD < -0.5) { dD = -0.5; centre += dD; }
+        else { centre = target; }
+        const float wIn = 0.5f - 0.5f * float(cosPhi);
         const float wOut = 1.0f - wIn;
-        const float mix = mix0 == mix1 ? mix0 : mix0 + (mix1 - mix0) * float(i + 1) / float(frames);
-        const int32_t hIn = p->inHead;
-        for (int ci = 0; ci < 2; ++ci) {
-            PitchShiftChannel &c = p->ch[ci];
-            float *io = ci == 0 ? left : right;
-            const float dry = io[i];
-            float wet = wIn * readLinear(c, p->mask, c.d[hIn]) + wOut * readLinear(c, p->mask, c.d[1 - hIn]);
-            if (!std::isfinite(wet)) { wet = 0; }
-            c.lp += coeff * (wet - c.lp);
-            if (std::fabs(c.lp) < 1e-20f) { c.lp = 0; }
-            float in;
-            if (plain) {
-                in = dry + loopGain * c.lp;
-            } else {
-                const float hp = c.lp - c.hx + hpR * c.hy;
-                c.hx = c.lp;
-                c.hy = std::fabs(hp) < 1e-20f ? 0.0f : hp;
-                if (c.hpMix != hpTarget) {
-                    c.hpMix = hpTarget > c.hpMix ? std::fmin(c.hpMix + hpStep, 1.0f)
-                                                 : std::fmax(c.hpMix - hpStep, 0.0f);
-                }
-                const float src = c.hpMix == 0 ? c.lp : c.lp + c.hpMix * (c.hy - c.lp);
-                const float g = gainRamp ? gain0 + (loopGain - gain0) * float(i + 1) / float(frames) : loopGain;
-                const float satTarget = g > kSatGain || c.hpMix > 0 ? 1.0f : 0.0f;
-                if (c.satMix != satTarget) {
-                    c.satMix = satTarget > c.satMix ? std::fmin(c.satMix + hpStep, 1.0f)
-                                                    : std::fmax(c.satMix - hpStep, 0.0f);
-                }
-                const float v = g * src;
-                // Above FDBK 1 the knee law blends into the soft law with
-                // the high-pass blend (same 10 ms ramp), so the steady wash
-                // level follows FDBK; both laws stay under the 0.6 ceiling.
-                float sat = v;
-                if (c.satMix != 0) {
-                    const float k = kneeSat(v);
-                    sat = c.hpMix == 0 ? k : k + c.hpMix * (softSat(v) - k);
-                }
-                in = dry + (c.satMix == 0 ? v : v + c.satMix * (sat - v));
-            }
-            if (!std::isfinite(in)) { in = 0; }
-            writeSample(c, *p, in);
-            io[i] = dry * (1.0f - mix) + wet * mix;
-            for (double &d : c.d) {
-                d += delta + dD;
-                if (d < 2.0) { d = 2.0; p->clamps += 1; }
-                else if (d > p->dMax) { d = p->dMax; p->clamps += 1; }
-            }
-        }
-        p->phi += inc;
+        float mix = mix0;
+        if (mixRamp) { mix = mix0 + (mix1 - mix0) * float(i + 1) / float(frames); }
+        const double step = delta + dD;
+        stepChannel(lane0, left, i, inHead, wIn, wOut, mix, step, k, clamps);
+        stepChannel(lane1, right, i, inHead, wIn, wOut, mix, step, k, clamps);
+        phi += inc;
         {
-            const double c0 = p->cosPhi, s0 = p->sinPhi;
-            p->cosPhi = c0 * cosInc - s0 * sinInc;
-            p->sinPhi = s0 * cosInc + c0 * sinInc;
+            const double c0 = cosPhi, s0 = sinPhi;
+            cosPhi = c0 * cosInc - s0 * sinInc;
+            sinPhi = s0 * cosInc + c0 * sinInc;
         }
-        if (p->phi >= 1.0) {
-            p->phi -= 1.0;
-            p->cosPhi = std::cos(kPi * p->phi);
-            p->sinPhi = std::sin(kPi * p->phi);
-            p->inHead ^= 1;
-            const int32_t in = p->inHead;
-            const double dNom = p->centre - delta * ge / 2.0;
+        if (phi >= 1.0) {
+            phi -= 1.0;
+            cosPhi = std::cos(kPi * phi);
+            sinPhi = std::sin(kPi * phi);
+            inHead ^= 1;
+            const int32_t in = inHead;
+            const double dNom = centre - delta * ge / 2.0;
+            // phi, cosPhi, sinPhi and inHead are not written back here: the
+            // placement reads only the channel's write count, ring and heads,
+            // plus unit constants and counters.
+            p->centre = centre;
+            p->clamps += clamps;
+            clamps = 0;
+            storeLane(p->ch[0], lane0);
+            storeLane(p->ch[1], lane1);
             for (auto &c : p->ch) {
-                double dIn = delta == 0 ? p->centre : place(*p, c, c.d[1 - in], dNom, sEff);
+                double dIn = delta == 0 ? centre : place(*p, c, c.d[1 - in], dNom, sEff);
                 if (dIn < 2.0) { dIn = 2.0; p->clamps += 1; }
                 else if (dIn > p->dMax) { dIn = p->dMax; p->clamps += 1; }
                 c.d[in] = dIn;
             }
+            lane0 = loadLane(p->ch[0]);
+            lane1 = loadLane(p->ch[1]);
         }
-        p->fresh = false;
     }
+    p->fresh = false;
+    storeLane(p->ch[0], lane0);
+    storeLane(p->ch[1], lane1);
+    p->centre = centre;
+    p->phi = phi;
+    p->cosPhi = cosPhi;
+    p->sinPhi = sinPhi;
+    p->inHead = inHead;
+    p->clamps += clamps;
 }
 
 extern "C" void gdsp_debug_pitchshift_stats(const GDSPPitchShift *p, GDSPPitchShiftStats *out) {

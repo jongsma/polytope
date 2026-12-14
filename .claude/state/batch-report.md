@@ -46,3 +46,9 @@ The six leftovers from the Swift-to-C++ port are fixed, each measured: the track
 Rulings: 19 in the plan. Ones for you: the portable maths moved the master renders by up to about -27 dB in sample terms although levels stay within 0.027 dB (Tape's hysteresis and Modal's high-Q modes amplify last-bit differences; any correct tanh does the same); the 192 kHz worst case is 232 MB, the voices stay capped at 96 kHz; the remaining libm sites (reverbs, delays, filter, knob tables, Valve's per-block pow) are a backlog line "Portable libm follow-up".
 Gotchas: added "raising a rate cap exposes constants fixed in samples"; libm and Apple-vector gotchas updated.
 Hand check (listening): 1) Tape alone at defaults, with DRIVE up and with WOW/FLUTTER up: same saturation, level and wobble, no hiss, rumble or pumping. 2) Master chain on the default and a hot chain: same loudness, punch, gain reduction, meters. 3) Modal reverb at long DECAY with TONE modulated: same pitch and ring, no clicks.
+
+## PITCH delay CPU at GRAIN 20 (2026-12-14)
+The PITCH delay is faster with the sound bit identical: GRAIN 20 mean 0.0797 -> 0.0742 ms (-7 %), p99 0.1175 ms (bar 0.1221); GRAIN 60 -13 %. The per-sample loop now keeps each channel's state in registers; the release build (-Os) had been storing and reloading it every sample. 3101 tests.
+Rulings: 8 in the plan. Note: the base itself read under the bar in this session (machine state moves these numbers about 5 %), so the bar is met with margin only on the mean.
+Gotchas: added "release builds GroovyDSP at -Os, which does not unroll small per-channel loops".
+Hand check: none (bit identical).
