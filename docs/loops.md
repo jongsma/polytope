@@ -5,7 +5,7 @@ Adapted from the NALLS loop setup (Boris Cherny's "write loops that prompt Claud
 ## The flow
 
 1. **Spec together** (`/spec-item`). A new piece of work gets a design conversation, an approved design in `docs/plans/`, a measurable "Done when", and only then an entry in the **Loop queue** at the top of `TODO.md`. Nothing unspecced is ever picked up. The rest of `TODO.md` is the unspecced backlog.
-2. **The loop builds** (`/loop`, which runs `next-item`). One queue item per iteration: plan written and reviewed by an agent (no approval needed), built with a subagent per task and a reviewer per task, a final whole-branch review, `groovy-verify`, one squashed commit on the loop branch, ticked off. Decisions it has to make go into the commit as "Rulings"; questions only the user can answer become `[?]` with the question.
+2. **The loop builds** (`/loop`, which runs `next-item`). One queue item per iteration: plan written and reviewed by an agent (no approval needed), built with a subagent per task (a per-task reviewer for DSP, audio-thread and refactor tasks), a final whole-branch review, `groovy-verify`, one squashed commit on the loop branch, ticked off. Decisions it has to make go into the commit as "Rulings"; questions only the user can answer become `[?]` with the question.
 3. **The user tests the batch.** When the loop stops, its batch report lists what was done, every ruling, and a short hand-check list. Only items marked `Check: hand` (a new engine, an FX rewrite, a screen redesign) get their own steps; small items are covered by using the app.
 4. **Merge on the user's word.** The loop branch is merged into `main` and pushed to origin only when they say so.
 
