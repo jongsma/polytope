@@ -92,7 +92,7 @@ private struct GeneralPreferences: View {
             } header: {
                 Text("Startup")
             } footer: {
-                Text("Last pattern resumes where you left off. Blank session starts from the Session defaults. Default preset loads the chosen .groovy file.")
+                Text("Last session resumes where you left off. Blank session starts from the Session defaults. Default preset loads the chosen .groovy file.")
             }
 
             Section {

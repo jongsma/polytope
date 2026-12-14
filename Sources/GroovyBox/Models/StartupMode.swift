@@ -12,7 +12,7 @@ enum StartupMode: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .lastPattern:    return "Last pattern"
+        case .lastPattern:    return "Last session"
         case .blankPattern:   return "Blank session"
         case .defaultPreset:  return "Default preset"
         }

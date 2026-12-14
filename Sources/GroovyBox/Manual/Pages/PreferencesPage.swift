@@ -9,7 +9,7 @@ extension ManualPage {
     ## General
 
     - **Theme**: **System** follows the light or dark appearance of macOS. The four Catppuccin themes (Latte, Frappé, Macchiato and Mocha) also change the accent colour and the track colours.
-    - **On launch**: what Polytope shows when it starts. **Last pattern** carries on where you left off; it is the default. **Blank session** starts from your Session and Tracks defaults. **Default preset** opens a pattern preset you pick with **Choose...**; the name of the chosen file shows next to the button. See [Presets and sessions](manual:presets-sessions).
+    - **On launch**: what Polytope shows when it starts. **Last session** carries on where you left off; it is the default. **Blank session** starts from your Session and Tracks defaults. **Default preset** opens a pattern preset you pick with **Choose...**; the name of the chosen file shows next to the button. See [Presets and sessions](manual:presets-sessions).
     - **Override theme accent**: replaces the theme's accent colour with one you pick from the row of colours that appears. Window backgrounds stay as they are.
 
     ## Session
