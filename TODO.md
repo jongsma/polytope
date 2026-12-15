@@ -321,10 +321,10 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 
 - [ ] Community + feedback channel -- give users a way to reach the developer (moved from v0.9 on 2026-11-05: beta testers are known personally and use TestFlight feedback). User, 2026-11-05: probably a static page with a dedicated e-mail address instead of Matrix (Matrix and a Codeberg bridge set aside for now). The address will be polytope@moderated.studio (user, 2026-11-25); create it before going live; until then the About window says "Send feedback through TestFlight". When the address / page exists: a Help menu item ("Send Feedback..." opening a mailto: or the page) and a line in the manual's beta cover.
 
-- [ ] iPad layout adaptation with NavigationSplitView
+- [ ] VST3 plugin of Polytope for macOS (user, 2026-12-15: replaces the iPad layout in v1.0; spec with the user first). Builds on the C++ render core (FX to C++, post-migration clean-ups A and B). The spec settles VST3 alone or VST3 plus CLAP (the former "feasibility of VST3 or CLAP" line), how it relates to the Audio Unit item under v1.x, and whether the Portable libm follow-up comes first.
 - [ ] App Store distribution (replaces TestFlight beta)
 - [ ] User manual -- comprehensive guide covering the application, all rhythm generators, and all synth engines with parameter descriptions, sound design tips, and example presets
-- [ ] Companion website -- marketing / landing page with App Store links (macOS first, iPad when v1.0 lands), screenshots, feature highlights, link to the repo and the user manual.
+- [ ] Companion website -- marketing / landing page with App Store links (macOS app, and the VST3 plugin when v1.0 lands), screenshots, feature highlights, link to the repo and the user manual.
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
 - [x] Real logo design -- DELIVERED and shipped 2026-09-26, ahead of v1.0. Polytope mark: triangle (kick), square (hi-hat) and pentagon (clap) inscribed in one circle sharing the downbeat vertex -- three cycles of different length starting together, i.e. the polyrhythm the app generates, drawn as a polytope. Both open decision points resolved: it sits at the toolbar leading edge (`PolytopeLogo` as the first item of the `.navigation` group), and the colour follows the theme's *track* palette (`theme.kick` / `theme.hihat` / `theme.clap`) rather than `theme.accent`, so it re-tints per Catppuccin variant. New `AppIcon.appiconset` for macOS + iPadOS; the iOS 1024 was flattened to drop its alpha channel (App Store rejects `ITMS-90717` otherwise). App display name is now **Polytope** (`PRODUCT_NAME`, so `CFBundleName` / menu bar / Finder all agree); bundle id stays `com.tonefreak.groovybox`.
 
@@ -347,12 +347,15 @@ The v0.8 feature list minus the items pulled into v0.9 (and haptics, moved to v1
 - [ ] ANS engine: an emulation of Murzin's photo-optical ANS synthesizer as a new streamed engine, where a drawn or imported "plate" (an image of 720 sine rows over time) is played back as sound. Research and design proposal: `docs/plans/2026-11-08-ans-synthesizer-design.md` (Part A the instrument, Part B the engine, with a phased plan). Its asset path for user material (plates, imported images) is meant to be generic, so it also opens the door to sampling-like features in Polytope. Spec with the user first (user, 2026-11-08).
 
 ## vx.x -- port to other formats and cross platforms (a concept)
-- [ ] Investigation into the feasability to support VST3 or CLAP for MacOS. 
 - [ ] Portable libm follow-up: the FX libm calls clean-up B left (the master path is done but Valve's per-block `powf`): per sample `tanhf` in Spring, Modal and the Pitch-Shift saturator, `sinf` / `cosf` in Plate, Diffusion, Granular and BBD; per block `expf` / `powf` / `exp2` / `tan` coefficients in every reverb and delay, the track filter (`Filter.cpp`, its per-sample `tanh` included) and the FX knob table. Exact sites: `docs/plans/2026-12-13-post-migration-cleanup-b-plan.md`, As built.
 
 
       
 ---
+
+## Nice to have (no version)
+
+- [ ] iPad layout adaptation (moved out of v1.0 on 2026-12-15, user: the interface has grown complex enough that an iPad layout is costly and less interesting than the VST3 plugin). Note: NavigationSplitView was evaluated and rejected for the grid in v0.7.
 
 ## Done (post-v0.6)
 
