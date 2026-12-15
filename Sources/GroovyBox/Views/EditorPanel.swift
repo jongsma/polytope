@@ -449,22 +449,18 @@ struct EditorPanel: View {
 
     @ViewBuilder
     private var engineMenu: some View {
-        let allEngines = SynthEngines.all
-        let ungrouped = allEngines.filter { $0.group == nil }
-        let groupNames = uniqueGroupNames(in: allEngines)
-
         Menu {
-            ForEach(Array(ungrouped.enumerated()), id: \.offset) { _, engine in
-                engineButton(engine)
-            }
-            if !groupNames.isEmpty && !ungrouped.isEmpty {
-                Divider()
-            }
-            ForEach(groupNames, id: \.self) { groupName in
-                let members = allEngines.filter { $0.group == groupName }
-                Menu(groupName) {
-                    ForEach(Array(members.enumerated()), id: \.offset) { _, engine in
+            ForEach(EngineMenuLayout.sections(SynthEngines.all), id: \.title) { section in
+                Section(section.title) {
+                    ForEach(Array(section.ungrouped.enumerated()), id: \.offset) { _, engine in
                         engineButton(engine)
+                    }
+                    ForEach(section.groups, id: \.name) { group in
+                        Menu(group.name) {
+                            ForEach(Array(group.members.enumerated()), id: \.offset) { _, engine in
+                                engineButton(engine)
+                            }
+                        }
                     }
                 }
             }
@@ -477,17 +473,6 @@ struct EditorPanel: View {
         .fixedSize()
         .accessibilityLabel("Select synth engine")
         .tooltip("Select synth engine")
-    }
-
-    /// Collect unique group names in encounter order so the pulldown list is stable.
-    private func uniqueGroupNames(in engines: [any SynthEngine]) -> [String] {
-        var seen: Set<String> = []
-        var ordered: [String] = []
-        for engine in engines {
-            guard let g = engine.group else { continue }
-            if seen.insert(g).inserted { ordered.append(g) }
-        }
-        return ordered
     }
 
     @ViewBuilder
@@ -505,8 +490,6 @@ struct EditorPanel: View {
             } icon: {
                 if isActive {
                     Image(systemName: "checkmark")
-                } else {
-                    Image(systemName: engine.isTonal ? "pianokeys" : "drum")
                 }
             }
         }
@@ -662,6 +645,44 @@ private struct MiniLaneRow: View {
                                         + (dots.isEmpty ? "" : ", triggers " + MiniLaneEnvelopeDots.tooltip(dots)))
                 }
             }
+        }
+    }
+}
+
+/// How the ENGINE menu is laid out: a "Drums" section, then a "Pitched"
+/// section (tonal engines, the ones that play notes from the PITCH tab).
+/// Within a section, engines without a `group` come first in registry
+/// order, then one submenu per group (FM) in encounter order. A headed
+/// section shows on every macOS version; menu-item icons did not.
+enum EngineMenuLayout {
+    struct Group {
+        let name: String
+        let members: [any SynthEngine]
+    }
+
+    struct MenuSection {
+        let title: String
+        let ungrouped: [any SynthEngine]
+        let groups: [Group]
+    }
+
+    static let drumsTitle = "Drums"
+    static let pitchedTitle = "Pitched"
+
+    static func sections(_ engines: [any SynthEngine]) -> [MenuSection] {
+        [(drumsTitle, false), (pitchedTitle, true)].compactMap { title, tonal in
+            let members = engines.filter { $0.isTonal == tonal }
+            guard !members.isEmpty else { return nil }
+            var groupNames: [String] = []
+            for engine in members {
+                if let g = engine.group, !groupNames.contains(g) { groupNames.append(g) }
+            }
+            return MenuSection(
+                title: title,
+                ungrouped: members.filter { $0.group == nil },
+                groups: groupNames.map { name in
+                    Group(name: name, members: members.filter { $0.group == name })
+                })
         }
     }
 }

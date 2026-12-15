@@ -6,7 +6,7 @@ extension ManualPage {
 
     ## Choosing an engine
 
-    The **ENGINE** menu, in the row under the editor's tabs, shows the track's engine. Open it to pick another. Each entry has a short description, and an icon: a drum for drum engines, piano keys for tonal engines that play notes. FM2 Op and FM4 Op sit together in the **FM** submenu.
+    The **ENGINE** menu, in the row under the editor's tabs, shows the track's engine. Open it to pick another. The menu has two sections: **Drums** for the percussion engines, and **Pitched** for the tonal engines that play notes from the [PITCH](manual:pitch) tab. Each entry has a short description. FM2 Op and FM4 Op sit together in the **FM** submenu under Pitched.
 
     Any track can run any engine. Switching engines keeps the track's pattern, but its knobs start again from the new engine's settings. Engine and knob changes are not in the undo history, so save a sound you like before you switch; see Saving and loading sounds, below.
 
