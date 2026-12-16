@@ -1,5 +1,6 @@
 #include "Delay.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::delay;
@@ -7,10 +8,12 @@ using namespace gdsp::delay;
 // EuclideanDelay (DSP/EuclideanDelay.swift), line for line: the taps of a
 // Euclidean pattern on a step grid, the one-block (512-sample) tap-set
 // crossfade, the TIME glide (A11) and the MIX ramp. Bit-identical to the
-// Swift original when ported (-ffp-contract=off, the same libm), except
+// Swift original as ported (-ffp-contract=off, on Darwin libm then), except
 // that the tap grid is built at the unit's sample rate (post-migration
 // clean-up B; Swift used a literal 44100, identical at 44.1 kHz); the
-// `delay` fixtures pin it.
+// `delay` fixtures pin it. The tap gains' pow and the per-block lowpass
+// exp are portablePow / portableExpWide (PortableMath.h, portable libm
+// follow-up, Task 5).
 
 namespace gdsp::delay {
 
@@ -110,7 +113,7 @@ void rebuildTaps(EuclidUnit &u, int32_t sampleRate) GDSP_NONBLOCKING {
         if (u.patternBuf[i] != 0 && i > 0 && newCount < 16) {
             u.newOffsets[newCount] = i * samplesPerStep;
             u.newSlots[newCount] = i;
-            u.newGains[newCount] = std::pow(u.tapDecay, float(tapIdx));
+            u.newGains[newCount] = portablePow(u.tapDecay, float(tapIdx));
             newCount += 1;
             tapIdx += 1;
         }
@@ -118,7 +121,7 @@ void rebuildTaps(EuclidUnit &u, int32_t sampleRate) GDSP_NONBLOCKING {
     if (u.patternBuf[0] != 0 && newCount < 16) {
         u.newOffsets[newCount] = u.steps * samplesPerStep;
         u.newSlots[newCount] = u.steps;
-        u.newGains[newCount] = std::pow(u.tapDecay, float(tapIdx));
+        u.newGains[newCount] = portablePow(u.tapDecay, float(tapIdx));
         newCount += 1;
     }
     if (newCount == 0) {
@@ -144,7 +147,7 @@ void rebuildTaps(EuclidUnit &u, int32_t sampleRate) GDSP_NONBLOCKING {
 void retuneGains(EuclidUnit &u, float decay) GDSP_NONBLOCKING {
     float gs = 0;
     for (int64_t i = 0; i < u.tapCount; ++i) {
-        const float g = std::pow(decay, float(i));
+        const float g = portablePow(decay, float(i));
         u.tapGains[i] = g;
         gs += g;
     }
@@ -281,7 +284,7 @@ void euclidProcess(EuclidUnit *up, float *left, float *right, int32_t frameCount
 
     const float fbEff = feedback / u.tapGainSum;
     const float wetNorm = kWetTrim / u.tapGainSum;
-    const float lpCoeff = 1 - std::exp(-2 * kSwiftPi * lpCutoff / sr);
+    const float lpCoeff = 1 - portableExpWide(-2 * kSwiftPi * lpCutoff / sr);
     const float dcCoeff = 0.9995f;
 
     const int64_t xfadeTotal = u.crossfadeTotal;

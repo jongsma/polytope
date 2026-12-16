@@ -381,6 +381,10 @@ void gdsp_filter_arm_prime(GDSPFilterBank *b, int32_t channel);
 /* The knob law of envelope filter target 0...3 (FREQ RES DRIVE BASS):
    range and ParamCurve curve (0 = exponential); NaN for a bad target. */
 void gdsp_debug_env_filter_knob(int32_t target, float *lo, float *hi, float *curve);
+/* Envelope.h knobValue(norm, lo, hi, curve): the envelope's knob law
+   (position -> value, the portable pow), for the bit pin against the
+   tests' PortableKnob.denormalise. */
+double gdsp_debug_env_knob_value(double norm, double lo, double hi, double curve);
 /* Debug builds: the (start, cutoffHz target) of each filter call of the
    channel's last process call; returns the count n, and writes the end of
    the processed span to starts[n] when n < max. 0 in release builds. */
@@ -700,6 +704,10 @@ void gdsp_delay_default_pattern(uint8_t out[32]);
 /* WaveguideDelay.pairRoot: the lowest mode of a coupled line pair as a
    fraction of line A's frequency (pin test). */
 double gdsp_delay_waveguide_pair_root(double impedance, double ratioA, double ratioB) GDSP_NONBLOCKING;
+/* The BBD clock LFO's sine at a phase (right != 0: the right channel's,
+   a quarter cycle ahead), as the delay computes it (portableSin); pins the
+   site, whose last bits the BBD renders do not reach. Test only. */
+float gdsp_delay_bbd_lfo_sin(float phase, int32_t right) GDSP_NONBLOCKING;
 
 /* Knob law per delay / reverb type (ModTarget.knob(delayType:reverbType:)):
    1, or 0 when that type has no such knob. The delay targets per
@@ -1097,6 +1105,59 @@ float gdsp_portable_sin_scalar(float x) GDSP_NONBLOCKING;
 /* Pin: portableTanhScalar, the branched form of gdsp_portable_tanh that
    the master stages call per sample; the same bits for every input. */
 float gdsp_portable_tanh_scalar(float x) GDSP_NONBLOCKING;
+
+/* ---- ABI 21 (portable libm follow-up) ---- */
+
+/* Pins: the portable pow and natural log (PortableMath.h), float in and
+   out, double inside, within about half an ulp; no libm, every constant a
+   bit pattern, the same bits on every IEEE-754 platform.
+   pow: C99's special values (pow(x, +-0) = 1 and pow(1, y) = 1 for any x
+   and y, NaN included; pow(x, 1) = x; a negative x with an integer y takes
+   the sign by y's parity, with a non-integer y gives NaN; +-0 and
+   infinities as C99); a computed result below the smallest normal float
+   is 0 (pow(x, 1) returns x as is), above FLT_MAX +inf. NaN returns the NaN argument.
+   log: subnormals included; 0 (either sign) gives -inf, a negative number
+   NaN, +inf itself; NaN returns the input. */
+float gdsp_portable_pow(float x, float y) GDSP_NONBLOCKING;
+float gdsp_portable_log(float x) GDSP_NONBLOCKING;
+/* Pins: the portable double exp, exp2, natural log, log1p and pow
+   (PortableMathD.h). Within 2 double ulps of a correctly rounded result
+   (pow: within 2 + 3 |y ln x| double ulps for |y ln x| <= 64; beyond,
+   the bits are pinned but no accuracy is claimed). A computed result
+   below 2^-1022 is 0 (pow(x, 1) returns x as is); NaN returns the NaN
+   argument.
+   exp: +inf above 709.78; exp2: +inf from 1024 on.
+   log: subnormals included; 0 gives -inf, a negative number NaN, +inf
+   itself. log1p: -1 gives -inf, below -1 NaN; |x| < 2^-54 returns x.
+   pow: the special values of gdsp_portable_pow. */
+double gdsp_portable_exp_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_exp2_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_log_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_log1p_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_pow_d(double x, double y) GDSP_NONBLOCKING;
+/* Pins: the portable double sin, cos, tan, tanh and atan2
+   (PortableMathD.h, Task 3). Within 2 double ulps of a correctly rounded
+   result (measured: under one ulp). NaN returns the NaN argument (atan2:
+   y first); odd functions keep -0.
+   sin, cos, tan: accuracy claimed for |x| <= 2^10 (degrading slowly
+   beyond); an infinity gives NaN; |x| < 2^-27: sin and tan return x, cos
+   1; |x| >= 2^20: sin and tan a signed 0, cos 1.
+   tanh: |x| < 2^-27 returns x; from |x| = 22 on +-1.
+   atan2: C99's special values for zeros and infinities; accuracy claimed
+   for all finite arguments; a result below 2^-1022 is a signed 0. */
+double gdsp_portable_sin_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_cos_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_tan_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_tanh_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_atan2_d(double y, double x) GDSP_NONBLOCKING;
+/* Pins (Task 10): tanh(x) / x of the filter's SVF pivot (PortableMathD.h
+   portableTanhXdX: within 2 double ulps; even bit for bit; 1 at 0, 0 at
+   the infinities, NaN returns the input), and the branch-free forms of the
+   double exp and log1p the filter's ADAA runs over a chunk (the same bits
+   as gdsp_portable_exp_d and _log1p_d for every input). */
+double gdsp_portable_tanh_xdx_d(double x) GDSP_NONBLOCKING;
+double gdsp_portable_exp_d_branch_free(double x) GDSP_NONBLOCKING;
+double gdsp_portable_log1p_d_branch_free(double x) GDSP_NONBLOCKING;
 
 #if defined(__cplusplus)
 }

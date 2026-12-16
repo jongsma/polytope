@@ -1,5 +1,6 @@
 #include "Delay.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::delay;
@@ -7,7 +8,9 @@ using namespace gdsp::delay;
 // The delay frame: the C API, the type dispatch, DelayDivision and the
 // PITCH wrapper (ported from PitchShiftDelay.swift). Every float expression
 // was ported from the Swift source operation for operation
-// (-ffp-contract=off, the same libm); the `delay` fixtures pin it.
+// (-ffp-contract=off, Darwin libm as ported); the `delay` fixtures pin it. The
+// PITCH wrapper's ratio 2^(semitones / 12) is portableExp2D (portable libm
+// follow-up, Task 5).
 
 namespace gdsp::delay {
 
@@ -96,7 +99,7 @@ void pitchReset(PitchUnit *u) {
 
 int64_t pitchLongest(const PitchUnit *u, int32_t sampleRate) {
     const double sr = double(sampleRate);
-    const double r = std::pow(2.0, double(u->shiftSemi) / 12);
+    const double r = portableExp2D(double(u->shiftSemi) / 12);
     const double time = double(u->delayMs) * sr / 1000;
     const double grain = double(u->grainMs) * sr / 1000;
     return swiftInt(time + std::fabs(1 - r) * grain / 2 + std::round(0.010 * sr));

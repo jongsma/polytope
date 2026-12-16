@@ -1,4 +1,5 @@
 #include "Ladder.h"
+#include "PortableMath.h"
 
 namespace gdsp {
 
@@ -39,17 +40,24 @@ constexpr float kNotchC24 = 2.65f;
 
 namespace {
 double ladderLawK(double q) GDSP_NONBLOCKING {
-    const double p = std::pow(10.0, resLawProminenceDb(q, kLawP05, kLawP5, kLawP10, kLawP15) / 20.0);
+    const double p = portablePowD(10.0, resLawProminenceDb(q, kLawP05, kLawP5, kLawP10, kLawP15) / 20.0);
     return std::fmin(std::fmax((4.0 * p - 1.0) / (1.0 + p), 0.0), 4.0);
 }
 
 // The law's k at its last table point (`kLawTop`), where the linear run to
 // the oscillation point starts: computed once at load, not per block.
 const float kLawEnd = float(ladderLawK(double(kLawTop)));
+
+// log(kHeadroom1 / kHeadroom0) as Darwin libm gives it (portable libm
+// follow-up, ruling 5: the literal is the authority; PortableLiteralTests
+// pins it to libm and the portable log).
+// portable-literal: ladderHeadroomLog
+constexpr double kLogHeadroomRatio = std::bit_cast<double>(0xBFD9F323ECBF984Aull);
+static_assert(std::bit_cast<uint64_t>(LadderState::kHeadroom1 / LadderState::kHeadroom0) == 0x3FE5555555555556ull);
 } // namespace
 
 double ladderHeadroom(double d) GDSP_NONBLOCKING {
-    return LadderState::kHeadroom0 * std::exp(d * std::log(LadderState::kHeadroom1 / LadderState::kHeadroom0));
+    return LadderState::kHeadroom0 * portableExpD(d * kLogHeadroomRatio);
 }
 
 float ladderFeedback(float res) GDSP_NONBLOCKING {
@@ -61,7 +69,7 @@ float ladderFeedback(float res) GDSP_NONBLOCKING {
     // k rises as t^0.8 above the oscillation point so the ring sings from
     // RES 17 (research 2026-10-24 P3); RES 18.5 rings at the SVF 24's level.
     const float t = (q - kOscStart) / (20.0f - kOscStart);
-    return 4.0f + (kTopK - 4.0f) * std::pow(t, 0.8f);
+    return 4.0f + (kTopK - 4.0f) * portablePow(t, 0.8f);
 }
 
 double ladderGain(int type, int slope, double k) GDSP_NONBLOCKING {

@@ -12,8 +12,10 @@ using namespace gdsp::reverb;
 // to the Swift original when ported, pinned since by the `reverb` fixtures
 // (-ffp-contract=off). The rotation's cos and sin are the portable ones
 // (PortableMath.h, post-migration clean-up B; before, Darwin fused the
-// pair into one sincos call); still libm: tanhf per sample in the driver
-// and expf per block.
+// pair into one sincos call). The per-block exps and the makeup's tanh are
+// portable too (portable libm follow-up, Task 4; the makeup's numerator,
+// a tanh of constants, is a bit-pattern literal of the Darwin value), and
+// so is the driver's per-sample tanh (portableTanhScalar, Task 7).
 
 namespace gdsp::reverb {
 
@@ -24,6 +26,10 @@ constexpr int64_t kSpringLengths[3][4] = {
     {127, 181, 223, 269},
 };
 constexpr float kStageMaxStep = Slew::kMaxStep / 4;
+// The driver's makeup: tanh(kDriveScale * kMakeupRefDrive) / tanh(kDriveScale
+// * drive), exactly 1 at the default drive (kMakeupRefDrive).
+constexpr float kDriveScale = 0.25f;
+constexpr float kMakeupRefDrive = 1.2f;
 
 /// The BOUNCE rotation coefficients, in SpringReverb.process's layout.
 struct Rotation {
@@ -55,7 +61,7 @@ struct SpringUnit {
 
     float tension = 0.5f;
     double decayS = 2.0;
-    float bounce = 0.3f, tone = 0.55f, damping = 0.3f, drive = 1.2f, mix = 0.35f;
+    float bounce = 0.3f, tone = 0.55f, damping = 0.3f, drive = kMakeupRefDrive, mix = 0.35f;
 
     Offsets off;
     Ramp mixRamp;
@@ -91,8 +97,15 @@ inline float runSpring(SpringUnit &u, int s, float sig, bool glide, float dampCo
 
 } // namespace
 
+// tanh(kDriveScale * kMakeupRefDrive) as Darwin libm gives it (plan ruling 5:
+// the literal is the authority; PortableLiteralTests pins it to libm and the
+// portable tanh). The static_assert fails the build if either constant moves.
+// portable-literal: springMakeupNumerator
+constexpr float kMakeupNumerator = std::bit_cast<float>(0x3E9526EEu);
+static_assert(std::bit_cast<uint32_t>(kDriveScale * kMakeupRefDrive) == 0x3E99999Au);
+
 float springDriveMakeup(float drive) GDSP_NONBLOCKING {
-    return std::tanh(0.25f * 1.2f) / std::tanh(0.25f * drive);
+    return kMakeupNumerator / portableTanhScalar(kDriveScale * drive);
 }
 
 void springRotation(float bounce, float out[3]) GDSP_NONBLOCKING {
@@ -174,11 +187,11 @@ void springProcess(SpringUnit *up, float *left, float *right, int32_t frameCount
     const float groupDelayFactor = 1.0f + (dispersion - 1.0f) * 0.075f;
     const float avgChainLength = chainLength * groupDelayFactor;
 
-    const float feedbackTarget = std::exp(-6.908f * avgChainLength / (float(decayS) * sr));
+    const float feedbackTarget = portableExpWide(-6.908f * avgChainLength / (float(decayS) * sr));
 
     const float hpCoeff = 0.98f;
     const float dampCoeff = 0.55f - damping * 0.5f;
-    const float toneCoeff = 1 - std::exp(-2 * kSwiftPi * (500 + tone * 6000) / sr);
+    const float toneCoeff = 1 - portableExpWide(-2 * kSwiftPi * (500 + tone * 6000) / sr);
 
     const Rotation rot = rotation(bounce);
 
@@ -232,7 +245,7 @@ void springProcess(SpringUnit *up, float *left, float *right, int32_t frameCount
 
         const float driveNow = driveRamping ? u.driveRamp.next() : drive;
         const float makeupNow = driveRamping ? u.makeupRamp.next() : makeup;
-        const float saturated = std::tanh(monoIn * driveNow) * makeupNow;
+        const float saturated = portableTanhScalar(monoIn * driveNow) * makeupNow;
 
         u.hpStateL = hpCoeff * (u.hpStateL + saturated - u.hpStateR);
         u.hpStateR = saturated;

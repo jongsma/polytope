@@ -11,50 +11,42 @@ import GroovyDSP
 /// functions instead (`PortableMath.h`, `PortableTanh.h`): no libm, every
 /// constant a bit pattern, the same bits on every IEEE-754 platform.
 ///
-/// This suite pins the sites (a source pin: none of the covered files
-/// spells a libm call any more) and the functions through their eight C
-/// pins (`gdsp_portable_sin`, `gdsp_portable_cos`, `gdsp_portable_exp2`,
-/// `gdsp_portable_exp_wide`, `gdsp_portable_exp10`, `gdsp_portable_log10`,
-/// `gdsp_portable_sin_scalar`, `gdsp_portable_tanh_scalar`): golden bit
-/// patterns (the cross-platform pin), accuracy against double libm and the
-/// special values.
-@Suite("Portable sin, cos, exp2, exp, 10^x and log10")
+/// This suite pins the sites (a source pin over every non-voice file of
+/// `Sources/GroovyDSP`, widened by the portable libm follow-up: no libm
+/// call but the pending ones each site task removes) and the float
+/// functions through their ten C pins (`gdsp_portable_sin`,
+/// `gdsp_portable_cos`, `gdsp_portable_exp2`, `gdsp_portable_exp_wide`,
+/// `gdsp_portable_exp10`, `gdsp_portable_log10`, `gdsp_portable_sin_scalar`,
+/// `gdsp_portable_tanh_scalar`, and since the portable libm follow-up's
+/// Task 2 `gdsp_portable_pow`, `gdsp_portable_log`): golden bit patterns
+/// (the cross-platform pin), accuracy against double libm and the special
+/// values. The double forms are in `PortableMathDoubleTests`.
+@Suite("Portable sin, cos, exp2, exp, 10^x, log10, pow and log")
 struct PortableMathTests {
 
     // MARK: source pin
 
-    struct Site: Sendable, CustomTestStringConvertible {
-        var file: String
-        var banned: [String]
-        /// Exact texts removed from the source before it is searched, each
-        /// expected exactly once: the named exemptions.
-        var exempt: [String] = []
-        var testDescription: String { file }
-    }
+    // Portable libm follow-up (plan
+    // docs/plans/2026-12-15-portable-libm-followup-plan.md, Task 1, rulings
+    // 1-3 and 14): the pin reads every file of `Sources/GroovyDSP` that is
+    // not an engine voice (and the C header), so a new file is pinned by
+    // default. The libm calls still in those files are listed as pending
+    // entries, each owned by the task that removes it; the pin fails when a
+    // file's count differs from its pending count in either direction, so
+    // a site task proves its sites gone by lowering its counts. Final
+    // exemptions are by exact text, expected count and reason.
 
-    static let trigSpellings = ["std::sin(", "sinf(", "std::cos(", "cosf("]
-    static let exp2Spellings = ["std::exp2(", "exp2f(", "std::pow(2"]
-
-    /// Every spelling of a libm call of the kinds the master path used to
-    /// make: bare (`tanh(`, which also sees `std::tanh(` and `::tanh(`),
-    /// f-suffixed (`tanhf(`, also `std::tanhf(`) and the builtins. A
-    /// spelling counts only as a call of its own (`occurrences`), so
-    /// `portableTanhScalar(` and `portableExpWide(` pass.
-    static let libmNames = ["tanh", "sin", "cos", "sincos", "exp", "exp2", "exp10", "log10", "pow"]
-    static let everyLibmSpelling: [String] = libmNames.flatMap {
-        ["\($0)(", "\($0)f(", "std::\($0)(", "std::\($0)f(", "__builtin_\($0)(", "__builtin_\($0)f("]
-    } + ["__sincosf_stret(", "__sincos_stret(", "__exp10f(", "__exp10("]
-
-    /// The one libm call left on the master path: Valve's per-block
-    /// `mu ^ 0.25` (a `powf` with a fixed exponent, per block, on the
-    /// follow-up line). Its exact text; any other `pow` in the file fails.
-    static let valveMuScale = "std::pow(mu / 100.0f, 0.25f)"
-
-    /// The master stage files the pin must at least find.
-    static let knownMasterFiles = [
-        "Master.cpp", "MasterCompressor.cpp", "MasterConsole.cpp", "MasterLimiter.cpp", "MasterTape.cpp",
-        "MasterTransformer.cpp", "MasterValve.cpp",
-    ]
+    /// Ruling 1: the engine voices, kept bit identical to the Swift
+    /// reference engines (which run on Darwin libm), and the files that host
+    /// them. The pin does not read these; every other `.cpp` / `.h` in
+    /// `Sources/GroovyDSP` is pinned.
+    static let voiceFiles: [String] = [
+        "DSPCore.h", "Voices.cpp", "Voices.h", "Engines.cpp", "EngineTable.cpp", "EngineTable.h",
+        "VoicePool.cpp", "VoicePool.h",
+    ] + [
+        "DualOscNoise", "FM", "KarplusStrong", "LayeredTransient", "MetallicPartials", "Modal", "PhaseDist",
+        "PitchSweepDrum", "Pulsar", "Quindar", "Scanned", "Stochastic", "Vosim", "Waveguide",
+    ].flatMap { ["\($0).cpp", "\($0).h"] }
 
     static var dspDirectory: URL {
         URL(fileURLWithPath: #filePath)
@@ -62,138 +54,580 @@ struct PortableMathTests {
             .appendingPathComponent("Sources/GroovyDSP")
     }
 
-    /// Every `Master*.cpp` in `Sources/GroovyDSP` (read from the directory,
-    /// so a new stage file is covered without a change here).
-    static let masterFiles: [String] = {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: dspDirectory.path)) ?? []
-        return names.filter { $0.hasPrefix("Master") && $0.hasSuffix(".cpp") }.sorted()
+    /// The entries of `Sources/GroovyDSP`, or nil if the directory cannot
+    /// be listed (review M1: `sourcePinCoversEveryNonVoiceFile` then fails,
+    /// instead of every parametrised pin running zero cases).
+    static let dspListing: [String]? = try? FileManager.default.contentsOfDirectory(atPath: dspDirectory.path)
+
+    /// Every `.cpp` / `.h` in `Sources/GroovyDSP` that is not a voice file
+    /// (read from the directory), plus the C header. The only subdirectory
+    /// is `include` (checked by `sourcePinCoversEveryNonVoiceFile`).
+    static let pinnedFiles: [String] = {
+        let names = dspListing ?? []
+        return names.filter { ($0.hasSuffix(".cpp") || $0.hasSuffix(".h")) && !voiceFiles.contains($0) }.sorted()
+            + ["include/GroovyDSP.h"]
     }()
 
-    /// The master path (every `Master*.cpp`, `Master.h` and the two headers
-    /// only it and Modal include) spells no libm call of any kind, with the
-    /// one exemption above. The reverb and delay sites keep ruling 7's
-    /// per-file rules (their other libm calls are standard single calls,
-    /// plan "Not covered"). Whole files (ruling 10 names files, not lines).
-    static let sites: [Site] = masterFiles.map {
-        Site(file: $0, banned: everyLibmSpelling, exempt: $0 == "MasterValve.cpp" ? [valveMuScale] : [])
-    } + [
-        Site(file: "Master.h", banned: everyLibmSpelling),
-        Site(file: "SwiftBiquad.h", banned: everyLibmSpelling),
-        Site(file: "Oversampler.h", banned: everyLibmSpelling),
-        Site(file: "ReverbSpring.cpp", banned: trigSpellings),
-        Site(file: "DelayPerBand.cpp", banned: trigSpellings),
-        Site(file: "ReverbModal.cpp", banned: trigSpellings),
-        Site(file: "ReverbGranular.cpp", banned: exp2Spellings),
+    /// Ruling 14: every libm function whose result can differ between
+    /// IEEE-754 platforms (and `fma`, exact but a fusion `-ffp-contract=off`
+    /// keeps apart). The IEEE-exact ones (`sqrt`, `floor`, `ceil`, `fabs`,
+    /// `fmin`, `fmax`, `round`, `trunc`, `fmod`, `copysign`, `lround`,
+    /// `lrint`, `nearbyint`) are allowed.
+    static let libmNames = [
+        "tanh", "sinh", "cosh", "sin", "cos", "tan", "sincos", "exp", "exp2", "expm1", "exp10", "log", "log10",
+        "log2", "log1p", "pow", "atan", "atan2", "asin", "acos", "asinh", "acosh", "atanh", "cbrt", "hypot", "erf",
+        "erfc", "fma", "lgamma", "tgamma", "remainder", "remquo",
+    ]
+    /// Other routes to platform math, banned outright in pinned files
+    /// (review M-c): `<complex>` (its functions call libm), Accelerate and
+    /// its vDSP / vForce routines (CLAUDE.md: Apple vector routines cannot
+    /// be reproduced in portable C++). ICU patterns, counted on the
+    /// stripped text; each must be 0.
+    static let bannedSpellings: [(name: String, pattern: String)] = [
+        ("<complex>", "#\\s*include\\s*<\\s*complex(?:\\.h)?\\s*>"),
+        ("std::complex", "(?<!\(identifierChar))complex\\s*<"),
+        ("_Complex", "(?<!\(identifierChar))_Complex(?!\(identifierChar))"),
+        ("Accelerate", "(?<!\(identifierChar))Accelerate(?!\(identifierChar))"),
+        ("vDSP_", "(?<!\(identifierChar))vDSP_"),
+        ("vForce vv*", "(?<!\(identifierChar))vv[a-z][a-z0-9]*\\s*\\("),
+    ]
+    /// Darwin's internal entry points (the rewrites' targets): never spelled.
+    static let darwinInternals = ["__sincosf_stret", "__sincos_stret", "__exp10f", "__exp10"]
+
+    /// The voice headers a pinned file can include; every top-level name
+    /// they define is either a voice helper or an FX-safe helper (review:
+    /// the helper sets are checked against the tree).
+    static let voiceHeaders = ["DSPCore.h", "EngineTable.h", "Voices.h", "VoicePool.h"]
+
+    /// Ruling 2: voice-header helpers with libm (in their own definition,
+    /// or, for `OutputStage`, through the helpers it holds) that only the
+    /// voices may use. Each is counted as a whole-word token; `saturate` and
+    /// `modulated` only qualified (`gdsp::saturate`, whitespace allowed
+    /// around `::`), because `DelayBBD.cpp` and `TrackFX.cpp` define their
+    /// own and `modulated` is also a field name. `tunedHz` (`EngineTable.h`)
+    /// was found by the tree check. `tanhXdX`, the one FX use of a voice
+    /// helper, left `DSPCore.h` in Task 10 (`PortableMathD.h`'s
+    /// `portableTanhXdX`), so a use of it no longer compiles.
+    static let voiceHelpers = [
+        "DecayEnv", "velocityGain", "expEnvAt", "saturateAsym", "Biquad", "HighpassD", "ExactDecay", "OutputStage",
+        "tunedHz", "gdsp::saturate", "gdsp::modulated",
     ]
 
-    /// `text` without its comments: `/* ... */` blocks, then `//` to the end
-    /// of the line, so a comment describing the old rule does not trip the
-    /// pin. (No covered file holds a comment marker inside a string.)
+    /// The helper name a `voiceHelpers` entry stands for.
+    static func helperName(_ helper: String) -> String {
+        helper.components(separatedBy: "::").last ?? helper
+    }
+
+    /// Ruling 2: the unqualified `saturate(` / `modulated(` per pinned file,
+    /// recorded from the tree (each the file's own helper: `DelayBBD.cpp`'s
+    /// `saturate`, `TrackFX`'s `modulated`). A new unqualified call fails
+    /// and is checked by hand: it may be `DSPCore.h`'s voice helper.
+    static let expectedLocalHelperCalls: [String: [String: Int]] = [
+        "DelayBBD.cpp": ["saturate": 2],
+        "TrackFX.cpp": ["modulated": 9],
+        "TrackFX.h": ["modulated": 1],
+    ]
+
+    /// Ruling 2: every other top-level name of the voice headers, which FX
+    /// code may use: each definition is libm-free. Used by pinned files
+    /// today: `Halfband2x`, `resLawProminenceDb`, `clampRate`, `swiftMin`,
+    /// `swiftMax`, `swiftInt`, `kSwiftPi`, `peakInto`, `Rng` (Filter's
+    /// dither) and `GDSPHandle` (the C handle).
+    static let fxUsedCoreHelpers = [
+        // DSPCore.h
+        "Rng", "kMaxSampleRate", "kMaxFXSampleRate", "SlotInfo", "kSwiftPi", "streamRng", "Pink", "pinkPeak",
+        "Smoother", "CutFade", "VoiceInit", "waveFold", "Halfband2x", "clampDisc", "AttackRamp", "resLawProminenceDb",
+        "swiftMin", "swiftMax", "swiftInt", "clampRate", "peakInto",
+        // EngineTable.h
+        "EngineInfo", "kFallbackNoteHz", "kFallbackNoteIndex", "sanitizeNoteHz", "bankSeed", "engineInfo", "hitLength",
+        "sanitizeParams",
+        // Voices.h
+        "VoiceSet", "voiceTrigger", "voiceRender", "voicePreSaturation", "voicePrepare",
+        // VoicePool.h
+        "VoiceSlot", "TrackSlot", "GDSPHandle",
+    ]
+
+    /// A libm call (or voice-helper use) still in a pinned file, owned by
+    /// the plan task that removes it. One file and function may carry
+    /// several entries (one per task); the pin sums them.
+    struct Pending: Sendable {
+        var file: String
+        var function: String
+        var count: Int
+        var task: Int
+    }
+
+    /// The plan's inventory on `81fb72a` (105 libm calls and the two
+    /// `tanhXdX` uses). Each site task lowers its own entries to zero.
+    static let pendingSites: [Pending] = [
+        // Task 4: reverb per-block sites (13): done (Spring's makeup
+        // numerator is a portable literal, the rest portable calls).
+        // Task 5: delay and Valve per-block sites (14): done (portable
+        // calls; Valve's pow included).
+        // Task 6: track FX knob table and trigger envelopes (11): done
+        // (portable calls; the envelopes' log(0.001) is a portable literal).
+        // Task 7: reverb and delay per-sample sites (11): done (portable
+        // scalar and batched tanh and sin; Granular's window cos and, since
+        // R-10, Plate's MOD sin are final exemptions, below).
+        // Task 8: Pitch-Shift (10): done (portable scalar tanh, exp, and
+        // the double exp2, sin and cos).
+        // Task 9: filter per-block, event and constant sites (36): done
+        // (portable calls; eight fixed-argument calls are portable literals).
+        // Task 10: filter per-sample sites (10) and the two tanhXdX uses:
+        // done (portable calls; tanhXdX is PortableMathD.h's
+        // portableTanhXdX), but for two bench exemptions below (the FREQ
+        // ramp's tan and exp, the ladder's input pivot).
+    ]
+
+    /// The sum of the pending entries left for `file` and `function`.
+    static func pending(_ file: String, _ function: String, in list: [Pending] = pendingSites) -> Int {
+        list.filter { $0.file == file && $0.function == function }.reduce(0) { $0 + $1.count }
+    }
+
+    /// A final exemption: the exact text, removed before the file is
+    /// searched, found exactly `count` times.
+    struct Exemption: Sendable {
+        var text: String
+        var count: Int
+        var reason: String
+    }
+
+    static let exemptions: [String: [Exemption]] = [
+        "GroovyDSP.cpp": [
+            Exemption(text: "gdsp::velocityGain(velocity)", count: 1,
+                      reason: "voice helper: test seam of the voices' velocity curve"),
+        ],
+        // Portable libm follow-up Task 7, plan ruling 9: the bench screen
+        // kept the grain window on libm (final exemption, ruling 3).
+        "ReverbGranular.cpp": [
+            Exemption(text: "std::cos(2 * kSwiftPi * phase)", count: 1,
+                      reason: "bench (ruling 9): the grain window's per-sample cos, one per active grain; "
+                          + "portableCos cost +6.0 % on Waveguide Granular sends, the branched scalar form "
+                          + "(the one attempt, (b)) still +4.0 % over 81fb72a (release, A/P/B x 3)"),
+        ],
+        // Portable libm follow-up R-10, plan ruling 9: the bench gate kept
+        // Plate's MOD LFO sin on libm (final exemption, ruling 3).
+        "ReverbPlate.cpp": [
+            Exemption(text: "std::sin(2 * kSwiftPi * u.modPhase)", count: 1,
+                      reason: "bench (ruling 9, R-10): the MOD LFO's per-sample sin, one per frame per unit; "
+                          + "portableSinScalar ((b), Task 7) cost +1.7 % (Waveguide Plate sends +2.2 % over "
+                          + "81fb72a), the 64-frame vectorised portableSin batch (the one attempt, (a)) "
+                          + "+2.8 % over 81fb72a (release, aligned, A/B/C x 3)"),
+        ],
+        // Portable libm follow-up Task 10, plan ruling 9: the FREQ ramp's
+        // prewarp and the ladder's input pivot stay on libm (final
+        // exemptions, ruling 3).
+        "Filter.cpp": [
+            Exemption(text: "std::tan(piOverOs * std::exp(double(c.logHz)))", count: 1,
+                      reason: "bench (ruling 9): the prewarp g of every frame while FREQ ramps (every LFO or "
+                          + "envelope on FREQ); portableTanD(piOverOs * portableExpD(...)) batched over a "
+                          + "32-frame chunk in a branch-free vectorised loop (the one attempt, (a)) left "
+                          + "five filter cases +2.5 to +2.9 % over 81fb72a (Waveguide envelopes +2.6 %, "
+                          + "screams switching +2.9 %; release, A/P/B x 3); on libm all 13 are within +1.1 %"),
+        ],
+        "Ladder.h": [
+            Exemption(text: "std::tanh(x) / x", count: 1,
+                      reason: "bench (ruling 9): tanh(x) / x of the ladder's input pair, once per 2x tick on its "
+                          + "recursive solve; portableTanhXdX (the one attempt, (c): Estrin's arrangement) "
+                          + "cost +1.7 to +5.0 % over this libm form on the Waveguide ladder cases (all "
+                          + "ladders top +5.0 %; release, B / C x 3)"),
+        ],
+    ]
+
+    /// `text` without its comments and the contents of its string and
+    /// character literals, in one left-to-right scan (review): `//` to the
+    /// end of the line, `/* ... */` as one space, a string or character
+    /// literal (escapes honoured) as its empty quotes, so a `//` inside a
+    /// string does not hide code and a comment marker inside a comment
+    /// does not open another. A `'` after a letter or digit is a digit
+    /// separator (`1'000`), not a literal. No pinned file has a raw string.
     static func stripComments(_ text: String) -> String {
-        var out = ""
-        var rest = text[...]
-        while let open = rest.range(of: "/*") {
-            out += rest[..<open.lowerBound]
-            guard let close = rest.range(of: "*/", range: open.upperBound..<rest.endIndex) else {
-                rest = rest[rest.endIndex...]
-                break
+        let c = Array(text.unicodeScalars)
+        var out = String.UnicodeScalarView()
+        var i = 0
+        func at(_ k: Int) -> Unicode.Scalar? { k < c.count ? c[k] : nil }
+        while i < c.count {
+            let ch = c[i]
+            if ch == "/" && at(i + 1) == "/" {
+                while i < c.count && c[i] != "\n" { i += 1 }
+            } else if ch == "/" && at(i + 1) == "*" {
+                i += 2
+                while i < c.count && !(c[i] == "*" && at(i + 1) == "/") { i += 1 }
+                i = min(i + 2, c.count)
+                out.append(" ")
+            } else if ch == "\"" || (ch == "'" && !(i > 0 && (c[i - 1].properties.isAlphabetic
+                                                               || ("0"..."9").contains(c[i - 1])))) {
+                out.append(ch)
+                i += 1
+                while i < c.count && c[i] != ch && c[i] != "\n" {
+                    i += c[i] == "\\" ? 2 : 1
+                }
+                if i < c.count && c[i] == ch { out.append(ch); i += 1 }
+            } else {
+                out.append(ch)
+                i += 1
             }
-            out += " "
-            rest = rest[close.upperBound...]
         }
-        out += rest
-        return out.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
-            guard let r = line.range(of: "//") else { return String(line) }
-            return String(line[..<r.lowerBound])
-        }.joined(separator: "\n")
+        return String(out)
     }
 
     static func strippedSource(_ file: String) throws -> String {
         stripComments(try String(contentsOf: dspDirectory.appendingPathComponent(file), encoding: .utf8))
     }
 
-    /// A spelling counts only where it is a call of its own: `tanhf(` inside
-    /// `portableTanhf(` would not (the character before it is part of a name).
-    static func occurrences(of needle: String, in text: String) -> Int {
+    static func isIdentifier(_ c: Character) -> Bool { c.isLetter || c.isNumber || c == "_" }
+
+    /// A spelling counts only where it is not the tail of a longer name:
+    /// `saturate(` inside `gdsp::saturate(` counts unless `qualifiedToo` is
+    /// false (then a `::` before it also excludes it). Used for the local
+    /// helper counts.
+    static func occurrences(of needle: String, in text: String, qualifiedToo: Bool = true) -> Int {
         var count = 0
         var from = text.startIndex
         while let r = text.range(of: needle, range: from..<text.endIndex) {
-            let prefixed = r.lowerBound > text.startIndex && {
+            let excluded = r.lowerBound > text.startIndex && {
                 let c = text[text.index(before: r.lowerBound)]
-                return c.isLetter || c.isNumber || c == "_"
+                return isIdentifier(c) || (!qualifiedToo && c == ":")
             }()
-            if !prefixed { count += 1 }
+            if !excluded { count += 1 }
             from = r.upperBound
         }
         return count
     }
 
-    /// The spellings of `site` still found in `text` (comments already
-    /// stripped), and whether each exemption stood exactly once.
-    static func violations(of site: Site, in text: String) -> [String] {
-        var found: [String] = []
+    /// Matches of `pattern` (an ICU regular expression) in `text`.
+    static func matches(_ pattern: String, in text: String) -> Int {
+        // The patterns are built here from fixed names: a failure is a bug.
+        let re = try! NSRegularExpression(pattern: pattern)
+        return re.numberOfMatches(in: text, range: NSRange(text.startIndex..., in: text))
+    }
+
+    static let identifierChar = "[A-Za-z0-9_]"
+
+    /// The uses of libm function `name` in `text`, counted as whole-word
+    /// identifier tokens whatever follows (review): `name`, `namef`, `namel`
+    /// and `__builtin_name` / `__builtin_namef` / `__builtin_namel`, so
+    /// `std::exp (x)`, `exp\n(x)` and `&std::expf` all count.
+    static func calls(of name: String, in text: String) -> Int {
+        matches("(?<!\(identifierChar))(?:__builtin_)?\(name)[fl]?(?!\(identifierChar))", in: text)
+    }
+
+    /// Whole-word occurrences of `word` (neither neighbour an identifier
+    /// character): `Biquad b;` counts, `SwiftBiquad` and `BiquadFilter` do
+    /// not. A qualified word (`gdsp::saturate`) allows whitespace around
+    /// its `::`.
+    static func wholeWord(_ word: String, in text: String) -> Int {
+        let body = word.components(separatedBy: "::").map(NSRegularExpression.escapedPattern(for:))
+            .joined(separator: "\\s*::\\s*")
+        return matches("(?<!\(identifierChar))\(body)(?!\(identifierChar))", in: text)
+    }
+
+    /// A voice helper's uses, as whole-word tokens.
+    static func helperUses(_ helper: String, in text: String) -> Int { wholeWord(helper, in: text) }
+
+    /// `text` with `file`'s exemptions removed, and a message for each
+    /// exemption not found exactly its expected number of times.
+    static func applyingExemptions(_ list: [Exemption], to text: String) -> (text: String, problems: [String]) {
         var searched = text
-        for e in site.exempt {
-            let n = searched.components(separatedBy: e).count - 1
-            if n != 1 { found.append("exemption \(e) found \(n) time(s), expected 1") }
-            searched = searched.replacingOccurrences(of: e, with: " ")
+        var problems: [String] = []
+        for e in list {
+            let n = searched.components(separatedBy: e.text).count - 1
+            if n != e.count { problems.append("exemption \(e.text) found \(n) time(s), expected \(e.count)") }
+            searched = searched.replacingOccurrences(of: e.text, with: " ")
         }
-        for spelling in site.banned {
-            let n = occurrences(of: spelling, in: searched)
-            if n > 0 { found.append("\(spelling) x \(n)") }
+        return (searched, problems)
+    }
+
+    /// The pin's mismatches for one file's stripped text: per libm name,
+    /// `<file>: <name> x <found>, pending <n>`, and any Darwin internal.
+    static func libmMismatches(file: String, text: String, pending list: [Pending] = pendingSites,
+                               exemptions ex: [Exemption] = []) -> [String] {
+        let (searched, problems) = applyingExemptions(ex, to: text)
+        var found = problems.map { "\(file): \($0)" }
+        for name in libmNames {
+            let n = calls(of: name, in: searched)
+            let p = pending(file, name, in: list)
+            if n != p { found.append("\(file): \(name) x \(n), pending \(p)") }
+        }
+        for darwin in darwinInternals {
+            let n = wholeWord(darwin, in: searched)
+            if n != 0 { found.append("\(file): \(darwin) x \(n), pending 0") }
+        }
+        for banned in bannedSpellings {
+            let n = matches(banned.pattern, in: searched)
+            if n != 0 { found.append("\(file): \(banned.name) x \(n), banned") }
         }
         return found
     }
 
-    @Test("the portable sites spell no libm call", arguments: sites)
-    func noDarwinLibmAtPortableSites(site: Site) throws {
-        let text = try Self.strippedSource(site.file)
+    @Test("every non-voice file spells no libm call but its pending ones", arguments: pinnedFiles)
+    func noDarwinLibmAtPortableSites(file: String) throws {
+        let text = try Self.strippedSource(file)
         #expect(!text.isEmpty)
-        let found = Self.violations(of: site, in: text)
-        #expect(found.isEmpty, "\(site.file): \(found.joined(separator: "; "))")
+        let found = Self.libmMismatches(file: file, text: text, exemptions: Self.exemptions[file] ?? [])
+        #expect(found.isEmpty, "\(found.joined(separator: "; "))")
     }
 
-    @Test("the source pin covers every master stage file")
-    func sourcePinCoversTheMasterFiles() {
-        for file in Self.knownMasterFiles {
-            #expect(Self.masterFiles.contains(file), "\(file) is not in the pin's site list")
+    @Test("no voice-only DSPCore helper in a non-voice file but its pending ones", arguments: pinnedFiles)
+    func noVoiceHelperInFxFiles(file: String) throws {
+        let (text, problems) = Self.applyingExemptions(Self.exemptions[file] ?? [], to: try Self.strippedSource(file))
+        var found = problems
+        for helper in Self.voiceHelpers {
+            let n = Self.helperUses(helper, in: text)
+            let p = Self.pending(file, helper)
+            if n != p { found.append("\(file): \(helper) x \(n), pending \(p)") }
         }
-        #expect(Self.sites.filter { !$0.exempt.isEmpty }.map(\.file) == ["MasterValve.cpp"])
+        #expect(found.isEmpty, "\(found.joined(separator: "; "))")
+    }
+
+    @Test("unqualified saturate( and modulated( counts are pinned", arguments: pinnedFiles)
+    func localHelperCountsPinned(file: String) throws {
+        let text = try Self.strippedSource(file)
+        for name in ["saturate", "modulated"] {
+            let n = Self.occurrences(of: "\(name)(", in: text, qualifiedToo: false)
+            let expected = Self.expectedLocalHelperCalls[file]?[name] ?? 0
+            #expect(n == expected, "\(file): unqualified \(name)( x \(n), expected \(expected)")
+        }
+    }
+
+    /// A column-0 line of a header that declares something, and its
+    /// declared name: the last word before the first `(`, `{`, `=`, `;` or
+    /// `:` (so `struct A : B`, `inline Rng streamRng(` and
+    /// `const EngineInfo *engineInfo(` give `A`, `streamRng`, `engineInfo`).
+    /// Preprocessor lines, `namespace`, `static_assert`, `template`,
+    /// `extern` and closing braces declare nothing.
+    static func declaredName(_ line: Substring) -> String? {
+        guard let first = line.first, first.isLetter || first == "_" else { return nil }
+        for skip in ["namespace", "static_assert", "template", "extern", "using namespace"]
+        where line.hasPrefix(skip) { return nil }
+        let head = line.prefix { !"({=;:".contains($0) }
+        return head.split { !isIdentifier($0) }.last.map { String($0) }
+    }
+
+    /// Every top-level name declared in `text` (a header, comments
+    /// stripped).
+    static func declaredNames(in text: String) -> Set<String> {
+        Set(text.split(separator: "\n", omittingEmptySubsequences: false).compactMap(declaredName))
+    }
+
+    /// The top-level definitions of `name` in `text`: from each column-0
+    /// line whose declared name is `name`, to its matching closing brace,
+    /// or to its `;` if that comes before any `{`.
+    static func definitions(of name: String, in text: String) -> [String] {
+        var out: [String] = []
+        var lineStart = text.startIndex
+        while lineStart < text.endIndex {
+            let lineEnd = text[lineStart...].firstIndex(of: "\n") ?? text.endIndex
+            if declaredName(text[lineStart..<lineEnd]) == name {
+                var i = lineStart
+                var depth = 0
+                var end = text.endIndex
+                scan: while i < text.endIndex {
+                    switch text[i] {
+                    case "{": depth += 1
+                    case "}":
+                        depth -= 1
+                        if depth == 0 { end = text.index(after: i); break scan }
+                    case ";" where depth == 0: end = text.index(after: i); break scan
+                    default: break
+                    }
+                    i = text.index(after: i)
+                }
+                out.append(String(text[lineStart..<end]))
+            }
+            lineStart = lineEnd < text.endIndex ? text.index(after: lineEnd) : text.endIndex
+        }
+        return out
+    }
+
+    static func libmCallCount(in text: String) -> Int {
+        libmNames.reduce(0) { $0 + calls(of: $1, in: text) }
+            + darwinInternals.reduce(0) { $0 + wholeWord($1, in: text) }
+    }
+
+    @Test("the voice-header helpers FX code may use are libm-free")
+    func fxUsedCoreHelpersAreLibmFree() throws {
+        let headers = try Self.voiceHeaders.map { try Self.strippedSource($0) }
+        for helper in Self.fxUsedCoreHelpers {
+            let defs = headers.flatMap { Self.definitions(of: helper, in: $0) }
+            #expect(!defs.isEmpty, "\(helper): no definition found in the voice headers")
+            for d in defs {
+                #expect(Self.libmCallCount(in: d) == 0, "\(helper) calls libm: \(d.prefix(200))")
+            }
+        }
+    }
+
+    /// Review: the helper sets come from the tree. Every top-level name of
+    /// the voice headers is in exactly one of `voiceHelpers` and
+    /// `fxUsedCoreHelpers`, so a new helper fails here until it is
+    /// classified (and, if FX-safe, checked libm-free above).
+    @Test("every voice-header name is classified")
+    func voiceHeaderNamesClassified() throws {
+        var declared = Set<String>()
+        for h in Self.voiceHeaders { declared.formUnion(Self.declaredNames(in: try Self.strippedSource(h))) }
+        let voice = Set(Self.voiceHelpers.map(Self.helperName))
+        let fx = Set(Self.fxUsedCoreHelpers)
+        #expect(voice.isDisjoint(with: fx), "in both sets: \(voice.intersection(fx).sorted())")
+        #expect(declared.subtracting(voice).subtracting(fx).isEmpty,
+                "unclassified: \(declared.subtracting(voice).subtracting(fx).sorted())")
+        #expect(voice.union(fx).subtracting(declared).isEmpty,
+                "not declared in the voice headers: \(voice.union(fx).subtracting(declared).sorted())")
+        #expect(Self.fxUsedCoreHelpers.count == fx.count, "duplicate fxUsedCoreHelpers entry")
+    }
+
+    @Test("the source pin covers every non-voice file")
+    func sourcePinCoversEveryNonVoiceFile() throws {
+        let fm = FileManager.default
+        // M1: an unreadable directory fails here.
+        let listing = try #require(Self.dspListing, "Sources/GroovyDSP could not be listed")
+        #expect(!listing.isEmpty)
+        // M2: the only subdirectory is include, holding the C header and
+        // the module map, so a flat listing sees every source file.
+        let subdirectories = listing.filter {
+            var isDir: ObjCBool = false
+            return fm.fileExists(atPath: Self.dspDirectory.appendingPathComponent($0).path, isDirectory: &isDir)
+                && isDir.boolValue
+        }
+        #expect(subdirectories == ["include"])
+        let include = try fm.contentsOfDirectory(atPath: Self.dspDirectory.appendingPathComponent("include").path)
+        #expect(include.sorted() == ["GroovyDSP.h", "module.modulemap"])
+        // M3: every exemption carries a reason and a positive count.
+        for (file, list) in Self.exemptions {
+            for e in list {
+                #expect(!e.reason.trimmingCharacters(in: .whitespaces).isEmpty && e.count > 0 && !e.text.isEmpty,
+                        "\(file): exemption \(e.text)")
+            }
+        }
+        for v in Self.voiceFiles {
+            #expect(fm.fileExists(atPath: Self.dspDirectory.appendingPathComponent(v).path), "voice file \(v) missing")
+            #expect(!Self.pinnedFiles.contains(v), "voice file \(v) is pinned")
+        }
+        #expect(Self.voiceFiles.count == 36)
+        let families = listing.filter {
+            $0.hasSuffix(".cpp") && ($0.hasPrefix("Reverb") || $0.hasPrefix("Delay") || $0.hasPrefix("Master"))
+        }
+        // Reverb.cpp + 6 reverbs, Delay.cpp + 4 delays, Master.cpp + 6
+        // stages (M6: exact, so a lost file shows).
+        #expect(families.count == 19)
+        for f in ["Filter.cpp", "Filter.h", "Ladder.cpp", "Scream.cpp", "PitchShift.cpp", "TrackFX.cpp", "Envelope.h",
+                  "Delay.cpp", "PortableMath.h", "PortableMathD.h", "include/GroovyDSP.h"] + families {
+            #expect(Self.pinnedFiles.contains(f), "\(f) is not pinned")
+        }
+        let listed = Set(Self.pendingSites.map(\.file)).union(Self.exemptions.keys)
+            .union(Self.expectedLocalHelperCalls.keys)
+        for f in listed { #expect(Self.pinnedFiles.contains(f), "\(f) is listed but not pinned") }
+        for p in Self.pendingSites {
+            #expect(Self.libmNames.contains(p.function) || Self.voiceHelpers.contains(p.function),
+                    "pending \(p.file) \(p.function) names neither a libm function nor a voice helper")
+            #expect(p.count > 0 && (4...10).contains(p.task), "pending \(p.file) \(p.function): count or task")
+        }
     }
 
     @Test("the source pin sees a call and skips a comment")
-    func sourcePinSelfTest() {
+    func sourcePinSelfTest() throws {
         #expect(Self.occurrences(of: "tanhf(", in: "x = tanhf(y) + portableTanhf(z);") == 1)
         #expect(Self.occurrences(of: "std::sin(", in: "a = std::sin(w0); b = std::sin(w1);") == 2)
-        #expect(Self.occurrences(of: "std::pow(2", in: "std::pow(2.0f, x)") == 1)
+        #expect(Self.calls(of: "log1p", in: "a = __builtin_log1p(x) + std::log1p(y);") == 2)
+        #expect(Self.calls(of: "log", in: "portableLog(x) + fastLog2(y) + log(z)") == 1)
+        #expect(Self.calls(of: "log", in: "log10(x) + log1p(y) + logf(z) + ::logl(w)") == 2)
+        #expect(Self.calls(of: "tan", in: "tanh(x) + atan(y) + tanf(z)") == 1)
+        #expect(Self.calls(of: "exp", in: "std::exp(a) + exp2(b) + expm1(c) + __builtin_expf(d)") == 2)
+        // Tokens, whatever follows (review).
+        #expect(Self.calls(of: "exp", in: "a = std::exp (x);") == 1)
+        #expect(Self.calls(of: "exp", in: "a = exp\n(x);") == 1)
+        #expect(Self.calls(of: "exp", in: "auto f = &std::expf;") == 1)
+        #expect(Self.calls(of: "exp", in: "a = __builtin_expl(x);") == 1)
+        #expect(Self.calls(of: "exp", in: "a = expo(x) + myexp(y) + exp_(z);") == 0)
+        // The scanner: a comment marker inside a comment or a string.
+        #expect(Self.calls(of: "exp", in: Self.stripComments("a // see /* x\nstd::exp(y)")) == 1)
+        #expect(Self.calls(of: "exp", in: Self.stripComments("s = \"a//b\"; std::exp(y)")) == 1)
+        #expect(Self.calls(of: "exp", in: Self.stripComments("s = \"q\\\"//\"; t = '\\''; std::exp(y)")) == 1)
+        #expect(Self.calls(of: "exp", in: Self.stripComments("s = \"std::exp(y)\"; c = '/'; n = 1'000;")) == 0)
+        #expect(Self.calls(of: "exp", in: Self.stripComments("n = 1'000; std::exp(y)")) == 1)
 
-        // Every form of a call is seen on the master path, and the portable
-        // functions and other names ending in a libm name are not.
-        let all = Site(file: "probe", banned: Self.everyLibmSpelling)
+        // Every form of a call is seen, and the portable functions and other
+        // names ending in a libm name are not.
+        let probe = "probe"
         for call in ["std::tanh(x)", "tanhf(x)", "tanh(x)", "::tanh(x)", "__builtin_tanhf(x)", "__builtin_tanh(x)",
                      "std::sin(x)", "sinf(x)", "sin(x)", "__builtin_sinf(x)", "std::cos(x)", "cosf(x)", "cos(x)",
                      "std::exp(x)", "expf(x)", "exp(x)", "__builtin_expf(x)", "std::exp2(x)", "exp2f(x)", "exp2(x)",
                      "std::log10(x)", "log10f(x)", "log10(x)", "__builtin_log10f(x)", "std::pow(a, b)", "powf(a, b)",
-                     "pow(a, b)", "__builtin_powf(a, b)", "__exp10f(x)", "__sincosf_stret(x)", "std::sinf(x)"] {
-            #expect(!Self.violations(of: all, in: "float y = \(call);").isEmpty, "\(call) passed the pin")
+                     "pow(a, b)", "__builtin_powf(a, b)", "__exp10f(x)", "__sincosf_stret(x)", "std::sinf(x)",
+                     "std::log(x)", "logf(x)", "std::log1p(x)", "std::tan(x)", "tanf(x)", "std::atan2(y, x)",
+                     "std::sinh(x)", "std::expm1(x)", "std::cbrt(x)", "std::hypot(a, b)", "std::fma(a, b, c)",
+                     "std::erf(x)", "std::lgamma(x)", "std::remainder(a, b)", "std::powl(a, b)",
+                     "std::asinh(x)", "acoshf(x)", "std::atanh(x)"] {
+            #expect(!Self.libmMismatches(file: probe, text: "float y = \(call);").isEmpty, "\(call) passed the pin")
         }
         for fine in ["portableTanhScalar(x)", "portableSin(x)", "portableExp10(x)", "portableLog10(x)", "swiftExp(x)",
-                     "std::sqrt(x)", "std::fabs(x)", "std::floor(x)", "std::isfinite(x)", "s.airL.process(x)",
-                     "kInv2 * x"] {
-            #expect(Self.violations(of: all, in: "float y = \(fine);").isEmpty, "\(fine) tripped the pin")
+                     "portableLog(x)", "portablePowD(a, b)", "std::sqrt(x)", "std::fabs(x)", "std::floor(x)",
+                     "std::ceil(x)", "std::fmod(a, b)", "std::copysign(a, b)", "std::lround(x)", "std::lrint(x)",
+                     "std::nearbyint(x)", "std::isfinite(x)", "s.airL.process(x)", "kInv2 * x", "fastLog2(x)"] {
+            #expect(Self.libmMismatches(file: probe, text: "float y = \(fine);").isEmpty, "\(fine) tripped the pin")
+        }
+        // Review M-c: <complex>, Accelerate, vDSP and vForce are banned outright.
+        for banned in ["#include <complex>", "# include < complex.h >", "std::complex<float> z;", "double _Complex z;",
+                       "#include <Accelerate/Accelerate.h>", "vDSP_vadd(a, 1, b, 1, c, 1, n);",
+                       "vvtanhf(y, x, &n);", "vvsinf (y, x, &n);"] {
+            #expect(!Self.libmMismatches(file: probe, text: banned).isEmpty, "\(banned) passed the pin")
+        }
+        for fine in ["float vv = 1;", "vvalue = 2;", "int complexity = 3;", "// vDSP_vadd(a)\n", "s.vv(x);"] {
+            #expect(Self.libmMismatches(file: probe, text: Self.stripComments(fine)).isEmpty, "\(fine) tripped the pin")
         }
         #expect(Self.stripComments("a /* tanhf(x) */ b // sinf(y)\nc").contains("tanhf") == false)
         #expect(Self.stripComments("a /* tanhf(x) */ b // sinf(y)\nc").contains("sinf") == false)
         #expect(Self.stripComments("a /* x\ny */ tanhf(z)").contains("tanhf(z)"))
+        // A commented call is not counted.
+        #expect(Self.libmMismatches(file: probe, text: Self.stripComments("x = 1; // std::exp(y)\n/* tanhf(z) */")).isEmpty)
 
-        // The exemption is the exact text, once: another pow beside it, a
-        // changed exponent or a second copy all fail.
-        let valve = Site(file: "probe", banned: Self.everyLibmSpelling, exempt: [Self.valveMuScale])
-        #expect(Self.violations(of: valve, in: "const float m = std::pow(mu / 100.0f, 0.25f);").isEmpty)
-        #expect(!Self.violations(of: valve, in: "m = std::pow(mu / 100.0f, 0.25f) + std::pow(a, b);").isEmpty)
-        #expect(!Self.violations(of: valve, in: "m = std::pow(mu / 100.0f, 0.5f);").isEmpty)
-        #expect(!Self.violations(of: valve, in: "m = std::pow(mu / 100.0f, 0.25f) + std::pow(mu / 100.0f, 0.25f);").isEmpty)
-        #expect(!Self.violations(of: valve, in: "m = 1;").isEmpty)
+        // Pending counts must match exactly, in either direction.
+        let one = [Pending(file: probe, function: "exp", count: 1, task: 4)]
+        #expect(Self.libmMismatches(file: probe, text: "a = std::exp(x);", pending: one).isEmpty)
+        #expect(Self.libmMismatches(file: probe, text: "a = 1;", pending: one) == ["probe: exp x 0, pending 1"])
+        #expect(Self.libmMismatches(file: probe, text: "a = std::exp(x) + expf(y);", pending: one)
+                == ["probe: exp x 2, pending 1"])
+        // Entries split by task are summed.
+        let split = one + [Pending(file: probe, function: "exp", count: 1, task: 7)]
+        #expect(Self.libmMismatches(file: probe, text: "a = std::exp(x) + expf(y);", pending: split).isEmpty)
+
+        // An exemption is its exact text, its count of times: another call
+        // beside it, a changed argument or an extra copy all fail.
+        let ex = [Exemption(text: "std::pow(mu / 100.0f, 0.25f)", count: 1, reason: "probe")]
+        #expect(Self.libmMismatches(file: probe, text: "m = std::pow(mu / 100.0f, 0.25f);", exemptions: ex).isEmpty)
+        #expect(!Self.libmMismatches(file: probe, text: "m = std::pow(mu / 100.0f, 0.25f) + std::pow(a, b);",
+                                     exemptions: ex).isEmpty)
+        #expect(!Self.libmMismatches(file: probe, text: "m = std::pow(mu / 100.0f, 0.5f);", exemptions: ex).isEmpty)
+        #expect(!Self.libmMismatches(file: probe, text: "m = std::pow(mu / 100.0f, 0.25f) + std::pow(mu / 100.0f, 0.25f);",
+                                     exemptions: ex).isEmpty)
+        #expect(!Self.libmMismatches(file: probe, text: "m = 1;", exemptions: ex).isEmpty)
+
+        // Voice helpers: whole words and the qualified spellings only.
+        #expect(Self.helperUses("Biquad", in: "Biquad b;") == 1)
+        #expect(Self.helperUses("Biquad", in: "SwiftBiquad s; BiquadFilter f; PortableBiquad p;") == 0)
+        #expect(Self.helperUses("tanhXdX", in: "tanhXdX(x) + tanhXdXf(y)") == 1)
+        #expect(Self.helperUses("gdsp::saturate", in: "gdsp::saturate(x, d) + saturate(y, d)") == 1)
+        #expect(Self.helperUses("gdsp::saturate", in: "gdsp :: saturate (x, d) + mygdsp::saturate(y)") == 1)
+        #expect(Self.helperName("gdsp::saturate") == "saturate")
+        #expect(Self.occurrences(of: "saturate(", in: "gdsp::saturate(x) + saturate(y) + s.saturate(z)",
+                                 qualifiedToo: false) == 2)
+
+        // Definitions are extracted to their closing brace or semicolon.
+        let core = "inline float a(float x) {\n    return std::exp(x);\n}\ninline constexpr float kB = 1.0f;\n"
+            + "struct C {\n    float f() { return 0; }\n};\ninline C makeC() { return C{}; }\n"
+        #expect(Self.definitions(of: "a", in: core) == ["inline float a(float x) {\n    return std::exp(x);\n}"])
+        #expect(Self.definitions(of: "kB", in: core) == ["inline constexpr float kB = 1.0f;"])
+        #expect(Self.definitions(of: "C", in: core) == ["struct C {\n    float f() { return 0; }\n}"])
+        #expect(Self.libmCallCount(in: Self.definitions(of: "a", in: core)[0]) == 1)
+        #expect(Self.declaredNames(in: core) == ["a", "kB", "C", "makeC"])
+        #expect(Self.declaredName("const EngineInfo *engineInfo(int32_t engine);") == "engineInfo")
+        #expect(Self.declaredName("struct A : B {") == "A")
+        #expect(Self.declaredName("static_assert(sizeof(X) < 4);") == nil)
+
+        // A call planted in a copy of a real pinned file's text is seen.
+        let filter = try Self.strippedSource("Filter.cpp")
+        let before = Self.calls(of: "exp", in: filter)
+        #expect(Self.calls(of: "exp", in: filter + "\nfloat planted(float x) { return __builtin_expf(x); }\n") == before + 1)
+        #expect(!Self.libmMismatches(file: "Filter.cpp", text: filter + "\nfloat p = __builtin_expf(x);\n").isEmpty)
     }
 
     // MARK: scalar tanh
@@ -333,6 +767,22 @@ struct PortableMathTests {
     /// log10 near 1.42; 0.50008, exp), so the bar sits just above it.
     static let ulpBar = 0.51
 
+    /// The error of `p` against the reference `r` in float ulps. Plan R-5:
+    /// a non-finite result or reference counts as a failure (infinite
+    /// error) unless both are non-finite of the same class (both NaN, or
+    /// infinities of the same sign); before, its NaN error was skipped. The
+    /// reference is classified as the float it rounds to (review M4a: a
+    /// double above the float range is a float infinity), and the error is
+    /// divided by the smaller of the two ulps (M4b: at a binade edge the
+    /// result's ulp can be twice the reference's).
+    static func ulpError(_ p: Float, _ r: Double) -> Double {
+        let rf = Float(r)
+        if p.isFinite && rf.isFinite { return abs(Double(p) - r) / Double(min(p.ulp, rf.ulp)) }
+        if p.isNaN && rf.isNaN { return 0 }
+        if p.isInfinite && rf.isInfinite && (p < 0) == (rf < 0) { return 0 }
+        return .infinity
+    }
+
     /// The largest error of `f` against the double reference over `count`
     /// evenly spaced points of `range`, in ulps of the float result.
     static func maxUlp(_ f: (Float) -> Float, _ ref: (Double) -> Double, _ range: ClosedRange<Double>,
@@ -341,8 +791,7 @@ struct PortableMathTests {
         var at: Float = 0
         for i in 0..<count {
             let x = Float(range.lowerBound + (range.upperBound - range.lowerBound) * Double(i) / Double(count - 1))
-            let p = f(x)
-            let u = abs(Double(p) - ref(Double(x))) / Double(p.ulp)
+            let u = ulpError(f(x), ref(Double(x)))
             if u > worst { worst = u; at = x }
         }
         return (worst, at)
@@ -379,8 +828,8 @@ struct PortableMathTests {
                 let x = Float(bitPattern: UInt32(Int(centre.bitPattern) + d))
                 for sign in [Float(1), -1] {
                     let v = sign * x
-                    let us = abs(Double(gdsp_portable_sin(v)) - Foundation.sin(Double(v))) / Double(gdsp_portable_sin(v).ulp)
-                    let uc = abs(Double(gdsp_portable_cos(v)) - Foundation.cos(Double(v))) / Double(gdsp_portable_cos(v).ulp)
+                    let us = Self.ulpError(gdsp_portable_sin(v), Foundation.sin(Double(v)))
+                    let uc = Self.ulpError(gdsp_portable_cos(v), Foundation.cos(Double(v)))
                     if us > worst { worst = us; at = v }
                     if uc > worst { worst = uc; at = v }
                 }
@@ -490,8 +939,7 @@ struct PortableMathTests {
         var b = range.lowerBound.bitPattern
         while b <= range.upperBound.bitPattern {
             let x = Float(bitPattern: b)
-            let p = f(x)
-            let u = abs(Double(p) - ref(Double(x))) / Double(p.ulp)
+            let u = ulpError(f(x), ref(Double(x)))
             if u > worst { worst = u; at = x }
             b &+= step
         }
@@ -562,6 +1010,210 @@ struct PortableMathTests {
             worst = max(worst, abs(back - x) / x.ulp)
         }
         #expect(worst <= 8, "round trip off by \(worst) ulp")
+    }
+
+    // MARK: pow and log (portable libm follow-up, Task 2)
+
+    static let nanF = Float(bitPattern: 0x7FC0_0000)
+
+    /// The pow table: the specials, the sites' shapes (Modal's
+    /// `pow(damping, idx)` with its `pow(0, 0)`, the knob curves, the
+    /// Euclidean and Per-Band integer exponents) and the range edges.
+    static let powInputs: [(Float, Float)] = [
+        (0, 0), (0, 3), (0, -1), (1, nanF), (nanF, 0), (2, 0.5), (0.85, 15), (0.3, 0.8), (1.2, 0.25), (0.01, 0.25),
+        (1e-6, 30), (1000, -30), (-2, 3), (-2, 0.5), (.infinity, -1), (0.5, .infinity),
+    ]
+    /// The log table: the filter's Hz range (`kMinHz` = 20, the 0.49 x
+    /// 192 kHz top), the subnormal and FLT_MAX ends and the specials.
+    static let logInputs: [Float] = [
+        1, 20, 1000, 21609, 20, 0.49 * 192_000, .leastNonzeroMagnitude, .greatestFiniteMagnitude, 0, -1, .infinity,
+        nanF,
+    ]
+
+    /// (x bits, y bits, pow bits), recorded as `goldenTrig` (2026-12-16).
+    static let goldenPow: [(UInt32, UInt32, UInt32)] = [
+        (0x00000000, 0x00000000, 0x3F800000), (0x00000000, 0x40400000, 0x00000000),
+        (0x00000000, 0xBF800000, 0x7F800000), (0x3F800000, 0x7FC00000, 0x3F800000),
+        (0x7FC00000, 0x00000000, 0x3F800000), (0x40000000, 0x3F000000, 0x3FB504F3),
+        (0x3F59999A, 0x41700000, 0x3DB2E6CA), (0x3E99999A, 0x3F4CCCCD, 0x3EC36B49),
+        (0x3F99999A, 0x3E800000, 0x3F85F824), (0x3C23D70A, 0x3E800000, 0x3EA1E89B),
+        (0x358637BD, 0x41F00000, 0x00000000), (0x447A0000, 0xC1F00000, 0x00000000),
+        (0xC0000000, 0x40400000, 0xC1000000), (0xC0000000, 0x3F000000, 0x7FC00000),
+        (0x7F800000, 0xBF800000, 0x00000000), (0x3F000000, 0x7F800000, 0x00000000),
+    ]
+    /// (input bits, log bits), recorded likewise.
+    static let goldenLog: [(UInt32, UInt32)] = [
+        (0x3F800000, 0x00000000), (0x41A00000, 0x403FBA14), (0x447A0000, 0x40DD0C55),
+        (0x46A8D200, 0x411FB1A0), (0x41A00000, 0x403FBA14), (0x47B7C000, 0x41373AFC),
+        (0x00000001, 0xC2CE8ED0), (0x7F7FFFFF, 0x42B17218), (0x00000000, 0xFF800000),
+        (0xBF800000, 0x7FC00000), (0x7F800000, 0x7F800000), (0x7FC00000, 0x7FC00000),
+    ]
+
+    @Test func goldenPowLog() {
+        if ProcessInfo.processInfo.environment["GROOVY_PORTABLE_GOLDEN"] == "1" {
+            for (x, y) in Self.powInputs {
+                print("GOLDENPOW (\(Self.hex(x.bitPattern)), \(Self.hex(y.bitPattern)), "
+                    + "\(Self.hex(gdsp_portable_pow(x, y).bitPattern))),")
+            }
+            for x in Self.logInputs {
+                print("GOLDENLOG (\(Self.hex(x.bitPattern)), \(Self.hex(gdsp_portable_log(x).bitPattern))),")
+            }
+        }
+        #expect(Self.goldenPow.count == Self.powInputs.count, "pow golden count")
+        for (i, g) in Self.goldenPow.enumerated() where i < Self.powInputs.count {
+            #expect(g.0 == Self.powInputs[i].0.bitPattern && g.1 == Self.powInputs[i].1.bitPattern,
+                    "golden pow input \(i)")
+            let x = Float(bitPattern: g.0)
+            let y = Float(bitPattern: g.1)
+            #expect(gdsp_portable_pow(x, y).bitPattern == g.2, "pow(\(x), \(y))")
+        }
+        #expect(Self.goldenLog.count == Self.logInputs.count, "log golden count")
+        for (i, g) in Self.goldenLog.enumerated() where i < Self.logInputs.count {
+            #expect(g.0 == Self.logInputs[i].bitPattern, "golden log input \(i)")
+            let x = Float(bitPattern: g.0)
+            #expect(gdsp_portable_log(x).bitPattern == g.1, "log(\(x))")
+        }
+    }
+
+    /// The largest pow error over the pairs, against double libm, in ulps
+    /// of the float result; only pairs whose result is a normal float
+    /// (R-5: the edges are in `specialsPowLog`).
+    static func maxUlpPow(_ pairs: [(Float, Float)]) -> (ulp: Double, at: (Float, Float), points: Int) {
+        var worst = 0.0
+        var at: (Float, Float) = (0, 0)
+        var points = 0
+        for (x, y) in pairs {
+            let r = Foundation.pow(Double(x), Double(y))
+            let rf = Float(r)
+            guard rf.isFinite, rf == 0 || abs(rf) >= .leastNormalMagnitude else { continue }
+            points += 1
+            let u = ulpError(gdsp_portable_pow(x, y), r)
+            if u > worst { worst = u; at = (x, y) }
+        }
+        return (worst, at, points)
+    }
+
+    @Test func accuracyPowLog() {
+        func logSpaced(_ a: Double, _ b: Double, _ n: Int) -> [Float] {
+            (0..<n).map { Float(Foundation.exp(Foundation.log(a) + (Foundation.log(b) - Foundation.log(a))
+                                               * Double($0) / Double(n - 1))) }
+        }
+        func linear(_ a: Double, _ b: Double, _ n: Int) -> [Float] {
+            (0..<n).map { Float(a + (b - a) * Double($0) / Double(n - 1)) }
+        }
+        let xs = logSpaced(1e-6, 1e3, 501)
+        let ys = linear(-30, 30, 401)
+        let grid = Self.maxUlpPow(xs.flatMap { x in ys.map { (x, $0) } })
+        // The sites: knob curves (y = 0.8 over [0, 1] in steps of 1/4096),
+        // integer exponents 0...16 (Modal, Euclidean, Per-Band), Valve's
+        // fourth root over [0.01, 2].
+        let unit = (0...4096).map { Float($0) / 4096 }
+        let curve = Self.maxUlpPow(unit.map { ($0, 0.8) })
+        let ints = Self.maxUlpPow(unit.flatMap { x in (0...16).map { (x, Float($0)) } })
+        let root = Self.maxUlpPow(linear(0.01, 2, 100_001).map { ($0, 0.25) })
+        // log: 200,001 log-spaced points over the whole float range
+        // (subnormals included) and 100,001 over the filter's Hz range.
+        var lWorst = 0.0
+        var lAt: Float = 0
+        for x in logSpaced(Double(Float.leastNonzeroMagnitude), Double(Float.greatestFiniteMagnitude), 200_001)
+            + logSpaced(10, 96_000, 100_001) where x > 0 && x.isFinite {
+            let u = Self.ulpError(gdsp_portable_log(x), Foundation.log(Double(x)))
+            if u > lWorst { lWorst = u; lAt = x }
+        }
+        print("PORTABLEMATH pow grid \(grid.ulp) ulp at \(grid.at) (\(grid.points) points), curve \(curve.ulp) at "
+            + "\(curve.at), integer y \(ints.ulp) at \(ints.at) (\(ints.points) points), fourth root \(root.ulp) at "
+            + "\(root.at); log \(lWorst) at \(lAt)")
+        for v in [grid.ulp, curve.ulp, ints.ulp, root.ulp, lWorst] { #expect(v <= Self.ulpBar) }
+        #expect(grid.points > 100_000)
+        #expect(curve.points > 0 && ints.points > 0 && root.points > 0, "a site grid swept no point")
+    }
+
+    @Test func specialsPowLog() {
+        let nan = Float(bitPattern: 0x7FC0_1234)
+        let pow = gdsp_portable_pow
+        for x in [0, -0.0, 1, -3, .infinity, nan] as [Float] {
+            #expect(pow(x, 0) == 1, "pow(\(x), 0)")
+            #expect(pow(x, -0.0) == 1, "pow(\(x), -0)")
+        }
+        for y in [nan, .infinity, -7] as [Float] { #expect(pow(1, y) == 1, "pow(1, \(y))") }
+        // pow(x, 1) is x bit for bit (the knob ends).
+        var rng = SplitMix64(seed: 0x90F1)
+        for _ in 0..<10_000 {
+            var x: Float
+            repeat { x = Float(bitPattern: UInt32(truncatingIfNeeded: rng.next())) } while !x.isNormal
+            #expect(pow(x, 1).bitPattern == x.bitPattern, "pow(\(x), 1)")
+        }
+        // The underflow and overflow edges: for x = 1e-6 and 1e3, the last
+        // y with a normal (finite) result, and the next float, whose result
+        // is 0 (+inf). Double libm rounds to the same side.
+        func lastIn(_ x: Float, from y0: Float, step: (Float) -> Float, _ inRange: (Float) -> Bool) -> Float {
+            var y = y0
+            precondition(inRange(pow(x, y)))
+            while inRange(pow(x, step(y))) { y = step(y) }
+            return y
+        }
+        let normal: (Float) -> Bool = { $0 >= .leastNormalMagnitude }
+        let finite: (Float) -> Bool = { $0.isFinite }
+        let edges: [(Float, Float, (Float) -> Float, Bool)] = [
+            (1e-6, 6.2, { $0.nextUp }, true), (1e-6, -6.3, { $0.nextDown }, false),
+            (1e3, -12.6, { $0.nextDown }, true), (1e3, 12.7, { $0.nextUp }, false),
+        ]
+        for (x, y0, step, underflow) in edges {
+            let inRange = underflow ? normal : finite
+            let y = lastIn(x, from: y0, step: step, inRange)
+            let ref = Float(Foundation.pow(Double(x), Double(y)))
+            let refNext = Float(Foundation.pow(Double(x), Double(step(y))))
+            #expect(inRange(ref) && !inRange(refNext), "edge pow(\(x), \(y)): libm \(ref), next \(refNext)")
+            #expect(Self.ulpError(pow(x, y), Foundation.pow(Double(x), Double(y))) <= Self.ulpBar)
+            let next = pow(x, step(y))
+            #expect(next.bitPattern == (underflow ? Float(0) : .infinity).bitPattern,
+                    "pow(\(x), \(step(y))) = \(next)")
+            print("PORTABLEMATH pow edge x \(x): last y \(y) (\(Self.hex(y.bitPattern))) -> \(pow(x, y))")
+        }
+        // Zeros.
+        #expect(pow(0, 2).bitPattern == Float(0).bitPattern)
+        #expect(pow(-0.0, 2).bitPattern == Float(0).bitPattern)
+        #expect(pow(0, 3).bitPattern == Float(0).bitPattern)
+        #expect(pow(-0.0, 3).bitPattern == Float(-0.0).bitPattern)
+        #expect(pow(-0.0, 0.5).bitPattern == Float(0).bitPattern)
+        #expect(pow(0, -1) == .infinity)
+        #expect(pow(-0.0, -2) == .infinity)
+        #expect(pow(-0.0, -3) == -.infinity)
+        // Negative bases: the sign by y's parity times pow(|x|, y); a
+        // non-integer y gives the quiet NaN.
+        for _ in 0..<5_000 {
+            let x = Float.random(in: 0.01...100, using: &rng)
+            let n = Int.random(in: -20...20, using: &rng)
+            let sign: Float = n % 2 == 0 ? 1 : -1
+            #expect(pow(-x, Float(n)).bitPattern == (sign * pow(x, Float(n))).bitPattern, "pow(-\(x), \(n))")
+        }
+        #expect(pow(-2, 0.5).bitPattern == 0x7FC0_0000)
+        #expect(pow(-0.3, 0.8).bitPattern == 0x7FC0_0000)
+        #expect(pow(-1, .infinity) == 1)
+        #expect(pow(-1, -.infinity) == 1)
+        // C99: -inf with a non-integer y is not NaN (as -0 is not).
+        #expect(pow(-.infinity, 0.5) == .infinity)
+        #expect(pow(-.infinity, 3) == -.infinity)
+        // NaN otherwise returns the NaN argument.
+        #expect(pow(nan, 2).bitPattern == nan.bitPattern)
+        #expect(pow(2, nan).bitPattern == nan.bitPattern)
+        // Infinities.
+        #expect(pow(.infinity, -1).bitPattern == Float(0).bitPattern)
+        #expect(pow(.infinity, 0.5) == .infinity)
+        #expect(pow(0.5, .infinity).bitPattern == Float(0).bitPattern)
+        #expect(pow(0.5, -.infinity) == .infinity)
+        #expect(pow(2, .infinity) == .infinity)
+        #expect(pow(2, -.infinity).bitPattern == Float(0).bitPattern)
+
+        // log.
+        #expect(gdsp_portable_log(nan).bitPattern == nan.bitPattern)
+        #expect(gdsp_portable_log(0) == -.infinity)
+        #expect(gdsp_portable_log(-0.0) == -.infinity)
+        #expect(gdsp_portable_log(-1).bitPattern == 0x7FC0_0000)
+        #expect(gdsp_portable_log(-.leastNonzeroMagnitude).bitPattern == 0x7FC0_0000)
+        #expect(gdsp_portable_log(-.infinity).bitPattern == 0x7FC0_0000)
+        #expect(gdsp_portable_log(.infinity) == .infinity)
+        #expect(gdsp_portable_log(1).bitPattern == Float(0).bitPattern)
     }
 
     // MARK: specials

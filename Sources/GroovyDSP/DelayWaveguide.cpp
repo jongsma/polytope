@@ -1,5 +1,6 @@
 #include "Delay.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::delay;
@@ -9,8 +10,10 @@ using namespace gdsp::delay;
 // retuned by `pairRoot` so its lowest mode lands on FREQ x the preset
 // ratio, the read-offset glides, per-line RT60 gains from the block-start
 // slews, the HF damper, the normalised drive, the DC block and the MIX
-// ramp. Bit-identical to the Swift original when ported (-ffp-contract=off,
-// the same libm); the `delay` fixtures pin it.
+// ramp. Bit-identical to the Swift original as ported (-ffp-contract=off,
+// on Darwin libm then); the `delay` fixtures pin it. Since the portable libm
+// follow-up (Task 5) the bisection's tan, the LOSS law's pow and the
+// per-block exps are the portable ones (PortableMath.h).
 
 namespace gdsp::delay {
 
@@ -39,7 +42,7 @@ double waveguidePairRoot(double impedance, double ratioA, double ratioB) GDSP_NO
     double b = hi - 1e-12;
     for (int i = 0; i < 50; ++i) {
         const double m = (a + b) * 0.5;
-        const double f = impedance * std::tan(kSwiftPiD * m) + std::tan(kSwiftPiD * m * q);
+        const double f = impedance * portableTanD(kSwiftPiD * m) + portableTanD(kSwiftPiD * m * q);
         if (f < 0) { a = m; } else { b = m; }
     }
     return (a + b) * 0.5;
@@ -121,10 +124,10 @@ void waveguideProcess(WaveguideUnit *up, float *left, float *right, int32_t fram
     const double sr = double(u.sampleRate);
 
     const double position = (lossRaw - 0.8) / 0.1999;
-    const double decay = 0.1 * std::pow(100.0, position);
+    const double decay = 0.1 * portablePowD(100.0, position);
     u.lastDecaySeconds = decay;
 
-    const float hfCoeff = 1 - std::exp(-2 * kSwiftPi * 12000 / u.sampleRateF);
+    const float hfCoeff = 1 - portableExpWide(-2 * kSwiftPi * 12000 / u.sampleRateF);
     const float damperDelay = (1 - hfCoeff) / hfCoeff;
 
     // Read the changed flags before anything overwrites the caches.
@@ -163,7 +166,7 @@ void waveguideProcess(WaveguideUnit *up, float *left, float *right, int32_t fram
 
     for (int i = 0; i < 4; ++i) {
         const float trip = u.slew[i].current / u.sampleRateF;
-        u.lineGains[i] = std::exp(-6.908f * trip / float(decay));
+        u.lineGains[i] = portableExpWide(-6.908f * trip / float(decay));
     }
 
     const float r = (impedance - 1.0f) / (impedance + 1.0f);

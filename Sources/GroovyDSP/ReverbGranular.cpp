@@ -12,8 +12,11 @@ using namespace gdsp::reverb;
 // end-of-block NaN guard. Bit-identical to the Swift original when ported
 // (-ffp-contract=off); the `reverb` fixtures pin it. The pitch ratios 2^x
 // are portableExp2 (PortableMath.h, post-migration clean-up B; before, a
-// pow(2, x) that Darwin rewrote to exp2f); still libm: the grain window's
-// per-sample cosf and expf per block.
+// pow(2, x) that Darwin rewrote to exp2f). Still libm: the grain window's
+// per-sample cosf, one per active grain (a final exemption of the portable
+// libm follow-up, Task 7: portableCos cost 6 % and its branched scalar
+// form 4 % on the Granular bench case, over the 2 % budget; see
+// PortableMathTests.exemptions).
 
 namespace gdsp::reverb {
 

@@ -739,7 +739,8 @@ extension ReleaseFidelityTests {
     }
 
     /// Pass 4: a master chain, a track-FX chain with the master lane's
-    /// filter, crush and stutter on, buffers and a meter.
+    /// filter (DRIVE 0.5, so the vectorised ADAA chunk runs in release),
+    /// crush and stutter on, buffers and a meter.
     final class Pass4Side {
         let chain: MasterBusChain
         let fx: TrackFXChain
@@ -751,15 +752,22 @@ extension ReleaseFidelityTests {
         var out: Signal = ([], [])
         var peaks: [UInt32] = []
         var meters: [[UInt32]] = []
+        var state = FXState()
 
         init(sr: Int) {
             chain = ReleaseFidelityTests.masterChain(sr)
             fx = TrackFXChain(sampleRate: sr)
-            var s = FXState()
-            s.filterOn = true; s.filterFreq = 3200; s.filterRes = 3
-            s.crushOn = true; s.crushBits = 10; s.crushRate = 2
-            s.stutterOn = true; s.stutterLen = 1
-            fx.adopt(lane: TrackFXChain.masterLane, s.controls)
+            state.filterOn = true; state.filterFreq = 3200; state.filterRes = 3; state.filterDrive = 0.5
+            state.crushOn = true; state.crushBits = 10; state.crushRate = 2
+            state.stutterOn = true; state.stutterLen = 1
+            fx.adopt(lane: TrackFXChain.masterLane, state.controls)
+        }
+
+        /// Moves the master filter's DRIVE (the filter ramps to it over
+        /// the next block).
+        func setDrive(_ d: Float) {
+            state.filterDrive = d
+            fx.adopt(lane: TrackFXChain.masterLane, state.controls)
         }
 
         deinit { outL.deallocate(); outR.deallocate() }
@@ -812,8 +820,16 @@ extension ReleaseFidelityTests {
             Self.chainPublish(b, cpp.chain, sr: sr, &gc, log: draws)
             let n = frames[b]
             let step = b < blocks / 2 ? 700 : 911
+            // A DRIVE ramp 0.5 -> 0.9 -> 0.5 over blocks 300...700 (the
+            // filter's per-block drive ramps through the ADAA chunk).
+            var driveFlag = ""
+            if b >= 300 && b <= 700 {
+                let d = 0.5 + 0.4 * (1 - abs(Float(b - 500)) / 200)
+                cpp.setDrive(d)
+                driveFlag = ";drive=\(d)"
+            }
             let config = Self.canonical(cpp.chain.latestConfigForTesting)
-            schedule.block(n, flags: "step=\(step)" + (config == lastConfig ? "" : ";" + config))
+            schedule.block(n, flags: "step=\(step)" + driveFlag + (config == lastConfig ? "" : ";" + config))
             lastConfig = config
             cpp.block(input.l[start..<(start + n)], input.r[start..<(start + n)], stepSamples: step)
             start += n

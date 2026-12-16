@@ -60,6 +60,18 @@ inline double ladderMakeup(double k, double h, double h0) GDSP_NONBLOCKING {
     return 1.0 + (h0 / h - 1.0) * std::fmin(k - 4.0, 1.0);
 }
 
+/// tanh(x) / x of the input pair u (the loop saturator), on libm's tanh:
+/// a final exemption of the portable libm follow-up (Task 10, rulings 9
+/// and 3; PortableMathTests.exemptions). The gain sits on the ladder's
+/// recursive solve, where the portable form's latency costs CPU even after
+/// the one attempt (`portableTanhXdX`, Estrin's arrangement): the cost is in
+/// the exemption's reason. The body is DSPCore.h's former tanhXdX, so the
+/// ladder renders as before.
+inline double ladderTanhXdX(double x) GDSP_NONBLOCKING {
+    if (std::fabs(x) < 1e-4) { return 1.0 - x * x / 3.0; }
+    return std::tanh(x) / x;
+}
+
 /// tanh(x) / x, the symmetric output pivot the ladder used on y1...y4
 /// before the asymmetric stages (`asymPivot`; kept for reference and
 /// `padeTanh`'s polynomial): the [7/6] Pade
@@ -125,9 +137,10 @@ inline double asymPivot(double x, double b, double tb, double n) GDSP_NONBLOCKIN
 /// still quenched by 79 dB (0.4 at H 1.6 read -0.79 dB but put the
 /// RES 10 ring at 0 dBFS at -7.6 dB, under its -7.5 floor). The
 /// tanh of a stage's output is also the next stage's input term, so a
-/// tick evaluates five: a libm tanh on u (the first stage's input, the
-/// feedback sum, so the loop saturator) and the rational `asymPivot` on
-/// y1...y4. H comes from DRIVE (`ladderHeadroom`).
+/// tick evaluates five: a libm tanh on u (`ladderTanhXdX`, a portable
+/// libm exemption; the first stage's input, the feedback sum, so the loop
+/// saturator) and the rational `asymPivot` on y1...y4. H comes from DRIVE
+/// (`ladderHeadroom`).
 ///
 /// Asymmetric stages (ladder warmth Task 2, research 2026-10-24 P1): the
 /// four stage outputs y1...y4 are mismatched pairs, each a tanh biased by
@@ -137,7 +150,7 @@ inline double asymPivot(double x, double b, double tb, double n) GDSP_NONBLOCKIN
 /// which the odd ones of a hotter symmetric stage do not (the warmth: ring
 /// H2 about -44 dB at RES 20, passband H2 about -31 dB at 0 dBFS, where
 /// the symmetric ladder had none). The input pair u stays symmetric
-/// (`tanhXdX`): biasing it too (research 9.2 `s_all` against `s_symu`)
+/// (`ladderTanhXdX`): biasing it too (research 9.2 `s_all` against `s_symu`)
 /// measured 2-3 dB more ring x body intermodulation, the harshness, with no
 /// more warmth. The rectified DC the asymmetry leaves on the outputs is
 /// removed after the taps (`FilterChannel::ladHp`, 8 Hz), whose state a
@@ -281,7 +294,7 @@ struct LadderState {
         double u = 0, y1 = 0, y2 = 0, y3 = 0, y4 = 0;
         for (int pass = 0; pass < 2; ++pass) {
             if (pass == 1) {
-                sig[0] = tanhXdX(u * ih);
+                sig[0] = ladderTanhXdX(u * ih);
                 sig[1] = asymPivot(y1 * ih, kBias[0], kBiasTanh[0], kBiasNorm[0]);
                 sig[2] = asymPivot(y2 * ih, kBias[1], kBiasTanh[1], kBiasNorm[1]);
                 sig[3] = asymPivot(y3 * ih, kBias[2], kBiasTanh[2], kBiasNorm[2]);

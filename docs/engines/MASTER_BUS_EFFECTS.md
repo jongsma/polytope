@@ -758,9 +758,10 @@ dB conversions (`portableLog10`, `portableExp10`), the peak and shelf
 (`portableExpWide`: `envCoeff`, the Compressor's and Limiter's time
 constants, Tape's and Console's one-poles). The Compressor and Limiter
 alone moved by -110 dB or less; behind them Tape and the hot chain again
-moved sample for sample as above. One libm call is left in the master
-stages: Valve's `powf(mu / 100, 0.25)` per block (four fixed tube values),
-besides `sqrt`, which IEEE defines exactly.
+moved sample for sample as above. The last libm call in the master
+stages, Valve's per-block tube scale `pow(mu / 100, 0.25)`, became
+`portablePow` in the portable libm follow-up (Task 5), so the master stages
+call no libm but `sqrt`, which IEEE defines exactly.
 
 ### Non-finite input
 

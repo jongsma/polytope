@@ -1,5 +1,6 @@
 #include "Reverb.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::reverb;
@@ -8,8 +9,12 @@ using namespace gdsp::reverb;
 // plate with four input allpasses and two cross-coupled tank loops (tank
 // line, smoothing damper, tank allpass), the MOD LFO's integer read
 // offsets, the SIZE glides, the tank-feedback ramp and the MIX ramp.
-// Bit-identical to the Swift original when ported (-ffp-contract=off, the
-// same libm); the `reverb` fixtures pin it.
+// Bit-identical to the Swift original as ported (-ffp-contract=off, on
+// Darwin libm then); the `reverb` fixtures pin it.
+// The per-block exps are the portable ones (PortableMath.h, portable libm
+// follow-up, Task 4). The MOD LFO's per-sample sin stays on libm, a final
+// exemption (plan R-10: the scalar portable sin cost +1.7 % on Waveguide
+// Plate sends, a 64-frame vectorised batch +2.8 % over 81fb72a).
 
 namespace gdsp::reverb {
 
@@ -160,13 +165,13 @@ void plateProcess(PlateUnit *up, float *left, float *right, int32_t frameCount) 
     const float loopPeriod = (float(u.scaledTankLength) + float(u.scaledTankApL)
                               + float(u.scaledTankLength) + float(u.scaledTankApR)) * 0.5f;
     const float tankDelayS = loopPeriod / sr;
-    const float tankFb = std::exp(-6.908f * tankDelayS / float(decayS));
+    const float tankFb = portableExpWide(-6.908f * tankDelayS / float(decayS));
     if (fresh) { u.tankFbRamp.reset(); }
     const bool fbRamp = u.tankFbRamp.beginBlock(tankFb, sizeGlide || o.decay != 0, frameCount);
 
     const float apGain = diffusion * 0.625f;
     const float dampCoeff = 0.05f + damping * 0.7f;
-    const float hpCoeff = 1 - std::exp(-2 * kSwiftPi * float(lowCut) / sr);
+    const float hpCoeff = 1 - portableExpWide(-2 * kSwiftPi * float(lowCut) / sr);
     const float modInc = 0.8f / sr;
     const float modDepth = mod * 8;
 

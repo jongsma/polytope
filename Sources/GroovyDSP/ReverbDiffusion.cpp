@@ -1,5 +1,6 @@
 #include "Reverb.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::reverb;
@@ -8,8 +9,11 @@ using namespace gdsp::reverb;
 // damped combs with per-comb MOD phases (integer sin offsets), two series
 // allpasses, the side-signal decorrelation allpass, the SIZE glides, the
 // per-sample comb-gain ramp (accumulated as Swift writes it, plan ruling 18)
-// and the MIX ramp. Bit-identical to the Swift original when ported
-// (-ffp-contract=off, the same libm); the `reverb` fixtures pin it.
+// and the MIX ramp. Bit-identical to the Swift original as ported
+// (-ffp-contract=off, on Darwin libm then); the `reverb` fixtures pin it.
+// The per-block exps are the portable ones (PortableMath.h, portable libm
+// follow-up, Task 4), and so is the combs' per-sample MOD sin
+// (portableSin, batched over a chunk of frames, Task 7).
 
 namespace gdsp::reverb {
 
@@ -110,7 +114,16 @@ void diffusionModulate(DiffusionUnit *u, const double *row) GDSP_NONBLOCKING {
     u->off.size = offset(row, GDSP_MODTARGET_RV_SIZE);
 }
 
-float diffusionModSin(float phase) GDSP_NONBLOCKING { return std::sin(2 * kSwiftPi * phase); }
+namespace {
+
+// Frames per MOD-sine batch (local scratch on the stack, 1 KB).
+constexpr int32_t kModChunk = 64;
+
+inline float modSin(float phase) GDSP_NONBLOCKING { return portableSin(2 * kSwiftPi * phase); }
+
+} // namespace
+
+float diffusionModSin(float phase) GDSP_NONBLOCKING { return modSin(phase); }
 
 void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t frameCount) GDSP_NONBLOCKING {
     DiffusionUnit &u = *up;
@@ -143,7 +156,7 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
             u.combLengths[i] = min64(u.maxCombLen - 1,
                                      swiftInt(float(kCombLengths[i]) * float(size) * sr / 44100));
             const float delayS = float(u.combLengths[i]) / sr;
-            u.combGains[i] = std::exp(-6.908f * delayS / float(decayS));
+            u.combGains[i] = portableExpWide(-6.908f * delayS / float(decayS));
         }
         for (int i = 0; i < 2; ++i) {
             u.allpassLengths[i] = min64(u.maxAllpassLen - 1,
@@ -169,8 +182,8 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
     }
 
     const float dampCoeff = 0.1f + damping * 0.7f;
-    const float hpCoeff = 1 - std::exp(-2 * kSwiftPi * float(lowCut) / sr);
-    const float lpCoeff = 1 - std::exp(-2 * kSwiftPi * swiftMin(float(highCut), sr * 0.45f) / sr);
+    const float hpCoeff = 1 - portableExpWide(-2 * kSwiftPi * float(lowCut) / sr);
+    const float lpCoeff = 1 - portableExpWide(-2 * kSwiftPi * swiftMin(float(highCut), sr * 0.45f) / sr);
     const float apGain = diffusion * 0.6f;
 
     const float modRate = 0.3f;
@@ -186,70 +199,89 @@ void diffusionProcess(DiffusionUnit *up, float *left, float *right, int32_t fram
         u.hpStateR = 0; u.lpStateR = 0;
     }
 
-    for (int32_t i = 0; i < frameCount; ++i) {
-        const float dryL = left[i];
-        const float dryR = right[i];
-        const float monoIn = (dryL + dryR) * 0.5f;
-
-        float combOut = 0;
-        float combDiff = 0;
-        for (int c = 0; c < 4; ++c) {
-            u.modPhases[c] += modInc;
-            if (u.modPhases[c] >= 1) { u.modPhases[c] -= 1; }
-            const int64_t modOffset = swiftInt(diffusionModSin(u.modPhases[c]) * modDepth);
-            float delayed;
-            if (sizeGlide) {
-                const float len = u.combSlews[c].next(float(u.combLengths[c]));
-                delayed = u.combs[c].readLinear(swiftMax(1.0f, len + float(modOffset)));
-            } else {
-                const int64_t readPos = max64(1, u.combLengths[c] + modOffset);
-                delayed = u.combs[c].read(readPos);
+    // The four combs' MOD sines do not depend on the signal: a chunk's
+    // phases are stepped first, then their sines run in one loop with the
+    // branch-free portableSin, which vectorises (plan ruling 9 (a),
+    // portable libm follow-up Task 7; the same bits as portableSinScalar).
+    for (int32_t c0 = 0; c0 < frameCount; c0 += kModChunk) {
+        const int32_t n = frameCount - c0 < kModChunk ? frameCount - c0 : kModChunk;
+        float modSins[kModChunk * 4];
+        for (int32_t j = 0; j < n; ++j) {
+            for (int c = 0; c < 4; ++c) {
+                u.modPhases[c] += modInc;
+                if (u.modPhases[c] >= 1) { u.modPhases[c] -= 1; }
+                modSins[j * 4 + c] = u.modPhases[c];
             }
-            u.combStates[c] = dampCoeff * u.combStates[c] + (1 - dampCoeff) * delayed;
-            const float filtered = u.combStates[c];
-            if (gainRamp) {
-                u.combs[c].write(monoIn + filtered * u.gainRamp[c].next());
-            } else {
-                u.combs[c].write(monoIn + filtered * u.combGains[c]);
+        }
+        // The vectorizer's cost model at -Os (release) declines this loop on its
+        // own; the pragma asks for the vector form the batch exists for.
+        GDSP_VECTORIZE
+        for (int32_t k = 0; k < n * 4; ++k) { modSins[k] = modSin(modSins[k]); }
+
+        for (int32_t j = 0; j < n; ++j) {
+            const int32_t i = c0 + j;
+            const float dryL = left[i];
+            const float dryR = right[i];
+            const float monoIn = (dryL + dryR) * 0.5f;
+
+            float combOut = 0;
+            float combDiff = 0;
+            for (int c = 0; c < 4; ++c) {
+                const int64_t modOffset = swiftInt(modSins[j * 4 + c] * modDepth);
+                float delayed;
+                if (sizeGlide) {
+                    const float len = u.combSlews[c].next(float(u.combLengths[c]));
+                    delayed = u.combs[c].readLinear(swiftMax(1.0f, len + float(modOffset)));
+                } else {
+                    const int64_t readPos = max64(1, u.combLengths[c] + modOffset);
+                    delayed = u.combs[c].read(readPos);
+                }
+                u.combStates[c] = dampCoeff * u.combStates[c] + (1 - dampCoeff) * delayed;
+                const float filtered = u.combStates[c];
+                if (gainRamp) {
+                    u.combs[c].write(monoIn + filtered * u.gainRamp[c].next());
+                } else {
+                    u.combs[c].write(monoIn + filtered * u.combGains[c]);
+                }
+                combOut += filtered;
+                combDiff += (c == 0 || c == 2) ? filtered : -filtered;
             }
-            combOut += filtered;
-            combDiff += (c == 0 || c == 2) ? filtered : -filtered;
+            combOut *= 0.25f;
+            combDiff *= 0.25f;
+
+            float apSig = combOut;
+            for (int a = 0; a < 2; ++a) {
+                const float delayed = sizeGlide
+                    ? u.allpasses[a].readLinear(u.allpassSlews[a].next(float(u.allpassLengths[a])))
+                    : u.allpasses[a].read(u.allpassLengths[a]);
+                const float apIn = apSig + delayed * apGain;
+                u.allpasses[a].write(apIn);
+                apSig = delayed - apIn * apGain;
+            }
+
+            const float dDelayed = sizeGlide
+                ? u.decorrAllpass.readLinear(swiftMax(1.0f, u.decorrSlew.next(float(u.decorrLength))))
+                : u.decorrAllpass.read(max64(1, u.decorrLength));
+            const float dIn = combDiff + dDelayed * apGain;
+            u.decorrAllpass.write(dIn);
+            const float side = dDelayed - dIn * apGain;
+
+            const float makeup = 1.8f;
+            const float wetMonoL = (apSig + side * 0.6f) * makeup;
+            const float wetMonoR = (apSig - side * 0.6f) * makeup;
+
+            u.hpStateL += hpCoeff * (wetMonoL - u.hpStateL);
+            const float hpOutL = wetMonoL - u.hpStateL;
+            u.lpStateL += lpCoeff * (hpOutL - u.lpStateL);
+
+            u.hpStateR += hpCoeff * (wetMonoR - u.hpStateR);
+            const float hpOutR = wetMonoR - u.hpStateR;
+            u.lpStateR += lpCoeff * (hpOutR - u.lpStateR);
+
+            const float mixNow = mixRamping ? u.mixRamp.next() : mix;
+            left[i] = dryL * (1 - mixNow) + u.lpStateL * mixNow;
+            right[i] = dryR * (1 - mixNow) + u.lpStateR * mixNow;
         }
-        combOut *= 0.25f;
-        combDiff *= 0.25f;
-
-        float apSig = combOut;
-        for (int a = 0; a < 2; ++a) {
-            const float delayed = sizeGlide
-                ? u.allpasses[a].readLinear(u.allpassSlews[a].next(float(u.allpassLengths[a])))
-                : u.allpasses[a].read(u.allpassLengths[a]);
-            const float apIn = apSig + delayed * apGain;
-            u.allpasses[a].write(apIn);
-            apSig = delayed - apIn * apGain;
-        }
-
-        const float dDelayed = sizeGlide
-            ? u.decorrAllpass.readLinear(swiftMax(1.0f, u.decorrSlew.next(float(u.decorrLength))))
-            : u.decorrAllpass.read(max64(1, u.decorrLength));
-        const float dIn = combDiff + dDelayed * apGain;
-        u.decorrAllpass.write(dIn);
-        const float side = dDelayed - dIn * apGain;
-
-        const float makeup = 1.8f;
-        const float wetMonoL = (apSig + side * 0.6f) * makeup;
-        const float wetMonoR = (apSig - side * 0.6f) * makeup;
-
-        u.hpStateL += hpCoeff * (wetMonoL - u.hpStateL);
-        const float hpOutL = wetMonoL - u.hpStateL;
-        u.lpStateL += lpCoeff * (hpOutL - u.lpStateL);
-
-        u.hpStateR += hpCoeff * (wetMonoR - u.hpStateR);
-        const float hpOutR = wetMonoR - u.hpStateR;
-        u.lpStateR += lpCoeff * (hpOutR - u.lpStateR);
-
-        const float mixNow = mixRamping ? u.mixRamp.next() : mix;
-        left[i] = dryL * (1 - mixNow) + u.lpStateL * mixNow;
-        right[i] = dryR * (1 - mixNow) + u.lpStateR * mixNow;
     }
     if (mixRamping) { u.mixRamp.land(); }
     if (gainRamp) {

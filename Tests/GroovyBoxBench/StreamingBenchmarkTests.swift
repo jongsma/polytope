@@ -27,6 +27,7 @@ struct StreamingBenchmarkTests {
                       "Waveguide all screams top", "Waveguide screams switching top",
                       "Waveguide all ladders top", "Waveguide ladders switching top",
                       "Waveguide all filters steady", "Waveguide all ladders steady", "Waveguide all screams steady",
+                      "Waveguide all filters drive 0", "Waveguide all filters steady drive 0",
                       "Waveguide sends", "Waveguide sends switching", "Waveguide PerBand sends",
                       "Waveguide PITCH sends", "Waveguide BBD sends", "Waveguide WG sends",
                       "Waveguide delays modulated", "Waveguide envelopes", "Waveguide crush stutter",
@@ -132,6 +133,9 @@ struct StreamingBenchmarkTests {
         // RES it is skipped.
         // "... steady": the same without the cutoff LFOs (synth LFOs kept),
         // so no filter control ramps and the steady-block path runs.
+        // "... drive 0": the same at DRIVE 0 on every filter (every other
+        // filter case runs DRIVE 0.5), so the plain drive path runs
+        // (portable libm follow-up, Task 11).
         // "Waveguide sends": every track runs a delay (type 1) and a reverb
         // (type 1) with the send open. "... sends switching": every 4 blocks
         // every processor's send toggles, so a ramp or a closed send runs on
@@ -202,9 +206,11 @@ struct StreamingBenchmarkTests {
         let perBandSends = name == "Waveguide PerBand sends"
         let sends = name == "Waveguide sends" || sendsSwitching || perBandSends || pitchSends
             || bbdSends || wgSends || delaysModulated || reverbSendType != nil || reverbsModulated
-        let top = name.hasSuffix(" top")
-        let steady = name.hasSuffix(" steady")
-        let base = top ? String(name.dropLast(4)) : steady ? String(name.dropLast(7)) : name
+        let driveZero = name.hasSuffix(" drive 0")
+        let variant = driveZero ? String(name.dropLast(8)) : name
+        let top = variant.hasSuffix(" top")
+        let steady = variant.hasSuffix(" steady")
+        let base = top ? String(variant.dropLast(4)) : steady ? String(variant.dropLast(7)) : variant
         let switching = base.hasSuffix(" ladders switching")
         let screamSwitching = base.hasSuffix(" screams switching")
         let allScreams = base.hasSuffix(" all screams")
@@ -303,13 +309,13 @@ struct StreamingBenchmarkTests {
         if allFilters {
             for t in 0..<tc {
                 trackFX[t].filterOn = true
-                trackFX[t].filterDrive = 0.5
+                trackFX[t].filterDrive = driveZero ? 0 : 0.5
                 if top { trackFX[t].filterRes = 20 }
                 if allLadders { trackFX[t].filterModel = 1; trackFX[t].filterSlope = 1 }
                 if allScreams { trackFX[t].filterModel = 2; trackFX[t].filterVoice = 1; trackFX[t].filterSlope = 1 }
             }
             masterFX.filterOn = true
-            masterFX.filterDrive = 0.5
+            masterFX.filterDrive = driveZero ? 0 : 0.5
             if top { masterFX.filterRes = 20 }
             if allLadders { masterFX.filterModel = 1; masterFX.filterSlope = 1 }
             if allScreams { masterFX.filterModel = 2; masterFX.filterVoice = 1; masterFX.filterSlope = 1 }

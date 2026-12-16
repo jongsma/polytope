@@ -69,24 +69,45 @@ megabytes). No reverb has a `prepare` step or a bank.
 
 Units are stateful and allocate all their storage at `gdsp_reverb_create`.
 
-**libm and portable math.** The units call libm (`sinf`, `cosf`, `expf`,
-`tanhf`, `powf`) with float arguments, as the Swift originals did. The
-sites that depended on a Darwin rewrite are portable since post-migration
-clean-up B (`PortableMath.h`: no libm, every constant a bit pattern, within
-half an ulp): Spring's rotation and Modal's bank (the bandpass and the
+**libm and portable math.** The units call no libm whose result can
+differ between IEEE-754 platforms, with two exemptions (below); every other
+transcendental is portable (`PortableMath.h` / `PortableMathD.h` /
+`PortableTanh.h`: no libm, every constant a bit pattern, within half an
+ulp; `PortableMathTests.noDarwinLibmAtPortableSites` pins every non-voice
+file). Post-migration clean-up B moved the sites that depended on a Darwin
+rewrite: Spring's rotation and Modal's bank (the bandpass and the
 mode-gain sin; before, sin and cos of one value fused into
 `__sincosf_stret`) take `portableSin` / `portableCos`, and Granular's pitch
-ratios `portableExp2` (before, a `pow(2, x)` rewritten to `exp2f`).
-Coefficient pins guard them (`springRotationPinned`, `modalBandpassPinned`,
-`modalModeGainsPinned`); `diffusionModSinPinned` pins Diffusion's `sinf`
-read offsets. Spring's rotation table and the Granular renders did not
-move by a bit; 0.05 % of Modal's bandpass coefficients moved by a last
-bit, and a high-Q mode never reconverges after that, so some Modal renders
-differ sample for sample (levels unchanged; measured in
-`docs/plans/2026-12-13-post-migration-cleanup-b-plan.md`, As built). Still
-libm, so another platform's libm will differ there (design, "VST3
-notes"): the per-sample `sinf` / `cosf` of Plate, Diffusion and Granular,
-the per-sample `tanhf` of Spring and Modal, `expf` and `powf` per block.
+ratios `portableExp2` (before, a `pow(2, x)` rewritten to `exp2f`);
+coefficient pins guard them (`springRotationPinned`, `modalBandpassPinned`,
+`modalModeGainsPinned`). 0.05 % of Modal's bandpass coefficients moved by a
+last bit then, and a high-Q mode never reconverges after that, so some
+Modal renders differ sample for sample (levels unchanged;
+`docs/plans/2026-12-13-post-migration-cleanup-b-plan.md`, As built). The
+portable libm follow-up (`docs/plans/2026-12-15-portable-libm-followup-plan.md`)
+moved the rest. Per block (Task 4): every coefficient `exp` of Spring,
+Plate, Diffusion and FDN is `portableExpWide`, Modal's DAMP tilt `pow` is
+`portablePow`, and Spring's drive makeup is `tanh(0.25 * 1.2)` (a
+bit-pattern literal of the Darwin value, pinned by `PortableLiteralTests`)
+over `portableTanhScalar(0.25 * drive)`. Per sample (Task 7): Spring's
+driver tanh is `portableTanhScalar`; Modal's five drive and output tanh
+run over a 64-frame chunk in one vectorised loop of the branch-free
+`portableTanh`; Diffusion's comb MOD sines likewise with `portableSin`
+(`diffusionModSinPinned` pins them; they feed integer read offsets, so the
+Diffusion renders did not move). Spring and Modal moved by last bits
+(largest stored move -123.67 dB; whole-app renders through the master
+analog stages about -67 dB, levels unchanged).
+
+Two sites stay on libm as final exemptions, each listed by exact text with
+its cost in `PortableMathTests.exemptions`, so another platform's libm may
+differ there: Granular's grain window `std::cos(2 * kSwiftPi * phase)`
+(per grain per sample; the portable `portableCos` cost +6.0 % and a
+branched scalar form +4.0 % on the `Waveguide Granular sends` bench case,
+budget +2 %), and Plate's MOD LFO `std::sin(2 * kSwiftPi * u.modPhase)`
+(plan R-10: the scalar portable sine cost +1.7 %, a 64-frame vectorised
+batch +2.8 % over the base on `Waveguide Plate sends`). The Plate sine
+feeds an integer read offset, so another libm can move a MOD read by one
+sample only where its last bit crosses an integer.
 
 FDN is the reference engine; wet level calibration for Diffusion and other
 engines is measured against FDN's output RMS.

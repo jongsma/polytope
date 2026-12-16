@@ -157,11 +157,14 @@ struct FilterBankTests {
         #expect(osc == Self.driveZeroOscPin, "self-oscillation fingerprint \(osc)")
         #expect(kick == Self.driveZeroKickPin, "kick fingerprint \(kick)")
     }
-    /// Recorded on the pre-redesign drive stage (2026-10-18). Never re-pin:
-    /// a mismatch means DRIVE 0 is no longer bit-identical.
-    static let driveZeroNoisePin: UInt64 = 12560040523278041364
-    static let driveZeroOscPin: UInt64 = 2747931704028495727
-    static let driveZeroKickPin: UInt64 = 15428883427178877890
+    /// Recorded on the pre-redesign drive stage (2026-10-18). Re-pinned once,
+    /// for the portable tanh of the drive stage and the SVF pivot (portable
+    /// libm follow-up Task 10: libm's tanh cannot be kept; was
+    /// 12560040523278041364, 2747931704028495727, 15428883427178877890).
+    /// Never re-pin otherwise: a mismatch means DRIVE 0 moved.
+    static let driveZeroNoisePin: UInt64 = 1114584481733995753
+    static let driveZeroOscPin: UInt64 = 3458056101076228556
+    static let driveZeroKickPin: UInt64 = 5077579309788417501
 
     /// THD (H2...H7 over H1) of a 100 Hz tone in the last half second.
     static func thd100(_ y: [Float]) -> (thd: Float, h2: Float) {
@@ -363,7 +366,7 @@ struct FilterBankTests {
 
     // MARK: - Robustness
 
-    @Test("one long call equals 512-frame blocks bit for bit")
+    @Test("one long call and odd block sizes equal 512-frame blocks bit for bit")
     func chunkInvariance() {
         var x = [Float](repeating: 0, count: T.sr)
         var g = SplitMix(seed: 7)
@@ -372,6 +375,11 @@ struct FilterBankTests {
         let blocks = T.render(x, params: p)
         let whole = T.render(x, params: p, block: x.count)
         #expect(blocks == whole)
+        // Block sizes that cut the ADAA drive chunk (32 frames) anywhere.
+        for size in [1, 31, 33, 100] {
+            let y = T.render(x, params: p, block: size)
+            #expect(y.map(\.bitPattern) == blocks.map(\.bitPattern), "block \(size)")
+        }
     }
 
     @Test("hostile params keep the output finite and bounded")
@@ -519,15 +527,18 @@ struct FilterBankTests {
         ("SVF 12 RES 19.5 D0", "SVF 12", 19.5, 0), ("SVF 12 RES 20 D0", "SVF 12", 20, 0),
         ("SVF 24 RES 20 D0", "SVF 24", 20, 0), ("SVF 24 RES 20 D1", "SVF 24", 20, 1),
     ]
-    /// Recorded on the code before the trim (3e22399 filter). Never re-pin.
+    /// Recorded on the code before the trim (3e22399 filter). Re-pinned once,
+    /// for the portable tanh of the drive stage and the SVF pivot (portable
+    /// libm follow-up Task 10; the old values are in that commit). Never
+    /// re-pin otherwise.
     static let svfTrimPins: [String: UInt64] = [
-        "SVF 12 RES 10 D0": 9444572090189486748, "SVF 12 RES 10 D1": 18364169560953846594,
-        "SVF 12 RES 15 D0": 1325084691272073780, "SVF 12 RES 15 D1": 8190968038291332226,
-        "SVF 12 RES 18 D0": 16630619721882905753, "SVF 12 RES 18 D1": 8745969361994255997,
-        "SVF 12 RES 18.5 D0": 6455754025901455912, "SVF 12 RES 18.5 D1": 17744762952635720674,
-        "SVF 12 RES 19 D0": 8737042465645205708, "SVF 12 RES 19 D1": 16522511870460411473,
-        "SVF 12 RES 19.5 D0": 7611504828791952093, "SVF 12 RES 20 D0": 8779791189253331057,
-        "SVF 24 RES 20 D0": 18248570563138245898, "SVF 24 RES 20 D1": 16286676173515207336,
+        "SVF 12 RES 10 D0": 8633579178863191832, "SVF 12 RES 10 D1": 15382623140034290396,
+        "SVF 12 RES 15 D0": 3861103941888297018, "SVF 12 RES 15 D1": 11811031400185202710,
+        "SVF 12 RES 18 D0": 2879167995869991822, "SVF 12 RES 18 D1": 5786643745573176641,
+        "SVF 12 RES 18.5 D0": 11566966987491066723, "SVF 12 RES 18.5 D1": 489361859494281964,
+        "SVF 12 RES 19 D0": 17078538255192300386, "SVF 12 RES 19 D1": 4071812406043278347,
+        "SVF 12 RES 19.5 D0": 9829783676370856621, "SVF 12 RES 20 D0": 13394279890918106396,
+        "SVF 24 RES 20 D0": 16497272157493343000, "SVF 24 RES 20 D1": 4207298329277161509,
     ]
 
     @Test("the SVF 12 RES trim is confined to RES above 19 with DRIVE")

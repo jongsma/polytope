@@ -145,6 +145,11 @@ Every field clamps on write, and a non-finite value falls back to the default
   mid-attack or mid-decay.
 - **Release:** `level x kr`, `kr = 0.001^(1 / Nr)`, snapped to exactly 0
   after `Nr` samples, then idle.
+- The factors are computed in C++ (`Envelope.h`) as `exp(log(0.001) / N)`
+  with the portable double exp (`portableExpD`) and `log(0.001)` a
+  bit-pattern literal of the Darwin value (`kLog0001`, pinned by
+  `PortableLiteralTests`), so they give the same bits on any IEEE-754
+  platform (portable libm follow-up, Task 6).
 
 **Latched stages.** Every value an envelope uses (peak, sustain, curve, the
 three times and the gate) is latched at its trigger, and each stage counts
@@ -248,14 +253,26 @@ envelope's custom hits carry a marker in the mini step lane
   and reverbs run in C++ and apply their offsets there: the knob laws are
   the C++ typed table (`gdsp_fx_knob_typed` / `gdsp_fx_modulated_typed` per
   delay and reverb type, `gdsp_delay_modulated_ms` for synced divisions, in
-  `GroovyDSP/TrackFX.cpp` and `Delay.cpp`). The delay rows are pinned to
-  `ModTarget` and `DelayDivision` bit for bit by `DelayFixtureTests`; the
+  `GroovyDSP/TrackFX.cpp` and `Delay.cpp`). The C++ knob law takes the
+  portable double log and pow (`portableLogD` / `portablePowD`, portable
+  libm follow-up Task 6), as does the envelope's filter-target law
+  (`Envelope.h` `knobValue`), so it gives the same bits on any IEEE-754
+  platform; the tests' `PortableKnob` (`Tests/GroovyBoxTests/Support`) is
+  its bit-exact Swift mirror, and Swift's `ModTarget.modulated`
+  (Foundation) is within a float ulp of it. The delay rows are pinned to
+  `PortableKnob` bit for bit (and within a float ulp of `ModTarget` and
+  `DelayDivision`) by `DelayFixtureTests`; the
   reverb rows (the `GDSP_MODTARGET_RV_*` indices, and `rvTone` 0...1 on
   Spring but 20...4000 Hz on Modal, `rvSize` per type, `rvPitch` stepped)
-  to `ModTarget.knob(reverbType:)` and `modulated(_:by:reverbType:)` by
+  to `ModTarget.knob(reverbType:)` and (through `PortableKnob`)
+  `modulated(_:by:reverbType:)` by
   `ReverbFixtureTests` (`reverbModTargetIndicesPinned`,
   `typedKnobTableMatchesModTargetReverb`, `typedModulatedMatchesSwiftReverb`).
-  The Swift `ModTarget` stays the source the UI and the halo read. The
+  The Swift `ModTarget` stays the source the UI and the halo read; for the
+  curved targets its `modulated` feeds no audio or prime path (the filter's
+  prime and export targets come from the C seam `gdsp_fx_filter_targets`,
+  plan R-1), and the linear mix targets use it on the audio thread with no
+  libm. The
   delays and reverbs exist only in C++ (no Swift reference renders them);
   how their offsets sound is pinned by the `delay`, `delay-lane`, `reverb`
   and `reverb-lane` fixture families (`docs/testing.md` "Stored C++

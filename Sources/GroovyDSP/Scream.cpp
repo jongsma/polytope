@@ -1,15 +1,19 @@
 #include "Scream.h"
+#include "PortableMath.h"
 
 namespace gdsp {
 
 namespace {
 /// tanh(x) / x in single precision: a pivot gain only steers the
 /// linearisation (the solve and the state stay double), and float tanh
-/// costs half of double tanh.
+/// costs half of double tanh. The portable float tanh (portable libm
+/// follow-up Task 10) measured within 3 ns per stereo frame of libm's
+/// here (a CLIP 24 filter loop at -Os, DRIVE 0.5: 212 against 214 ns at
+/// RES 2, 253 against 250 at RES 20).
 double tanhXdXf(double x) GDSP_NONBLOCKING {
     const float xf = float(x);
     if (std::fabs(xf) < 1e-3f) { return double(1.0f - xf * xf / 3.0f); }
-    return double(std::tanh(xf) / xf);
+    return double(portableTanhScalar(xf) / xf);
 }
 
 /// tanh(x) / x in single precision for the DIODE loop saturator, without
@@ -335,7 +339,13 @@ double pitchTrim(double k, double kOsc, double kTop, double atTop) GDSP_NONBLOCK
     return 1.0 + atTop * (k - kOsc) / (kTop - kOsc);
 }
 // The trims' g ratios at RES 20, computed once at load (not per sample).
-const double kClipTrim = std::exp2(kClipTrimCents / 1200.0) - 1.0;
+// 2^(kClipTrimCents / 1200) as Darwin libm gives it (portable libm
+// follow-up, ruling 5: the literal is the authority; PortableLiteralTests
+// pins it to libm and the portable exp2).
+// portable-literal: screamClipTrimExp2
+constexpr double kClipTrimRatio = std::bit_cast<double>(0x3FF0392D9352AD75ull);
+static_assert(std::bit_cast<uint64_t>(kClipTrimCents / 1200.0) == 0x3F947AE147AE147Bull);
+const double kClipTrim = kClipTrimRatio - 1.0;
 
 /// DIODE's trim ratio at RES 20 for bilinear gain g: 2^(cents / 1200) - 1
 /// to second order (0.05 cents at 69 cents).
@@ -357,11 +367,11 @@ double clipLawK(double q) GDSP_NONBLOCKING {
 /// k of the voicing's law at RES q (0.5...15), clamped to [0, kOsc].
 double lawK(bool diode, double q) GDSP_NONBLOCKING {
     if (diode) {
-        const double p = std::pow(10.0, resLawProminenceDb(q, kDiodeLawP05, kDiodeLawP5, kDiodeLawP10,
+        const double p = portablePowD(10.0, resLawProminenceDb(q, kDiodeLawP05, kDiodeLawP5, kDiodeLawP10,
                                                             kDiodeLawP15) / 20.0);
         return std::fmin(std::fmax((kDiodeK0 * p - 1.0) / (1.0 + p), 0.0), kDiodeK0);
     }
-    const double p = std::pow(10.0, resLawProminenceDb(q, kClipLawP05, kClipLawP5, kClipLawP10, kClipLawP15) / 20.0);
+    const double p = portablePowD(10.0, resLawProminenceDb(q, kClipLawP05, kClipLawP5, kClipLawP10, kClipLawP15) / 20.0);
     return std::fmin(std::fmax(clipLawK(p), 0.0), kClipK0);
 }
 

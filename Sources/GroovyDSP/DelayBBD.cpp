@@ -1,5 +1,6 @@
 #include "Delay.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::delay;
@@ -7,8 +8,11 @@ using namespace gdsp::delay;
 // BBDDelay (DSP/BBDDelay.swift), line for line: the clocked shift register
 // with its multi-advance loop, the 3-pole anti-alias / reconstruction
 // cascades tracking the clock, the slope-1 saturator, the clock LFO, the
-// TIME glide and the MIX ramp. Bit-identical to the Swift original when
-// ported (-ffp-contract=off, the same libm); the `delay` fixtures pin it.
+// TIME glide and the MIX ramp. Bit-identical to the Swift original as
+// ported (-ffp-contract=off, on Darwin libm then); the `delay` fixtures pin it.
+// The per-block lowpass exp is portableExpWide (PortableMath.h, portable
+// libm follow-up, Task 5), and the clock LFO's per-sample sin is
+// portableSin, batched over a chunk of frames (Task 7).
 
 namespace gdsp::delay {
 
@@ -17,6 +21,13 @@ namespace {
 constexpr int64_t kMaxStages = 4096;
 constexpr int kAAPoles = 3;
 constexpr int64_t kChipStages[4] = {4096, 2048, 1024, 1024};
+// Frames per clock-LFO batch (local scratch on the stack, 512 bytes).
+constexpr int32_t kLfoChunk = 64;
+
+// The clock LFO's sine arguments: left at the phase, right a quarter cycle
+// ahead (one place for the site and its test seam gdsp_delay_bbd_lfo_sin).
+inline float lfoArgL(float phase) GDSP_NONBLOCKING { return 2 * kSwiftPi * phase; }
+inline float lfoArgR(float phase) GDSP_NONBLOCKING { return 2 * kSwiftPi * (phase + 0.25f); }
 
 } // namespace
 
@@ -206,34 +217,63 @@ void bbdProcess(BBDUnit *up, float *left, float *right, int32_t frameCount) GDSP
     const float lpCutoffClock = fClockFilter / 3.0f;
     const float lpCutoffTone = 500 + tone * 7500;
     const float lpCutoff = lpCutoffClock + (lpCutoffTone - lpCutoffClock) * tone;
-    const float lpCoeff = 1 - std::exp(-2 * kSwiftPi * swiftMin(lpCutoff, sr * 0.49f) / sr);
+    const float lpCoeff = 1 - portableExpWide(-2 * kSwiftPi * swiftMin(lpCutoff, sr * 0.49f) / sr);
 
     const float wetGain = drive / (0.5f * (drive + tanhApprox(drive)));
 
-    for (int32_t i = 0; i < frameCount; ++i) {
-        const float dryL = left[i];
-        const float dryR = right[i];
-        const float mixNow = mixRamping ? u.mixRamp.next() : mix;
+    // The clock LFO does not depend on the signal: a chunk's phases are
+    // stepped first, then (with DEPTH up) their sines run in one loop with
+    // the branch-free portableSin, which vectorises (plan ruling 9 (a),
+    // portable libm follow-up Task 7; the same bits as portableSinScalar).
+    for (int32_t c0 = 0; c0 < frameCount; c0 += kLfoChunk) {
+        const int32_t n = frameCount - c0 < kLfoChunk ? frameCount - c0 : kLfoChunk;
+        float lfoLs[kLfoChunk];
+        float lfoRs[kLfoChunk];
+        for (int32_t j = 0; j < n; ++j) {
+            lfoLs[j] = lfoArgL(u.stateL.lfoPhase);
+            lfoRs[j] = lfoArgR(u.stateR.lfoPhase);
+            u.stateL.lfoPhase += lfoPhaseInc;
+            if (u.stateL.lfoPhase >= 1) { u.stateL.lfoPhase -= 1; }
+            u.stateR.lfoPhase += lfoPhaseInc;
+            if (u.stateR.lfoPhase >= 1) { u.stateR.lfoPhase -= 1; }
+        }
+        if (lfoDepth > 0) {
+            // The vectorizer's cost model at -Os (release) declines this loop on its
+            // own; the pragma asks for the vector form the batch exists for.
+            GDSP_VECTORIZE
+            for (int32_t j = 0; j < n; ++j) {
+                lfoLs[j] = portableSin(lfoLs[j]) * lfoDepth;
+                lfoRs[j] = portableSin(lfoRs[j]) * lfoDepth;
+            }
+        } else {
+            for (int32_t j = 0; j < n; ++j) {
+                lfoLs[j] = 0;
+                lfoRs[j] = 0;
+            }
+        }
 
-        const float lfoL = lfoDepth > 0 ? std::sin(2 * kSwiftPi * u.stateL.lfoPhase) * lfoDepth : 0;
-        const float lfoR = lfoDepth > 0 ? std::sin(2 * kSwiftPi * (u.stateR.lfoPhase + 0.25f)) * lfoDepth : 0;
-        u.stateL.lfoPhase += lfoPhaseInc;
-        if (u.stateL.lfoPhase >= 1) { u.stateL.lfoPhase -= 1; }
-        u.stateR.lfoPhase += lfoPhaseInc;
-        if (u.stateR.lfoPhase >= 1) { u.stateR.lfoPhase -= 1; }
+        for (int32_t j = 0; j < n; ++j) {
+            const int32_t i = c0 + j;
+            const float dryL = left[i];
+            const float dryR = right[i];
+            const float mixNow = mixRamping ? u.mixRamp.next() : mix;
 
-        const float fClock = glide ? stagesF / (u.delaySlew.next(targetDelaySamples) / sr) : fClockBase;
-        const float fClockL = fClock * (1.0f + lfoL);
-        const float fClockR = fClock * (1.0f + lfoR);
-        const float samplesPerTickL = sr / swiftMax(fClockL, 1.0f);
-        const float samplesPerTickR = sr / swiftMax(fClockR, 1.0f);
+            const float lfoL = lfoLs[j];
+            const float lfoR = lfoRs[j];
 
-        const float wetL = channelSample(u.stateL, dryL, samplesPerTickL, lpCoeff, feedback, drive, chip, stages,
-                                         dcBlockCoeff);
-        left[i] = dryL * (1 - mixNow) + wetL * wetGain * mixNow;
-        const float wetR = channelSample(u.stateR, dryR, samplesPerTickR, lpCoeff, feedback, drive, chip, stages,
-                                         dcBlockCoeff);
-        right[i] = dryR * (1 - mixNow) + wetR * wetGain * mixNow;
+            const float fClock = glide ? stagesF / (u.delaySlew.next(targetDelaySamples) / sr) : fClockBase;
+            const float fClockL = fClock * (1.0f + lfoL);
+            const float fClockR = fClock * (1.0f + lfoR);
+            const float samplesPerTickL = sr / swiftMax(fClockL, 1.0f);
+            const float samplesPerTickR = sr / swiftMax(fClockR, 1.0f);
+
+            const float wetL = channelSample(u.stateL, dryL, samplesPerTickL, lpCoeff, feedback, drive, chip, stages,
+                                             dcBlockCoeff);
+            left[i] = dryL * (1 - mixNow) + wetL * wetGain * mixNow;
+            const float wetR = channelSample(u.stateR, dryR, samplesPerTickR, lpCoeff, feedback, drive, chip, stages,
+                                             dcBlockCoeff);
+            right[i] = dryR * (1 - mixNow) + wetR * wetGain * mixNow;
+        }
     }
     if (mixRamping) { u.mixRamp.land(); }
 }
@@ -256,3 +296,8 @@ void bbdProbe(const BBDUnit *u, GDSPDelayProbe *out) {
 }
 
 } // namespace gdsp::delay
+
+extern "C" float gdsp_delay_bbd_lfo_sin(float phase, int32_t right) GDSP_NONBLOCKING {
+    using namespace gdsp::delay;
+    return gdsp::portableSin(right != 0 ? lfoArgR(phase) : lfoArgL(phase));
+}

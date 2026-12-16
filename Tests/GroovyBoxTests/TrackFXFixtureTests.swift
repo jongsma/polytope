@@ -21,12 +21,14 @@ struct TrackFXFixtureTests {
     @discardableResult
     static func expectLane(lane: Int, _ blocks: [Block], audible: Bool = true,
                            _ label: String, capture: FixtureCapture = .standard,
-                           allow: FixtureAllow? = nil, function: String = #function,
+                           allow: FixtureAllow? = nil, sampleRate: Int = TrackFXRender.sr,
+                           function: String = #function,
                            sourceLocation: SourceLocation = #_sourceLocation) -> TrackFXRender.Render {
         let input = F.input(for: blocks)
-        let c = F.renderCpp(lane: lane, blocks, input: input)
+        let c = F.renderCpp(lane: lane, blocks, input: input, sampleRate: sampleRate)
         Self.expectFixture(lane: lane, blocks, input: input, cpp: c, label, capture: capture,
-                           allow: allow, function: function, sourceLocation: sourceLocation)
+                           allow: allow, sampleRate: sampleRate, function: function,
+                           sourceLocation: sourceLocation)
         if audible {
             #expect(F.differsFromInput(c, input), "\(label) lane \(lane): the lane did nothing",
                     sourceLocation: sourceLocation)
@@ -39,9 +41,10 @@ struct TrackFXFixtureTests {
     static func expectFixture(lane: Int, _ blocks: [Block], input: (l: [Float], r: [Float]),
                               cpp c: TrackFXRender.Render, _ label: String,
                               capture: FixtureCapture = .standard, allow: FixtureAllow? = nil,
+                              sampleRate: Int = TrackFXRender.sr,
                               function: String = #function, sourceLocation: SourceLocation = #_sourceLocation) {
         Fixture.expect("trackfx", F.fixtureKey(function, "\(label)/lane\(lane)"), l: c.l, r: c.r,
-                       made: F.made(unit: "trackfx-lane", type: lane, sampleRate: F.sr, blocks: blocks, input: input,
+                       made: F.made(unit: "trackfx-lane", type: lane, sampleRate: sampleRate, blocks: blocks, input: input,
                                     notes: label),
                        capture: capture, input: input, allow: allow,
                        sourceLocation: sourceLocation)
@@ -100,10 +103,15 @@ struct TrackFXFixtureTests {
         #expect(Int(GDSP_MODTARGET_COUNT) == ModTarget.count)
     }
 
-    @Test("modulated matches ModTarget.modulated bit for bit")
+    /// Portable libm follow-up, ruling 8 (R-1): the C++ knob law runs on
+    /// portable log and pow, so it is pinned bit for bit against
+    /// `PortableKnob`; Swift's `ModTarget.modulated` (Foundation, display
+    /// only) is within 1 float ulp, and the count that differs is printed.
+    @Test("modulated matches PortableKnob bit for bit, ModTarget.modulated within a float ulp")
     func modulatedMatchesSwiftBitForBit() throws {
         var offsets = stride(from: -150, through: 150, by: 1).map { Double($0) / 100 }
         offsets += [0, 1e-9, -1e-9]
+        var differing = 0, checked = 0
         for target in Self.chainTargets {
             let k = try #require(target.knob())
             let lo = k.range.lowerBound, hi = k.range.upperBound
@@ -113,17 +121,22 @@ struct TrackFXFixtureTests {
             for base in bases {
                 for off in offsets {
                     let c = gdsp_fx_modulated(Int32(target.index), base, off)
+                    let p = PortableKnob.modulated(target, base, by: off)
                     let s = target.modulated(base, by: off)
-                    if c.bitPattern != s.bitPattern {
+                    checked += 1
+                    if c.bitPattern != p.bitPattern {
                         mismatches += 1
                         if mismatches <= 3 {
-                            Issue.record("\(target) base \(base) offset \(off): C++ \(c) Swift \(s)")
+                            Issue.record("\(target) base \(base) offset \(off): C++ \(c) PortableKnob \(p)")
                         }
                     }
+                    if c.bitPattern != s.bitPattern { differing += 1 }
+                    #expect(PortableKnob.withinFloatUlp(c, s), "\(target) base \(base) offset \(off): C++ \(c) Swift \(s)")
                 }
             }
             #expect(mismatches == 0, "\(target): \(mismatches) mismatches")
         }
+        print("KNOBPIN chain: \(differing) of \(checked) differ from ModTarget.modulated (within a float ulp)")
         // An unknown target leaves the base alone.
         #expect(gdsp_fx_modulated(Int32(ModTarget.dlMix.index), 0.3, 0.5) == 0.3)
     }
@@ -145,15 +158,26 @@ struct TrackFXFixtureTests {
             gdsp_fx_filter_targets(&cc, mod == nil ? nil : table.fxRow(track: 0), &cp, np.baseAddress)
         }
         func same(_ a: Float, _ b: Float) -> Bool { a.bitPattern == b.bitPattern || (a.isNaN && b.isNaN) }
+        // The knob law independently: PortableKnob (ruling 8).
+        let m = swiftMod ?? .zero
+        func law(_ t: ModTarget, _ base: Float) -> Float { Float(PortableKnob.modulated(t, Double(base), by: m[t])) }
         let ok = cp.on == sp.on && cp.model == sp.model && cp.type == sp.type
             && same(cp.cutoffHz, sp.cutoffHz) && same(cp.res, sp.res) && same(cp.drive, sp.drive)
             && cp.slope == sp.slope && same(cp.bass, sp.bass) && cp.voice == sp.voice
             && same(cn[0], sn.0) && same(cn[1], sn.1) && same(cn[2], sn.2) && same(cn[3], sn.3)
+            && same(cp.cutoffHz, law(.filterFreq, c.filterFreq)) && same(cp.res, law(.filterRes, c.filterRes))
+            && same(cp.drive, law(.filterDrive, c.filterDrive)) && same(cp.bass, law(.filterBass, c.filterBass))
         #expect(ok, "\(label): C++ \(cp) \(cn) Swift \(sp) \(sn)", sourceLocation: sourceLocation)
     }
 
-    @Test("filter targets match FXProcessor.filterParams and filterNorms")
+    /// The prime and export paths' `FXProcessor.filterParams` and the
+    /// audio's `gdsp_fx_filter_targets` are one computation (R-1); the
+    /// targets and norms follow `PortableKnob`'s law bit for bit
+    /// (ruling 8), the split point included (`FilterPrimeUsesSeamTests`).
+    @Test("filter targets: filterParams is the seam, targets and norms follow PortableKnob")
     func filterTargetsMatchSwift() {
+        Self.expectTargets(F.controls { s in s.filterOn = true; s.filterFreq = FilterPrimeUsesSeamTests.splitFreq },
+                           [.filterFreq: FilterPrimeUsesSeamTests.splitOffset], "split point")
         var rng = SplitMix64(seed: 0xF17E)
         func unit() -> Double { Double(rng.next() >> 11) / Double(1 << 53) }
         for i in 0..<500 {
@@ -260,6 +284,61 @@ struct TrackFXFixtureTests {
                 Self.expectLane(lane: lane, blocks, label)
             }
         }
+    }
+
+    /// A filter at one setting, `n` blocks of 512 (about 0.5 s at 44.1 kHz).
+    static func filterBlocks(_ c: FXControls, n: Int = 43) -> [Block] {
+        (0..<n).map { i in Block(frames: 512, stepSamples: Self.step120, controls: i == 0 ? c : nil) }
+    }
+
+    /// The filter's (model, slope, voice) for each engine and slope.
+    static let filterEngines: [(String, Int, Int, Int)] = [
+        ("SVF 12", 0, 0, 0), ("SVF 24", 0, 1, 0), ("LADDER 12", 1, 0, 0), ("LADDER 24", 1, 1, 0),
+        ("CLIP 12", 2, 0, 0), ("CLIP 24", 2, 1, 0), ("DIODE 12", 2, 0, 1), ("DIODE 24", 2, 1, 1),
+    ]
+
+    static func filter(_ e: (String, Int, Int, Int), type: Int = 0, freq: Float = 1500, res: Float,
+                       drive: Float, bass: Float = 1) -> FXControls {
+        F.controls { s in
+            s.filterOn = true; s.filterModel = e.1; s.filterSlope = e.2; s.filterVoice = e.3
+            s.filterType = type; s.filterFreq = freq; s.filterRes = res; s.filterDrive = drive; s.filterBass = bass
+        }
+    }
+
+    /// Portable libm follow-up, Task 9 review I-2: a grid that reaches the
+    /// filter's per-sample sites (drive tanh and ADAA, the ladder and SVF
+    /// loop saturators, the ramping prewarp tan, the handover rotation,
+    /// self-oscillation, 96 kHz), so a last-bit change there moves a key.
+    @Test("filter grid: every engine at RES 5 and self-oscillating, HP / BP, a sweep, a switch, 96 kHz")
+    func filterGrid() {
+        let lane = 2
+        for e in Self.filterEngines {
+            Self.expectLane(lane: lane, Self.filterBlocks(Self.filter(e, res: 5, drive: 0)),
+                            "\(e.0) LP FREQ 1500 RES 5 DRIVE 0")
+            Self.expectLane(lane: lane, Self.filterBlocks(Self.filter(e, res: 20, drive: 1, bass: 1)),
+                            "\(e.0) LP FREQ 1500 RES 20 DRIVE 1 BASS 1")
+        }
+        for e in Self.filterEngines where e.1 == 2 {
+            Self.expectLane(lane: lane, Self.filterBlocks(Self.filter(e, type: e.2 == 0 ? 1 : 2, res: 12, drive: 0.5)),
+                            "\(e.0) \(e.2 == 0 ? "HP" : "BP") FREQ 1500 RES 12 DRIVE 0.5")
+        }
+        // FREQ ramping every block (the per-frame prewarp), LADDER 24 RES 15 DRIVE 0.3.
+        let sweep = (0..<43).map { i in
+            Block(frames: 512, stepSamples: Self.step120,
+                  controls: i == 0 ? Self.filter(Self.filterEngines[3], freq: 300, res: 15, drive: 0.3) : nil,
+                  mod: [.filterFreq: Double(i) / 42 * 0.6])
+        }
+        Self.expectLane(lane: lane, sweep, "LADDER 24 LP FREQ sweep up RES 15 DRIVE 0.3")
+        // Engine switch at RES 17 (the handover's phases and rotation): CLIP 24 -> DIODE 12, HP, 220 Hz.
+        let from = Self.filter(Self.filterEngines[5], type: 1, freq: 220, res: 17, drive: 0)
+        let to = Self.filter(Self.filterEngines[6], type: 1, freq: 220, res: 17, drive: 0)
+        let switchBlocks = (0..<43).map { i in
+            Block(frames: 512, stepSamples: Self.step120, controls: i == 0 ? from : (i == 21 ? to : nil))
+        }
+        Self.expectLane(lane: lane, switchBlocks, "switch CLIP 24 to DIODE 12 HP FREQ 220 RES 17")
+        // 96 kHz: DIODE 24 LP DRIVE 1 RES 12 (94 blocks, about 0.5 s).
+        Self.expectLane(lane: lane, Self.filterBlocks(Self.filter(Self.filterEngines[7], res: 12, drive: 1), n: 94),
+                        "DIODE 24 LP FREQ 1500 RES 12 DRIVE 1 96k", sampleRate: 96000)
     }
 
     @Test("hostile crush controls stay finite and match their fixtures where defined")

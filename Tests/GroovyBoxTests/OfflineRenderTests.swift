@@ -770,6 +770,8 @@ struct OfflineRenderTests {
     /// the ladder drift (C5: kick on LADDER).
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
+    /// Re-pinned for the filter's portable sample math (portable libm
+    /// follow-up Task 10; was 0x362d_2082_1ec0_6073).
     @Test func loopPrimeUnchanged() {
         func render() -> [StereoBuffer] {
             let snap = Self.primingSnapshot(lfos: [Self.kickFreqLFO(synced: true)])
@@ -778,6 +780,6 @@ struct OfflineRenderTests {
         }
         let b = render()
         CleanupRenderIdentityTests.expectAudible("loop prime", b)
-        CleanupRenderIdentityTests.check("loop prime", b, 0x362d_2082_1ec0_6073)
+        CleanupRenderIdentityTests.check("loop prime", b, 0x171c_b93e_8bbd_eed0)
     }
 }

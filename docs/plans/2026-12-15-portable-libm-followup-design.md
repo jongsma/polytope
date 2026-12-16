@@ -1,6 +1,6 @@
 # Portable libm follow-up -- design
 
-Status: approved for the loop 2026-12-15 (the user asked for "the leftover work for the libm stuff" right after moving the VST3 plugin into v1.0).
+Status: approved for the loop 2026-12-15 (the user asked for "the leftover work for the libm stuff" right after moving the VST3 plugin into v1.0); built 2026-12-16 on item/portable-libm; Done when met (final bench gate on the shipped tree: every case within +2 %, worst +1.35 %); four sites remain on libm as measured exemptions (plan, As built).
 
 ## Intent
 
@@ -43,6 +43,6 @@ Post-migration clean-up B (`docs/plans/2026-12-13-post-migration-cleanup-b-plan.
 ## Done when
 
 - `noDarwinLibmAtPortableSites` covers every non-voice file in `Sources/GroovyDSP`, is shown red on the old tree, and is green with no exemption except ones listed by exact text with a reason (each over-budget site, if any).
-- Every new portable function passes its golden table and accuracy sweep at or below 0.51 ulp, and its specials (0, negatives, NaN, infinities, range edges of its sites).
+- Every new float portable function passes its golden table and accuracy sweep at or below 0.51 ulp, and its specials (0, negatives, NaN, infinities, range edges of its sites). Double forms (amended by the coordinator at plan review, 2026-12-15: half a double ulp means correctly rounded, which is not cheap): within 2 double ulps of a reference (pow: 2 + 3 |y ln x| double ulps on |y ln x| <= 64 (R-3 / R-6)), and wherever a site ends in float, the float result within 0.51 float ulp of a correctly rounded reference, with hard points checked against references computed offline in arbitrary precision.
 - Every moved fixture family is re-recorded with a reason naming this item, with the per-family numbers in the commit; the full suite, `AudioThreadSafetyTests` and `ReleaseFidelityTests` (every `RELEASE FIXTURE` line at or below -120 dB) are green.
 - Release bench: every case within +2 % of the base on interleaved runs.

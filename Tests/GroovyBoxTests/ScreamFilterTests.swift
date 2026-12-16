@@ -1143,8 +1143,11 @@ struct ScreamFilterTests {
     // Both re-recorded for the ladder drift (filter follow-ups C5): their
     // pairs include LADDER (8_583_981_958_282_157_111 and
     // 13_607_516_461_191_350_094 before, still read with drift bypassed).
-    static let seedPathPinRes20: UInt64 = 967_686_576_865_409_322
-    static let seedPathPinLowRes: UInt64 = 18_377_554_339_429_701_319
+    // Re-pinned for the filter's portable sample math (portable libm
+    // follow-up Task 10; was 967_686_576_865_409_322 and
+    // 18_377_554_339_429_701_319).
+    static let seedPathPinRes20: UInt64 = 9_712_315_622_488_647_861
+    static let seedPathPinLowRes: UInt64 = 3_718_602_881_336_861_522
 
     @Test("a handover into or out of a screaming CLIP at FREQ 12 and 19 kHz neither spikes nor drops out",
           arguments: [Float(12000), Float(19000)])
@@ -1446,8 +1449,10 @@ struct ScreamFilterTests {
     }
 
     // Recorded on b091cf3's C++ (the branch before the FREQ-aware limit), before any change;
-    // re-recorded for the ladder drift (C5: one source is LADDER; 6695648522270278841 before).
-    static let diodeLowFreqPin: UInt64 = 7609554569353232710
+    // re-recorded for the ladder drift (C5: one source is LADDER; 6695648522270278841 before);
+    // re-pinned for the filter's portable sample math (portable libm follow-up Task 10;
+    // 7609554569353232710 before).
+    static let diodeLowFreqPin: UInt64 = 13368979391339076838
 
     @Test("seeds into DIODE at 60 and 110 Hz are pinned (the FREQ-aware limit is the branch's at and below 150 Hz)")
     func diodeSeedLowFreqPin() {

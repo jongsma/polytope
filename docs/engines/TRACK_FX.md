@@ -36,8 +36,12 @@ The per-track FX live in these places:
   in one call.
 - `Sources/GroovyBox/Sequencer/FXState.swift` -- `FXControls` (the UI-owned
   controls, converted to the C struct `GDSPFXControls` by `.gdsp`), the
-  UI-side controls carrier `FXState`, and `FXProcessor`'s filter targets
-  (`filterParams`, `filterNorms`). No Swift renders any FX: the chain lives
+  UI-side controls carrier `FXState`, and `FXProcessor.filterParams`, the
+  filter targets for priming (`FilterBank.primeTracks`: RING OUT, Play from
+  a song row) and export (`ExportSnapshot`), read from the C seam
+  `gdsp_fx_filter_targets`, the computation the audio runs every block, so
+  a primed filter starts on the audio's own targets bit for bit (portable
+  libm follow-up, R-1). No Swift renders any FX: the chain lives
   only in C++, pinned by stored fixtures (the `trackfx`, `sendgate`,
   `delay-lane`, `reverb-lane` and `pass3` families and the whole-app
   `engine` family; `docs/testing.md` "Stored C++ fixtures"). A change to how
@@ -129,7 +133,8 @@ There is no dither and no clipping in the stage.
 - Switching on or off is a hard switch, with no crossfade.
 - LFO and envelope routes on RATE or BITS move the knob in its normalised
   space once per block; both are stepped targets, so the result is rounded
-  and floored at 1 (`ModTarget.modulated`, mirrored by `gdsp_fx_modulated`).
+  and floored at 1 (`gdsp_fx_modulated` in C++; `ModTarget.modulated` is the
+  Swift model, for the display).
 
 ---
 
@@ -308,9 +313,16 @@ always see its output.
 Every track FX knob is an LFO and trigger-envelope target (`ModTarget`,
 `Models/ModTarget.swift`): FILTER FREQ / RES / DRIVE / BASS, CRUSH RATE /
 BITS, STUTTER LEN, and the per-type DELAY and REVERB knobs. Offsets are added
-in the knob's normalised space and clamped to the knob range
-(`ModTarget.modulated`); stepped targets (RATE, BITS, LEN, delay divisions,
-Pitch-Shift SHIFT, Granular PITCH) are rounded.
+in the knob's normalised space and clamped to the knob range; stepped
+targets (RATE, BITS, LEN, delay divisions, Pitch-Shift SHIFT, Granular
+PITCH) are rounded. The audio's knob law is the C++ table in `TrackFX.cpp`
+(`gdsp_fx_modulated`, `gdsp_fx_modulated_typed`), on the portable double
+log and pow (`portableLogD` / `portablePowD`, portable libm follow-up Task
+6), so it gives the same bits on any IEEE-754 platform; `PortableKnob` in
+the tests is its bit-exact mirror. Swift's `ModTarget.modulated`
+(Foundation, within a float ulp) drives the display only for the curved
+targets; the filter's prime and export targets come from the C seam
+`gdsp_fx_filter_targets` (R-1).
 
 - **Rate.** The LFOs are evaluated once per block (`accumulateLFOs`) into a
   `ModOffsetTable` row per track. Trigger envelopes add their block peak for

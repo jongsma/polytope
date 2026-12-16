@@ -18,8 +18,9 @@ using namespace gdsp::master;
 // the oversampler) is the portable one (PortableTanh.h) and the bias curve
 // 2^x is portableExp2 (PortableMath.h); sqrtf (per oversampled sample and
 // per block) is exact everywhere and the envelope coefficients' exp is
-// portableExpWide (envCoeff, Master.h); still libm: powf(x, 0.25) per
-// block (four fixed arguments, the tube table). The biquads are SwiftBiquad, their sin / cos portable. Params clamp in Double as the Swift did;
+// portableExpWide (envCoeff, Master.h); the per-block tube scale
+// pow(mu / 100, 0.25) is portablePow (portable libm follow-up, Task 5), so
+// no libm call but sqrt is left. The biquads are SwiftBiquad, their sin / cos portable. Params clamp in Double as the Swift did;
 // `Int(valve_tube)`, where Swift trapped on NaN, inf or a huge value,
 // saturates here (ruling 15). Every block renders at the creation rate
 // (ruling 5).
@@ -127,7 +128,7 @@ void valveProcess(ValveStage *sp, float *left, float *right, int32_t frameCount)
     const int32_t tube = s.tubeIdx < 0 ? 0 : (s.tubeIdx > kTubeCount - 1 ? kTubeCount - 1 : s.tubeIdx);
     const float mu = kTubeMus[tube];
     const float asym = kTubeAsyms[tube];
-    const float muScale = std::pow(mu / 100.0f, 0.25f);
+    const float muScale = portablePow(mu / 100.0f, 0.25f);
     const float driveEff = s.drive * muScale;
     const float qp = q * (1.0f + asym);
     const float qn = q * (1.0f - asym);

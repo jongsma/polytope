@@ -65,8 +65,11 @@ struct HandoffIdentityTests {
         // 0x5ccb_9030_b779_2c85) and for the portable tanh, sin, cos and
         // exp2 (quirk 2; was 0x3726_8218_7aa4_a842), and for the portable
         // log10, 10^x, sin and exp of the master path (quirk 2, second
-        // half; was 0x4263_c9e5_d40d_6298).
-        CleanupRenderIdentityTests.check("fx kit", b, 0x58a1_da68_7956_171d)
+        // half; was 0x4263_c9e5_d40d_6298), and for the portable reverb
+        // tanh and sins (portable libm follow-up Task 7; was
+        // 0x58a1_da68_7956_171d), and for the filter's portable sample math
+        // (Task 10; was 0x6a96_7ffb_5930_7c33).
+        CleanupRenderIdentityTests.check("fx kit", b, 0x8c48_7f9c_1509_43e2)
     }
 
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known
@@ -82,7 +85,10 @@ struct HandoffIdentityTests {
     /// for the portable soft clip (FX to C++ item 4, Task 2), and for the
     /// portable tanh of the master stages (clean-up B, quirk 2; was
     /// 0x5575_7bd1_32a7_9d72), and for the portable log10, 10^x, sin and exp
-    /// of the master path (quirk 2, second half; was 0x1dd9_867c_7909_2c16).
+    /// of the master path (quirk 2, second half; was 0x1dd9_867c_7909_2c16),
+    /// and for the portable reverb tanh and sins (portable libm follow-up
+    /// Task 7; was 0x8b90_5636_5a85_73ce), and for the filter's portable
+    /// sample math (Task 10; was 0x807a_0f18_ae02_f5e2).
     @Test func liveEditScriptIdentity() {
         let r = Self.liveScript(analog: true)
         CleanupRenderIdentityTests.expectAudible("live edit script", [StereoBuffer(left: r.left, right: r.right, name: "mix")])
@@ -96,7 +102,7 @@ struct HandoffIdentityTests {
         let clap = r.peaks[Self.index("clap")]
         #expect(clap[151..<160].max()! > clap[140..<150].max()!, "the clap step added at block 118 plays")
         let h = FMBitIdentityTests.fnv(r.left + r.right)
-        #expect(h == 0x8b90_5636_5a85_73ce, "live edit script: got 0x\(String(h, radix: 16))")
+        #expect(h == 0xe5c5_02a4_994c_7160, "live edit script: got 0x\(String(h, radix: 16))")
         EngineFixture.expectLive("liveEditScriptIdentity/live", cpp: (r.left, r.right),
                                  schedule: r.schedule, description: "the Handoff live edit script, analog on")
     }

@@ -305,14 +305,6 @@ struct HighpassD {
     }
 };
 
-/// tanh(x) / x, the gain a tanh applies at x (1 at 0). Used to linearise
-/// a saturator around the previous sample's operating point
-/// (fixed-pivot method, research 2.8).
-inline double tanhXdX(double x) GDSP_NONBLOCKING {
-    if (std::fabs(x) < 1e-4) { return 1.0 - x * x / 3.0; }
-    return std::tanh(x) / x;
-}
-
 /// 2x polyphase IIR halfband (two chains of four first-order allpasses at
 /// the base rate). Minimum-phase, so it can wrap a whole nonlinear filter
 /// without a long delay. `up` turns one base-rate sample into two; `down`

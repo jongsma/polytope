@@ -46,7 +46,7 @@ struct Targets {
 
 /// Raised-cosine shape of a 0...1 fade position: no slope corner at
 /// either end, so a crossfade on a ringing filter does not click.
-float fadeShape(float m) GDSP_NONBLOCKING { return 0.5f - 0.5f * std::cos(float(kPi) * m); }
+float fadeShape(float m) GDSP_NONBLOCKING { return 0.5f - 0.5f * portableCos(float(kPi) * m); }
 
 float clampf(float v, float lo, float hi) GDSP_NONBLOCKING { return std::fmin(std::fmax(v, lo), hi); }
 
@@ -63,7 +63,7 @@ Targets sanitize(const GDSPFilterParams &p, float sr, bool bothScream) GDSP_NONB
     const bool scream = model == GDSP_FILTER_MODEL_SCREAM;
     const bool hasKClip = bothScream || (scream && voice == GDSP_FILTER_VOICE_CLIP);
     const bool hasKDiode = bothScream || (scream && voice == GDSP_FILTER_VOICE_DIODE);
-    return {std::log(hz), svfDamping(res), svf24Damping(res), drive, p.on != 0, filterTap(model, slope, type, voice),
+    return {portableLog(hz), svfDamping(res), svf24Damping(res), drive, p.on != 0, filterTap(model, slope, type, voice),
             ladderFeedback(res), bass, clampf(res, 0.5f, 20.0f),
             hasKClip ? screamFeedback(GDSP_FILTER_VOICE_CLIP, res) : 0.0f,
             hasKDiode ? screamFeedback(GDSP_FILTER_VOICE_DIODE, res) : 0.0f, hasKClip, hasKDiode};
@@ -77,82 +77,94 @@ struct DriveStage { float gain, trim, bias, biasOff, w; };
 /// ramped: it is tanh of the ramped bias.
 struct DriveStep { float gain, trim, bias, w; };
 
+/// tanh(1.0f * 0.25f / 4.0f) and tanh(1.0f / kInputHeadroom) as Darwin
+/// libm gives them (portable libm follow-up, ruling 5: the literals are the
+/// authority; PortableLiteralTests pins them to libm and the portable tanh).
+// portable-literal: filterDriveTrim0Tanh
+constexpr float kTrim0Tanh = std::bit_cast<float>(0x3D7FAACDu);
+static_assert(std::bit_cast<uint32_t>(1.0f * 0.25f / 4.0f) == 0x3D800000u);
+// portable-literal: filterHeadroomTanh
+constexpr float kHeadroomTanh = std::bit_cast<float>(0x3E7ACBF5u);
+static_assert(std::bit_cast<uint32_t>(1.0f / kInputHeadroom) == 0x3E800000u);
+
 /// DRIVE 0 trim, computed with the pre-redesign expression (a -12 dBFS
 /// reference at unity gain) so DRIVE 0 stays bit-identical.
-float driveTrim0() GDSP_NONBLOCKING { return 0.25f / (4.0f * std::tanh(1.0f * 0.25f / 4.0f)); }
+float driveTrim0() GDSP_NONBLOCKING { return 0.25f / (4.0f * kTrim0Tanh); }
 
 /// The trim holds a full-scale (1.0) peak at the DRIVE-0 level: it
 /// divides by the larger of the two biased half-wave excursions.
 DriveStage driveStage(float d) GDSP_NONBLOCKING {
     const float trim0 = driveTrim0();
     if (d == 0.0f) { return {1.0f, trim0, 0.0f, 0.0f, 0.0f}; }
-    const float gain = std::exp2(kDriveMaxLog2 * d);
+    const float gain = portableExp2(kDriveMaxLog2 * d);
     const float a = gain / kInputHeadroom;
     const float bias = kDriveBias * d;
-    const float biasOff = std::tanh(bias);
-    const float peak = std::fmax(std::tanh(a + bias) - biasOff, biasOff - std::tanh(bias - a));
-    const float trim = trim0 * std::tanh(1.0f / kInputHeadroom) / peak;
+    const float biasOff = portableTanhScalar(bias);
+    const float peak = std::fmax(portableTanhScalar(a + bias) - biasOff, biasOff - portableTanhScalar(bias - a));
+    const float trim = trim0 * kHeadroomTanh / peak;
     return {gain, trim, bias, biasOff, std::fmin(1.0f, 10.0f * d)};
 }
 
 /// Antiderivative of tanh, ln cosh(v), without the overflow of cosh. The
-/// constant -ln 2 cancels in the ADAA difference and is left out.
+/// constant -ln 2 cancels in the ADAA difference and is left out. The
+/// branch-free forms of the portable exp and log1p (the same bits as
+/// portableExpD / portableLog1pD), so the chunk's loop over it vectorises
+/// (`adaaChunk`).
 double lnCosh(double v) GDSP_NONBLOCKING {
     const double a = std::fabs(v);
-    return a + std::log1p(std::exp(-2.0 * a));
+    return a + portableLog1pDBranchFree(portableExpDBranchFree(-2.0 * a));
 }
-
-/// ADAA history of one side: the previous saturator argument u1 and the
-/// cached F(u1 + bias), valid while `ok` and the bias equals `b1`.
-struct AdaaHistory { float &u1; double &f1; float &b1; bool &ok; };
 
 /// First-order antiderivative anti-aliasing of tanh(u + bias) between the
 /// previous argument u1 and u (research 2.7): the mean of tanh over the
-/// segment, evaluated in double because the F difference cancels. F(u1 +
-/// bias) comes from the cache when the bias has not moved (the same double
-/// the previous sample computed, so bit-identical to recomputing it); the
-/// cache then holds F(u + bias) for the next sample. The midpoint fallback
-/// computes no F and marks the cache stale.
-float tanhAdaa(float u, const AdaaHistory &h, float bias) GDSP_NONBLOCKING {
-    const double du = double(u) - double(h.u1);
-    const double b = double(bias);
-    if (std::fabs(du) < 1e-4) {
-        h.ok = false;
-        return float(std::tanh(0.5 * (double(u) + double(h.u1)) + b));
-    }
-    const double f1 = (h.ok && h.b1 == bias) ? h.f1 : lnCosh(double(h.u1) + b);
-    const double f = lnCosh(double(u) + b);
-    h.f1 = f; h.b1 = bias; h.ok = true;
+/// segment, evaluated in double because the F difference cancels. f1 =
+/// F(u1 + bias) and f = F(u + bias) come precomputed for the whole chunk
+/// (`adaaChunk`); the midpoint fallback uses neither.
+float tanhAdaa(float u, float u1, float bias, double f1, double f) GDSP_NONBLOCKING {
+    const double du = double(u) - double(u1);
+    if (std::fabs(du) < 1e-4) { return float(portableTanhD(0.5 * (double(u) + double(u1)) + double(bias))); }
     return float((f - f1) / du);
 }
 
-/// Biased saturator, then a one-pole DC blocker on side `lp` (state runs
-/// always; at w 0 the subtraction leaves y unchanged bit for bit). `adaa`
-/// false is the plain tanh path (DRIVE 0 at both block ends,
-/// bit-identical); it still keeps u1 current and marks the F cache stale.
-/// With `adaa`, ADAA is blended in with the blocker weight w over DRIVE
-/// 0...0.1: a hard switch would step the treble, because first-order ADAA
-/// is a 2-tap mean at 2x (quarter-sample delay, treble droop).
-float applyDrive(float x, const DriveStage &s, float &lp, const AdaaHistory &h, bool adaa,
-                 float dcCoef) GDSP_NONBLOCKING {
-    const float u = s.gain * x / kInputHeadroom;
-    float t;
-    if (!adaa) {
-        t = std::tanh(u + s.bias);
-        h.ok = false;
-    } else if (s.w >= 1.0f) {
-        t = tanhAdaa(u, h, s.bias);
-    } else {
-        const float plain = std::tanh(u + s.bias);
-        t = plain + s.w * (tanhAdaa(u, h, s.bias) - plain);
-    }
-    h.u1 = u;
+/// The drive after its saturator value t: the operating point taken out,
+/// the trim, then a one-pole DC blocker on side `lp` (state runs always; at
+/// w 0 the subtraction leaves y unchanged bit for bit).
+float driveOut(float t, const DriveStage &s, float &lp, float dcCoef) GDSP_NONBLOCKING {
     float y = kInputHeadroom * (t - s.biasOff) * s.trim;
     lp += dcCoef * (y - lp);
     // Decay to 0 instead of through denormals after silence.
     if (std::fabs(lp) < 1e-20f) { lp = 0.0f; }
     y -= s.w * lp;
     return y;
+}
+
+/// Saturator argument of drive input x: u = gain x / H.
+float driveArg(float x, const DriveStage &s) GDSP_NONBLOCKING { return s.gain * x / kInputHeadroom; }
+
+/// The plain tanh path of the biased saturator (DRIVE 0 at both block
+/// ends, bit-identical): no ADAA, u1 kept current.
+float applyDrivePlain(float x, const DriveStage &s, float &lp, float &u1, float dcCoef) GDSP_NONBLOCKING {
+    const float u = driveArg(x, s);
+    const float t = portableTanhScalar(u + s.bias);
+    u1 = u;
+    return driveOut(t, s, lp, dcCoef);
+}
+
+/// The ADAA path for argument u (`driveArg`) with f1 = F(u1 + bias) and f
+/// = F(u + bias): ADAA is blended in with the blocker weight w over DRIVE
+/// 0...0.1, as a hard switch would step the treble (first-order ADAA is a
+/// 2-tap mean at 2x: quarter-sample delay, treble droop).
+float applyDriveAdaa(float u, const DriveStage &s, float &lp, float &u1, double f1, double f,
+                     float dcCoef) GDSP_NONBLOCKING {
+    float t;
+    if (s.w >= 1.0f) {
+        t = tanhAdaa(u, u1, s.bias, f1, f);
+    } else {
+        const float plain = portableTanhScalar(u + s.bias);
+        t = plain + s.w * (tanhAdaa(u, u1, s.bias, f1, f) - plain);
+    }
+    u1 = u;
+    return driveOut(t, s, lp, dcCoef);
 }
 
 float select(int type, const SvfState::Out &o, float bpGain) GDSP_NONBLOCKING {
@@ -164,10 +176,98 @@ float select(int type, const SvfState::Out &o, float bpGain) GDSP_NONBLOCKING {
     }
 }
 
-/// One oversampled sample's filter input: drive, then dither.
-double driveIn(FilterChannel &c, int s, float x, const DriveStage &ds, bool adaa, float dcCoef) GDSP_NONBLOCKING {
-    const AdaaHistory h{c.adaaU1[s], c.adaaF1[s], c.adaaB1[s], c.adaaF1Ok[s]};
-    return double(applyDrive(x, ds, c.dcLp[s], h, adaa, dcCoef) + kDither * c.dither.bipolar());
+/// One oversampled sample's filter input on the plain path: drive, then
+/// dither.
+double driveIn(FilterChannel &c, int s, float x, const DriveStage &ds, float dcCoef) GDSP_NONBLOCKING {
+    return double(applyDrivePlain(x, ds, c.dcLp[s], c.adaaU1[s], dcCoef) + kDither * c.dither.bipolar());
+}
+
+/// The drive of frames [i0, i0 + n) on the ADAA path (n <= kDriveChunk),
+/// in four passes over stack scratch (portable libm follow-up Task 10,
+/// ruling 9 (a): the chunk's ln cosh calls in one branch-free loop).
+/// 1: the drive controls of each frame (stepped as the frame loop steps
+/// them) and every sample's argument u, upsampling in order. 2: per side,
+/// the F values the ADAA means will read: a sample off the midpoint
+/// fallback (|u - u1| >= 1e-4) reads F(u + bias) and F(u1 + bias), and the
+/// latter is the previous sample's F when that one was computed at the
+/// same bias (the same argument, so the same double), else its own entry.
+/// A sample on the midpoint reads none, so silence computes no F. 3: the
+/// F values in one vectorised loop. 4: the ADAA means, the DC blockers and
+/// the dither in the per-frame order (side 0 even, odd, side 1 even, odd:
+/// the shared dither stream as before). Not inlined: inlined into the
+/// block loop, a batched loop slowed the DIODE ticks (measured: +5 % on a
+/// DIODE FREQ ramp at -Os, the FREQ-ramp prewarp's batching attempt), a
+/// layout cost.
+GDSP_NOINLINE void adaaChunk(FilterChannel &c, float *const io[2], int i0, int n, DriveStage &ds, const DriveStep &dd,
+               bool driveRamps, bool biasRamps, float dcCoef, double (*vIn)[2][2]) GDSP_NONBLOCKING {
+    DriveStage dsF[kDriveChunk];
+    float u[kDriveChunk][2][2];
+    // At most two F per sample.
+    double arg[kDriveChunk * 8];
+    double f[kDriveChunk * 8];
+    // Per sample, the entries of F(u1 + bias) and F(u + bias), -1 on the
+    // midpoint fallback.
+    int16_t at[kDriveChunk][2][2][2];
+    for (int j = 0; j < n; ++j) {
+        const int i = i0 + j;
+        // A steady drive adds its zero steps on frame 0 only: the first add
+        // can turn a -0.0 into +0.0, every later one is exact (review 3).
+        if (driveRamps || i == 0) { ds.gain += dd.gain; ds.trim += dd.trim; ds.bias += dd.bias; ds.w += dd.w; }
+        if (biasRamps) { ds.biasOff = portableTanhScalar(ds.bias); }
+        dsF[j] = ds;
+        for (int s = 0; s < 2; ++s) {
+            float e = 0, o = 0;
+            c.hb[s].up(io[s][i], e, o);
+            u[j][s][0] = driveArg(e, ds);
+            u[j][s][1] = driveArg(o, ds);
+        }
+    }
+    int nArg = 0;
+    for (int s = 0; s < 2; ++s) {
+        float uPrev = c.adaaU1[s];
+        float bPrev = 0.0f;
+        bool prevF = false;   // the previous sample's F(u + bias) is entry prevAt
+        int16_t prevAt = -1;
+        for (int j = 0; j < n; ++j) {
+            const float b = dsF[j].bias;
+            for (int k = 0; k < 2; ++k) {
+                const float uk = u[j][s][k];
+                // The midpoint test of tanhAdaa (NaN takes the F path there too).
+                if (!(std::fabs(double(uk) - double(uPrev)) < 1e-4)) {
+                    if (prevF && bPrev == b) {
+                        at[j][s][k][0] = prevAt;
+                    } else {
+                        at[j][s][k][0] = int16_t(nArg);
+                        arg[nArg++] = double(uPrev) + double(b);
+                    }
+                    prevAt = int16_t(nArg);
+                    at[j][s][k][1] = prevAt;
+                    arg[nArg++] = double(uk) + double(b);
+                    prevF = true;
+                } else {
+                    at[j][s][k][0] = -1;
+                    at[j][s][k][1] = -1;
+                    prevF = false;
+                }
+                uPrev = uk;
+                bPrev = b;
+            }
+        }
+    }
+    GDSP_VECTORIZE
+    for (int k = 0; k < nArg; ++k) { f[k] = lnCosh(arg[k]); }
+    for (int j = 0; j < n; ++j) {
+        for (int s = 0; s < 2; ++s) {
+            for (int k = 0; k < 2; ++k) {
+                const int16_t a1 = at[j][s][k][0];
+                const int16_t a0 = at[j][s][k][1];
+                const double f1 = a1 >= 0 ? f[a1] : 0.0;
+                const double f0 = a0 >= 0 ? f[a0] : 0.0;
+                vIn[j][s][k] = double(applyDriveAdaa(u[j][s][k], dsF[j], c.dcLp[s], c.adaaU1[s], f1, f0, dcCoef) +
+                                      kDither * c.dither.bipolar());
+            }
+        }
+    }
 }
 
 constexpr double kBwR = 0.70710678118654752;          // SVF 24 first stage: Q 0.707
@@ -649,9 +749,9 @@ extern "C" void gdsp_filter_process_env(GDSPFilterBank *b, int32_t channel, floa
             } else if (hp && !last && pb[t] != base[t]
                        && std::isfinite(pb[t]) && std::isfinite(base[t])) {
                 if (t == 0) {
-                    const double l0 = std::log(double(clampf(pb[t], kMinHz, maxHz)));
-                    const double l1 = std::log(double(clampf(base[t], kMinHz, maxHz)));
-                    v = float(std::exp(l0 + (l1 - l0) * frac));
+                    const double l0 = portableLogD(double(clampf(pb[t], kMinHz, maxHz)));
+                    const double l1 = portableLogD(double(clampf(base[t], kMinHz, maxHz)));
+                    v = float(portableExpD(l0 + (l1 - l0) * frac));
                 } else {
                     v = float(double(pb[t]) + (double(base[t]) - double(pb[t])) * frac);
                 }
@@ -743,9 +843,9 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
     const bool topRuns = !b->topBypassed && (diodeTopBlend(c.res) > 0.0f || diodeTopBlend(t.res) > 0.0f);
     float topAtt = 0.0f, topRel = 0.0f, topSmooth = 0.0f;
     if (topRuns) {
-        topAtt = 1.0f - std::exp(-1.0f / (DiodeTop::kAttackS * sr));
-        topRel = 1.0f - std::exp(-1.0f / (DiodeTop::kReleaseS * sr));
-        topSmooth = 1.0f - std::exp(-1.0f / (DiodeTop::kCornerS * sr));
+        topAtt = 1.0f - portableExpWide(-1.0f / (DiodeTop::kAttackS * sr));
+        topRel = 1.0f - portableExpWide(-1.0f / (DiodeTop::kReleaseS * sr));
+        topSmooth = 1.0f - portableExpWide(-1.0f / (DiodeTop::kCornerS * sr));
     } else {
         c.top[0].reset();
         c.top[1].reset();
@@ -757,9 +857,9 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
     const bool breathGate = !b->breathBypassed && (c.res > kBreathResStart || t.res > kBreathResStart);
     float brAtt = 0.0f, brRel = 0.0f, brSmooth = 0.0f;
     if (breathGate) {
-        brAtt = 1.0f - std::exp(-1.0f / (kBreathAttackS * sr));
-        brRel = 1.0f - std::exp(-1.0f / (kBreathReleaseS * sr));
-        brSmooth = 1.0f - std::exp(-1.0f / (kBreathSmoothS * sr));
+        brAtt = 1.0f - portableExpWide(-1.0f / (kBreathAttackS * sr));
+        brRel = 1.0f - portableExpWide(-1.0f / (kBreathReleaseS * sr));
+        brSmooth = 1.0f - portableExpWide(-1.0f / (kBreathSmoothS * sr));
     }
     // Drive constants are computed at both block ends and ramped linearly;
     // equal ends give a zero step, so the values stay exact.
@@ -777,15 +877,16 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
     const double dhLad = (ladderHeadroom(double(t.drive)) - hLad) * double(inv);
     // DRIVE 0 at both ends bypasses ADAA: the plain tanh keeps DRIVE 0
     // bit-identical, and the ADAA history still updates every sample.
-    // Above 0, ADAA fades in with w (applyDrive), so the switch is smooth.
+    // Above 0, ADAA fades in with w (applyDriveAdaa, run by adaaChunk), so
+    // the switch is smooth.
     const bool adaa = !(c.drive == 0.0f && t.drive == 0.0f);
-    const float dcCoef = 1.0f - float(std::exp(-2.0 * kPi * double(kDcHz) / (2.0 * double(sr))));
+    const float dcCoef = 1.0f - float(portableExpD(-2.0 * kPi * double(kDcHz) / (2.0 * double(sr))));
     const float fadeStep = 1.0f / float(kFade);
     const double piOverOs = kPi / (2.0 * double(sr));
     // FREQ steady over the block (zero ramp step): c.logHz does not change
     // below, so the prewarped coefficient is the same every frame.
     const bool freqRamps = dLog != 0.0f;
-    const double gSteady = freqRamps ? 0.0 : std::tan(piOverOs * std::exp(double(c.logHz)));
+    const double gSteady = freqRamps ? 0.0 : portableTanD(piOverOs * portableExpD(double(c.logHz)));
     float *io[2] = {left, right};
 
     float w[kFilterTaps];
@@ -794,7 +895,7 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
     x.top = topRuns;
     x.topDc = dcCoef;  // the drive DC blocker's: 25 Hz at 2x
     // The ladder's output high-pass: 8 Hz at 2x, from the rate per block.
-    x.ladHpCoef = 1.0f - float(std::exp(-2.0 * kPi * 8.0 / (2.0 * double(sr))));
+    x.ladHpCoef = 1.0f - float(portableExpD(-2.0 * kPi * 8.0 / (2.0 * double(sr))));
     // The ladder's thermal sag: tau 0.3 s at 2x, from the rate per block.
     x.thermA = 1.0 / (0.3 * 2.0 * double(sr));
     for (int s = 0; s < 2; ++s) { x.gm[s] = b->driftBypassed ? kNoDrift : b->drift[channel][s]; }
@@ -824,16 +925,20 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
     bool diodeOn = false, breathRuns = false;
     for (int i0 = 0; i0 < frames; i0 += kDriveChunk) {
         const int i1 = frames - i0 < kDriveChunk ? frames : i0 + kDriveChunk;
-        for (int i = i0; i < i1; ++i) {
-            // A steady drive adds its zero steps on frame 0 only: the first add
-            // can turn a -0.0 into +0.0, every later one is exact (review 3).
-            if (driveRamps || i == 0) { ds.gain += dd.gain; ds.trim += dd.trim; ds.bias += dd.bias; ds.w += dd.w; }
-            if (biasRamps) { ds.biasOff = std::tanh(ds.bias); }
-            for (int s = 0; s < 2; ++s) {
-                float e = 0, o = 0;
-                c.hb[s].up(io[s][i], e, o);
-                vIn[i - i0][s][0] = driveIn(c, s, e, ds, adaa, dcCoef);
-                vIn[i - i0][s][1] = driveIn(c, s, o, ds, adaa, dcCoef);
+        if (adaa) {
+            adaaChunk(c, io, i0, i1 - i0, ds, dd, driveRamps, biasRamps, dcCoef, vIn);
+        } else {
+            for (int i = i0; i < i1; ++i) {
+                // A steady drive adds its zero steps on frame 0 only: the first
+                // add can turn a -0.0 into +0.0, every later one is exact (review 3).
+                if (driveRamps || i == 0) { ds.gain += dd.gain; ds.trim += dd.trim; ds.bias += dd.bias; ds.w += dd.w; }
+                if (biasRamps) { ds.biasOff = portableTanhScalar(ds.bias); }
+                for (int s = 0; s < 2; ++s) {
+                    float e = 0, o = 0;
+                    c.hb[s].up(io[s][i], e, o);
+                    vIn[i - i0][s][0] = driveIn(c, s, e, ds, dcCoef);
+                    vIn[i - i0][s][1] = driveIn(c, s, o, ds, dcCoef);
+                }
             }
         }
         for (int i = i0; i < i1; ++i) {
@@ -846,6 +951,8 @@ void processBlock(GDSPFilterBank *b, int32_t channel, float *left, float *right,
                 svfTrim += dTrim;
                 x.svfTrim = svfTrim;
                 hLad += dhLad;
+                // libm while FREQ ramps: a portable libm exemption (Task 10,
+                // ruling 9; the cost is in PortableMathTests.exemptions).
                 x.g = freqRamps ? std::tan(piOverOs * std::exp(double(c.logHz))) : gSteady;
                 c.gLast = x.g;
                 x.r = double(c.r);
@@ -1022,6 +1129,10 @@ extern "C" void gdsp_debug_env_filter_knob(int32_t target, float *lo, float *hi,
     if (curve) { *curve = c; }
 }
 
+extern "C" double gdsp_debug_env_knob_value(double norm, double lo, double hi, double curve) {
+    return knobValue(norm, lo, hi, curve);
+}
+
 extern "C" void gdsp_debug_filter_disable_ramps(GDSPFilterBank *b, int32_t disable) {
     if (b) { b->rampsDisabled = disable != 0; }
 }
@@ -1049,7 +1160,7 @@ extern "C" double gdsp_debug_filter_drift(const GDSPFilterBank *b, int32_t chann
 
 extern "C" float gdsp_debug_filter_cutoff_hz(const GDSPFilterBank *b, int32_t channel) {
     if (!b || channel < 0 || channel >= GDSP_FILTER_CHANNELS) { return 0.0f; }
-    return std::exp(b->ch[channel].logHz);
+    return portableExpWide(b->ch[channel].logHz);
 }
 
 extern "C" float gdsp_debug_filter_diode_gr(const GDSPFilterBank *b, int32_t channel) {

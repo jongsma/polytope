@@ -12,8 +12,9 @@ using namespace gdsp::delay;
 // bank and borrows a published one (plan ruling 2). Bit-identical to the
 // Swift original when ported (-ffp-contract=off); the `delay` and
 // `release-perband` fixtures pin it. The crossover's sin / cos are the
-// portable ones (PortableMath.h, post-migration clean-up B); still libm:
-// powf and expf per block.
+// portable ones (PortableMath.h, post-migration clean-up B), and so are
+// the per-block band gains' pow and the lowpass exp (portablePow,
+// portableExpWide; portable libm follow-up, Task 5).
 
 namespace gdsp::delay {
 
@@ -310,10 +311,10 @@ void perBandProcess(PerBandUnit *up, float *left, float *right, int32_t frameCou
 
     float bg[4] = {0, 0, 0, 0};
     for (int64_t i = 0; i < n; ++i) {
-        bg[i] = swiftMin(feedback * std::pow(tilt, float(i)), 0.78f);
+        bg[i] = swiftMin(feedback * portablePow(tilt, float(i)), 0.78f);
     }
 
-    const float lpCoeff = 1 - std::exp(-2 * kSwiftPi * filterHz / sr);
+    const float lpCoeff = 1 - portableExpWide(-2 * kSwiftPi * filterHz / sr);
 
     int64_t readOff[4] = {0, 0, 0, 0};
     for (int64_t b = 0; b < n; ++b) { readOff[b] = safeOffset(ds[b], bank.bands[b].bufL.capacity); }

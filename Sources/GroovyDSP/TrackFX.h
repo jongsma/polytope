@@ -21,7 +21,9 @@ struct Knob {
 const Knob *knob(int32_t target) GDSP_NONBLOCKING;
 
 /// ParamCurve.normalise / denormalise in double, the Swift expression
-/// order, Swift's min / max (NaN and signed zero behave as in Swift).
+/// order, Swift's min / max (NaN and signed zero behave as in Swift), with
+/// the portable log and pow (portableLogD / portablePowD) in place of
+/// Foundation's.
 double normalise(double value, const Knob &k) GDSP_NONBLOCKING;
 double denormalise(double norm, const Knob &k) GDSP_NONBLOCKING;
 

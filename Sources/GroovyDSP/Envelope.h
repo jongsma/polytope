@@ -1,7 +1,10 @@
 #pragma once
 #include <atomic>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include "GroovyDSP.h"
+#include "PortableMath.h"
 
 // Trigger envelopes (modulation slice G): four ADSR + GATE envelopes,
 // started by the GDSP_EVENT_ENV events of their trigger track, filled into
@@ -17,6 +20,15 @@ inline int32_t envSamples(float ms, float sr) GDSP_NONBLOCKING {
     if (n > 1.0e9) { n = 1.0e9; }
     return int32_t(std::round(n));
 }
+
+/// log(0.001) as Darwin libm gives it, the decay / release factors' -60 dB
+/// (portable libm follow-up, ruling 5: the literal is the authority;
+/// PortableLiteralTests pins it to libm and the portable log).
+// portable-literal: envLog0001
+inline constexpr double kLog0001 = std::bit_cast<double>(0xC01BA18A998FFFA0ull);
+// Documents the argument only (0.001's bits); the literal is pinned by
+// PortableLiteralTests, not by this assert.
+static_assert(std::bit_cast<uint64_t>(0.001) == 0x3F50624DD2F1A9FCull);
 
 /// One envelope's stage machine (ruling 5). Every value it uses is latched
 /// at the trigger (plan review 1), and each stage counts its samples down
@@ -55,8 +67,8 @@ struct EnvState {
         nr = envSamples(c.releaseMs, sr);
         if (nd < 1) { nd = 1; }
         if (nr < 1) { nr = 1; }
-        kd = std::exp(std::log(0.001) / double(nd));
-        kr = std::exp(std::log(0.001) / double(nr));
+        kd = portableExpD(kLog0001 / double(nd));
+        kr = portableExpD(kLog0001 / double(nr));
         int32_t steps = c.gateSteps < 1 ? 1 : (c.gateSteps > 16 ? 16 : c.gateSteps);
         int64_t g = int64_t(steps) * int64_t(stepSamples < 1 ? 1 : stepSamples);
         gate = g > 2000000000 ? 2000000000 : int32_t(g);
@@ -137,11 +149,12 @@ inline int filterTargetOf(int32_t fxIndex) GDSP_NONBLOCKING {
     return -1;
 }
 
-/// Knob position (clamped to 0...1) -> value: ParamCurve.denormalise.
+/// Knob position (clamped to 0...1) -> value: ParamCurve.denormalise with
+/// the portable pow (as TrackFX.cpp's `denormalise`).
 inline double knobValue(double norm, double lo, double hi, double curve) GDSP_NONBLOCKING {
     double n = norm != norm ? 0.0 : (norm < 0 ? 0.0 : (norm > 1 ? 1.0 : norm));
-    if (curve == 0.0 && lo > 0) { return lo * std::pow(hi / lo, n); }
-    double shaped = curve == 1.0 ? n : std::pow(n, curve);
+    if (curve == 0.0 && lo > 0) { return lo * portablePowD(hi / lo, n); }
+    double shaped = curve == 1.0 ? n : portablePowD(n, curve);
     return lo + shaped * (hi - lo);
 }
 

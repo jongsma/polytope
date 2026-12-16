@@ -1,5 +1,6 @@
 #include "Reverb.h"
 #include "TrackFX.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 using namespace gdsp::reverb;
@@ -8,8 +9,9 @@ using namespace gdsp::reverb;
 // network with a Hadamard butterfly, a two-stage input diffuser, the SIZE /
 // PREDELAY glides, the per-sample line-gain ramp (accumulated as Swift
 // writes it, plan ruling 18) and the MIX ramp. Bit-identical to the Swift
-// original when ported (-ffp-contract=off, the same libm); the `reverb`
-// fixtures pin it.
+// original as ported (-ffp-contract=off, on Darwin libm then); the `reverb`
+// fixtures pin it. The per-block exps are the portable ones
+// (PortableMath.h, portable libm follow-up, Task 4).
 
 namespace gdsp::reverb {
 
@@ -150,7 +152,7 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
             const int64_t m = scaled < hi ? scaled : hi;
             u.lineLengths[i] = m > 4 ? m : 4;
             const float delayS = float(u.lineLengths[i]) / sr;
-            u.lineGains[i] = std::exp(-6.908f * delayS / float(decayS));
+            u.lineGains[i] = portableExpWide(-6.908f * delayS / float(decayS));
         }
         if (snap) {
             for (int i = 0; i < 8; ++i) {
@@ -183,8 +185,8 @@ void fdnProcess(FDNUnit *up, float *left, float *right, int32_t frameCount) GDSP
     const bool preGlide = o.predelay != 0 || !u.preSlew.isSettled(newPreTarget);
 
     const float dampCoeff = 0.2f + damping * 0.7f;
-    const float hpCoeff = 1 - std::exp(-2 * kSwiftPi * float(lowCut) / sr);
-    const float lpCoeff = 1 - std::exp(-2 * kSwiftPi * swiftMin(float(highCut), sr * 0.45f) / sr);
+    const float hpCoeff = 1 - portableExpWide(-2 * kSwiftPi * float(lowCut) / sr);
+    const float lpCoeff = 1 - portableExpWide(-2 * kSwiftPi * swiftMin(float(highCut), sr * 0.45f) / sr);
     const float apGain = diffusion * 0.7f;
 
     if (!std::isfinite(u.lossStates[0])) { clearState(u); }

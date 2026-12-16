@@ -4,6 +4,35 @@
 #include <cstdint>
 #include "include/GroovyDSP.h"
 
+/// Asks clang to vectorise the loop that follows: the release build's -Os
+/// cost model declines the portable batch loops on its own (portable libm
+/// follow-up Task 7). Only for loops whose elements are independent: on a
+/// loop with an accumulator (a sum, a peak) vectorize(enable) lets clang
+/// reorder the floating-point reduction and changes results.
+#if defined(__clang__)
+#define GDSP_VECTORIZE _Pragma("clang loop vectorize(enable)")
+#define GDSP_VECTORIZE_INTERLEAVE _Pragma("clang loop vectorize(enable) interleave(enable)")
+#else
+#define GDSP_VECTORIZE
+#define GDSP_VECTORIZE_INTERLEAVE
+#endif
+
+/// Inlining control without compiler-specific spellings at the sites.
+/// GDSP_ALWAYS_INLINE includes `inline` (a batch helper the -Os inliner
+/// would otherwise keep out of line, so the calling loop does not
+/// vectorise); GDSP_NOINLINE keeps a function out of line (a layout cost
+/// measured when inlined). Empty on a compiler that knows neither form.
+#if defined(__clang__) || defined(__GNUC__)
+#define GDSP_ALWAYS_INLINE __attribute__((always_inline)) inline
+#define GDSP_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define GDSP_ALWAYS_INLINE __forceinline
+#define GDSP_NOINLINE __declspec(noinline)
+#else
+#define GDSP_ALWAYS_INLINE inline
+#define GDSP_NOINLINE
+#endif
+
 // The portable tanh of the master soft clip (FX to C++ item 4, ruling 9),
 // once written identically to a Swift PortableTanh (deleted in
 // post-migration clean-up A). Portable, so it gives the same bits on any
@@ -86,7 +115,7 @@ inline void softClip(float *buf, int32_t frames) GDSP_NONBLOCKING {
     // Caution: vectorize(enable) lets clang reorder floating-point
     // reductions; never copy it onto a loop with an accumulator (a sum, a
     // peak), where it changes results. Here each element is independent.
-#pragma clang loop vectorize(enable) interleave(enable)
+GDSP_VECTORIZE_INTERLEAVE
     for (int32_t i = 0; i < frames; ++i) buf[i] = portableTanh(buf[i]) * kSoftClipCeiling;
 }
 

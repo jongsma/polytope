@@ -1,4 +1,5 @@
 #include "TrackFX.h"
+#include "PortableMath.h"
 #include "Delay.h"
 #include "Reverb.h"
 
@@ -7,8 +8,12 @@ using namespace gdsp::fx;
 
 // The per-lane FILTER -> CRUSH -> STUTTER chain. Every float expression
 // was ported from the Swift FXProcessor operation for operation
-// (-ffp-contract=off, the same libm), bit-identical to it; the Swift render
-// is deleted and the stored `trackfx` fixtures pin the lane.
+// (-ffp-contract=off, Darwin libm as ported), bit-identical to it; the Swift render
+// is deleted and the stored `trackfx` fixtures pin the lane. The knob
+// table's log and pow are the portable double forms (portable libm
+// follow-up, Task 6), so a knob law gives the same bits on any IEEE-754
+// platform; Swift's ParamCurve (Foundation) is within a float ulp and only
+// drives the display (`PortableKnob` in the tests is the bit-exact mirror).
 
 namespace {
 
@@ -280,18 +285,18 @@ double normalise(double value, const Knob &k) GDSP_NONBLOCKING {
     if (!(span > 0) || !std::isfinite(value)) { return 0; }
     if (k.curve == 0) {
         if (!(k.lo > 0) || !(value > k.lo)) { return 0; }
-        return swiftMin(1, std::log(value / k.lo) / std::log(k.hi / k.lo));
+        return swiftMin(1, portableLogD(value / k.lo) / portableLogD(k.hi / k.lo));
     }
     const double linear = swiftMin(1, swiftMax(0, (value - k.lo) / span));
-    return k.curve == 1.0 ? linear : std::pow(linear, 1.0 / k.curve);
+    return k.curve == 1.0 ? linear : portablePowD(linear, 1.0 / k.curve);
 }
 
 double denormalise(double norm, const Knob &k) GDSP_NONBLOCKING {
     const double n = swiftMin(1, swiftMax(0, norm));
     if (k.curve == 0 && k.lo > 0) {
-        return k.lo * std::pow(k.hi / k.lo, n);
+        return k.lo * portablePowD(k.hi / k.lo, n);
     }
-    const double shaped = k.curve == 1.0 ? n : std::pow(n, k.curve);
+    const double shaped = k.curve == 1.0 ? n : portablePowD(n, k.curve);
     return k.lo + shaped * (k.hi - k.lo);
 }
 
@@ -534,7 +539,8 @@ extern "C" void gdsp_fx_filter_targets(const GDSPFXControls *c, const double *mo
     const double mD = modRow ? modRow[GDSP_MODTARGET_FILTER_DRIVE] : 0;
     const double mB = modRow ? modRow[GDSP_MODTARGET_FILTER_BASS] : 0;
     if (params) {
-        // FXProcessor.filterParams: Float(modulated(Double(x), by: m)).
+        // Float(modulated(double(base), offset)) on the portable knob law
+        // (FXProcessor.filterParams reads these through this seam, R-1).
         params->on = c->filterOn != 0 ? 1 : 0;
         params->model = c->filterModel;
         params->type = c->filterType;
@@ -546,7 +552,7 @@ extern "C" void gdsp_fx_filter_targets(const GDSPFXControls *c, const double *mo
         params->voice = c->filterVoice;
     }
     if (norm4) {
-        // FXProcessor.filterNorms: Float(normalise(Double(base)) + m).
+        // Float(normalise(double(base)) + offset) on the portable knob law.
         norm4[0] = float(normalise(double(c->filterFreq), kFilterFreq) + mF);
         norm4[1] = float(normalise(double(c->filterRes), kFilterRes) + mR);
         norm4[2] = float(normalise(double(c->filterDrive), kFilterDrive) + mD);

@@ -4,7 +4,7 @@
 #include "PortableMath.h"
 #include <atomic>
 
-extern "C" int32_t gdsp_abi_version(void) { return 20; }
+extern "C" int32_t gdsp_abi_version(void) { return 21; }
 
 // Test seam (ABI 20): the shared block ramp of the delays and reverbs
 // (gdsp::delay::Ramp), driven as its callers drive it. Setup only.
@@ -44,6 +44,37 @@ extern "C" float gdsp_portable_exp10(float x) GDSP_NONBLOCKING { return gdsp::po
 extern "C" float gdsp_portable_log10(float x) GDSP_NONBLOCKING { return gdsp::portableLog10(x); }
 extern "C" float gdsp_portable_sin_scalar(float x) GDSP_NONBLOCKING { return gdsp::portableSinScalar(x); }
 extern "C" float gdsp_portable_tanh_scalar(float x) GDSP_NONBLOCKING { return gdsp::portableTanhScalar(x); }
+
+// Pins (ABI 21, portable libm follow-up): the portable float pow and log of
+// PortableMath.h and the double exp, exp2, log, log1p and pow of
+// PortableMathD.h.
+extern "C" float gdsp_portable_pow(float x, float y) GDSP_NONBLOCKING { return gdsp::portablePow(x, y); }
+extern "C" float gdsp_portable_log(float x) GDSP_NONBLOCKING { return gdsp::portableLog(x); }
+extern "C" double gdsp_portable_exp_d(double x) GDSP_NONBLOCKING { return gdsp::portableExpD(x); }
+extern "C" double gdsp_portable_exp2_d(double x) GDSP_NONBLOCKING { return gdsp::portableExp2D(x); }
+extern "C" double gdsp_portable_log_d(double x) GDSP_NONBLOCKING { return gdsp::portableLogD(x); }
+extern "C" double gdsp_portable_log1p_d(double x) GDSP_NONBLOCKING { return gdsp::portableLog1pD(x); }
+extern "C" double gdsp_portable_pow_d(double x, double y) GDSP_NONBLOCKING {
+    return gdsp::portablePowD(x, y);
+}
+// Pins (ABI 21, portable libm follow-up Task 3): the double sin, cos, tan,
+// tanh and atan2 of PortableMathD.h.
+extern "C" double gdsp_portable_sin_d(double x) GDSP_NONBLOCKING { return gdsp::portableSinD(x); }
+extern "C" double gdsp_portable_cos_d(double x) GDSP_NONBLOCKING { return gdsp::portableCosD(x); }
+extern "C" double gdsp_portable_tan_d(double x) GDSP_NONBLOCKING { return gdsp::portableTanD(x); }
+extern "C" double gdsp_portable_tanh_d(double x) GDSP_NONBLOCKING { return gdsp::portableTanhD(x); }
+extern "C" double gdsp_portable_atan2_d(double y, double x) GDSP_NONBLOCKING {
+    return gdsp::portableAtan2D(y, x);
+}
+// Pins (ABI 21, portable libm follow-up Task 10): the filter's tanh(x) / x
+// and the branch-free double exp and log1p.
+extern "C" double gdsp_portable_tanh_xdx_d(double x) GDSP_NONBLOCKING { return gdsp::portableTanhXdX(x); }
+extern "C" double gdsp_portable_exp_d_branch_free(double x) GDSP_NONBLOCKING {
+    return gdsp::portableExpDBranchFree(x);
+}
+extern "C" double gdsp_portable_log1p_d_branch_free(double x) GDSP_NONBLOCKING {
+    return gdsp::portableLog1pDBranchFree(x);
+}
 
 extern "C" float gdsp_velocity_gain(float velocity) { return gdsp::velocityGain(velocity); }
 

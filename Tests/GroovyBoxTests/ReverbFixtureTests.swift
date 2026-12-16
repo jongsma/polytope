@@ -125,11 +125,16 @@ struct ReverbFixtureTests {
         #expect(pairs > 40)
     }
 
-    @Test("typed modulated matches ModTarget.modulated(reverbType:) bit for bit")
+    /// Portable libm follow-up, ruling 8 (R-1): bit for bit against
+    /// `PortableKnob`, within 1 float ulp of the Foundation model
+    /// (`ModTarget.modulated`, display only); the count that differs is
+    /// printed.
+    @Test("typed modulated matches PortableKnob bit for bit, ModTarget.modulated(reverbType:) within a float ulp")
     func typedModulatedMatchesSwiftReverb() {
         var offsets = stride(from: -150, through: 150, by: 1).map { Double($0) / 100 }
         offsets += [0, 1e-9, -1e-9]
         var mismatches = 0
+        var differing = 0
         var checked = 0
         for target in Self.reverbTargets {
             for rt in 1...6 {
@@ -139,18 +144,22 @@ struct ReverbFixtureTests {
                 for base in bases {
                     for off in offsets {
                         let c = gdsp_fx_modulated_typed(Int32(target.index), 0, Int32(rt), base, off)
+                        let p = PortableKnob.modulated(target, base, by: off, reverbType: rt)
                         let s = target.modulated(base, by: off, reverbType: rt)
                         checked += 1
-                        if c.bitPattern != s.bitPattern && !(c.isNaN && s.isNaN) {
+                        if c.bitPattern != p.bitPattern && !(c.isNaN && p.isNaN) {
                             mismatches += 1
-                            if mismatches < 5 { Issue.record("\(target) type \(rt) base \(base) off \(off): \(c) vs \(s)") }
+                            if mismatches < 5 { Issue.record("\(target) type \(rt) base \(base) off \(off): \(c) vs \(p)") }
                         }
+                        if c.bitPattern != s.bitPattern && !(c.isNaN && s.isNaN) { differing += 1 }
+                        #expect(PortableKnob.withinFloatUlp(c, s), "\(target) type \(rt) base \(base) off \(off): \(c) vs Swift \(s)")
                     }
                 }
             }
         }
         #expect(mismatches == 0, "\(mismatches) of \(checked)")
         #expect(checked > 40 * 7 * 304)
+        print("KNOBPIN reverb: \(differing) of \(checked) differ from ModTarget.modulated (within a float ulp)")
     }
 
     /// Checks the struct builder against the hand copy `typeDefaults`; the

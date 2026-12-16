@@ -15,8 +15,10 @@ using namespace gdsp::reverb;
 // coefficients at init as BiquadFilter()), not DSPCore.h's Biquad. Bit-identical to the Swift
 // original when ported (-ffp-contract=off); the `reverb` fixtures pin it.
 // The bank's sin / cos (the bandpass and the mode gain) are the portable
-// ones (PortableMath.h, post-migration clean-up B); still libm: powf in
-// the bank, tanhf per sample at the output.
+// ones (PortableMath.h, post-migration clean-up B), and so is the DAMP
+// tilt's pow (portable libm follow-up, Task 4), and the per-sample tanh
+// of the drive and the output saturation (portableTanh, batched over a
+// chunk of frames, Task 7).
 
 namespace gdsp::reverb {
 
@@ -24,6 +26,8 @@ namespace {
 
 constexpr int kMaxModes = 12;
 constexpr int32_t kRampChunk = 32;
+// Frames per saturation batch (local scratch on the stack, 768 bytes).
+constexpr int32_t kSatChunk = 64;
 
 // ModalReverb.modeSets (Float literals, as Swift's [Float] literals).
 constexpr float kBell[6] = {1.0f, 2.76f, 5.40f, 8.93f, 13.34f, 18.64f};
@@ -118,7 +122,7 @@ void rebuildBank(ModalUnit &u, float sampleRate, int32_t preset, double tone, fl
         const float alpha = swiftMax(portableSin(w0) / (2 * q), 1e-4f);
         const float impulseMakeup = swiftMin(1.0f / alpha, 80.0f);
 
-        const float dampGain = std::pow(swiftMax(1 - damping * 0.85f, 0.0f), idxF - 1);
+        const float dampGain = portablePow(swiftMax(1 - damping * 0.85f, 0.0f), idxF - 1);
 
         const float countNorm = 1.0f / std::sqrt(float(newCount));
         u.modeGain[idx] = impulseMakeup * dampGain * countNorm * 0.9f;
@@ -219,43 +223,73 @@ void modalProcess(ModalUnit *up, float *left, float *right, int32_t frameCount) 
         u.nanProbe = 0;
     }
 
-    for (int32_t i = 0; i < frameCount; ++i) {
-        const float dryL = left[i];
-        const float dryR = right[i];
+    // The bank runs a chunk of frames into local scratch, then the drive and
+    // output tanh run over the chunk in one loop with the branch-free
+    // portableTanh, which vectorises (the same bits as portableTanhScalar,
+    // PortableMathTests.scalarTanhMatches; plan ruling 9 (a), portable libm
+    // follow-up Task 7), then the MIX ramp writes the chunk out. Each
+    // ramp's next() still runs once per frame in frame order.
+    for (int32_t c0 = 0; c0 < frameCount; c0 += kSatChunk) {
+        const int32_t n = frameCount - c0 < kSatChunk ? frameCount - c0 : kSatChunk;
+        float bankL[kSatChunk];
+        float bankR[kSatChunk];
+        float drvs[kSatChunk];
+        for (int32_t j = 0; j < n; ++j) {
+            const int32_t i = c0 + j;
+            const float dryL = left[i];
+            const float dryR = right[i];
 
-        if (bankRamp && i % kRampChunk == 0) {
-            const int32_t end = i + kRampChunk < frameCount ? i + kRampChunk : frameCount;
-            if (end == frameCount) {
-                rebuildBank(u, sr, preset, tone, inharm, decayS, damping);
-            } else {
-                const double t = double(end) / double(frameCount);
-                const float tf = float(t);
-                rebuildBank(u, sr, preset,
-                            fromTone + (tone - fromTone) * t,
-                            fromInharm + (inharm - fromInharm) * tf,
-                            fromDecay + (decayS - fromDecay) * t,
-                            fromDamping + (damping - fromDamping) * tf);
+            if (bankRamp && i % kRampChunk == 0) {
+                const int32_t end = i + kRampChunk < frameCount ? i + kRampChunk : frameCount;
+                if (end == frameCount) {
+                    rebuildBank(u, sr, preset, tone, inharm, decayS, damping);
+                } else {
+                    const double t = double(end) / double(frameCount);
+                    const float tf = float(t);
+                    rebuildBank(u, sr, preset,
+                                fromTone + (tone - fromTone) * t,
+                                fromInharm + (inharm - fromInharm) * tf,
+                                fromDecay + (decayS - fromDecay) * t,
+                                fromDamping + (damping - fromDamping) * tf);
+                }
             }
+            float wetL = 0;
+            float wetR = 0;
+            for (int32_t k = 0; k < u.modeCount; ++k) {
+                wetL += u.filtersL[k].process(dryL) * u.modeGain[k];
+                wetR += u.filtersR[k].process(dryR) * u.modeGain[k];
+            }
+            bankL[j] = wetL;
+            bankR[j] = wetR;
+            drvs[j] = driveRamping ? u.driveRamp.next() : drive;
         }
-        float wetL = 0;
-        float wetR = 0;
-        for (int32_t k = 0; k < u.modeCount; ++k) {
-            wetL += u.filtersL[k].process(dryL) * u.modeGain[k];
-            wetR += u.filtersR[k].process(dryR) * u.modeGain[k];
+
+        // The vectorizer's cost model at -Os (release) declines this loop on its
+        // own; the pragma asks for the vector form the batch exists for.
+        GDSP_VECTORIZE
+        for (int32_t j = 0; j < n; ++j) {
+            const float drv = drvs[j];
+            const float driveNorm = portableTanh(drv);
+            float wetL = portableTanh(bankL[j] * drv) / driveNorm;
+            float wetR = portableTanh(bankR[j] * drv) / driveNorm;
+
+            wetL = portableTanh(wetL * 1.087f) * 0.92f;
+            wetR = portableTanh(wetR * 1.087f) * 0.92f;
+            bankL[j] = wetL;
+            bankR[j] = wetR;
         }
 
-        const float drv = driveRamping ? u.driveRamp.next() : drive;
-        const float driveNorm = std::tanh(drv);
-        wetL = std::tanh(wetL * drv) / driveNorm;
-        wetR = std::tanh(wetR * drv) / driveNorm;
-
-        wetL = std::tanh(wetL * 1.087f) * 0.92f;
-        wetR = std::tanh(wetR * 1.087f) * 0.92f;
-
-        u.nanProbe = wetL;
-        const float mixNow = mixRamping ? u.mixRamp.next() : mix;
-        left[i] = dryL * (1 - mixNow) + wetL * mixNow;
-        right[i] = dryR * (1 - mixNow) + wetR * mixNow;
+        for (int32_t j = 0; j < n; ++j) {
+            const int32_t i = c0 + j;
+            const float dryL = left[i];
+            const float dryR = right[i];
+            const float wetL = bankL[j];
+            const float wetR = bankR[j];
+            u.nanProbe = wetL;
+            const float mixNow = mixRamping ? u.mixRamp.next() : mix;
+            left[i] = dryL * (1 - mixNow) + wetL * mixNow;
+            right[i] = dryR * (1 - mixNow) + wetR * mixNow;
+        }
     }
     if (mixRamping) { u.mixRamp.land(); }
     if (driveRamping) { u.driveRamp.land(); }

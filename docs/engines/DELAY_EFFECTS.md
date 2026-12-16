@@ -789,6 +789,46 @@ allocates, locks or frees on the audio thread (every C++ audio-thread
 function is `GDSP_NONBLOCKING`); `AudioThreadSafetyTests` checks this,
 across type-switch and band-count flurries, a reset and a stem export.
 
+### Portable math
+
+No delay calls a libm function whose result can differ between IEEE-754
+platforms: every transcendental is portable (`PortableMath.h`, its double
+forms in `PortableMathD.h`, and `PortableTanh.h`: no libm, every constant a
+bit pattern, about half an ulp for float results, within 2 double ulps for
+the double forms), so a build off macOS renders the same bits.
+`PortableMathTests.noDarwinLibmAtPortableSites` pins every non-voice file,
+and no delay site is exempt. The portable libm follow-up
+(`docs/plans/2026-12-15-portable-libm-followup-plan.md`) moved:
+
+- **BBD:** the per-block lowpass `exp` (`portableExpWide`) and the clock
+  LFO's two sines (`portableSin`, the chunk's phases stepped first, then one
+  vectorised loop). The LFO enters as `fClock * (1 + lfo)` and a last-bit
+  change of the sine moved no clock tick in any stored render, so the BBD
+  renders do not pin it; `DelayFixtureTests.bbdLfoSinPinned` (a table of the
+  sine at the BBD's own arguments, through `gdsp_delay_bbd_lfo_sin`) does.
+- **Euclidean:** the tap gains' `pow` (`portablePow`) and the lowpass `exp`
+  (`portableExpWide`).
+- **Per-Band:** the band gains' `pow` (`portablePow`) and the lowpass `exp`
+  (`portableExpWide`); the crossover sin / cos were portable since
+  post-migration clean-up B.
+- **Waveguide:** `pairRoot`'s bisection `tan` (`portableTanD`, double), the
+  LOSS law `pow(100, position)` (`portablePowD`, double) and the HF damper
+  and line-gain `exp`s (`portableExpWide`).
+- **PITCH:** the feedback saturators `kneeSat` / `softSat`
+  (`portableTanhScalar`), the high-pass and FILTER coefficient `exp`s
+  (`portableExpWide`), the ratio `2^(shift / 12)` (`portableExp2D`, double),
+  and the crossfade rotation's `cos` / `sin` per block and at each grain wrap
+  (`portableCosD` / `portableSinD`, double, kept adjacent). `Delay.cpp`'s
+  `pitchLongest` takes `portableExp2D` too.
+
+Moves were last bits (the largest stored delay move -63 dB full render, in a
+10 s self-sustaining PITCH tail at FDBK 1.0). Cost: every delay bench case
+stayed within +2 % of the base. The saturated PITCH loop (loop gain above
+0.95, where the tanh runs: FDBK 0.95 to 1.2, the runaway wash) costs about
++10-12 % per PITCH unit with the portable tanh (about 3.3 ns per
+channel-sample); accepted (plan R-9), as no bench case runs it and it is
+paid only in that wash.
+
 ### Bypass send gate
 
 Each track lane has an input send gate in front of its delay (the C++ `SendGate`, `Sources/GroovyDSP/SendGate.h/.cpp`, set through `TrackDelay.setSendOpen` / `gdsp_fx_delay_set_send`; ported from the former Swift `FXSendGate`) that FX bypass uses to stop new sound reaching the effect while its tail rings out. With gain g ramping between 1 (open) and 0 (closed), the processor outputs `E(g * x) + (1 - g) * x`, where E is the effect. Every effect here mixes as `dry * (1 - mix) + wet * mix`, which is linear in the dry input. A settled closed send feeds the effect zeros, so the output is `E(0) + x`: the dry signal passes at unity whatever the effect does to it, and the wet tail E(0) keeps ringing. Linearity only keeps the 5 ms crossfade a straight level change between the unbypassed dry level and unity, and keeps the open path identical to an ungated effect; with silent input the gated and ungated outputs are bit-identical. The ramp is linear over 5 ms (221 samples at 44.1 kHz), computed per sample as `start + i * step` with explicit clamps, and the dry add-back as `dry * (g * -1 + 1) + out`: both are plain loops in `SendGate.cpp` (no `vDSP_vramp`, `vDSP_vclip`, `vDSP_vsmsa` or `vDSP_vma`, whose internal operation order portable C++ cannot match), pinned by golden values (`FXSendGatePortableRampTests`) and the `sendgate` fixtures. The swap from the vDSP routines moved a gated delay render by -101.8 dB peak at worst (Pitch-Shift), against the gate before FX to C++ item 2 (the portable ramp); every type's figure is in `docs/plans/2026-12-10-fx-to-cpp-2-plan.md`, "As built: portable send gate". An open, settled send does no work. Bypass never calls `updateType(0)` or `reset()`, which would cut the tail; `reset()` and the transport start snap the send to its target. A whole-file export call larger than the scratch (`GDSP_MAX_FRAMES`) with the send not open and settled is gated chunk by chunk; any other call runs the unit once over all frames (FX to C++ item 2, plan ruling 8). **A new effect should keep the dry path linear** (no nonlinear processing of the dry signal before the mix), so the ramp stays a straight level change; fix the effect's mix line, not the test.

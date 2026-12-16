@@ -1,6 +1,7 @@
 #pragma once
 #include "DSPCore.h"
 #include "Ladder.h"
+#include "PortableMath.h"
 #include "Scream.h"
 
 namespace gdsp {
@@ -25,7 +26,7 @@ struct SvfState {
         const double hp = v0 - k * v1 - v2;
         s1 = 2.0 * v1 - s1;
         s2 = 2.0 * v2 - s2;
-        sigma = tanhXdX(v1 / kLoopHeadroom);
+        sigma = portableTanhXdX(v1 / kLoopHeadroom);
         return {v2, v1, hp};
     }
     void reset() GDSP_NONBLOCKING { s1 = 0; s2 = 0; sigma = 1; }
@@ -235,11 +236,6 @@ struct FilterChannel {
     float onGain = 0;
     float dcLp[2] = {0, 0};                // drive DC blocker state, one per side
     float adaaU1[2] = {0, 0};              // drive ADAA history: last saturator argument per side
-    // ADAA cache per side: F(adaaU1 + adaaB1) = ln cosh, valid only while
-    // adaaF1Ok and the current bias equals adaaB1 (bias ramps miss it).
-    double adaaF1[2] = {0, 0};
-    float adaaB1[2] = {0, 0};
-    bool adaaF1Ok[2] = {false, false};
 
     void resetEngine(int e) GDSP_NONBLOCKING {
         for (int s = 0; s < 2; ++s) {
@@ -383,18 +379,34 @@ struct FilterChannel {
             if (type == GDSP_FILTER_BP) { return s24 ? kPiD : kHalfPi; }
             const double kc = double(kClip);
             const double c1 = 2.0 - (1.0 - ClipState::kBeta) * kc, w0 = std::sqrt(1.0 + ClipState::kBeta * kc);
-            const double hp = std::atan2(-c1 * w0, -w0 * w0);
+            const double hp = portableAtan2D(-c1 * w0, -w0 * w0);
             return s24 ? hp + kPiD : hp;
         }
         default: {
-            const double w2 = 10.0 / 7.0, w = std::sqrt(w2);
+            // The four atan2 of constants at w = sqrt(w2), w2 = 10 / 7, as
+            // Darwin libm gives them (portable libm follow-up, ruling 5:
+            // the literals are the authority; PortableLiteralTests pins
+            // them to libm and the portable atan2). sqrt is correctly
+            // rounded, so the arguments are fixed by w2's bits; w is the
+            // DIODE prototype's kDiodeW (Scream.h), pinned here too, so a
+            // retuned prototype breaks the build at these literals.
+            static_assert(std::bit_cast<uint64_t>(10.0 / 7.0) == 0x3FF6DB6DB6DB6DB7ull);
+            static_assert(std::bit_cast<uint64_t>(kDiodeW) == 0x3FF31FA808C55B43ull);
+            // portable-literal: diodeHp24Phase
+            constexpr double kHp24 = std::bit_cast<double>(0xBFF3110BF41EBD1Full);  // atan2(-3, w)
+            // portable-literal: diodeLp12Phase
+            constexpr double kLp12 = std::bit_cast<double>(0x3FF69AABBB231E20ull);  // atan2(1.5 w, 1 - 0.5 w2)
+            // portable-literal: diodeHp12Phase
+            constexpr double kHp12 = std::bit_cast<double>(0x3FFA473819111E5Eull);  // atan2(5 w, 1 - w2)
+            // portable-literal: diodeBp12Phase
+            constexpr double kBp12 = std::bit_cast<double>(0x3FFB093C64818AC1ull);  // atan2(3 w, 1 - w2)
             if (s24) {
                 if (type == GDSP_FILTER_LP) { return 0.0; }
-                return type == GDSP_FILTER_HP ? std::atan2(-3.0, w) : kPiD;
+                return type == GDSP_FILTER_HP ? kHp24 : kPiD;
             }
-            if (type == GDSP_FILTER_LP) { return std::atan2(1.5 * w, 1.0 - 0.5 * w2); }
-            if (type == GDSP_FILTER_HP) { return kPiD + std::atan2(5.0 * w, 1.0 - w2); }
-            return kHalfPi + std::atan2(3.0 * w, 1.0 - w2);
+            if (type == GDSP_FILTER_LP) { return kLp12; }
+            if (type == GDSP_FILTER_HP) { return kPiD + kHp12; }
+            return kHalfPi + kBp12;
         }
         }
     }
@@ -446,7 +458,7 @@ struct FilterChannel {
         // everywhere into DIODE failed 49 grid cells against 41.
         const double th = (amount > 0.0 && !(te == kEngineDiode && !(double(res) > 16.5)))
             ? handoverTapPhase(from) - handoverTapPhase(t) : 0.0;
-        const double thCos = th == 0.0 ? 1.0 : std::cos(th), thSin = th == 0.0 ? 0.0 : std::sin(th);
+        const double thCos = th == 0.0 ? 1.0 : portableCosD(th), thSin = th == 0.0 ? 0.0 : portableSinD(th);
         for (int s = 0; s < 2; ++s) {
             double lp = 0.0, bp = 0.0;
             if (fe == kEngineLadder) {
@@ -542,7 +554,7 @@ struct FilterChannel {
                 if (te == kEngineDiode) {
                     const double taper = !(double(res) > 16.5) ? 0.1
                                        : std::fmax(0.0, 0.1 - 0.032 * (double(res) - 16.5));
-                    const double hz = std::exp(double(logHz));
+                    const double hz = portableExpD(double(logHz));
                     lim = std::fmax(std::fmax(cap, taper * std::fmin(1.0, kDiodeSeedCornerHz / hz)), kDiodeSeedFloor);
                 }
                 const double a = std::sqrt(lp * lp + bp * bp);
@@ -612,7 +624,6 @@ struct FilterChannel {
         for (int e = 0; e < kFilterEngines; ++e) { resetEngine(e); }
         for (int s = 0; s < 2; ++s) {
             hb[s].reset(); dcLp[s] = 0; adaaU1[s] = 0;
-            adaaF1[s] = 0; adaaB1[s] = 0; adaaF1Ok[s] = false;
         }
     }
     bool finite() const GDSP_NONBLOCKING {

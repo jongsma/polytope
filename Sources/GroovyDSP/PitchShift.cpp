@@ -1,4 +1,5 @@
 #include "PitchShift.h"
+#include "PortableMath.h"
 
 using namespace gdsp;
 
@@ -26,6 +27,11 @@ using namespace gdsp;
 // high-pass blends in over 10 ms above FDBK 1 so the loop cannot latch at
 // DC. With the loop gain at or below 0.95 both blends are 0 and the path
 // is bit-exact with the plain `dry + FDBK * lp` loop at any input level.
+//
+// Portable math (no libm call but the IEEE-exact ones): the saturators' tanh
+// is portableTanhScalar, the filter coefficients portableExpWide, the pitch
+// ratio portableExp2D and the crossfade rotation portableCosD / portableSinD
+// (double, as before), so the unit renders the same bits on any platform.
 
 namespace {
 constexpr int kL = 512;              // correlation window, samples
@@ -164,7 +170,7 @@ float kneeSat(float v) GDSP_NONBLOCKING {
     const float a = std::fabs(v);
     if (!(a > kKnee)) { return v; }
     const float span = kCeiling - kKnee;
-    const float s = kKnee + span * std::tanh((a - kKnee) / span);
+    const float s = kKnee + span * portableTanhScalar((a - kKnee) / span);
     return v < 0 ? -s : s;
 }
 
@@ -172,7 +178,7 @@ float kneeSat(float v) GDSP_NONBLOCKING {
 /// so the loop settles where the loop gain times tanh(x / C) / (x / C) is
 /// 1, and the wash level rises with FDBK (low at 1.02, near C at 1.2).
 float softSat(float v) GDSP_NONBLOCKING {
-    return kCeiling * std::tanh(v / kCeiling);
+    return kCeiling * portableTanhScalar(v / kCeiling);
 }
 
 void clearChannel(PitchShiftChannel &c, const GDSPPitchShift &p, double d) GDSP_NONBLOCKING {
@@ -448,7 +454,7 @@ struct Block {
 constexpr float kSatGain = 0.95f;
 
 /// One channel's sample i: read, feedback, write, advance the heads.
-__attribute__((always_inline)) inline void stepChannel(Lane &c, float *io, int32_t i, int32_t inHead, float wIn,
+GDSP_ALWAYS_INLINE void stepChannel(Lane &c, float *io, int32_t i, int32_t inHead, float wIn,
         float wOut, float mix, double step, const Block &k, int64_t &clamps) GDSP_NONBLOCKING {
     const float dry = io[i];
     const double dHin = inHead == 0 ? c.d0 : c.d1;
@@ -567,7 +573,7 @@ extern "C" void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *r
     const bool gainRamp = !p->hardBlends && gain0 != loopGain && (gain0 > 1.0f || loopGain > 1.0f);
     p->lastGain = loopGain;
     // The high-pass (~20 Hz) and its blend toward 1 while FDBK > 1 (10 ms).
-    const float hpR = std::exp(-2.0f * float(kPi) * 20.0f / sr);
+    const float hpR = portableExpWide(-2.0f * float(kPi) * 20.0f / sr);
     const float hpTarget = fb > 1.0f ? 1.0f : 0.0f;
     const float hpStep = p->hardBlends ? 1.0f : 1.0f / (0.010f * sr);
     // Plain block: the loop gain stays at or below kSatGain and both blends
@@ -584,9 +590,9 @@ extern "C" void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *r
                                                         : std::fmin(20000.0f, 0.49f * sr);
     const float mix0 = std::isfinite(prm->mixStart) ? clampf(prm->mixStart, 0.0f, 1.0f) : 0.0f;
     const float mix1 = std::isfinite(prm->mixEnd) ? clampf(prm->mixEnd, 0.0f, 1.0f) : 0.0f;
-    const double r = std::exp2(double(shift) / 12.0);
+    const double r = portableExp2D(double(shift) / 12.0);
     const double delta = 1.0 - r;
-    const float coeff = 1.0f - std::exp(-2.0f * float(kPi) * filterHz / sr);
+    const float coeff = 1.0f - portableExpWide(-2.0f * float(kPi) * filterHz / sr);
 
     // TIME: an unmodulated change snaps the centre once it has settled
     // (and, before the first sample, the heads too); otherwise it slews.
@@ -606,7 +612,7 @@ extern "C" void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *r
     const double inc = 2.0 / ge;
     // The crossfade's cos(pi phi) turns by pi inc per sample (a rotation,
     // re-seeded exactly at every wrap, so it cannot drift past one fade).
-    const double cosInc = std::cos(kPi * inc), sinInc = std::sin(kPi * inc);
+    const double cosInc = portableCosD(kPi * inc), sinInc = portableSinD(kPi * inc);
 
     // Before the first sample the heads take their places around the
     // centre (so a snapped TIME moves them too).
@@ -656,8 +662,8 @@ extern "C" void gdsp_pitchshift_process(GDSPPitchShift *p, float *left, float *r
         }
         if (phi >= 1.0) {
             phi -= 1.0;
-            cosPhi = std::cos(kPi * phi);
-            sinPhi = std::sin(kPi * phi);
+            cosPhi = portableCosD(kPi * phi);
+            sinPhi = portableSinD(kPi * phi);
             inHead ^= 1;
             const int32_t in = inHead;
             const double dNom = centre - delta * ge / 2.0;
@@ -710,7 +716,7 @@ extern "C" void gdsp_debug_pitchshift_geometry(const GDSPPitchShift *p, float de
     if (!p || !grainOut || !readOut) { return; }
     const double target = std::fmin(std::fmax(double(delaySamples), 2.0), p->dMax);
     const double grain = std::fmin(std::fmax(double(grainSamples), 64.0), 0.5 * double(p->sr));
-    const Geometry g = geometry(target, 1.0 - std::exp2(double(shiftSemis) / 12.0), grain,
+    const Geometry g = geometry(target, 1.0 - portableExp2D(double(shiftSemis) / 12.0), grain,
                                 double(p->searchRadius));
     *grainOut = g.ge;
     *readOut = g.dRead;

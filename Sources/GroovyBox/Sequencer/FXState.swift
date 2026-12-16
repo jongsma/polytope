@@ -179,6 +179,10 @@ struct FXModulation: @unchecked Sendable {
 
     static let zero = FXModulation(storage: nil)
 
+    /// The row as the C++ reads it (`GDSPFXBlock.modRow`,
+    /// `gdsp_fx_filter_targets`); nil for `.zero`.
+    var row: UnsafePointer<Double>? { storage }
+
     @inline(__always)
     subscript(_ target: ModTarget) -> Double {
         guard let storage else { return 0 }
@@ -195,18 +199,19 @@ struct FXModulation: @unchecked Sendable {
 
 enum FXProcessor {
 
-    /// The filter bank targets for one block: base knobs plus LFO offsets.
+    /// The filter bank targets for one block: base knobs plus LFO offsets,
+    /// from the C seam `gdsp_fx_filter_targets`, the computation the audio
+    /// runs every block (portable libm follow-up, R-1), so a primed or
+    /// exported filter (`FilterBank.primeTracks`, `ExportSnapshot`) starts
+    /// on exactly the audio's targets. For the curved FX targets
+    /// `ModTarget.modulated` (Foundation) no longer feeds any audio or prime
+    /// path (display only); the linear mix targets (`computeMixRamps`) still
+    /// use it on the audio thread, where it calls no libm. Setup only; never
+    /// on the audio thread.
     static func filterParams(controls c: FXControls, modulation: FXModulation?) -> GDSPFilterParams {
-        let m = modulation ?? .zero
-        return GDSPFilterParams(
-            on: c.filterOn ? 1 : 0,
-            model: Int32(clamping: c.filterModel),
-            type: Int32(clamping: c.filterType),
-            cutoffHz: Float(ModTarget.filterFreq.modulated(Double(c.filterFreq), by: m[.filterFreq])),
-            res: Float(ModTarget.filterRes.modulated(Double(c.filterRes), by: m[.filterRes])),
-            drive: Float(ModTarget.filterDrive.modulated(Double(c.filterDrive), by: m[.filterDrive])),
-            slope: Int32(clamping: c.filterSlope),
-            bass: Float(ModTarget.filterBass.modulated(Double(c.filterBass), by: m[.filterBass])),
-            voice: Int32(clamping: c.filterVoice))
+        var cc = c.gdsp
+        var p = GDSPFilterParams()
+        gdsp_fx_filter_targets(&cc, modulation?.row, &p, nil)
+        return p
     }
 }

@@ -53,12 +53,24 @@ constants are measured starting points, not hardware fits.
   (raised cosine). A filter that is off and fully faded leaves the audio untouched
   bit for bit, and starts from cleared state when switched on.
 - **Double state.** Every model keeps its integrator state in double, for low cutoffs.
+- **Portable math.** Every transcendental in the filter (`Filter.cpp`, `Filter.h`,
+  `Ladder.*`, `Scream.*`) is portable (`PortableMath.h`, the double forms in
+  `PortableMathD.h`, `PortableTanh.h`; portable libm follow-up Tasks 9-10), so a build
+  off macOS renders the same bits, except two final exemptions on libm, listed by exact
+  text with their cost in `PortableMathTests.exemptions`: the FREQ-ramp prewarp
+  `std::tan(piOverOs * std::exp(double(c.logHz)))` in `Filter.cpp` (per frame while FREQ
+  ramps; the portable pair, even batched, cost up to +2.9 % on the ramping bench cases,
+  "Steady blocks" below) and the ladder's input pivot `ladderTanhXdX` (`Ladder.h`,
+  `std::tanh(x) / x`; the portable form cost +1.7 to +5.0 % on the ladder cases).
+  Constant-argument calls are bit-pattern literals of the Darwin value (DRIVE trims,
+  DIODE phases, CLIP trim, ladder headroom log; `PortableLiteralTests`).
 
 ---
 
 ## Drive stage
 
-The same stage feeds every model (`DriveStage` / `applyDrive` in `Filter.cpp`):
+The same stage feeds every model (`DriveStage` with `applyDrivePlain` / `applyDriveAdaa` in
+`Filter.cpp`; the ADAA path runs in `adaaChunk`):
 
     y = H * (tanh(g x / H + b) - tanh(b)) * trim
 
@@ -71,13 +83,17 @@ The same stage feeds every model (`DriveStage` / `applyDrive` in `Filter.cpp`):
   over DRIVE 0 to 0.1.
 - **ADAA.** The biased tanh is anti-aliased with first-order antiderivative
   anti-aliasing (`F = ln cosh`, evaluated in double, overflow-free; midpoint `tanh`
-  fallback when `|u - u1| < 1e-4`). `F(u1)` is cached per side. ADAA blends in with
+  fallback when `|u - u1| < 1e-4`). Each 32-frame drive chunk computes `F` for all its
+  samples first, in one vectorised loop over the branch-free portable exp and log1p
+  (`adaaChunk`; the same bits as the branched ones), and `F(u1 + bias)` is the previous
+  sample's `F` unless the bias moved. ADAA blends in with
   the blocker weight over DRIVE 0 to 0.1, so switching on just above 0 does not step
   the treble. Once fully in, it adds a half-sample (2x-rate) delay and a treble droop
   of `cos(pi f / 2 fs)`: -0.56 dB at 10 kHz, -1.49 dB at 16 kHz.
 - **DRIVE 0 is exact.** At DRIVE 0 at both block ends the stage is `4 tanh(x / 4)`
   with no bias, no blocker and no ADAA: about -0.17 dB and 0.5 % H3 on a full-scale
-  sine. This is bit-identical to the stage 1 SVF (`driveZeroPinned`).
+  sine. This was bit-identical to the stage 1 SVF until the drive's tanh became the
+  portable one (portable libm follow-up Task 10); `driveZeroPinned` now pins that render.
 - Gain, trim, bias and blocker weight are computed at both block ends and ramped per
   sample. `tanh(bias)` is recomputed from the ramped bias each sample, so silence in
   leaves no DC during a DRIVE ramp.
@@ -115,6 +131,8 @@ Its linear response equals the RBJ biquad evaluated at twice the sample rate.
   `H = kLoopHeadroom = 2.5` and `kNlDamp = 1.85`, linearised with the previous
   sample's band output. Small signals see the linear SVF; loud resonance gets more
   damping, which compresses it, bounds self-oscillation and adds odd harmonics.
+  The pivot `tanh(x) / x` is `portableTanhXdX` (`PortableMathD.h`, the portable double
+  form, in Estrin's arrangement for latency on the recursive path).
 - **RES -> R** (`svfDamping`). RES 0.5 to 10 is Q, with `R = 1 / (2Q)` (1 down to
   0.05). RES 10 to 20 runs R linearly from 0.05 to -0.01, so the top of the knob
   self-oscillates from the dither.
@@ -122,7 +140,7 @@ Its linear response equals the RBJ biquad evaluated at twice the sample rate.
   output (every type) is scaled by `1 - eps DRIVE t`, `t = (RES - 19) / (20 - 19)`,
   `eps = 0.0115`: 1 at RES 20 DRIVE 0, 0.9885 at RES 20 DRIVE 1. It is computed at both
   block ends from the ramped RES and DRIVE and ramped per sample like the drive
-  constants. DRIVE 0 and RES up to 19 are exactly 1, so they stay bit-identical
+  constants. DRIVE 0 and RES up to 19 are exactly 1, so they render as without the trim
   (`driveZeroPinned`, `svfTrimConfinedToTop`); SVF 24 is not trimmed. Why: a full-scale
   kick at 440 Hz, RES 20, DRIVE 1 peaked 2.114 against the 2.1 bound; with the trim it
   peaks 2.0898 (`resonanceBoundGridDriven`). Raising R instead (more damping above the
@@ -186,7 +204,8 @@ Natively 24 dB.
   RES 20 ring H2 -44.4 dB, H3 -51.3 dB. The research's stronger set
   `{+0.15, -0.125, +0.10, -0.15}` failed the bass-weight and handover bars.
 - **Pivots.** The output pivots use `ladderPivot`, a [7/6] Pade of tanh(x)/x, for CPU;
-  the loop saturator u keeps libm.
+  the loop saturator u keeps a full tanh, libm's (`ladderTanhXdX`: a portable libm
+  exemption, as the portable form costs CPU on the ladder's recursive solve).
 - **Headroom tied to DRIVE.** `H(d) = 1.2 (0.8 / 1.2)^d` (`kHeadroom0` 1.2,
   `kHeadroom1` 0.8, ramped per sample). THD of a 0 dBFS 100 Hz tone (RES 2) is 11.5 %
   at DRIVE 0 and 31.2 % at DRIVE 1 (`ladderDriveRange`, bar 2.5x). Cost: the ladder
@@ -581,7 +600,10 @@ DIODE k, RES, every drive constant, the ladder headroom), no fade runs after
 - A steady block computes the per-frame controls (`g`, damping, BP gains, the ladder
   and SCREAM steps, shelf gains, the top-stage blend, the on-gain mix) on frame 0 only
   and reuses them; the drive adds its zero steps on frame 0 only. While FREQ does not
-  ramp, `g` is computed once per block (`gSteady`), bit-identical to the per-tick value.
+  ramp, `g` is computed once per block (`gSteady`, the portable exp and tan). While it
+  ramps, `g` is computed per frame with libm's exp and tan (a portable libm exemption:
+  the portable pair cost CPU on every FREQ ramp), so a ramp's `g` and the steady `g`
+  at the same FREQ can differ in the last bit.
 - The per-frame breathing detector and the DIODE top stage's detector and gain
   computer still run every frame.
 - **Scream k.** A voicing's k is computed only when its engine plays or a fade runs or

@@ -110,11 +110,16 @@ struct DelayFixtureTests {
         }
     }
 
-    @Test("typed modulated matches ModTarget.modulated bit for bit")
+    /// Portable libm follow-up, ruling 8 (R-1): bit for bit against
+    /// `PortableKnob`, within 1 float ulp of the Foundation model
+    /// (`ModTarget.modulated`, display only); the count that differs is
+    /// printed.
+    @Test("typed modulated matches PortableKnob bit for bit, ModTarget.modulated within a float ulp")
     func typedModulatedMatchesSwift() {
         var offsets = stride(from: -150, through: 150, by: 1).map { Double($0) / 100 }
         offsets += [0, 1e-9, -1e-9]
         var mismatches = 0
+        var differing = 0
         var checked = 0
         for target in Self.delayTargets {
             for dt in 1...5 {
@@ -124,21 +129,28 @@ struct DelayFixtureTests {
                 for base in bases {
                     for off in offsets {
                         let c = gdsp_fx_modulated_typed(Int32(target.index), Int32(dt), 0, base, off)
+                        let p = PortableKnob.modulated(target, base, by: off, delayType: dt)
                         let s = target.modulated(base, by: off, delayType: dt)
                         checked += 1
-                        if c.bitPattern != s.bitPattern && !(c.isNaN && s.isNaN) {
+                        if c.bitPattern != p.bitPattern && !(c.isNaN && p.isNaN) {
                             mismatches += 1
-                            if mismatches < 5 { Issue.record("\(target) type \(dt) base \(base) off \(off): \(c) vs \(s)") }
+                            if mismatches < 5 { Issue.record("\(target) type \(dt) base \(base) off \(off): \(c) vs \(p)") }
                         }
+                        if c.bitPattern != s.bitPattern && !(c.isNaN && s.isNaN) { differing += 1 }
+                        #expect(PortableKnob.withinFloatUlp(c, s), "\(target) type \(dt) base \(base) off \(off): \(c) vs Swift \(s)")
                     }
                 }
             }
         }
         #expect(mismatches == 0, "\(mismatches) of \(checked)")
         #expect(checked > 10_000)
+        print("KNOBPIN delay: \(differing) of \(checked) differ from ModTarget.modulated (within a float ulp)")
     }
 
-    @Test("division ms and modulated ms match DelayDivision bit for bit")
+    /// The division table is exact; modulated ms is pinned bit for bit
+    /// against `PortableKnob.modulatedMs` and within 1 float ulp of the
+    /// Foundation model (ruling 8).
+    @Test("division ms matches DelayDivision, modulated ms matches PortableKnob bit for bit")
     func divisionMsMatchesSwift() {
         for index in -3...20 {
             for bpm in [0.5, 1, 0, -5, 60, 97, 120, 300] {
@@ -158,12 +170,17 @@ struct DelayFixtureTests {
                             for (baseMs, bpm) in [(60.0, 120.0), (200.0, 97.0), (1500.0, 60.0)] {
                                 let c = gdsp_delay_modulated_ms(baseMs, sync ? 1 : 0, div, bpm, timeOff, divOff,
                                                                 Int32(dt), Int32(divTarget.index))
+                                let p = PortableKnob.modulatedMs(baseMs: baseMs, sync: sync, div: div, bpm: bpm,
+                                                                 timeOffset: timeOff, divOffset: divOff,
+                                                                 delayType: dt, divTarget: divTarget)
                                 let s = DelayDivision.modulatedMs(baseMs: baseMs, sync: sync, div: div, bpm: bpm,
                                                                   timeOffset: timeOff, divOffset: divOff,
                                                                   delayType: dt, divTarget: divTarget)
                                 checked += 1
-                                #expect(c.bitPattern == s.bitPattern,
-                                        "type \(dt) sync \(sync) div \(div) offs \(timeOff)/\(divOff): \(c) vs \(s)")
+                                #expect(c.bitPattern == p.bitPattern,
+                                        "type \(dt) sync \(sync) div \(div) offs \(timeOff)/\(divOff): \(c) vs \(p)")
+                                #expect(PortableKnob.withinFloatUlp(c, s),
+                                        "type \(dt) sync \(sync) div \(div) offs \(timeOff)/\(divOff): \(c) vs Swift \(s)")
                             }
                         }
                     }
@@ -1135,6 +1152,36 @@ extension DelayFixtureTests {
                        capture: .whole)
         // Equal ratios short-circuit to 0.5.
         #expect(gdsp_delay_waveguide_pair_root(2, 1.5, 1.5) == 0.5)
+    }
+
+    /// The BBD clock LFO's portable sine at the delay's own arguments (left
+    /// at the phase, right a quarter ahead). The BBD renders do not pin it:
+    /// the LFO enters as `fClock * (1 + lfo)` and no clock tick moved in
+    /// any fixture when the sine's last bit changed, so this table (exact
+    /// hash) is what turns red if the site moves.
+    @Test("BBD: the clock LFO sine matches its table fixture")
+    func bbdLfoSinPinned() {
+        var ls: [Float] = [], rs: [Float] = []
+        defer {
+            TrackFXRender.expectTable("delay", "bbdLfoSinPinned/table", cpp: ls, cppRight: rs,
+                                      description: "phase 0...1 by 1/200000, then 100000 stepped phases at 0.5 / 44100 and at 10 / 48000",
+                                      type: 2, capture: .standard)
+        }
+        for i in 0...200_000 {
+            let phase = Float(i) / 200_000
+            ls.append(gdsp_delay_bbd_lfo_sin(phase, 0))
+            rs.append(gdsp_delay_bbd_lfo_sin(phase, 1))
+        }
+        // Phases as process steps them: += rate / sampleRate from 0, wrapped.
+        for (rate, sr) in [(Float(0.5), Float(44100)), (Float(10), Float(48000))] {
+            var phase: Float = 0
+            for _ in 0..<100_000 {
+                phase += rate / sr
+                if phase >= 1 { phase -= 1 }
+                ls.append(gdsp_delay_bbd_lfo_sin(phase, 0))
+                rs.append(gdsp_delay_bbd_lfo_sin(phase, 1))
+            }
+        }
     }
 
     /// The Waveguide case grid for one preset: freq x loss x impedance x drive.

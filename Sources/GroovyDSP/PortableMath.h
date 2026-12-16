@@ -33,6 +33,13 @@
 //              x ln 10 - n ln 2, e^t to degree 9, times 2^n
 //   log10      x = m 2^e, m in [sqrt(1/2), sqrt(2)), s = (m - 1) / (m + 1),
 //              ln m = 2 atanh(s) to s^11, e log10(2) + ln m / ln 10
+//   log, pow   (portable libm follow-up, Task 2) the same reduction, ln m
+//              by portable::logCore (below: f = m - 1, s = f / (2 + f),
+//              fdlibm's arrangement of 2 atanh(s) to s^21, accurate to
+//              about an ulp of double); log rounds e ln 2 + ln m to float
+//              once, pow takes 2^(y log2 |x|) by portableExp2's core
+//              (n = round(t), r = t - n, e^(r ln 2) to degree 9), all in
+//              double
 //
 // portableExpWide, portableExp10 and portableLog10 (ruling 7 (d)) stand at
 // the master path's per-sample libm sites: the Compressor's and Limiter's
@@ -40,8 +47,10 @@
 // takes portableSin.
 //
 // The functions without `Scalar` in their name are branch-free (every path
-// computed, then selected), so a loop over them vectorises; portableSinScalar
-// and portableTanhScalar (PortableTanh.h) are the branched forms for
+// computed, then selected), so a loop over them vectorises, except
+// portableLog and portablePow, which are branched (scalar, one value at a
+// time; no site runs them over a batch); portableSinScalar and
+// portableTanhScalar (PortableTanh.h) are the branched forms for
 // one-value-at-a-time callers, with the same bits. Pinned by
 // PortableMathTests (golden tables, accuracy against double libm).
 //
@@ -115,6 +124,61 @@ inline double expPoly(double t) GDSP_NONBLOCKING {
 
 /// 2^n as a double, n an integer in [-1022, 1023].
 inline double pow2(int32_t n) GDSP_NONBLOCKING { return std::bit_cast<double>(uint64_t(n + 1023) << 52); }
+
+// ln 2 in two parts (fdlibm's): kLn2Hi has 32 significant bits, so k
+// kLn2Hi is exact for |k| < 2^11; kLn2Lo is ln 2 - kLn2Hi rounded.
+inline constexpr double kLn2Hi = f64(0x3FE62E42FEE00000ull);
+inline constexpr double kLn2Lo = f64(0x3DEA39EF35793C76ull);
+inline constexpr double kLog2e = f64(0x3FF71547652B82FEull);   // 1 / ln 2
+inline constexpr double kSqrtHalfD = f64(0x3FE6A09E667F3BCDull);
+
+/// k ln 2 + ln(1 + f) + c, for f = m - 1 with m in [sqrt(1/2), sqrt(2))
+/// (so s = f / (2 + f) lies in [-0.1716, 0.1716]) and a small correction
+/// c (log1p's rounding of 1 + x, 0 otherwise). ln(1 + f) = 2 atanh(s) =
+/// f - s (f - R) with R = 2 s^2 / 3 + 2 s^4 / 5 + ... + 2 s^20 / 21 (the
+/// truncation below 2^-60 of the result), arranged as fdlibm's e_log.c and
+/// s_log1p.c so f, exact, carries the leading bits and only the small
+/// terms round: within about an ulp of double.
+inline double logCore(double f, double k, double c) GDSP_NONBLOCKING {
+    constexpr double half = f64(0x3FE0000000000000ull);
+    constexpr double two = f64(0x4000000000000000ull);
+    // 2 / (2 j + 1), j = 1...10.
+    constexpr double l1 = f64(0x3FE5555555555555ull);
+    constexpr double l2 = f64(0x3FD999999999999Aull);
+    constexpr double l3 = f64(0x3FD2492492492492ull);
+    constexpr double l4 = f64(0x3FCC71C71C71C71Cull);
+    constexpr double l5 = f64(0x3FC745D1745D1746ull);
+    constexpr double l6 = f64(0x3FC3B13B13B13B14ull);
+    constexpr double l7 = f64(0x3FC1111111111111ull);
+    constexpr double l8 = f64(0x3FBE1E1E1E1E1E1Eull);
+    constexpr double l9 = f64(0x3FBAF286BCA1AF28ull);
+    constexpr double l10 = f64(0x3FB8618618618618ull);
+
+    const double s = f / (two + f);
+    const double z = s * s;
+    const double r = z * (l1 + z * (l2 + z * (l3 + z * (l4 + z * (l5 + z * (l6 + z * (l7 + z * (l8 + z * (l9 + z * l10)))))))));
+    const double hfsq = half * f * f;
+    return k * kLn2Hi - ((hfsq - (s * (hfsq + r) + (k * kLn2Lo + c))) - f);
+}
+
+/// ln a in double for a finite positive float (subnormals included).
+inline double lnPositive(float a) GDSP_NONBLOCKING {
+    constexpr float minNormal = std::bit_cast<float>(0x00800000u);
+    constexpr float two23 = std::bit_cast<float>(0x4B000000u);
+    constexpr float sqrtHalf = std::bit_cast<float>(0x3F3504F3u);
+    constexpr double one = f64(0x3FF0000000000000ull);
+    constexpr double two = f64(0x4000000000000000ull);
+
+    const bool sub = a < minNormal;
+    const float as = sub ? a * two23 : a;
+    const uint32_t b = std::bit_cast<uint32_t>(as);
+    int32_t e = int32_t((b >> 23) & 0xFFu) - 126 - (sub ? 23 : 0);
+    const float mh = std::bit_cast<float>((b & 0x007FFFFFu) | 0x3F000000u);   // [0.5, 1)
+    const bool low = mh < sqrtHalf;
+    e -= low ? 1 : 0;
+    const double m = low ? double(mh) * two : double(mh);
+    return logCore(m - one, double(e), 0.0);
+}
 
 } // namespace portable
 
@@ -312,4 +376,78 @@ inline float portableLog10(float x) GDSP_NONBLOCKING {
     return x == x ? v : x;
 }
 
+/// The portable natural log (portable libm follow-up), subnormals
+/// included: ln |x| in double by portable::lnPositive, rounded to float
+/// once. 0 (either sign) gives -inf, a negative number NaN, +inf itself;
+/// NaN returns the input.
+inline float portableLog(float x) GDSP_NONBLOCKING {
+    constexpr float inf = portable::kInf;
+    if (!(x == x)) { return x; }
+    if (x < 0.0f) { return portable::kNaN; }
+    if (x == 0.0f) { return -inf; }
+    if (x == inf) { return inf; }
+    return float(portable::lnPositive(x));
+}
+
+/// The portable pow (portable libm follow-up): 2^(y log2 |x|) in double,
+/// log2 |x| = ln |x| / ln 2 by portable::lnPositive and the power by
+/// portableExp2's core, rounded to float once. Branched (one value at a
+/// time; no site runs it over a batch). C99's special values:
+/// pow(x, +-0) = 1 and pow(1, y) = 1 for any x and y (NaN included),
+/// pow(x, 1) = x; otherwise a NaN argument is returned; a negative finite
+/// x with a non-integer y gives NaN; a negative x (or -0, -inf) with an
+/// integer y takes the sign of y's parity (infinities and |y| >= 2^24 are
+/// even); pow(-1, +-inf) = 1; +-0 and the infinities follow from ln 0 =
+/// -inf and ln inf = +inf. A computed result below the smallest normal
+/// float is 0 (pow(x, 1) returns x as is), one past FLT_MAX +inf.
+inline float portablePow(float x, float y) GDSP_NONBLOCKING {
+    using namespace portable;
+    constexpr float one = std::bit_cast<float>(0x3F800000u);
+    constexpr float halfF = std::bit_cast<float>(0x3F000000u);
+    constexpr float minNormal = std::bit_cast<float>(0x00800000u);
+    constexpr double half = f64(0x3FE0000000000000ull);
+    constexpr double tHi = f64(0x4060000000000000ull);    // 128
+    constexpr double tLo = f64(0xC063000000000000ull);    // -152
+    constexpr float inf = kInf;
+
+    if (y == 0.0f) { return one; }
+    if (x == one) { return one; }
+    if (!(x == x)) { return x; }
+    if (!(y == y)) { return y; }
+    if (y == one) { return x; }
+    const uint32_t xb = std::bit_cast<uint32_t>(x);
+    const float ax = std::bit_cast<float>(xb & 0x7FFFFFFFu);
+    const bool yInt = std::floor(y) == y;   // true for the infinities
+    const float hy = y * halfF;
+    const bool yOdd = yInt && std::floor(hy) != hy;
+    if (x < 0.0f && x > -inf && !yInt) { return kNaN; }
+    float v;
+    if (ax == one) {
+        v = one;   // pow(-1, y), y an integer or an infinity
+    } else {
+        double t;
+        if (ax == 0.0f) {
+            t = y > 0.0f ? -double(inf) : double(inf);
+        } else if (ax == inf) {
+            t = y > 0.0f ? double(inf) : -double(inf);
+        } else {
+            t = double(y) * (lnPositive(ax) * kLog2e);   // inf for y = +-inf
+        }
+        if (t >= tHi) {
+            v = inf;
+        } else if (t < tLo) {
+            v = 0.0f;
+        } else {
+            const double n = std::floor(t + half);
+            const double r = t - n;   // exact
+            const float w = float(expPoly(r * kLn2) * pow2(int32_t(n)));
+            v = w < minNormal ? 0.0f : w;
+        }
+    }
+    return (yOdd && (xb & 0x80000000u) != 0) ? -v : v;
+}
+
 } // namespace gdsp
+
+// The double-precision forms (portable libm follow-up, ruling 7).
+#include "PortableMathD.h"

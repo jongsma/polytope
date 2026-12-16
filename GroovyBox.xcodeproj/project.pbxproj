@@ -344,6 +344,7 @@
 		F6881879D8869223CA3F4985 /* DSPFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253E99E9A69DA46D59A57EC1 /* DSPFilters.swift */; };
 		F7E3F7A25B1DFBCD9D46A94B /* SongRowModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B460C8D3128D9BEDD67E365 /* SongRowModel.swift */; };
 		F8B9AD1B25BC86F32470DA4B /* MixerPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C2841AADE396790C34D643 /* MixerPage.swift */; };
+		F9160B6AFEB51EB9CB804D72 /* PortableMathD.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = 3AC59F9A14C14417A777B65B /* PortableMathD.h */; };
 		FAC1962A3E66E59DA084A11C /* ExportController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74CE037BA6DDCDA5FD604AFC /* ExportController.swift */; };
 		FBB5D3ECC910D416AAD20ADC /* PitchSweepDrum.h in CopyFiles */ = {isa = PBXBuildFile; fileRef = E7FD22637461DA099621AA03 /* PitchSweepDrum.h */; };
 		FBE8CBD0C2C27A8F8D4D84FB /* DrunkControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7EFAD81547C28BA87DD4FB /* DrunkControls.swift */; };
@@ -391,6 +392,7 @@
 				3B10B272492E52AC1F0E19D7 /* PitchShift.h in CopyFiles */,
 				FBB5D3ECC910D416AAD20ADC /* PitchSweepDrum.h in CopyFiles */,
 				3A032C08DE932A2AB481DE05 /* PortableMath.h in CopyFiles */,
+				F9160B6AFEB51EB9CB804D72 /* PortableMathD.h in CopyFiles */,
 				81A94579E55650A396DE494C /* PortableTanh.h in CopyFiles */,
 				DB0F36F4B227C667565ABC81 /* Pulsar.h in CopyFiles */,
 				4A09C49FA67C8596D2948E4B /* Quindar.h in CopyFiles */,
@@ -485,6 +487,7 @@
 		3905981E1B766EA5DB96C315 /* LFO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LFO.swift; sourceTree = "<group>"; };
 		396CC7A4B2BBE9C944845DE3 /* ManualBlockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualBlockView.swift; sourceTree = "<group>"; };
 		3AB63EE91A3487A7B762C8AF /* DelayEuclidean.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DelayEuclidean.cpp; sourceTree = "<group>"; };
+		3AC59F9A14C14417A777B65B /* PortableMathD.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PortableMathD.h; sourceTree = "<group>"; };
 		3C237CE62879443E3D2BA83C /* SoundRandomiser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundRandomiser.swift; sourceTree = "<group>"; };
 		3F799126FBFA13F8549D7DDE /* RollHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RollHistory.swift; sourceTree = "<group>"; };
 		401106FC1804D1BFEC8BBB2D /* ChokeChipPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChokeChipPalette.swift; sourceTree = "<group>"; };
@@ -962,6 +965,7 @@
 				5A975F73111653B6D2A071E2 /* PitchSweepDrum.cpp */,
 				E7FD22637461DA099621AA03 /* PitchSweepDrum.h */,
 				9F4E5C58FC5271ADF5E2BEBF /* PortableMath.h */,
+				3AC59F9A14C14417A777B65B /* PortableMathD.h */,
 				56424A531AF8466DAD1E9BB9 /* PortableTanh.h */,
 				C8DA42A23E152D3D35628A68 /* Pulsar.cpp */,
 				D2DE58A1369D7954CCA591CA /* Pulsar.h */,

@@ -14,12 +14,15 @@ extension FXProcessor {
 
     /// The four filter knobs (FREQ, RES, DRIVE, BASS) as knob positions
     /// plus their LFO offsets, unclamped: what the C++ envelope path moves
-    /// further (ruling 9; the C++ is `gdsp_fx_filter_targets`).
+    /// further (ruling 9; the C++ is `gdsp_fx_filter_targets`). The
+    /// knob law is `PortableKnob`'s (portable libm follow-up, ruling 8),
+    /// not Foundation's `ParamCurve`.
     static func filterNorms(state: FXState, modulation: FXModulation?) -> (Float, Float, Float, Float) {
         let m = modulation ?? .zero
         func norm(_ target: ModTarget, _ base: Float) -> Float {
             guard let k = target.knob() else { return 0 }
-            return Float(ParamCurve.normalise(Double(base), range: k.range, curve: k.curve) + m[target])
+            return Float(PortableKnob.normalise(Double(base), lo: k.range.lowerBound, hi: k.range.upperBound,
+                                                curve: k.curve) + m[target])
         }
         return (norm(.filterFreq, state.filterFreq), norm(.filterRes, state.filterRes),
                 norm(.filterDrive, state.filterDrive), norm(.filterBass, state.filterBass))

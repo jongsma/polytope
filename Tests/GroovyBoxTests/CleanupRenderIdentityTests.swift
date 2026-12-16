@@ -96,10 +96,12 @@ struct CleanupRenderIdentityTests {
     /// Re-recorded for the ladder drift (filter follow-ups C5: kick on LADDER).
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
+    /// Re-pinned for the filter's portable sample math (portable libm
+    /// follow-up Task 10; was 0xae8c_f1d4_f360_e4f7).
     @Test func steadyFilter() {
         let b = Self.render(output: .mix, configure: Self.filtered)
         Self.expectAudible("steady filter", b)
-        Self.check("steady filter", b, 0xae8c_f1d4_f360_e4f7)
+        Self.check("steady filter", b, 0x3dae_6c4e_e09b_6447)
     }
 
     /// RING OUT with FREQ LFOs on kick and snare. Re-recorded for C1 (RING
@@ -107,6 +109,8 @@ struct CleanupRenderIdentityTests {
     /// unmodulated cutoff. Re-recorded for the ladder drift (C5: kick on LADDER).
     /// Re-recorded for the LayeredTransient body-layer fade (v0.9 known issues).
     /// Re-recorded for the portable soft clip (FX to C++ item 4, Task 2).
+    /// Re-pinned for the filter's portable sample math (portable libm
+    /// follow-up Task 10; was 0x4f70_403d_2940_fc40).
     @Test func lfoFilter() throws {
         let pattern = Self.guardPattern()
         let snare = try #require(pattern.trackIndex(for: "snare"))
@@ -120,7 +124,7 @@ struct CleanupRenderIdentityTests {
         ]
         let b = Self.render(output: .mix, lfos: [lfo], configure: Self.filtered)
         Self.expectAudible("lfo filter", b)
-        Self.check("lfo filter", b, 0x4f70_403d_2940_fc40)
+        Self.check("lfo filter", b, 0xb969_87c5_42b2_ba64)
     }
 
     /// The filtered setup reaches the tracks: kick and snare stems change,
