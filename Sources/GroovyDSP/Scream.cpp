@@ -264,7 +264,6 @@ constexpr double kDiodeKneeTop = 2.0;
 // ladder's own LP slope) times 1.15 (+1.2 dB): with the pure s^4 the
 // coupled ladder's slow transition leaves 4 x FREQ 3.3 dB under the SVF
 // 24 at RES 0.707; this holds it at -0.6 dB with +1.2 dB at the top.
-constexpr double kDiodeHpA = 3.0;
 constexpr double kDiodeHpGain = 1.15;
 // DIODE NOTCH numerator (s^2 + w_r^2)(s^2 + c s + B): c matches the SVF 24
 // pair at 4 x FREQ (RES 0.707); B = (1 + bassK) / w_r^2 holds the low side

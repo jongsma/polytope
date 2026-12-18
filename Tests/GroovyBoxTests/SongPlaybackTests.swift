@@ -496,7 +496,7 @@ struct SongPlaybackTests {
         rig.engine.prepareTransport(limiterCeiling: nil)
         #expect(rig.engine.positionForTesting.gridSteps(afterFrames: 0) == 32)
         #expect(rig.engine.positionForTesting.songRowID == 2)
-        rig.engine.streaming.drainTriggerTap()
+        _ = rig.engine.streaming.drainTriggerTap()
         rig.render(frames: 100)                  // the first boundary only
         let hits = rig.engine.streaming.drainTriggerTap()
         let pos = rig.engine.positionForTesting

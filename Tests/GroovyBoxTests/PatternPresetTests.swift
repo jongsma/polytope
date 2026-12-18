@@ -376,7 +376,7 @@ struct PatternPresetTests {
 
         // An export of the selected pattern ignores the stale request.
         let snap = e.makeExportSnapshot(dry: false)
-        var fresh = e.makeExportSnapshot(dry: false)
+        let fresh = e.makeExportSnapshot(dry: false)
         fresh.pattern.playNowGeneration = 0
         fresh.pattern.playNowPattern = 3
         let render = { (s: ExportSnapshot) in

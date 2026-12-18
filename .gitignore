@@ -2,6 +2,7 @@
 .build/
 .build-xcode/
 .build-xcode-signed/
+.build-sanitizer-*/
 .swiftpm/
 Package.resolved
 xcuserdata/

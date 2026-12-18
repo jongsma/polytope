@@ -2,6 +2,7 @@ import Testing
 @testable import GroovyBox
 
 @Suite("Modulation reach")
+@MainActor
 struct ModulationReachTests {
     static let t = LFOTarget(trackIndex: 0, kind: .filterFreq)
 

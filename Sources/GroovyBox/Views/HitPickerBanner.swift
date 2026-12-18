@@ -36,7 +36,7 @@ struct HitPickerBanner: View {
                     // plays (the only cue under Reduce Motion), the shake
                     // only with motion on.
                     .keyframeAnimator(initialValue: RefusalCue(),
-                                      trigger: engine.modAssign.refusedHitClicks) { content, cue in
+                                      trigger: engine.modAssign.refusedHitClicks) { [reduceMotion] content, cue in
                         content
                             .background(
                                 RoundedRectangle(cornerRadius: 4)

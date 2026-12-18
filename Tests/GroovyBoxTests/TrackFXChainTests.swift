@@ -195,7 +195,7 @@ struct TrackFXChainTests {
     @Test func borrowedBankOutlivesNothing() {
         var chain: TrackFXChain? = TrackFXChain(sampleRate: F.sr)
         let bank = chain!.filterBank
-        weak var weakChain = chain
+        weak let weakChain = chain
         chain = nil
         #expect(weakChain == nil)
         var l = F.input(frames: 256, seed: 2).l, r = l
@@ -607,7 +607,7 @@ extension TrackFXChainTests {
         let input = F.input(frames: 512 * 10, seed: 0x99)
         d.configure(type: 1, params: Self.delayParams(1), sendOpen: true)
         _ = Self.renderBlock(chain, lane: 1, input, block: 0)
-        weak var a = d.latestUnitForTesting
+        weak let a = d.latestUnitForTesting
         #expect(a != nil && d.probe().type == 1)
         d.configure(type: 2, params: Self.delayParams(2), sendOpen: true)
         _ = Self.renderBlock(chain, lane: 1, input, block: 1)
@@ -1213,7 +1213,7 @@ extension TrackFXChainTests {
         let input = F.input(frames: 512 * 10, seed: 0x98)
         rv.configure(type: 4, params: Self.reverbParams(4), sendOpen: true)
         _ = Self.renderBlock(chain, lane: 1, input, block: 0)
-        weak var a = rv.latestUnitForTesting
+        weak let a = rv.latestUnitForTesting
         #expect(a != nil && rv.probe().type == 4)
         rv.configure(type: 6, params: Self.reverbParams(6), sendOpen: true)
         _ = Self.renderBlock(chain, lane: 1, input, block: 1)

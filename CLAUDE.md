@@ -22,7 +22,7 @@ The SwiftPM executable product is named `Polytope` (matching the Xcode target's 
 
 Debug builds from `Package.swift` are optimised (Swift `-O -assert-config Debug`, C++ `-O2`), so the full suite runs in about a minute; set `GROOVY_ONONE=1` on a command for an unoptimised lldb-friendly build. Details: `docs/testing.md` "Optimised debug builds".
 
-CI runs the build, the suite, an unsigned app build and two script checks on GitHub for every push to `main` and every pull request; what runs there and what to do when only exact hashes fail there: `docs/testing.md` "CI".
+CI runs the build, the suite, an unsigned app build and two script checks on GitHub for every push to `main` and every pull request; compiler warnings fail the test and app jobs, and the sanitizers run weekly; what runs there and what to do when only exact hashes fail there: `docs/testing.md` "CI".
 
 There is no lint step configured. Tests live under `Tests/GroovyBoxTests/`; audio output is verified manually by running the app.
 

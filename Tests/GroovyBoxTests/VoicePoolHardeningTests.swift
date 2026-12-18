@@ -64,7 +64,7 @@ struct VoicePoolHardeningTests {
                                          panRole: 0, stemB: 0)] : []
             ev.withUnsafeBufferPointer { gdsp_render(h, $0.baseAddress, Int32($0.count), nil, 0, nil, nil, 512) }
             let o = UnsafeBufferPointer(start: gdsp_track_output(h, 0, 0), count: 512)
-            if !o.allSatisfy { $0.isFinite } { finite = false }
+            if !o.allSatisfy({ $0.isFinite }) { finite = false }
         }
         var length: Float = -1
         for slot in 0..<Int32(GDSP_VOICE_SLOTS) where gdsp_debug_voice_track(h, slot) == 0 {

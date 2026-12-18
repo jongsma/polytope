@@ -106,6 +106,7 @@ struct PatternViewBrushTests {
     }
 
     @Test("isNewGesture detects a changed start location")
+    @MainActor
     func newGestureDetection() {
         #expect(SequencerGrid.isNewGesture(stored: nil, startLocation: CGPoint(x: 1, y: 1)))
         #expect(!SequencerGrid.isNewGesture(stored: CGPoint(x: 1, y: 1), startLocation: CGPoint(x: 1, y: 1)))

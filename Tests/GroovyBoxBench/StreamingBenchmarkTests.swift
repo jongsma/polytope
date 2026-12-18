@@ -698,8 +698,12 @@ struct StreamingBenchmarkTests {
             return p
         }
         func same<T>(_ a: T, _ b: T) -> Bool {
-            var x = a, y = b
-            return memcmp(&x, &y, MemoryLayout<T>.size) == 0
+            withUnsafeBytes(of: a) { x in
+                withUnsafeBytes(of: b) { y in
+                    guard let px = x.baseAddress, let py = y.baseAddress else { return true }
+                    return memcmp(px, py, x.count) == 0
+                }
+            }
         }
 
         // Single setup time, median of 9.

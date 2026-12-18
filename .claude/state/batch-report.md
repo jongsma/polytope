@@ -23,3 +23,26 @@ Gotchas checked: nothing new.
 
 ### Harness problems
 - The design's cause for a test failure came from reading the failure message, not the measured width in the same log; caught while writing the plan, no rework.
+
+## 2. GitHub Actions CI, item B
+
+The code builds without compiler warnings (61 in the debug build and 2 more in the Release app build are gone) and CI fails on a new one. A second workflow runs the address, undefined-behaviour and thread sanitizers every Monday and by hand. Both runs are clean on this Mac: no memory error, no undefined behaviour, no data race. 3135 tests green; the release object code of the C++ core is identical before and after, so the sound cannot have changed. Nothing has run on GitHub yet.
+
+Rulings:
+- R-1: the tests that count mallocs keep running under the sanitizers, because they drive the render path hardest; only seven checks of the counter itself are skipped (the counter is blind there).
+- R-2: one hash test is skipped in the address run. Five engine hashes move there because the sanitizer makes the compiler call sin and cos separately. Not a bug: filling memory with different values changes nothing. If wrong, a real uninitialised read in a voice goes unseen.
+- R-3: the time-bound export test is skipped in the address run; normal CI runs it.
+- R-4: address and undefined behaviour share one run, and a finding stops it.
+- R-5: these skips hide no finding, so they have no backlog entry.
+- R-6: SwiftPM turns a few C++ warnings off (unused function, unused variable), so only the app job catches those. Both jobs run on every pull request.
+- The unused constant `kDiodeHpA` in the Scream filter is removed; its value is already worked into the mix coefficients.
+
+Hand check: none.
+
+After the merge, with the user: start the Sanitizers workflow once by hand and see it green. It runs on 3 cores, so expect it to take much longer than here; the limit is 120 minutes.
+
+Gotchas checked: nothing new (the sanitizer and warning details are in `docs/testing.md` "CI").
+
+### Harness problems
+- `groovy-verify` step 1 only looks at warnings from `swift build`, which builds no tests and no Release-only C++. A loop item can now pass the local gate and still turn CI red on a warning. Proposal for the user: run the two strict commands from `docs/testing.md` "Warnings are errors" in step 1.
+- `groovy-verify` step 6 took 21 minutes for a change whose C++ object code is identical. Proposal: allow skipping the benchmark when the release object code is proven the same.

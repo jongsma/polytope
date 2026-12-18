@@ -56,12 +56,11 @@ struct PipelineTests {
         let frameCount = 1024
         let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
         let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
-        let trackDelays = fxChain.delays
 
         let (_, streaming) = Self.kickStream(pattern)
 
         let meterState = MeterState()
-        var lfos = (0..<4).map { _ in LFO() }
+        let lfos = (0..<4).map { _ in LFO() }
         let modTable = ModOffsetTable(trackCount: Const.tracks.count)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: Const.tracks.count)
         Self.withStereoABL(frameCount: frameCount) { ablPtr, leftPtr, _ in
@@ -171,11 +170,10 @@ struct PipelineTests {
             let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
             let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
             let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
-            let trackDelays = fxChain.delays
             let meterState = MeterState()
             let modMonitor = ModulationMonitorState()
 
-            var lfos = (0..<4).map { _ in LFO() }
+            let lfos = (0..<4).map { _ in LFO() }
             let modTable = ModOffsetTable(trackCount: tc)
             var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
             var peak: Float = 0
@@ -421,7 +419,6 @@ struct PipelineTests {
         let fxChain = TrackFXChain(sampleRate: Const.sampleRate)
         let trackBuffers = TrackBuffers(tracks: tc, capacity: frameCount)
         let masterBuffers = TrackBuffers(tracks: 1, capacity: frameCount)
-        let trackDelays = fxChain.delays
         let modTable = ModOffsetTable(trackCount: tc)
         var mixRamps = [TrackMixRamp](repeating: TrackMixRamp(), count: tc)
         let chain = MasterBusChain()

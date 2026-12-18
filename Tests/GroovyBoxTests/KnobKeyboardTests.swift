@@ -3,6 +3,7 @@ import SwiftUI
 @testable import GroovyBox
 
 @Suite("KnobView keyboard")
+@MainActor
 struct KnobKeyboardTests {
     // The closure below mirrors `KnobView.stepFor(modifiers:)` in
     // `Sources/GroovyBox/Views/KnobView.swift`. If KnobView's predicate

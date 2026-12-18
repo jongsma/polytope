@@ -66,7 +66,7 @@ Keep the first line under 70 characters. Add detail in the body if needed.
 
 Every push to `main` and every pull request is built and tested by CI on a GitHub machine (`.github/workflows/ci.yml`; what it runs is in [docs/testing.md](docs/testing.md#ci)). Runs for pull requests from outside contributors wait until a maintainer approves them.
 
-A green check means the tests pass. It does not mean the code is safe. A maintainer reads the diff on GitHub before checking a pull request out, building it or merging it, and takes extra care with `Package.swift`, `project.yml`, the Xcode project, `.github/`, `scripts/`, `.claude/` and `CLAUDE.md`, because those can run code or steer tools on the maintainer's machine. Changes there are welcome; expect questions about them.
+CI fails on compiler warnings, so build without them before you open a pull request (flags in [docs/testing.md](docs/testing.md#warnings-are-errors)). A green check means the tests pass. It does not mean the code is safe. A maintainer reads the diff on GitHub before checking a pull request out, building it or merging it, and takes extra care with `Package.swift`, `project.yml`, the Xcode project, `.github/`, `scripts/`, `.claude/` and `CLAUDE.md`, because those can run code or steer tools on the maintainer's machine. Changes there are welcome; expect questions about them.
 
 ---
 

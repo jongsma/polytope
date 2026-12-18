@@ -317,8 +317,8 @@ see `AudioThreadSafetyTests`.
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request (never `pull_request_target`, no secrets, read-only token). Three jobs run in parallel on the `xcode-27` runner (macOS 27.0.1, 3 cores, 7 GB, as measured 2026-12-18):
 
-- `test`: `swift build --build-tests`, then `swift test`. The log is kept as an artifact when it fails. About 17 minutes in all.
-- `app`: an unsigned Release build of the Xcode app target.
+- `test`: `swift build --build-tests`, then `swift test`, both with `-Xswiftc -warnings-as-errors -Xcxx -Werror`. The log is kept as an artifact when it fails. About 17 minutes in all.
+- `app`: an unsigned Release build of the Xcode app target, with `SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES`. It also compiles the C++ that only a Release build sees, and it is the job that catches an unused C++ function or variable: SwiftPM turns those clang warnings off in the `test` job's build.
 - `checks`: the Xcode project matches `project.yml` (`scripts/ci/check-xcodeproj.sh`) and no added line holds an emoji (`scripts/ci/check-emojis.sh`).
 
 The runner pins Xcode with `DEVELOPER_DIR` (`/Applications/Xcode_27.3.app`). The pin moves together with the Xcode on the maintainer's Mac: when one is updated, update the other. The runner's macOS can differ from the maintainer's (27.0.1 against 27.3).
@@ -333,6 +333,48 @@ scripts/ci/check-emojis.sh main               # the base revision to compare wit
 ```
 
 If only exact hashes fail on the runner ("changed outside the captured points") while every captured point stays within -120 dB, the runner image moved the last bits (see "Bar and exact hash" above). No switch for this exists yet: `FixtureIO.swift` has none, and the runner's platform tag (`macos-arm64-debug`) equals the recording Mac's, so the exact hash always applies there. The step is then a small code change, for example an environment variable read in `FixtureIO` that skips the `exactHash` comparison and is set in `ci.yml`. Never re-record fixtures from or for the runner: they stay recorded on the maintainer's Mac.
+
+### Warnings are errors
+
+A compiler warning fails the `test` and `app` jobs. The flags come from the workflow; `Package.swift` and `project.yml` do not set them, so a contributor on a newer compiler can still build. To get the same result locally, pass the same flags to both commands (a build and a test with different flags rebuild each other):
+
+```bash
+swift build --build-tests -Xswiftc -warnings-as-errors -Xcxx -Werror
+swift test -Xswiftc -warnings-as-errors -Xcxx -Werror
+xcodebuild -project GroovyBox.xcodeproj -scheme GroovyBox -configuration Release \
+  -destination 'generic/platform=macOS' -derivedDataPath <scratch> CODE_SIGNING_ALLOWED=NO \
+  SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES build
+```
+
+Fix a warning; do not silence it. A new compiler can add warnings: that is a reason to fix them in a small commit, not to drop the flag.
+
+### Sanitizers
+
+`.github/workflows/sanitizers.yml` runs every Monday at 03:17 UTC and by hand (`workflow_dispatch`), with the same read-only settings as `ci.yml`. It has two matrix jobs, `address` and `thread`, which call `scripts/ci/sanitizers.sh`. The log is kept as an artifact when a job fails. GitHub stops scheduled workflows after 60 days without activity in the repository; start the workflow by hand to wake it up.
+
+Run the script locally from the repository root (the default scratch path is `.build-sanitizer-<mode>`, ignored by git; run one mode at a time, they are heavy):
+
+```bash
+scripts/ci/sanitizers.sh address [scratch-path]   # about 4 minutes on an M-series Mac, plus the build
+scripts/ci/sanitizers.sh thread  [scratch-path]   # about 1 minute, plus the build
+```
+
+- `address`: the whole suite under `--sanitize=address` with `-fsanitize=undefined -fno-sanitize-recover=undefined` on the C++ target, so an undefined-behaviour finding stops the run instead of only printing. (`--sanitize=undefined` alone does not link, because swiftc leaves the runtime out for the C++ target; the address runtime carries it.)
+- `thread`: `ConcurrentEditStressTests`, `TypedParamsStressTests`, `TripleBufferTests`, `AudioThreadSafetyTests`, `HandoffIdentityTests` and `LiveRecorderTests`, with `GROOVY_TSAN=1` and `TSAN_OPTIONS=halt_on_error=1`.
+
+The script lists the tests first (same flags, so no second build) and fails, naming it, when a suite or skip name below matches no test, so a renamed test cannot drop out of the run silently. What the address run skips (each skip names one test function):
+
+- Seven positive controls of the malloc counter: `AudioThreadSafetyTests/mallocCounterSeesSwiftAndC` and `MasterFixtureTests/{compressor,limiter,tape,transformer,valve,console}CreateDestroyBalanced`. The counter is blind under the address sanitizer, so they must fail there. The other counting tests keep running: they read zero, but they drive the render path hardest, which is what the sanitizers should watch.
+- `StreamedIdentityGuardTests/guardCase`: five hashes move under instrumentation, because it stops clang from fusing `sin` and `cos` into `__sincosf_stret` (see the Darwin libm gotcha in `CLAUDE.md`). It is not a finding: the hashes are the same in every run, and a plain build with `-ftrivial-auto-var-init=pattern` keeps all of them, so no voice reads an uninitialised variable.
+- `BackgroundExportTests/mainActorRunsDuringRender`: time-bound and too slow on the small runner under instrumentation. `ci.yml` runs it.
+
+The thread run skips only `mallocCounterSeesSwiftAndC`, for the same reason.
+
+When a run finds something:
+
+- A small, clear fix that does not change the sound: fix it at once, with a test.
+- Anything else: put it in the backlog with the report, and suppress it by name with a comment that points to the backlog entry, so the weekly run stays meaningful. The skips above are not suppressions of findings (there were none), so they need no backlog entry.
+- A suspected memory error in the audio path: tell the maintainer at once. Do not suppress it.
 
 ## Coverage map
 

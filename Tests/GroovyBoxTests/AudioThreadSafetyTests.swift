@@ -4,6 +4,16 @@ import AVFoundation
 @testable import GroovyBox
 import GroovyDSP
 
+/// A raw pointer handed to a second thread on purpose. Safe here because each
+/// use of it orders the access: the memory outlives the thread (the test
+/// waits on a semaphore or reads the acknowledging atomic before it frees
+/// it), and the shared words are only touched through `gdsp_atomic_*` or
+/// before the semaphore handshake that publishes them.
+private struct SharedPointer<Pointee>: @unchecked Sendable {
+    let pointer: UnsafeMutablePointer<Pointee>
+    init(_ pointer: UnsafeMutablePointer<Pointee>) { self.pointer = pointer }
+}
+
 /// The live render callback must not allocate, free, lock or dispatch, and
 /// must handle any frame count the system asks for (spec
 /// `docs/plans/2026-10-20-audio-thread-safety-design.md`).
@@ -214,13 +224,14 @@ struct AudioThreadSafetyTests {
         let otherCount = UnsafeMutablePointer<Int64>.allocate(capacity: 1)
         defer { otherCount.deallocate() }
         otherCount.pointee = -1
+        let sharedCount = SharedPointer(otherCount)
         let thread = Thread {
             go.wait()
             gdsp_malloc_counter_begin()
             let b = Self.makeArray(1000)
             _ = gdsp_debug_allocate_for_test(32)
             let n = gdsp_malloc_counter_end()
-            otherCount.pointee = n + Int64(b.count - 1000)
+            sharedCount.pointer.pointee = n + Int64(b.count - 1000)
             done.signal()
         }
         thread.start()
@@ -1821,12 +1832,13 @@ struct AudioThreadSafetyTests {
         boundaries.initialize(to: GDSPAtomic(v: 0))
         defer { boundaries.deallocate() }
         let done = DispatchSemaphore(value: 0)
+        let sharedBoundaries = SharedPointer(boundaries)
         let ui = Thread {
             // Publish (never gain 0.5) until 3 boundaries were crossed
             // under the burst and at least 2 000 edits went out, then end
             // on 0.5.
             var k = 0
-            while k < 2000 || gdsp_atomic_load(boundaries) < 3 {
+            while k < 2000 || gdsp_atomic_load(sharedBoundaries.pointer) < 3 {
                 k += 1
                 engine.patternView.setGain(track: Self.kick, gain: Float(k % 1000 + 1) / 4000)
             }
@@ -2004,12 +2016,13 @@ struct AudioThreadSafetyTests {
         gdsp_atomic_store(flag, 0)
 
         let rounds: Int32 = 2000
+        let sharedFlag = SharedPointer(flag), sharedData = SharedPointer(data)
         let writer = Thread {
             for n in 1...rounds {
                 // Wait for the reader to acknowledge the previous round.
-                while gdsp_atomic_load(flag) != -(n - 1) && n > 1 {}
-                for i in 0..<1024 { data[i] = n }
-                gdsp_atomic_store(flag, n)   // release: publishes data
+                while gdsp_atomic_load(sharedFlag.pointer) != -(n - 1) && n > 1 {}
+                for i in 0..<1024 { sharedData.pointer[i] = n }
+                gdsp_atomic_store(sharedFlag.pointer, n)   // release: publishes data
             }
         }
         writer.start()

@@ -143,7 +143,7 @@ struct TrackLengthIdentityTests {
     /// the drift publisher read (asserted on stems, not on rhythmMode).
     @Test func old16ClapKeepsStems() throws {
         let p = try Self.loadedPattern(Self.old16())
-        let clap = try #require(p.tracks[try #require(p.trackIndex(for: "clap"))])
+        let clap = p.tracks[try #require(p.trackIndex(for: "clap"))]
         #expect(clap.stemA != nil && clap.stemB != nil)
         #expect(clap.panSpread == 0.5)
         let b = ExportTestSupport.render(pattern: p, trackIndices: Array(p.tracks.indices),

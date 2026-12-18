@@ -152,7 +152,7 @@ struct SyncedLFOGridTests {
         p.armForStart()
         lfo.phase = 0
         var worst = 0.0
-        for bar in 0..<1000 {
+        for _ in 0..<1000 {
             // Frames to the next bar start; the first bar starts at frame 0.
             var remaining = 16 * p.stepSamples
             while remaining > 0 {

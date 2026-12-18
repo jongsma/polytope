@@ -151,19 +151,17 @@ void handleTrigger(GDSPHandle *h, const GDSPEvent &e, const double *row, int32_t
 #endif
 }
 
+#if defined(GDSP_DEBUG_PROBES)
 /// Debug trace of one voiceRender call (the traced slot's live value).
 void traceCall(GDSPHandle *h, gdsp::VoiceSlot &v, int32_t at, const float *live) GDSP_NONBLOCKING {
-#if defined(GDSP_DEBUG_PROBES)
     if (h->traceSlot < 0 || h->traceSlot >= GDSP_SYNTH_SLOTS) { return; }
     if (v.traceCount < gdsp::VoiceSlot::kTraceMax) {
         v.traceStart[v.traceCount] = at;
         v.traceValue[v.traceCount] = live[h->traceSlot];
         ++v.traceCount;
     }
-#else
-    (void)h; (void)v; (void)at; (void)live;
-#endif
 }
+#endif
 
 /// row / rowEngine as in handleTrigger: a voice of another engine than
 /// the row was resolved for (still ringing after a switch) renders

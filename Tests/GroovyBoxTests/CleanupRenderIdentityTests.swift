@@ -115,7 +115,7 @@ struct CleanupRenderIdentityTests {
         let pattern = Self.guardPattern()
         let snare = try #require(pattern.trackIndex(for: "snare"))
         let kick = try #require(pattern.trackIndex(for: "kick"))
-        var lfo = LFO(enabled: true, rateHz: 1, shape: .sine)
+        let lfo = LFO(enabled: true, rateHz: 1, shape: .sine)
         lfo.rateMode = .sync
         lfo.division = .quarter
         lfo.bindings = [
@@ -143,7 +143,7 @@ struct CleanupRenderIdentityTests {
         #expect(try stem(plain, "kick") != stem(steady, "kick"))
         #expect(try stem(plain, "snare") != stem(steady, "snare"))
         #expect(try stem(plain, "hihat") == stem(steady, "hihat"))
-        var lfo = LFO(enabled: true, rateHz: 1, shape: .sine)
+        let lfo = LFO(enabled: true, rateHz: 1, shape: .sine)
         lfo.rateMode = .sync
         lfo.division = .quarter
         lfo.bindings = [LFOBinding(target: LFOTarget(trackIndex: snare, kind: .filterFreq), amount: 0.5),

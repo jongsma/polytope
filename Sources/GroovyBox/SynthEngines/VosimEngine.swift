@@ -109,7 +109,7 @@ struct VosimEngine: SynthEngine {
                     let piOverPs = Float.pi / Float(pulseSamples)
                     for s in 0..<count {
                         let phase = piOverPs * Float(s)
-                        var v = sin(phase)
+                        let v = sin(phase)
                         pulseBuf[s] = v * v  // sin^2
                     }
 

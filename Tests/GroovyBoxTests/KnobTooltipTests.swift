@@ -2,6 +2,7 @@ import Testing
 @testable import GroovyBox
 
 @Suite("KnobView tooltip")
+@MainActor
 struct KnobTooltipTests {
     @Test("Tooltip leads with the full name, then the help text")
     func nameThenHelp() {

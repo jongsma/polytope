@@ -2,6 +2,7 @@ import Testing
 @testable import GroovyBox
 
 @Suite("KnobView live halo gate")
+@MainActor
 struct KnobHaloTests {
     @Test("No lookup result: knob stays static")
     func nilLookupIsStatic() {

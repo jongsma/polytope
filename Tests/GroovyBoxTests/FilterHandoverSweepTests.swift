@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import GroovyDSP
+import os
 @testable import GroovyBox
 
 /// Diagnostic sweep of every filter MODEL handover (filter handover
@@ -198,18 +199,20 @@ struct FilterHandoverSweepTests {
         // The 130 BPM kick-and-hat loop, offset 100 ms so the switch (block
         // 258, 2.995 s) lands 126 ms after a kick and 105 ms before the hat
         // (unshifted, the hat at beat 6.5 falls on the switch sample).
-        var loop = [Float](repeating: 0, count: T.sr / 10) + ScreamFilterTests.loop(hat: true, beats: 13, tail: 0)
-        loop = Array(loop.prefix(silence.count)) + [Float](repeating: 0, count: max(0, silence.count - loop.count))
+        let shifted = [Float](repeating: 0, count: T.sr / 10) + ScreamFilterTests.loop(hat: true, beats: 13, tail: 0)
+        let loop = Array(shifted.prefix(silence.count))
+            + [Float](repeating: 0, count: max(0, silence.count - shifted.count))
 
         struct Combo { let cond: String; let type: Int32; let slope: Int32; let freq: Float; let res: Float }
-        var combos: [Combo] = []
-        for c in conds { for t in types { for s in slopes { for f in freqs { for r in ress {
-            combos.append(Combo(cond: c, type: t, slope: s, freq: f, res: r))
-        } } } } }
+        let combos: [Combo] = {
+            var all: [Combo] = []
+            for c in conds { for t in types { for s in slopes { for f in freqs { for r in ress {
+                all.append(Combo(cond: c, type: t, slope: s, freq: f, res: r))
+            } } } } }
+            return all
+        }()
 
-        let lock = NSLock()
-        var rows: [Row] = []
-        var traces: [String] = []
+        let collected = OSAllocatedUnfairLock(initialState: (rows: [Row](), traces: [String]()))
         DispatchQueue.concurrentPerform(iterations: combos.count) { i in
             let c = combos[i]
             let x = c.cond == "loop" ? loop : silence
@@ -224,8 +227,10 @@ struct FilterHandoverSweepTests {
                     local.append(r); localT.append(t)
                 }
             }
-            lock.lock(); rows += local; traces += localT; lock.unlock()
+            let newRows = local, newTraces = localT
+            collected.withLock { $0.rows += newRows; $0.traces += newTraces }
         }
+        let (rows, traces) = collected.withLock { ($0.rows, $0.traces) }
         let csv = ([Row.header] + rows.map(\.csv)).joined(separator: "\n") + "\n"
         try csv.write(toFile: "\(outDir)/rows-\(tag).csv", atomically: true, encoding: .utf8)
         try (traces.joined(separator: "\n") + "\n").write(toFile: "\(outDir)/traces-\(tag).csv", atomically: true,
@@ -277,8 +282,9 @@ struct FilterHandoverSweepTests {
         // The 130 BPM kick-and-hat loop, offset 100 ms so the switch (block
         // 258, 2.995 s) lands 126 ms after a kick and 105 ms before the hat
         // (unshifted, the hat at beat 6.5 falls on the switch sample).
-        var loop = [Float](repeating: 0, count: T.sr / 10) + ScreamFilterTests.loop(hat: true, beats: 13, tail: 0)
-        loop = Array(loop.prefix(silence.count)) + [Float](repeating: 0, count: max(0, silence.count - loop.count))
+        let shifted = [Float](repeating: 0, count: T.sr / 10) + ScreamFilterTests.loop(hat: true, beats: 13, tail: 0)
+        let loop = Array(shifted.prefix(silence.count))
+            + [Float](repeating: 0, count: max(0, silence.count - shifted.count))
         func engine(_ s: String) -> Engine { Engine.allCases.first { $0.name == s }! }
         for item in spec.split(separator: ";") {
             let f = item.split(separator: ":").map(String.init)

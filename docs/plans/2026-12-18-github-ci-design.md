@@ -1,6 +1,6 @@
 # GitHub Actions CI -- design
 
-Date: 2026-12-18. Status: approved 2026-12-18; item A implemented 2026-12-18 (plan: `docs/plans/2026-12-18-github-ci-a-plan.md`), item B still open. Source: user, 2026-12-18, after the move to GitHub (`bbc00cc`).
+Date: 2026-12-18. Status: approved 2026-12-18; item A implemented 2026-12-18 (plan: `docs/plans/2026-12-18-github-ci-a-plan.md`), item B implemented 2026-12-18 (plan: `docs/plans/2026-12-18-github-ci-b-plan.md`). Source: user, 2026-12-18, after the move to GitHub (`bbc00cc`).
 
 ## Goal
 
@@ -84,6 +84,15 @@ Made while writing the item A plan (`docs/plans/2026-12-18-github-ci-a-plan.md`,
 - **R-1.** The spike log shows the second control bar failure (`compactStatus at 1020.0`) in a window that was 1020 pt wide, so it is not only the screen: on the runner's macOS 27.0.1 the bar needs slightly more room than on 27.3. 1020 pt is below the app's minimum (1080 pt), a width no user has, so that check runs only where the minimum width fits the screen. Cost if wrong: a bar that overflows at 1080 pt on macOS 27.0 goes unseen by CI, as it does today. The log does not say by how much it overflowed (the 113 pt volume slider moved into the overflow menu), so the 60 pt of headroom up to 1080 is not proven on 27.0.1; `TODO.md` has a line for it.
 - **R-2.** Only the two failing tests are guarded. The other minimum-width tests also run in a window shrunk to 1024 pt on the runner and pass there, which is a stricter check, so they stay. Cost if wrong: one of them fails on a later image and needs the same guard.
 - **R-3.** Both 120 s bounds in `mainActorRunsDuringRender` go to 600 s: the wait for the main-actor task and the wait for the render to start sit in the same queue.
+
+Made while writing the item B plan (`docs/plans/2026-12-18-github-ci-b-plan.md`, "Rulings"; item B is implemented).
+
+- **B R-1.** The tests that count mallocs keep running under the sanitizers; only the seven positive controls are skipped (the counter is blind there, so they must fail). This refines "without the tests that count mallocs" above.
+- **B R-2.** `StreamedIdentityGuardTests/guardCase` is skipped in the address run and is not a finding: instrumentation stops clang fusing `sin` and `cos` into `__sincosf_stret`. A plain build with `-ftrivial-auto-var-init=pattern` keeps every recorded hash.
+- **B R-3.** `BackgroundExportTests/mainActorRunsDuringRender` is skipped in the address run (time-bound; `ci.yml` runs it).
+- **B R-4.** Address and undefined behaviour share one run, with `-fno-sanitize-recover=undefined`, so a finding stops the run.
+- **B R-5.** These skips do not suppress a finding (there was none), so they need no backlog entry.
+- **B R-6.** SwiftPM passes `-Wno-unused-function`, `-Wno-unused-variable`, `-Wno-return-type` and a few more to clang, so those warnings fail only the app job. Accepted: every pull request runs both jobs. Cost if wrong: such a warning in C++ that only a debug build compiles goes unseen.
 
 ## Docs
 

@@ -58,7 +58,6 @@ struct EuclideanDelayTests {
     func tapCountMatchesKnob() {
         let sr = 44100
         let stepMs: Float = 10   // small step so echoes land within a 1 s buffer
-        let steps = 16
 
         // E(2,16): 2 taps distributed across 16 slots -> should give 2 echoes
         // E(4,16): 4 taps -> should give 4 echoes
@@ -200,7 +199,7 @@ struct EuclideanDelayTests {
 
         // Generate enough sine samples.
         let totalSamples = blockSize * 30
-        var sine = renderSine(freq: freq, amp: amp, seconds: Float(totalSamples) / Float(sr), sr: Float(sr))
+        let sine = renderSine(freq: freq, amp: amp, seconds: Float(totalSamples) / Float(sr), sr: Float(sr))
 
         // Run N_WARM blocks, recording boundary deltas.
         let nWarm = 20

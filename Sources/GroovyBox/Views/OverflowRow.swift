@@ -98,20 +98,21 @@ struct OverflowRow<Content: View>: View {
 
     var body: some View {
         let state = self.state
+        let space = Self.space
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 ZStack(alignment: .topLeading) {
                     anchors(count: state.anchorCount)
                     content
                         .onGeometryChange(for: CGRect.self) { geo in
-                            geo.frame(in: .named(Self.space))
+                            geo.frame(in: .named(space))
                         } action: { frame in
                             contentWidth = frame.width
                             offset = -frame.minX
                         }
                 }
             }
-            .coordinateSpace(.named(Self.space))
+            .coordinateSpace(.named(space))
             .onGeometryChange(for: CGFloat.self) { geo in
                 geo.size.width
             } action: { width in
