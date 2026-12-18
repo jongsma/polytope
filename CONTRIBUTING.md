@@ -39,10 +39,10 @@ swift test
 ### Workflow
 
 1. For a new feature, get the spec and plan approved first (see [Design Workflow](#design-workflow-spec-plan-implement) below)
-2. Create a branch from main: `git checkout -b feat/my-feature`
+2. Create a branch from main: `git checkout -b feat/my-feature`. If you do not have push access, fork the repository on GitHub and branch in your fork
 3. Make your changes, commit frequently
 4. Run tests before pushing: `swift test`
-5. Push your branch: `git push -u origin feat/my-feature`
+5. Push your branch: `git push -u origin feat/my-feature` (to your fork, if you work from one), then open a pull request on GitHub. GitHub is the primary repository; the Codeberg copy is a read-only mirror and takes no pull requests
 6. When done, squash-merge to main for a clean history
 7. Delete the feature branch after merge
 
@@ -61,6 +61,12 @@ test:     test additions or fixes
 ```
 
 Keep the first line under 70 characters. Add detail in the body if needed.
+
+### Outside contributions
+
+Every push to `main` and every pull request is built and tested by CI on a GitHub machine (`.github/workflows/ci.yml`; what it runs is in [docs/testing.md](docs/testing.md#ci)). Runs for pull requests from outside contributors wait until a maintainer approves them.
+
+A green check means the tests pass. It does not mean the code is safe. A maintainer reads the diff on GitHub before checking a pull request out, building it or merging it, and takes extra care with `Package.swift`, `project.yml`, the Xcode project, `.github/`, `scripts/`, `.claude/` and `CLAUDE.md`, because those can run code or steer tools on the maintainer's machine. Changes there are welcome; expect questions about them.
 
 ---
 

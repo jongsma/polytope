@@ -1,6 +1,6 @@
 # GitHub Actions CI -- design
 
-Date: 2026-12-18. Status: approved 2026-12-18. Source: user, 2026-12-18, after the move to GitHub (`bbc00cc`).
+Date: 2026-12-18. Status: approved 2026-12-18; item A implemented 2026-12-18 (plan: `docs/plans/2026-12-18-github-ci-a-plan.md`), item B still open. Source: user, 2026-12-18, after the move to GitHub (`bbc00cc`).
 
 ## Goal
 
@@ -15,7 +15,7 @@ Run 50311655740 (2026-12-18, branch `spike/ci`, since deleted; `main` at `bbc00c
 - Building with tests took 10 min 50 s; the full suite 5 min 46 s and 5 min 17 s in two runs.
 - 3102 of 3105 tests passed in both runs. Every stored fixture matched its exact hash and every export pin held, although the runner's macOS differs from the user's (27.3).
 - The same three tests failed twice, none about sound:
-  - `ControlBarFitTests`, "the bar fits while recording and exporting" and "each fuller mode fits from its threshold with the widest status items": the runner's screen is 1024 pt wide, below the app's minimum window (1080 pt, `ControlBarLayout.minimumWindowWidth`), so the bar is measured at a width the app never has.
+  - `ControlBarFitTests`, "the bar fits while recording and exporting" and "each fuller mode fits from its threshold with the widest status items": the first failed because the runner's screen is 1024 pt wide, below the app's minimum window (1080 pt, `ControlBarLayout.minimumWindowWidth`), so the bar is measured at a width the app never has. The second failed at 1020 pt in a window that really was that wide (see R-1).
   - `BackgroundExportTests.mainActorRunsDuringRender`: its 120 s wait ran out while other main-actor tests queued ahead of it on 3 cores.
 - An unsigned Release build of the Xcode app target works from the command line (tried locally).
 
@@ -76,6 +76,14 @@ A finding in app code that has a small, clear fix and does not change the sound 
 **Done when:** a clean debug build with tests and a clean Release app build print no compiler warnings, and CI fails on a new one (proved once with a deliberate warning); both sanitizer runs finish locally with no unsuppressed finding; every suppression names a backlog entry; fixtures and export pins unchanged; full suite green.
 
 **After the merge:** the first manual sanitizer run on GitHub finishes green.
+
+## Rulings
+
+Made while writing the item A plan (`docs/plans/2026-12-18-github-ci-a-plan.md`, "Rulings").
+
+- **R-1.** The spike log shows the second control bar failure (`compactStatus at 1020.0`) in a window that was 1020 pt wide, so it is not only the screen: on the runner's macOS 27.0.1 the bar needs slightly more room than on 27.3. 1020 pt is below the app's minimum (1080 pt), a width no user has, so that check runs only where the minimum width fits the screen. Cost if wrong: a bar that overflows at 1080 pt on macOS 27.0 goes unseen by CI, as it does today. The log does not say by how much it overflowed (the 113 pt volume slider moved into the overflow menu), so the 60 pt of headroom up to 1080 is not proven on 27.0.1; `TODO.md` has a line for it.
+- **R-2.** Only the two failing tests are guarded. The other minimum-width tests also run in a window shrunk to 1024 pt on the runner and pass there, which is a stricter check, so they stay. Cost if wrong: one of them fails on a later image and needs the same guard.
+- **R-3.** Both 120 s bounds in `mainActorRunsDuringRender` go to 600 s: the wait for the main-actor task and the wait for the render to start sit in the same queue.
 
 ## Docs
 

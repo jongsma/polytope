@@ -54,9 +54,10 @@ sweep) and the per-engine `TuneTests` cases.
 
 **Main-actor budget.** `@MainActor` tests share one actor, so heavy ones
 queue behind each other. `BackgroundExportTests.mainActorRunsDuringRender`
-waits up to 120 s for a main-actor task while its export renders; during FX
+waits up to 600 s for a main-actor task while its export renders (on the
+3-core CI runner the queue alone took about 320 s); during FX
 to C++ item 3, whole-app export comparisons rendered on the main actor pushed
-it past that wait in a full `swift test`. Render long exports off the main
+it past the former 120 s wait in a full `swift test`. Render long exports off the main
 actor (`nonisolated` helpers, as `TrackFXPipelineIdentityTests.renderOffMain`
 / `bothOffMain`), and take only the snapshot on it.
 
@@ -312,6 +313,27 @@ The malloc counter (`gdsp_malloc_counter_begin` / `_end`, malloc and free
 from Swift and C++ on the calling thread) sits next to it with the same gate;
 see `AudioThreadSafetyTests`.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request (never `pull_request_target`, no secrets, read-only token). Three jobs run in parallel on the `xcode-27` runner (macOS 27.0.1, 3 cores, 7 GB, as measured 2026-12-18):
+
+- `test`: `swift build --build-tests`, then `swift test`. The log is kept as an artifact when it fails. About 17 minutes in all.
+- `app`: an unsigned Release build of the Xcode app target.
+- `checks`: the Xcode project matches `project.yml` (`scripts/ci/check-xcodeproj.sh`) and no added line holds an emoji (`scripts/ci/check-emojis.sh`).
+
+The runner pins Xcode with `DEVELOPER_DIR` (`/Applications/Xcode_27.3.app`). The pin moves together with the Xcode on the maintainer's Mac: when one is updated, update the other. The runner's macOS can differ from the maintainer's (27.0.1 against 27.3).
+
+Not run there: the release benchmark, `ReleaseFidelityTests`, and signing or upload.
+
+Run the two scripts locally from the repository root:
+
+```bash
+scripts/ci/check-xcodeproj.sh                 # needs xcodegen; an optional argument names the binary
+scripts/ci/check-emojis.sh main               # the base revision to compare with
+```
+
+If only exact hashes fail on the runner ("changed outside the captured points") while every captured point stays within -120 dB, the runner image moved the last bits (see "Bar and exact hash" above). No switch for this exists yet: `FixtureIO.swift` has none, and the runner's platform tag (`macos-arm64-debug`) equals the recording Mac's, so the exact hash always applies there. The step is then a small code change, for example an environment variable read in `FixtureIO` that skips the `exactHash` comparison and is set in `ci.yml`. Never re-record fixtures from or for the runner: they stay recorded on the maintainer's Mac.
+
 ## Coverage map
 
 Pure-logic modules are unit-tested. Most audio rendering is verified by
@@ -363,7 +385,7 @@ pins).
 | `PatternSelectionTests` | `SequencerEngine` pad clicks, `PatternView` select / copy / paste / clear | Plain click selects and queues while playing, Option-click selects only, the preference swaps them, stopped clicks only select; selecting clears held steps and publishes; a switch never moves the selection; queueing the playing pattern is cleared by the poll; Stop drops the queue; an edit to a queued pattern plays after the switch; whole-pattern copy, paste and clear (paste without a clipboard does nothing); New Session clears all 16; roll history per pattern; paste republishes the drift setup; playing notes union over the bank |
 | `PatternPresetTests` | `GroovyPreset` `patterns` / `selectedPattern`, load, export | All 16 patterns round-trip; saved rows trim trailing defaults; an old file opens as pattern 1 and renders bit-identically; factory presets open as pattern 1; the session round-trips the bank; malformed `patterns` and `selectedPattern` clamp; selecting a pad does not mark the session edited; opening while playing plays the loaded pattern from the next step (no silent pass), while stopped queues nothing; a stale play-now request does nothing at transport start or in an export; audio and MIDI export render the selected pattern and ignore a pending queue |
 | `ControlBarLayoutTests` | `ControlBarLayout`, `ControlBarDisplay`, `PatternPadGrid`, `MasterVolumeControl`, status items | Width-to-mode mapping; the toolbar, the display and each display row ignore the meter, the song clock and the playing pattern (observation probes, with positive controls on `SongClock`, `PatternPadGrid` and the meter); each display row fits the fixed width and the 18 pt row, including SONG with the longest possible song clock; the open BPM field keeps the row height and width; the pad block (selected ring included) is 44 pt; compact status symbols and volume steps |
-| `ControlBarFitTests` | `TransportToolbar` in a real window (`ControlBarHarness`) | Hosts the real toolbar in an `NSWindow` with the expanded style and reads `NSToolbar.items` / `visibleItems` back: nothing overflows or is clipped at the minimum width (idle, both status items, a finished export with the notice, recording, SONG, a long preset name), each mode fits from its threshold, Icon and Text mode keeps the centre, status items never shift the centre; harness self-checks see overflow and clipping. Needs a window server (the suite is skipped without one); a width wider than the main screen's visible frame is skipped with a printed note |
+| `ControlBarFitTests` | `TransportToolbar` in a real window (`ControlBarHarness`) | Hosts the real toolbar in an `NSWindow` with the expanded style and reads `NSToolbar.items` / `visibleItems` back: nothing overflows or is clipped at the minimum width (idle, both status items, a finished export with the notice, recording, SONG, a long preset name), each mode fits from its threshold, Icon and Text mode keeps the centre, status items never shift the centre; harness self-checks see overflow and clipping. Needs a window server (the suite is skipped without one); a width wider than the main screen's visible frame is skipped with a printed note: the recording check and the 1020 pt compactStatus check (below the app's 1080 pt minimum; macOS 27.0.1 on the CI runner needs a little more than 1020 pt) run only where the 1080 pt minimum fits |
 | `PatternPadModelTests` | `PatternPadModel`, `PatternPadText`, `PatternCommandTitles`, `Theme.queued` | Sixteen pads in order; playing, queued and selected states and their coincidences (queued equal to playing is not queued); content flags; VoiceOver labels; tooltips follow the Pattern pad click preference; the queued colour differs from playing in every theme; Edit menu titles; the grid leaves Command keys to the menus; previous / next wrap and only select; queue only while playing; the playhead only while the selected pattern plays; paste enabled by the clipboard |
 | `TrackCopyPasteTests` | `TrackClipboard`, paste, clear | Pattern, generator and sound arrive; FX, mix, name, colour, mute / solo do not; LFO bindings re-resolve on paste (a key the pasted engine has resolves to its GDSP id and slot, one it lacks goes inactive) and back on undo; setup republished; clear of Manual, Euclidean and Polyrhythm tracks (generator set last, stems checked, multi-stem clear republishes) and paste undo |
 | `LFOBindingMuteTests` | `LFOBinding.enabled` | Flag codable and legacy decode (missing key is on), session round-trip through `SessionPersistence`, live skip via `accumulateLFOs`, an export with a muted filter binding equals one with no binding (`OfflineRender`), halo reach, assign drag / click / cap, re-resolve and migration keep the flag |

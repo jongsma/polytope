@@ -1,0 +1,6 @@
+self-hosted-runner:
+  labels:
+    # A GitHub-hosted runner label (macOS 27, Xcode 27) that actionlint does
+    # not know yet; listed here only for that reason. It is not a self-hosted
+    # machine.
+    - xcode-27

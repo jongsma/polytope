@@ -305,6 +305,8 @@ polytope/
 │   │                           reverbs, master bus, modulation
 │   ├── plans/                  dated design, plan and research documents
 │   ├── testing.md, UI_GUIDELINES.md, TESTFLIGHT.md, loops.md
+├── .github/workflows/          CI (ci.yml): build, tests, app build, project and emoji checks
+├── scripts/ci/                 the CI checks as scripts, runnable locally
 ├── .claude/                    the build loop: loop.md, skills/ (next-item, spec-item,
 │                               groovy-verify, babysit, gotcha-sweep), state/ (batch report)
 ├── CLAUDE.md                   guidance for Claude Code: architecture, rules, gotchas

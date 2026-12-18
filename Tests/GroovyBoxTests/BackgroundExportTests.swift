@@ -161,15 +161,16 @@ struct BackgroundExportTests {
     /// The render blocks in its first report until a main-actor task signals
     /// it. If the render ran on the main actor, that task could not run and
     /// the wait would time out. The bounds are long because other suites'
-    /// main-actor tests queue ahead of that task in a full `swift test`;
-    /// they only cost time when the test fails.
+    /// main-actor tests queue ahead of that task in a full `swift test`
+    /// (on the 3-core CI runner the queue alone took about 320 s); they only
+    /// cost time when the test fails.
     @Test func mainActorRunsDuringRender() async {
         struct Flags { var renderStarted = false; var timedOut = false }
         let flags = OSAllocatedUnfairLock(initialState: Flags())
         let semaphore = DispatchSemaphore(value: 0)
         let progress = Self.progress { _ in
             flags.withLock { $0.renderStarted = true }
-            let timedOut = semaphore.wait(timeout: .now() + 120) == .timedOut
+            let timedOut = semaphore.wait(timeout: .now() + 600) == .timedOut
             flags.withLock { $0.timedOut = timedOut }
         }
         let c = Case.mixDryAiff16
@@ -179,7 +180,7 @@ struct BackgroundExportTests {
         let request = Self.request(c, dir)
         let t = Task { await BackgroundExport.run(snapshot, request, progress: progress) }
         // Yield the main actor until the render reports (bounded).
-        let deadline = Date().addingTimeInterval(120)
+        let deadline = Date().addingTimeInterval(600)
         while !flags.withLock({ $0.renderStarted }) && Date() < deadline {
             try? await Task.sleep(nanoseconds: 1_000_000)
         }
