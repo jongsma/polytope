@@ -2,7 +2,25 @@
 
 Thanks for your interest in contributing. This document covers setup, workflow, and conventions.
 
-**A note on names:** the app ships as **Polytope**, but the codebase is still **GroovyBox** (module, target, source folder, Xcode project, bundle id). Use "Polytope" in anything a user reads and "GroovyBox" in code. See the [Naming](README.md#naming) table in the README.
+## Naming
+
+**Polytope is the product. GroovyBox is the codebase.** "GroovyBox" was taken on the App Store, so the shipped app was renamed; *Polytope* -- Xenakis's term for "many places" -- suits a machine holding 14 synthesis engines and 8 rhythm generators better anyway. The code was deliberately not renamed. See [`docs/TESTFLIGHT.md`](docs/TESTFLIGHT.md) ("Why Polytope") for the naming rationale.
+
+| Where | Name |
+|---|---|
+| App name users see -- menu bar, Dock, Finder, window title | **Polytope** (`PRODUCT_NAME` in `project.yml`) |
+| App Store / TestFlight listing | **Polytope: Drum Machine** |
+| App bundle on disk | `Polytope.app` |
+| SwiftPM executable (`swift run`) | `Polytope` (product in `Package.swift`) |
+| Bundle identifier | `com.tonefreak.groovybox` -- **never change it**: a new id means a new App Store record and loses the TestFlight history |
+| Repository | `polytope` ([github.com/jongsma/polytope](https://github.com/jongsma/polytope), mirrored at [codeberg.org/jongsma/polytope](https://codeberg.org/jongsma/polytope)) |
+| Swift module, SwiftPM target, source folder | `GroovyBox` (`Sources/GroovyBox`, `@testable import GroovyBox`) |
+| Test target | `GroovyBoxTests` |
+| Xcode project and target | `GroovyBox.xcodeproj`, target `GroovyBox` (from `project.yml`) |
+| Session folder | `~/Library/Application Support/GroovyBox/` (inside the sandbox container for the Xcode build) |
+| Preset file extension | `.groovy` |
+
+Rule of thumb: anything a user reads says **Polytope**; anything in code, build config, or on-disk storage says **GroovyBox**. Do not rename the session folder or the `.groovy` extension -- existing users' sessions and presets would stop loading.
 
 ---
 
@@ -132,7 +150,7 @@ AI-assisted work (for example with Claude Code) follows the same gates: the spec
 
 Before merging, in the same branch:
 
-- Update the docs the feature touches: `README.md` (features), `TODO.md` (tick the item, add any gaps found), the engine references in `docs/engines/` for DSP changes, and `docs/UI_GUIDELINES.md` for new UI conventions.
+- Update the docs the feature touches: `README.md` (only when what it says changes), `TODO.md` (tick the item, add any gaps found), the engine references in `docs/engines/` for DSP changes, and `docs/UI_GUIDELINES.md` for new UI conventions.
 - Set the spec's `Status:` to `implemented YYYY-MM-DD (plan: docs/plans/...)` and copy any rulings made along the way into it.
 - Run `swift test`, then squash-merge to `main`.
 
@@ -140,19 +158,73 @@ Before merging, in the same branch:
 
 ## Project Structure
 
+A folder map; files come and go, folders rarely do. The code keeps the old name GroovyBox (see [Naming](#naming)).
+
 ```
-Sources/GroovyDSP/    -- C++20 real-time core (voices, track FX, master bus), C API in include/
-Sources/GroovyBox/
-  Sequencer/         -- audio engine (lock-free callback, pattern state)
-  RhythmGenerators/  -- pluggable rhythm algorithms (8 generators + protocol)
-  Models/            -- constants
-  Views/             -- SwiftUI views
-    AlgorithmControls/ -- per-algorithm parameter views
-  Theme/             -- colors and fonts
-  DSP/               -- Swift DSP primitives (for the Swift reference engines), LFOs, FX params
-  SynthEngines/      -- pluggable synthesis engines
-Tests/GroovyBoxTests/
-  Fixtures/          -- stored C++ FX renders (see docs/testing.md)
+polytope/
+├── Package.swift               SwiftPM package: the dev, test and CI path (`swift build`, `swift test`)
+├── project.yml                 xcodegen spec for the Xcode app target (TestFlight archives)
+├── GroovyBox.xcodeproj/        generated from project.yml, committed
+├── GroovyBox.entitlements      App Sandbox, user-selected files, Music folder
+├── Assets.xcassets/            app icon
+├── CMakeLists.txt              CLion project for the C++ core (IDE only, not part of any build)
+├── Sources/
+│   ├── GroovyDSP/              C++20 real-time core, plain C API in include/GroovyDSP.h
+│   │                           EngineTable (engines and slots), VoicePool / Voices (streaming
+│   │                           voices), one <Engine>.cpp per engine (FM.cpp holds both FM
+│   │                           engines), Filter / Ladder / Scream, PitchShift, Envelope, Recorder,
+│   │                           shared DSPCore.h; track FX: TrackFX (the lanes and pass 3),
+│   │                           SendGate, Delay* (Delay, DelayCore, BBD, Euclidean, PerBand,
+│   │                           Waveguide), Reverb* (Reverb, Diffusion, FDN, Granular, Modal,
+│   │                           Plate, Spring); master bus: Master (the bus and pass 4),
+│   │                           MasterCompressor / Tape / Transformer / Valve / Console /
+│   │                           Limiter, Oversampler; portable math: PortableTanh, PortableMath,
+│   │                           PortableMathD (the double forms), SwiftBiquad
+│   └── GroovyBox/              the Swift app
+│       ├── GroovyBoxApp.swift, ContentView.swift, KeyboardNavigation.swift
+│       ├── Sequencer/          the audio engine: SequencerEngine (AVAudioEngine), SequencerCallback
+│       │                       (render callback), PatternView (UI projection), SequencerPattern,
+│       │                       StreamingVoices / StreamedSetupPublisher, FilterBank, TripleBuffer,
+│       │                       TrackFXChain (Swift owner of the C++ track FX) / TrackDelay /
+│       │                       TrackReverb, TrackBuffers (the per-track lanes), FX and meter state,
+│       │                       grid gestures (StepGesture, brush, paging)
+│       ├── SynthEngines/       Swift reference engines (SynthEngine protocol, registry) and
+│       │                       StreamedEngines (param mapping and calibration for the C++ core)
+│       ├── RhythmGenerators/   Euclidean, Aksak, Polyrhythm, Phase, Golomb, Drunk, Fibonacci, Cellular
+│       ├── DSP/                Swift DSP: primitives of the Swift reference engines, LFO, the FX
+│       │                       params and master-stage descriptors (the FX themselves are C++)
+│       ├── Models/             presets, sessions, preferences, modulation (LFO targets, envelopes,
+│       │                       assign mode), undo history, release notes, parameter units
+│       ├── Presets/            preset browser, user library, loader, Factory/ starter patterns
+│       ├── Recording/          live recording: tap, crash-safe WAV / AIFF writer, take naming, folder
+│       ├── Export/             offline render through the live pipeline, WAV / AIFF / MIDI, stems,
+│       │                       background export
+│       ├── Manual/             the in-app manual: book, Pages/, search, navigator, Markdown renderer
+│       ├── Resources/          app icon image and the NOTICE bundled with the app
+│       ├── Theme/              theme tokens, typography, palettes, materials, tooltips
+│       └── Views/              SwiftUI: toolbar, grid, track rows, editor panel, sound and pitch editors
+│           ├── AlgorithmControls/   one control view per rhythm generator, plus Manual
+│           ├── FX/                  track and master FX panel sections
+│           ├── Mixer/               standalone Mixer window (Cmd+Shift+M)
+│           ├── Routing/             LFO Routing window: LFOs, envelopes, bindings (Cmd+Shift+L)
+│           └── Manual/              manual window and the "?" help buttons
+├── Tests/
+│   ├── GroovyBoxTests/         the test suite (Swift Testing, ~310 files) and Fixtures/ (stored C++ FX
+│   │                           renders); map in docs/testing.md
+│   └── GroovyBoxBench/         release-only CPU benchmark (GROOVY_BENCH=1)
+├── docs/
+│   ├── architecture.md         the as-built tour of the render path and the C++ units
+│   ├── engines/                as-built references: engines, rhythms, track FX, filters, delays,
+│   │                           reverbs, master bus, modulation
+│   ├── plans/                  dated design, plan and research documents
+│   ├── testing.md, UI_GUIDELINES.md, TESTFLIGHT.md, loops.md
+├── .github/workflows/          CI (ci.yml): build, tests, app build, project and emoji
+│                               checks; weekly sanitizers (sanitizers.yml)
+├── scripts/ci/                 the CI checks and the sanitizer run as scripts, runnable locally
+├── .claude/                    the build loop: loop.md, skills/ (next-item, spec-item,
+│                               groovy-verify, babysit, gotcha-sweep), state/ (batch report)
+├── CLAUDE.md                   guidance for Claude Code: architecture, rules, gotchas
+├── CONTRIBUTING.md, TODO.md, README.md, LICENSE, NOTICE
 ```
 
 ---

@@ -331,6 +331,8 @@ Inspired by the AJH Synth Lunar Module. Not in the picker: renaming a track
 CAPCOM selects it (`PatternView.setDisplayName`), and a saved CAPCOM track
 reloads with it (`SynthEngines.named`).
 
+**Background:** during the Apollo program, NASA used two short tones to mark the beginning and end of ground-to-capsule transmissions. The 2525 Hz "intro" tone signaled the start, and the 2475 Hz "outro" tone signaled the end. Named after the Quindar company that built the equipment, these tones became one of the most recognizable sounds of the space age. They continued into the early Space Shuttle missions before being phased out, then made a comeback when SpaceX re-introduced them for Dragon Crew Capsule communications and NASA adopted them again for the Orion capsule on Artemis missions. The engine recreates them -- not because a drum machine needs comm tones, but because some sounds are too iconic not to synthesize.
+
 **Signal chain:**
 1. Sine at `tone_freq` for `tone_duration`, 2 ms linear attack and release,
    level `tone_level`.

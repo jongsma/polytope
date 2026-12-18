@@ -79,7 +79,7 @@ extension ManualPage {
 
     ## Undo and redo
 
-    **Undo** (Cmd+Z) and **Redo** (Cmd+Shift+Z) in the Edit menu step through your pattern edits: steps, strokes, velocity, notes, track length and reset, choke groups, rhythm changes, the row tools and pasted tracks. The menu names the edit it will undo. Changes on the SOUND and FX tabs, such as the engine and its knobs, are not in the history. Undo and Redo are also icon buttons in the row under the editor's tabs.
+    **Undo** (Cmd+Z) and **Redo** (Cmd+Shift+Z) in the Edit menu step through your pattern edits: steps, strokes, velocity, notes, track length and reset, choke groups, rhythm changes, the row tools and pasted tracks. The menu names the edit it will undo, and the history holds the last 64 edits. Changes on the SOUND and FX tabs, such as the engine and its knobs, are not in the history. Undo and Redo are also icon buttons in the row under the editor's tabs.
 
     The Manual rhythm panel has more tools for a row: fills, shifting, invert and reverse. See [Manual](manual:rhythm-manual).
 

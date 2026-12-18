@@ -46,3 +46,19 @@ Gotchas checked: nothing new (the sanitizer and warning details are in `docs/tes
 ### Harness problems
 - `groovy-verify` step 1 only looks at warnings from `swift build`, which builds no tests and no Release-only C++. A loop item can now pass the local gate and still turn CI red on a warning. Proposal for the user: run the two strict commands from `docs/testing.md` "Warnings are errors" in step 1.
 - `groovy-verify` step 6 took 21 minutes for a change whose C++ object code is identical. Proposal: allow skipping the benchmark when the release object code is proven the same.
+
+## 3. Shorter README
+
+`README.md` goes from 364 lines to 58 (413 words): what Polytope is, how to build and start it, five first steps, and links. Every fact in the old text was checked against the docs, the manual and the code before it left: most were already there, the missing ones were added, 5 were stale and 5 were dropped on purpose. The naming table and the folder map are now in `CONTRIBUTING.md`, the Quindar story in `docs/engines/SYNTH_ENGINES.md`. `CLAUDE.md`, `CONTRIBUTING.md` and the `next-item` skill now ask for a README update only when what it says changes. 3135 tests green.
+
+Rulings:
+- R-1: the links were checked with a throwaway script, not a new permanent test. If wrong: a link can break later without anyone noticing.
+- R-2: `CONTRIBUTING.md` gets the full folder map, as the design says, although that makes it longer.
+- Three manual pages gained one sentence each, for facts only the README had: undo holds the last 64 edits, a song holds up to 128 rows, What's New also lists known issues.
+
+Hand check: read `README.md` once. Follow "First steps" in the app with a new session and see if it goes as written. The CI badge shows no status until the first run on GitHub.
+
+Gotchas checked: nothing new.
+
+### Harness problems
+- None.

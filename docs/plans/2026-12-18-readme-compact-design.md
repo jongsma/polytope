@@ -1,6 +1,6 @@
 # A shorter README -- design
 
-Date: 2026-12-18. Status: approved 2026-12-18. Source: user, 2026-12-18: "the README should be a quicker read, just to get you going"; move what is needed elsewhere and link to it.
+Date: 2026-12-18. Status: implemented 2026-12-18 (plan: `docs/plans/2026-12-18-readme-compact-plan.md`). Source: user, 2026-12-18: "the README should be a quicker read, just to get you going"; move what is needed elsewhere and link to it.
 
 ## Goal
 

@@ -29,7 +29,7 @@ extension ManualPage {
 
     - Click a row to select it. Click the pattern or the repeats to open a menu and pick a value.
     - Click a letter in MUTE to mute that track in that row. A muted track's letter turns red; the others stay dim.
-    - The buttons under the list insert a row, duplicate it, delete it, or move it up or down. With no rows yet, **Add Row** adds the first.
+    - The buttons under the list insert a row, duplicate it, delete it, or move it up or down. With no rows yet, **Add Row** adds the first. A song holds up to 128 rows.
 
     A row plays its pattern for the repeats you set, each pass as long as the pattern's master length (see [Patterns](manual:patterns)). The times follow your edits at once: change a pattern's length, a row's repeats or the tempo and the TIME column and the total follow. They are exactly what you hear.
 

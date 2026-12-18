@@ -30,7 +30,7 @@ Working tree not clean, or an `item/*` branch or a `.superpowers/sdd/` workspace
 - Branch `item/<topic>` from the loop branch, in its own worktree.
 - Build with subagents (`superpowers:subagent-driven-development`), one implementer per task, so each task starts with a clean context. Give a task its own reviewer when its mistakes are hard to see from the final diff: DSP, anything the render callback or GroovyDSP touches, hand-offs, fixtures, refactors that must not change sound. In those areas the per-task review has caught regressions a single pass would have shipped (vacuous tests, a hard-clip artifact). Mechanical tasks (renames, docs, manual text, UI copy) need no per-task reviewer; the final review covers them. Always end with one whole-branch review and one fix wave.
 - The design is the binding authority; record every decision as a `Ruling:` in the ledger.
-- Docs as CLAUDE.md asks: README / `TODO.md` / `docs/engines/*` / `docs/UI_GUIDELINES.md` / `docs/testing.md`, the in-app manual pages (`Sources/GroovyBox/Manual/Pages/`) when users would notice the change, the design's status line, and a release-note line in the current DRAFT entry of `ReleaseNotes.swift` when users would notice the change.
+- Docs as CLAUDE.md asks: `README.md` (only when what it says changes) / `TODO.md` / `docs/engines/*` / `docs/UI_GUIDELINES.md` / `docs/testing.md`, the in-app manual pages (`Sources/GroovyBox/Manual/Pages/`) when users would notice the change, the design's status line, and a release-note line in the current DRAFT entry of `ReleaseNotes.swift` when users would notice the change.
 
 ## 5. Verify
 Run the `groovy-verify` skill on the item branch. Red? Fix (through the implementer, not yourself) and verify again.
