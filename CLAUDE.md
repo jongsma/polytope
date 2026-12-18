@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-**Naming: the shipped app is Polytope, the codebase is GroovyBox.** Users see "Polytope" (App Store listing "Polytope: Drum Machine", menu bar, `Polytope.app`, the SwiftPM `Polytope` product), and the repository is named after the app too (`polytope`, https://codeberg.org/jongsma/polytope, renamed from `groovy.swift`); the module/target/source folder (`GroovyBox`), Xcode project, bundle id (`com.tonefreak.groovybox`), Application Support folder and `.groovy` preset extension all keep the old name on purpose. Use "Polytope" in user-facing strings, "GroovyBox" in code. Never change the bundle id, session folder, or preset extension. Full table: README.md "Naming".
+**Naming: the shipped app is Polytope, the codebase is GroovyBox.** Users see "Polytope" (App Store listing "Polytope: Drum Machine", menu bar, `Polytope.app`, the SwiftPM `Polytope` product), and the repository is named after the app too (`polytope`, https://github.com/jongsma/polytope, mirrored to https://codeberg.org/jongsma/polytope, renamed from `groovy.swift`); the module/target/source folder (`GroovyBox`), Xcode project, bundle id (`com.tonefreak.groovybox`), Application Support folder and `.groovy` preset extension all keep the old name on purpose. Use "Polytope" in user-facing strings, "GroovyBox" in code. Never change the bundle id, session folder, or preset extension. Full table: README.md "Naming".
 
 Polytope (codebase GroovyBox) -- native macOS drum machine and synthesizer (SwiftUI + AVFoundation, with a C++20 real-time render core, GroovyDSP). Swift and C++, no external dependencies. Runs on macOS 14+; building needs Xcode 26+ (Swift 6.3+, the macOS 26 SDK; see `CONTRIBUTING.md`). Started as a Swift port of the Python Groovy Box; no Python remains.
 
@@ -102,7 +102,7 @@ New work is specced with the user first (`spec-item`: design in `docs/plans/`, "
 ## Conventions
 
 - Commit prefixes: `feat:`, `fix:`, `refactor:`, `style:`, `docs:`, `chore:`, `test:` (first line <70 chars). Squash-merge feature branches to `main`; a loop batch lands as one commit per item (rebased onto `main`, then fast-forwarded; `docs/loops.md`).
-- Push to `origin` (the fork), never upstream.
+- Push to `origin` (the fork), never upstream. `origin` fetches from GitHub (the primary) and has two push URLs, GitHub and the Codeberg mirror, so one `git push` updates both; after a merge on GitHub itself, pull and push to update the mirror.
 - No emojis anywhere -- in code, output, or docs -- unless the user explicitly asks.
 - Every user-visible feature updates the in-app manual (`Sources/GroovyBox/Manual/Pages/`, Part 1 in plain user language) in the same item, and Part 2 In depth for every engine, rhythm mode, filter model, delay, reverb and master stage (`ManualAnchors.*Depth`); `ManualCompletenessTests` checks engines, rhythm modes, context-help anchors and that every Part 2 section is written.
 - New features follow the spec -> plan -> implementation workflow in `CONTRIBUTING.md` ("Design Workflow"): approved spec, then approved plan, then code. Spec, plan and spike docs go in `docs/plans/` (not `docs/` root, not a `superpowers/` subdirectory). Engine reference docs live in `docs/engines/`.

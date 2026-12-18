@@ -20,7 +20,7 @@ No external dependencies. No Python, no pip, no venv.
 ## Setup
 
 ```bash
-git clone https://codeberg.org/jongsma/polytope.git
+git clone https://github.com/jongsma/polytope.git
 cd polytope
 swift build
 swift test
