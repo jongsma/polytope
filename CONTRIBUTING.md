@@ -150,7 +150,7 @@ AI-assisted work (for example with Claude Code) follows the same gates: the spec
 
 Before merging, in the same branch:
 
-- Update the docs the feature touches: `README.md` (only when what it says changes), `TODO.md` (tick the item, add any gaps found), the engine references in `docs/engines/` for DSP changes, and `docs/UI_GUIDELINES.md` for new UI conventions.
+- Update the docs the feature touches: `README.md` (only when what it says changes), `TASKS.md` (tick the item; `Closes #N` in the commit for the issue it finishes; any gaps found go to the maintainer as new issues), the engine references in `docs/engines/` for DSP changes, and `docs/UI_GUIDELINES.md` for new UI conventions.
 - Set the spec's `Status:` to `implemented YYYY-MM-DD (plan: docs/plans/...)` and copy any rulings made along the way into it.
 - Run `swift test`, then squash-merge to `main`.
 
@@ -217,14 +217,16 @@ polytope/
 │   ├── engines/                as-built references: engines, rhythms, track FX, filters, delays,
 │   │                           reverbs, master bus, modulation
 │   ├── plans/                  dated design, plan and research documents
-│   ├── testing.md, UI_GUIDELINES.md, TESTFLIGHT.md, loops.md
+│   ├── testing.md, UI_GUIDELINES.md, TESTFLIGHT.md, loops.md, DONE.md
 ├── .github/workflows/          CI (ci.yml): build, tests, app build, project and emoji
 │                               checks; weekly sanitizers (sanitizers.yml)
 ├── scripts/ci/                 the CI checks and the sanitizer run as scripts, runnable locally
+├── scripts/roadmap.sh          writes ROADMAP.md from the open GitHub issues
 ├── .claude/                    the build loop: loop.md, skills/ (next-item, spec-item,
 │                               groovy-verify, babysit, gotcha-sweep), state/ (batch report)
 ├── CLAUDE.md                   guidance for Claude Code: architecture, rules, gotchas
-├── CONTRIBUTING.md, TODO.md, README.md, LICENSE, NOTICE
+├── CONTRIBUTING.md, README.md, LICENSE, NOTICE
+├── ROADMAP.md, TASKS.md         the issues copied for Codeberg; the loop queue
 ```
 
 ---

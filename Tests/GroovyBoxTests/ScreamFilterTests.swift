@@ -753,7 +753,7 @@ struct ScreamFilterTests {
             // step, VOICE, SLOPE and TYPE on the regular ones. A layout
             // that stepped LADDER HP 24 -> LADDER NOTCH 12 read 5.5: a
             // ladder-only step, pinned by `LadderFilterTests.ladderSlopeTypeStep`
-            // (TODO.md, v0.10 filter items).
+            // (docs/DONE.md, v0.10 filter items).
             p.model = i % 2 == 0 ? scream : ladder
             p.voice = Int32((i / 2) % 2)
             p.slope = Int32((i / 4) % 2)

@@ -9,7 +9,7 @@
 > the C++ side in `Sources/GroovyDSP/Envelope.h/.cpp`, `VoicePool.cpp` and
 > `Filter.cpp`. Line numbers are as of this sync. Envelope followers (the
 > third source kind of the original modulation plan, Slice F) are not built;
-> they are planned for v0.10 (`TODO.md`).
+> they are planned for v0.10 (issue #1).
 
 There are eight modulation sources, all global (not per track):
 

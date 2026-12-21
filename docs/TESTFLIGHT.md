@@ -106,15 +106,15 @@ review, which is not a beta.
 
 Leave the version record at **1.0** even though the build is `0.9.0`. TestFlight
 lists builds by their own version string, so the mismatch is harmless, and 1.0
-is the right placeholder anyway: TODO.md puts TestFlight at v0.9 and App Store
-distribution at v1.0.
+is the right placeholder anyway: the roadmap put TestFlight at v0.9 and App Store
+distribution at v1.0 (issue #17).
 
 App Privacy and the listing metadata become mandatory only at App Store
 submission (v1.0), not for internal testing.
 
 ## (c) Archive in Xcode
 
-0. **Release notes first.** Claude drafts the new build's `ReleaseNotes.all` entry (`Sources/GroovyBox/Models/ReleaseNotes.swift`) from the commits merged since the last upload and TODO.md, and the user edits it. Then bump `CURRENT_PROJECT_VERSION` in `project.yml`, `xcodegen generate`, `swift test` (`ReleaseNotesTests` fails if the entry or the regeneration is missing), and commit. For 0.9.0 (4) the entry and the bump are done; the user approved the text on 2026-11-06. 0.9.0 is a new marketing version, so its first build goes through Beta App Review again (see "Review is per version"). The entry's text can be reused for the "What to Test" field.
+0. **Release notes first.** Claude drafts the new build's `ReleaseNotes.all` entry (`Sources/GroovyBox/Models/ReleaseNotes.swift`) from the commits merged since the last upload and the issues they closed, and the user edits it. Then bump `CURRENT_PROJECT_VERSION` in `project.yml`, `xcodegen generate`, `swift test` (`ReleaseNotesTests` fails if the entry or the regeneration is missing), and commit. For 0.9.0 (4) the entry and the bump are done; the user approved the text on 2026-11-06. 0.9.0 is a new marketing version, so its first build goes through Beta App Review again (see "Review is per version"). The entry's text can be reused for the "What to Test" field.
 
 1. `open GroovyBox.xcodeproj` -- **not** `Package.swift`. See the trap below.
 2. Set the active scheme to **GroovyBox** and the run destination to

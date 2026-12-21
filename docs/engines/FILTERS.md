@@ -6,7 +6,7 @@
 > tests. Design history (stage plans, the character pass, ladder fatness, ladder
 > warmth, the handover work, the filter follow-ups) lives in `docs/plans/` and git;
 > this file describes the current code. Open listening checks and known gaps are
-> in `TODO.md`.
+> in the GitHub issues, milestone v0.10 (#2 to #8; copy in `ROADMAP.md`).
 
 Every track and the master have one stereo filter with three models: **SVF** (a
 nonlinear state-variable filter, the default), **LADDER** (a transistor ladder)
@@ -542,7 +542,7 @@ A pumping compressor and clipper on the DIODE output at the top of RES (`DiodeTo
 - **BASS in fades.** The BASS boost weights follow a smootherstep (C2) shape
   (`fadeShapeC2`). In SCREAM fades each tap's output is rescaled from the mix's boost to
   its own (`screamBassComp`). The ladder keeps one shared boost (rescaling it per tap
-  would move `ladderBitIdentity`; open in `TODO.md`).
+  would move `ladderBitIdentity`; open in issue #7).
 
 ### Seeding the incoming engine
 
@@ -587,7 +587,7 @@ switches.
   SVF -> LADDER, bar +1) and the worst dip -1.16 dB (HP 24 LADDER -> SVF, bar -3).
   Switch curvature stays under 3x the steady curvature at RES 14 for every MODEL,
   VOICE, SLOPE and TYPE switch (under 5x below RES 10, where the incoming engine starts
-  cleared). The handover cases still open are listed in `TODO.md`.
+  cleared). The handover cases still open are listed in issue #5.
 
 ---
 
@@ -747,7 +747,7 @@ undo never go through them, so an old LADDER saved at 12 dB reopens at 12
   RES 20 in one block, has a max near 25 % of the budget and a p99 around 23.5 % (the
   gate is p99 < 25 %); the UI menus cannot produce it.
 
-Sound quality is checked by ear; the open listening checks are in `TODO.md`.
+Sound quality is checked by ear; the open listening checks are in issues #2 and #3.
 
 ---
 
@@ -763,4 +763,4 @@ Sound quality is checked by ear; the open listening checks are in `TODO.md`.
 - **NOTCH with drift** is shallower (as little as -26 dB at RES 10), and drifted seeded
   NOTCH handovers overshoot up to +2.11 dB (see Ladder drift).
 - **Handovers.** A few switches into and out of DIODE and LADDER NOTCH near the
-  oscillation point still dip or overshoot past their bars; `TODO.md` lists each case.
+  oscillation point still dip or overshoot past their bars; issue #5 lists each case.

@@ -44,7 +44,7 @@ The app is called Polytope; the code still carries its old name, GroovyBox. [Whi
 - [Synth engines](docs/engines/SYNTH_ENGINES.md) and [rhythm algorithms](docs/engines/RHYTHM_ALGORITHMS.md)
 - [Track effects](docs/engines/TRACK_FX.md), [master bus](docs/engines/MASTER_BUS_EFFECTS.md) and [modulation](docs/engines/MODULATION.md)
 - [Testing](docs/testing.md) and [UI guidelines](docs/UI_GUIDELINES.md)
-- [To do](TODO.md): what is planned
+- [Roadmap](ROADMAP.md): what is planned, a copy of the [GitHub issues](https://github.com/jongsma/polytope/issues)
 - [Mirror on Codeberg](https://codeberg.org/jongsma/polytope), read-only
 
 ## License

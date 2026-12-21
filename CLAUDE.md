@@ -96,11 +96,11 @@ C++ rules:
 - `docs/plans/` -- dated design/plan/spec/migration docs (`YYYY-MM-DD-<topic>-design.md` / `-plan.md` / `-redesign.md`). **Put any new spec, plan, design, or migration doc here**, not under `docs/` root and not under a `superpowers/` subdir. Useful for motivation and prior decisions; not authoritative about current code.
 - `docs/architecture.md` -- the detailed as-built tour of the render path, hand-offs and C++ units behind the Architecture rules above.
 - `docs/testing.md` -- current test-suite coverage map and conventions (Swift Testing).
-- Root: `README.md`, `CONTRIBUTING.md`, `TODO.md`. The engine specs in `MASTER_BUS_EFFECTS.md` / `DELAY_EFFECTS.md` / `REVERB_EFFECTS.md` show each effect's C++ unit, its params and which shared C++ primitives to reuse rather than reinvent -- consult before adding a new effect.
+- Root: `README.md`, `CONTRIBUTING.md`, `TASKS.md` (the loop queue), `ROADMAP.md` (a copy of the open GitHub issues for Codeberg and offline reading, written only by `scripts/roadmap.sh`). `docs/DONE.md` holds the finished items from before the GitHub issues, frozen. The engine specs in `MASTER_BUS_EFFECTS.md` / `DELAY_EFFECTS.md` / `REVERB_EFFECTS.md` show each effect's C++ unit, its params and which shared C++ primitives to reuse rather than reinvent -- consult before adding a new effect.
 
 ## Loops
 
-New work is specced with the user first (`spec-item`: design in `docs/plans/`, "Done when", an entry in the `TODO.md` "Loop queue"); the loop (`/loop`, skill `next-item`) then plans, builds, reviews and verifies each queue item on a loop branch without asking, and the user tests the batch before it is merged. Skills in `.claude/skills/`; how it works: `docs/loops.md`. The verification gate is `groovy-verify`.
+New work is specced with the user first (`spec-item`: design in `docs/plans/`, "Done when", an entry in the `TASKS.md` "Loop queue"); the loop (`/loop`, skill `next-item`) then plans, builds, reviews and verifies each queue item on a loop branch without asking, and the user tests the batch before it is merged. Skills in `.claude/skills/`; how it works: `docs/loops.md`. The verification gate is `groovy-verify`. The backlog is the GitHub issues, one milestone per version; the loop never contacts GitHub, and a commit that finishes an issue says `Closes #N`.
 
 ## Conventions
 
@@ -109,7 +109,7 @@ New work is specced with the user first (`spec-item`: design in `docs/plans/`, "
 - No emojis anywhere -- in code, output, or docs -- unless the user explicitly asks.
 - Every user-visible feature updates the in-app manual (`Sources/GroovyBox/Manual/Pages/`, Part 1 in plain user language) in the same item, and Part 2 In depth for every engine, rhythm mode, filter model, delay, reverb and master stage (`ManualAnchors.*Depth`); `ManualCompletenessTests` checks engines, rhythm modes, context-help anchors and that every Part 2 section is written.
 - New features follow the spec -> plan -> implementation workflow in `CONTRIBUTING.md` ("Design Workflow"): approved spec, then approved plan, then code. Spec, plan and spike docs go in `docs/plans/` (not `docs/` root, not a `superpowers/` subdirectory). Engine reference docs live in `docs/engines/`.
-- When finishing a design cycle, update relevant markdown (TODO.md and any engine doc under `docs/engines/`; README.md only when what it says changes).
+- When finishing a design cycle, update relevant markdown (`TASKS.md` and any engine doc under `docs/engines/`; README.md only when what it says changes).
 - Prefer structs over classes for data; avoid force-unwraps except where guaranteed safe (e.g. `AVAudioFormat`).
 - The `Waveguide` engine is the quality benchmark for new engines -- A/B against it.
 
