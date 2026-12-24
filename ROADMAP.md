@@ -362,3 +362,21 @@ Adapt the interface to the iPad. Moved out of v1.0 on 2026-12-15: the interface 
 - [ ] iPad layout adaptation (moved out of v1.0 on 2026-12-15, user: the interface has grown complex enough that an iPad layout is costly and less interesting than the VST3 plugin). Note: NavigationSplitView was evaluated and rejected for the grid in v0.7.
 - [ ] Haptic feedback on interactive controls (knob drags, step toggles, BPM changes)
 
+### #31 Codeberg as a pull mirror of GitHub
+
+https://github.com/jongsma/polytope/issues/31
+
+Stop pushing to Codeberg from the local client. Today `origin` has two push URLs (GitHub and Codeberg), so one `git push` updates both; a client error or a half-done push can leave the two repos out of sync. Codeberg should follow GitHub on the server side instead, with GitHub as the one source of truth.
+
+GitHub has no built-in push mirror, and a GitHub Action pushing to Codeberg would need a stored credential, which the CI rules rule out. The route is a Codeberg pull mirror.
+
+##### Steps
+
+- [ ] On Codeberg (maintainer): a mirror can only be made when the repo is created, so delete or rename the current codeberg.org/jongsma/polytope, then create it again with "New migration", source https://github.com/jongsma/polytope, "This repository will be a mirror" ticked, and a sync interval.
+- [ ] Check the mirror: a push to GitHub shows up on Codeberg after the interval (or after "Synchronise now").
+- [ ] Remove the Codeberg push URL from `origin`, so `git push` goes to GitHub only.
+- [ ] Update CLAUDE.md "Conventions" (the push line) and CONTRIBUTING.md to say Codeberg is a pull mirror and is never pushed to.
+- [ ] Codeberg repo settings: pull requests off, description says it is a mirror.
+
+Until the mirror is checked, keep pushing as now.
+
