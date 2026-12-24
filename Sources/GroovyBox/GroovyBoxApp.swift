@@ -93,31 +93,23 @@ struct GroovyBoxApp: App {
         let theme = currentTheme
 
         WindowGroup(id: "main") {
+            // ContentView sets its own minimum frame (`MainWindowLayout`).
             ContentView(engine: engine, recorder: recorder)
-                .frame(minWidth: ControlBarLayout.minimumWindowWidth, minHeight: 760)
                 .environment(\.theme, theme)
                 .environment(\.preferences, preferences)
                 .preferredColorScheme(theme.preferredColorScheme)
         }
         .defaultSize(width: 1300, height: 880)
+        // The window keeps to ContentView's minimum, which grows with the
+        // mixer column and the song panel both open.
+        .windowResizability(.contentMinSize)
         // Title row (the pattern's name) above a full control-bar row.
         .windowToolbarStyle(.expanded)
         .commands {
-            PatternCommands(engine: engine)
+            PatternCommands(engine: engine, preferences: preferences)
             FileCommands(engine: engine, recorder: recorder)
             HelpCommands()
         }
-
-        Window("Mixer", id: "mixer") {
-            MixerWindow(engine: engine)
-                .environment(\.theme, theme)
-                .environment(\.preferences, preferences)
-                .preferredColorScheme(theme.preferredColorScheme)
-                .frame(minWidth: 520, minHeight: 320)
-        }
-        .defaultSize(width: 560, height: 420)
-        .windowResizability(.contentMinSize)
-        .keyboardShortcut("m", modifiers: [.command, .shift])
 
         Window("LFO Routing", id: "routing") {
             RoutingWindowView(engine: engine)

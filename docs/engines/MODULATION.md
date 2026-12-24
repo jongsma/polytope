@@ -336,7 +336,7 @@ resolved for).
 `ModulationAssignState` (`Models/ModulationAssignState.swift`) holds
 `assigning: ModSource?`. "+ Add binding" on an LFO or an envelope begins it
 (`begin(_:)`, which also ends hit picking); the list then says "Click a knob
-with a green ring in the main window or the mixer", with Cancel. Assignable
+or a mixer control with a green ring in the main window", with Cancel. Assignable
 knobs show a green ring, and a knob the assigning source already drives
 shows its "LFO n" / "ENV n" tag. Closing the editor ends assign mode.
 

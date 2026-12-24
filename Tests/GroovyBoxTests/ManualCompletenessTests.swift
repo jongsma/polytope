@@ -83,6 +83,22 @@ struct ManualCompletenessTests {
         #expect(shortcuts.markdown.contains("| Cmd+R | Record or stop recording (not while typing) |"))
     }
 
+    /// The mixer is a column on the grid rows, not a window of its own.
+    @Test func mixerPageDescribesTheColumn() throws {
+        let stale = ManualBook.pages
+            .filter { $0.plainText.localizedCaseInsensitiveContains("mixer window") }
+            .map(\.id)
+        #expect(stale.isEmpty, "pages still naming a mixer window: \(stale)")
+        let mixer = try #require(ManualBook.page("mixer"))
+        #expect(mixer.plainText.contains("Cmd+Shift+M"))
+        #expect(mixer.plainText.contains("Mixer"))
+        #expect(mixer.plainText.contains("LEVEL") || mixer.plainText.contains("fader"))
+        #expect(!mixer.plainText.contains("FLT"))
+        #expect(!mixer.plainText.contains("MASTER strip"))
+        let shortcuts = try #require(ManualBook.page("keyboard-shortcuts"))
+        #expect(shortcuts.markdown.contains("| Cmd+Shift+M | Show or hide the mixer |"))
+    }
+
     @Test func noPlaceholderLeft() {
         let hits = ManualBook.pages.filter { $0.markdown.contains(ManualBook.placeholder) }.map(\.id)
         #expect(hits.isEmpty, "placeholder left on: \(hits)")

@@ -75,6 +75,11 @@ enum PatternCommandTitles {
     static let nextPattern = "Next Pattern"
     static let queueSelectedPattern = "Queue Selected Pattern"
     static let songMode = "Song Mode"
+    static let showMixer = "Show Mixer"
+    static let hideMixer = "Hide Mixer"
+
+    /// The View menu item's title: what choosing it does.
+    static func mixerCommand(shown: Bool) -> String { shown ? hideMixer : showMixer }
 }
 
 /// Edit menu: Undo / Redo for pattern edits, Copy Track / Paste Track /
@@ -87,6 +92,8 @@ enum PatternCommandTitles {
 /// field is being edited.
 struct PatternCommands: Commands {
     let engine: SequencerEngine
+    /// The View menu's Show / Hide Mixer flips `showsMixerColumn`.
+    let preferences: Preferences
     @FocusedValue(\.selectedTrack) private var selectedTrack: String?
     private let watch = ForwardingWatch.shared
 
@@ -272,6 +279,16 @@ struct PatternCommands: Commands {
                 set: { on in unlessForwarding { engine.patternView.setSongMode(on) } }))
             .keyboardShortcut("k", modifiers: [.command, .shift])
             .disabled(forwarding)
+        }
+
+        // View menu: show or hide the mixer column. A title that says what
+        // it does, not a checkmark. It edits no text, so it never forwards.
+        CommandGroup(before: .toolbar) {
+            Button(PatternCommandTitles.mixerCommand(shown: preferences.showsMixerColumn)) {
+                preferences.showsMixerColumn.toggle()
+            }
+            .keyboardShortcut("m", modifiers: [.command, .shift])
+            Divider()
         }
     }
 

@@ -117,8 +117,8 @@ struct FXBypassTests {
         #expect(engine.testTrackFXStates[0].filterFreq == 300)
     }
 
-    @Test("Mixer pills while bypassed change the effect but stay silent")
-    func mixerPillsWhileBypassedStaySilent() {
+    @Test("FX switches while bypassed change the effect but stay silent")
+    func fxSwitchesWhileBypassedStaySilent() {
         let engine = SequencerEngine()
         engine.setFXBypassed(true, scope: .track(Self.kick))
         var state = engine.patternView.trackFX(Self.kick).toFXState()

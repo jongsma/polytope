@@ -2,53 +2,54 @@ extension ManualPage {
     static let mixer = ManualPage(id: "mixer", part: .using, title: "Mixer", markdown: #"""
     # Mixer
 
-    The Mixer sets the level and stereo position of each track, and lets you mute, solo and switch effects for every track side by side. It opens in its own window, so you can keep it beside the main window while the pattern plays.
+    The mixer sets the level and stereo position of each track. It is a column at the right end of each track row in the grid, so every track's level sits next to its steps. From left to right it has a level meter, a fader and a pan control.
 
-    To open it, click **Mixer** in the toolbar or press **Cmd+Shift+M**.
-
-    The window has one strip per track, from left to right in the order of the grid, and a **MASTER** strip on the right. Each track strip shows, from top to bottom: the track's original name (KICK, OPEN and so on, even if you renamed it) in the track's colour, the effect buttons, the fader with its meter, the level in dB, the pan control, and the **M** and **S** buttons.
+    Show or hide it with **Mixer** in the toolbar or **Cmd+Shift+M** (View > Show Mixer or Hide Mixer). It is shown to begin with, and Polytope remembers your choice.
 
     ## Level
 
-    Drag a track's fader up or down to set its level; click anywhere on the fader to jump there. The readout under it shows the level in dB. The marks on the fader are at 0, -6 and -12 dB, and the fader goes up to about +3.5 dB above 0. Double-click the fader to set it back to 0 dB.
+    Drag a track's fader left or right to set its level; click anywhere on the fader to jump there. The mark on the fader is 0 dB, and the fader goes up to about +3.5 dB above it. A drag that ends very close to the mark snaps to 0 dB. The level in dB shows above the fader while you hover over it or drag it, and in its tooltip. Double-click the fader to set it back to 0 dB (when Reset on double-click is on in [Preferences](manual:preferences)).
 
     Levels are saved with the pattern. A new session starts every track at the gain set in [Preferences](manual:preferences).
 
+    The volume of the whole mix on your computer is not in this column: it is the volume slider in the toolbar (see [Getting started](manual:getting-started)).
+
     ## Pan
 
-    The round dial under the level sets where the track sits between the left and right speakers. Drag up to move it right and down to move it left. Double-click it to centre it.
+    The round dial right of the fader sets where the track sits between the left and right speakers. Drag up to move it right and down to move it left. Double-click it to centre it. Its tooltip shows the position.
 
     ## Pan spread
 
-    A track in Phase or Polyrhythm mode plays two layers, called stems, one to the left and one to the right. Its strip shows a pan spread bar instead of the pan dial: two dots that move apart as you drag away from the middle and together as you drag towards it. At the middle both stems are centred; at the edges they are fully apart. It is the same setting as PAN SPREAD on the RHYTHM tab; see [Rhythm generators](manual:rhythm).
+    A track in Phase or Polyrhythm mode plays two layers, called stems, one to the left and one to the right. Its row shows a pan spread bar instead of the pan dial: two dots that move apart as you drag away from the middle and together as you drag towards it. At the middle both stems are centred; at the edges they are fully apart. It is the same setting as PAN SPREAD on the RHYTHM tab; see [Rhythm generators](manual:rhythm).
 
     ## Mute and solo
+
+    The **M** and **S** buttons at the left of each row mute and solo the track.
 
     - **M** mutes the track.
     - **S** solos it: only soloed tracks are heard. You can solo several tracks at once.
 
-    A track that is muted, or silent because another track is soloed, has its fader and meter dimmed, so you can see at a glance what is not reaching the master. The same buttons are on each row of the grid (see [The step grid](manual:grid)). Mute and solo are saved with the pattern and also apply to audio exports.
-
-    ## Effect buttons
-
-    The five small buttons under the track name switch the track's effects on and off: **FLT** (filter), **CRSH** (crush), **STUT** (stutter), **DLY** (delay) and **RVB** (reverb). A lit button is on. Switching DLY or RVB off and straight back on, without closing the Mixer, brings back the delay or reverb type you had; otherwise it comes back as EUCLID or FDN. Each type keeps its knob settings.
-
-    These buttons are the same switches as the effect buttons on the FX tab; to change the settings, use the FX tab (see [Track FX](manual:fx)). When a track's effects are bypassed with BYPASS, its whole strip shows faint red stripes and a "no entry" balloon.
+    A track that is muted, or silent because another track is soloed, has its meter and fader dimmed, so you can see at a glance what is not reaching the master. Mute and solo are saved with the pattern and also apply to audio exports.
 
     ## Meters
 
-    Each track has a meter next to its fader, showing the track's level after its effects. A thin line marks the most recent peak and stays there for a moment before it falls; how long it stays is set in [Preferences](manual:preferences), on the Accessibility tab.
+    Each meter shows the track's level after its effects and its fader. A thin line marks the most recent peak and stays there for a moment before it falls; how long it stays is set in [Preferences](manual:preferences), on the Accessibility tab.
 
-    ## MASTER strip
+    ## Selecting a track
 
-    The master strip has a fader and a stereo meter for the whole mix, after the master bus.
+    - Drag or click a fader or a pan control, and that track is selected. An open editor switches to it; a closed editor stays closed, so you can mix with the whole grid in view.
+    - Click a track's meter, or an empty part of its column, to select the track and open the editor.
 
-    The master fader sets how loud Polytope plays on your computer. It is the same control as the volume slider in the toolbar. It does not change exported files, and it is not saved with the pattern: Polytope starts at the master volume set in Preferences. Double-click the fader to set it back to its mark, about -2 dB.
+    ## The window's width
 
-    When the master effects are bypassed with BYPASS (see [Track FX](manual:fx)), the master strip shows faint red stripes and an **M** balloon.
+    The mixer and the [song panel](manual:song) can be open together. The window then needs to be wider than usual, and widens itself when the screen has room.
+
+    ## Bypassed effects
+
+    When a track's effects are bypassed with BYPASS (see [Track FX](manual:fx)), its mixer column shows faint red stripes and a "no entry" balloon.
 
     ## Moving mix controls with an LFO
 
-    A track's fader, pan dial and pan spread bar can each be moved by an LFO. While you assign an LFO, they get a green outline in the Mixer; click one to bind it. See [LFO routing](manual:lfo-routing).
+    A track's fader, pan dial and pan spread bar can each be moved by an LFO. While you assign an LFO, the row's fader, pan dial and pan spread bar get a green outline; click one to bind it. That click does not change which track is selected. See [LFO routing](manual:lfo-routing).
     """#)
 }

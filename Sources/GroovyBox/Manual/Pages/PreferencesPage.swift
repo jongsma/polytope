@@ -28,7 +28,7 @@ extension ManualPage {
     - **Pattern pad click** (Patterns section): what a plain click on a pattern pad does while playing. **Select and queue** (the default) selects the pattern and queues it, and Option-click only selects. **Select only** swaps them. While stopped, a click only selects either way. See [Patterns](manual:patterns).
     - **Track paste** (Patterns section): what Paste Track (Cmd+V) puts on the selected track. **Rhythm and sound** (the default) pastes both; **Rhythm only** pastes the rhythm and keeps the track's own sound. Clear Track empties the rhythm only, either way.
     - **Default engine per track**: the engine each of the six tracks gets on a blank session. **Default** keeps the built-in choice. See [Sound](manual:sound).
-    - **Gain**, **Pan spread** and **Timbre drift**: the starting values for every track on a blank session. Gain is the Mixer fader, from 0 to 1.5 (1 is 0 dB). Pan spread and timbre drift are used by Phase and Polyrhythm tracks; they start at 0.6 and 0.15.
+    - **Gain**, **Pan spread** and **Timbre drift**: the starting values for every track on a blank session. Gain is the mixer fader, from 0 to 1.5 (1 is 0 dB). Pan spread and timbre drift are used by Phase and Polyrhythm tracks; they start at 0.6 and 0.15.
 
     ## Audio
 
@@ -59,7 +59,7 @@ extension ManualPage {
 
     ## Accessibility
 
-    - **Peak-hold duration**: how long the peak line on each Mixer meter stays at the last peak before it falls, from 0.5 to 5 seconds. The default is 2 seconds.
+    - **Peak-hold duration**: how long the peak line on each mixer meter stays at the last peak before it falls, from 0.5 to 5 seconds. The default is 2 seconds.
     - **Honour macOS Reduce Motion**: on by default. While Reduce Motion is on in the macOS accessibility settings, Polytope leaves out its animations. Switch this off to keep the animations anyway.
     - **Show tooltips**: shows the short help that appears when the pointer rests on a control. On by default.
     - **Knob drag**: how far you drag to turn a knob: **Slow** for precise moves, **Medium** (the default), or **Fast** for less wrist movement. It also sets how fast a drag changes an LFO amount in assign mode.

@@ -23,7 +23,7 @@ extension ManualPage {
     ## Binding a knob
 
     1. Click **+ Add binding** under the LFO's settings. The main window comes to the front, the editor opens, and a banner at the top reads "Assigning LFO" with the LFO's number.
-    2. Every knob that can take the LFO gets a green ring. Faders and pan controls in the Mixer get a green outline. Controls that cannot take an LFO are dimmed.
+    2. Every knob that can take the LFO gets a green ring. Faders and pan controls in the [mixer column](manual:mixer) get a green outline (show the mixer first if it is hidden). Controls that cannot take an LFO are dimmed.
     3. Click a knob with a green ring. The binding is made with a small amount, and the window leaves assign mode. If this is the LFO's first binding and the LFO is off, it switches on.
 
     Instead of clicking, you can drag up or down on a green-ringed knob: this makes the binding and sets its amount as you drag, without moving the knob itself. Up gives a positive amount, down a negative one. Dragging a knob this LFO already drives changes its amount.
@@ -58,7 +58,7 @@ extension ManualPage {
 
     - On the **SOUND** tab: most of the engine's knobs. The menus, and a few knobs that set the layout of a hit, cannot. See [Sound](manual:sound).
     - On the **FX** tab, in TRACK view: the knobs of the filter, crush, stutter, delay and reverb, except the EUCLID delay's STEPS and TAPS. The menus and SYNC buttons cannot be clicked as targets, but the pitch delay's SHIFT can be picked from a binding's target menu.
-    - In the **Mixer**: each track's fader, pan dial and pan spread bar.
+    - In the **mixer column** of each track row: the fader, the pan dial and the pan spread bar.
 
     The master bus, the TRACK tab and the RHYTHM tab cannot be moved by an LFO.
 
@@ -87,7 +87,7 @@ extension ManualPage {
 
     While you assign an envelope, the grid shows what fires it: the steps that trigger the envelope (every hit of its FIRES ON track, or its custom hits) stay bright with a ring, and the rest of the grid dims, as do the other tracks' names. Click one of those steps to select its track and open the editor on its SOUND tab; the step does not change and assign mode stays on, so you can click one of its knobs next.
 
-    Sound knobs and the track filter follow each hit closely, within less than a millisecond. The other FX knobs (crush, stutter, delay and reverb) and the Mixer's level, pan and pan spread take one value per audio block, about 12 ms. A Sound knob that a voice reads only once, when the hit starts (such as an excite time), takes the envelope's level at that moment: the full peak with ATTACK at 0, and close to 0 with a longer attack.
+    Sound knobs and the track filter follow each hit closely, within less than a millisecond. The other FX knobs (crush, stutter, delay and reverb) and the mixer's level, pan and pan spread take one value per audio block, about 12 ms. A Sound knob that a voice reads only once, when the hit starts (such as an excite time), takes the envelope's level at that moment: the full peak with ATTACK at 0, and close to 0 with a longer attack.
 
     Envelopes, their bindings and their picked hits are saved with the pattern. Older patterns open with all four envelopes off, and File > New Session switches them off and clears the picks. Exports play the envelopes as you hear them.
 

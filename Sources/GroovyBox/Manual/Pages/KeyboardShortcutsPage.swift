@@ -14,7 +14,7 @@ extension ManualPage {
     | Option+Cmd+S | Save as Preset |
     | Cmd+E | Export the pattern (not while an export runs) |
     | Cmd+R | Record or stop recording (not while typing) |
-    | Cmd+Shift+M | Open the Mixer window |
+    | Cmd+Shift+M | Show or hide the mixer |
     | Cmd+Shift+L | Open the LFO Routing window |
     | Cmd+, | Open Preferences (Polytope > Settings...) |
     | Option+Cmd+? | Open this manual |

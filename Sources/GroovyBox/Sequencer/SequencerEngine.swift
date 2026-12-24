@@ -123,7 +123,7 @@ final class SequencerEngine: @unchecked Sendable {
     /// Live LFO phases and bar position for the LFO panel display.
     let lfoMonitor = LFOMonitorState()
 
-    // UI-side smoothed meter values; observed by MixerWindow.
+    // UI-side smoothed meter values; observed by the mixer column.
     let meterUiState: MeterUiState
 
     // Playback position (render callback state).
@@ -960,8 +960,8 @@ final class SequencerEngine: @unchecked Sendable {
 
     /// The single per-track gate: true while the track at `index` (the
     /// `Const.tracks` order `applyTrackFX` uses) is bypassed. Every track FX
-    /// setter consults it, so no push path (FX panel knobs, Mixer pills,
-    /// LFO assign auto-enable, BPM resync, loads) can make a bypassed lane
+    /// setter consults it, so no push path (FX panel knobs, LFO
+    /// assign auto-enable, BPM resync, loads) can make a bypassed lane
     /// audible.
     func isLaneBypassed(index: Int) -> Bool {
         guard index >= 0 && index < Const.tracks.count else { return false }

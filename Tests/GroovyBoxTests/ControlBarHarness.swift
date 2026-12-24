@@ -142,7 +142,8 @@ enum ControlBarHarness {
                                  recorder: recorder, isPlaying: false, onPlayToggle: {},
                                  masterVolume: .constant(0.8),
                                  layoutMode: mode,
-                                 exportController: exportController)
+                                 exportController: exportController,
+                                 mixerShown: .constant(true))
             }
             .navigationTitle(engine.patternView.windowTitle)
     }

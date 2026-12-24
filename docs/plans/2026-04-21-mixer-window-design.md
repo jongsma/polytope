@@ -1,5 +1,7 @@
 # Mixer Window -- Design
 
+> Superseded for placement by `2026-12-24-mixer-in-main-window-design.md`: the mixer is now a column on the grid rows; the standalone window is gone.
+
 **Date:** 2026-04-21
 **Status:** Proposed (v0.7 sub-project)
 **Related:** `TODO.md` v0.7 "Move MIX panel to transport bar"; `docs/plans/2026-04-20-native-theme-foundation-design.md`; `docs/UI_GUIDELINES.md`

@@ -2,7 +2,7 @@ import SwiftUI
 
 // Shared look for a bypassed FX lane (spec 2026-10-31): light diagonal
 // stripes over the area and a small balloon marking it, used by the FX
-// panel, the grid and the Mixer.
+// panel, the grid and the mixer column.
 
 /// Button tooltips and balloon accessibility labels.
 enum FXBypassText {
@@ -34,7 +34,7 @@ enum BypassedMark {
 }
 
 /// How strongly the stripes show. `.light` is for large areas such as a
-/// whole Mixer strip, where the standard stripes overpower the controls.
+/// whole mixer column, where the standard stripes overpower the controls.
 enum BypassStripeWeight {
     case standard, light
 

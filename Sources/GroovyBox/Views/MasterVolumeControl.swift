@@ -3,8 +3,7 @@ import SwiftUI
 /// The control bar's master volume and output meter. In full: a speaker
 /// icon, an 80 pt slider and the meter. Collapsed (narrow windows): the
 /// meter alone, as a button whose popover holds the slider; VoiceOver
-/// still sets the volume on it (adjustable, 5 % steps). The volume is
-/// also on the Mixer's master fader.
+/// still sets the volume on it (adjustable, 5 % steps).
 ///
 /// The body never reads `meterUiState`: it passes it to
 /// `MasterOutputMeter`, so the 30 Hz meter poll redraws only the meter.

@@ -42,8 +42,8 @@ struct FXPanel: View {
     var body: some View {
         panelContent
             // Equality-gated observer: any write to the current track's
-            // TrackFXUIState (from this panel's sections or from
-            // ChannelStrip) pushes only the payload groups that changed.
+            // TrackFXUIState (from this panel's sections or
+            // elsewhere) pushes only the payload groups that changed.
             // Section views are pure state editors -- all engine pushes
             // happen in these onChange handlers.
             .onChange(of: patternView.trackFX(track)) { old, new in

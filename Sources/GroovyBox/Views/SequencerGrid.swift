@@ -16,7 +16,14 @@ struct SequencerGrid: View {
     /// A step was added to (or taken out of) the held set: select its
     /// track and open the editor, where the VELOCITY knob lives.
     let onHoldSteps: (String) -> Void
+    /// Each row shows its mixer column (`Preferences.showsMixerColumn`).
+    let mixerShown: Bool
+    /// A touch on a column's fader or pan.
+    let onMixerTouch: (String) -> Void
+    /// A click on a column's meter or background.
+    let onMixerOpen: (String) -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
 
     /// Coordinate space the rows report their cell-area frames in and the
@@ -78,6 +85,14 @@ struct SequencerGrid: View {
         stored != startLocation
     }
 
+    /// Where the brush gesture applies: not on the grid itself while an
+    /// LFO assigns (the cells take no LFO, and the mixer column's assign
+    /// targets below it still take their clicks); everywhere otherwise,
+    /// envelope assign mode included (its trigger cells are clicked).
+    static func brushMask(_ modAssign: ModulationAssignState) -> GestureMask {
+        modAssign.isAssigning && !modAssign.isAssigningEnvelope ? .subviews : .all
+    }
+
     var body: some View {
         // No playhead while the grid shows a pattern other than the
         // playing one (R10): -1 for both, so no column and no row lights.
@@ -104,10 +119,10 @@ struct SequencerGrid: View {
 
             // Beat markers
             HStack(spacing: 4) {
-                // 76 plus the choke chip slot and its spacing in `TrackRow`,
-                // plus the trigger-tag column when shown.
+                // The row header before the cells (`TrackRow`), less this
+                // line's spacing, plus the trigger-tag column when shown.
                 HStack(spacing: 0) {
-                    Color.clear.frame(width: 76 + ChokeChip.size + 8)
+                    Color.clear.frame(width: Self.headerInset - 4)
                     tagColumnInset(tagColumn)
                 }
                 ForEach(0..<GridPaging.pageSize, id: \.self) { column in
@@ -118,11 +133,20 @@ struct SequencerGrid: View {
                                  ? Color.primary.opacity(0.16)
                                  : Color.primary.opacity(0.08)))
                         .frame(height: 4)
+                        .probeFrame(LayoutProbe.beatMarker(column))
+                }
+                // The mixer column's width and its row spacing, less this
+                // line's spacing, so the markers stay over the cells.
+                if mixerShown {
+                    Color.clear.frame(
+                        width: MainWindowLayout.rowSpacing + MainWindowLayout.mixerColumnWidth - 4,
+                        height: 1)
                 }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 6)
             .opacity(envAssign ? 0.35 : 1)
+            .notMappable(exempt: envAssign)
 
             // Track rows fill remaining space equally
             ForEach(Const.tracks, id: \.self) { track in
@@ -159,11 +183,17 @@ struct SequencerGrid: View {
                     onTriggerClick: { step in
                         guard let t = Const.tracks.firstIndex(of: track) else { return }
                         engine.modAssign.clickTriggerCell(track: t, step: step, on: engine)
-                    }
+                    },
+                    mixerColumn: mixerShown
+                        ? MixerColumn(track: track, patternView: patternView, engine: engine,
+                                      onTouch: { onMixerTouch(track) },
+                                      onOpen: { onMixerOpen(track) })
+                        : nil
                 )
                 .padding(.vertical, 2)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: mixerShown)
         // A length edit that shrinks the master length pulls the page in.
         .onChange(of: masterLength) { _, _ in
             engine.selectPage(engine.paging.page)
@@ -191,7 +221,8 @@ struct SequencerGrid: View {
                     // re-check the cursor at the release point.
                     hoverPoint = value.location
                     updateCursor()
-                }
+                },
+            including: Self.brushMask(engine.modAssign)
         )
         .onContinuousHover(coordinateSpace: .named(Self.coordinateSpaceName)) { phase in
             switch phase {
@@ -203,7 +234,10 @@ struct SequencerGrid: View {
                     || hitTester.cell(at: hoverPoint ?? point) != hitTester.cell(at: point) {
                     hoverPoint = point
                 }
-                updateCursor()
+                // LFO assign mode always shows the arrow.
+                if !(engine.modAssign.isAssigning && !engine.modAssign.isAssigningEnvelope) {
+                    updateCursor()
+                }
             case .ended:
                 hoverPoint = nil
                 NSCursor.arrow.set()
@@ -290,6 +324,14 @@ struct SequencerGrid: View {
             .absoluteStep(column: column)
     }
 
+    /// The row header's width before the cells, without the tag column:
+    /// choke chip, name pill and M / S chips, each with the row spacing.
+    static var headerInset: CGFloat {
+        MainWindowLayout.chokeSlot + MainWindowLayout.rowSpacing
+            + MainWindowLayout.namePillWidth + MainWindowLayout.rowSpacing
+            + MainWindowLayout.muteSoloWidth + MainWindowLayout.rowSpacing
+    }
+
     /// The trigger-tag column's width plus its spacing (8) in `TrackRow`,
     /// empty when no row has a tag, so the beat markers and the page bar
     /// stay in line with the cells.
@@ -309,7 +351,7 @@ struct SequencerGrid: View {
             // Lines the first pill up with the beat markers (their inset
             // plus their spacing 4, minus this row's spacing 6).
             HStack(spacing: 0) {
-                Color.clear.frame(width: 76 + ChokeChip.size + 8 + 4 - 6, height: 1)
+                Color.clear.frame(width: Self.headerInset - 6, height: 1)
                 tagColumnInset(engine.envelopeTagColumn())
             }
             ForEach(0..<GridPaging.pageCount(masterLength: masterLength), id: \.self) { index in

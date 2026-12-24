@@ -18,7 +18,7 @@ extension ManualPage {
 
     Knobs follow the envelope in short pieces of at most 32 samples, under a millisecond. A new piece also starts on the sample of every envelope trigger, so a hit's attack is never smeared into the piece before it. Each piece takes the envelope's level at its last sample, and the knob glides to it across the piece, so the movement is smooth and lags the envelope by less than a millisecond. While no envelope driving a sound or a filter is above zero, that sound or filter runs exactly as it does without envelopes.
 
-    Sound knobs and the track filter follow these pieces. The other FX (crush, stutter, delay and reverb) and the Mixer's level, pan and pan spread take one value per block: the highest level the envelope reached in it, so a short hit is never missed. When an LFO and an envelope drive the same knob, their amounts add.
+    Sound knobs and the track filter follow these pieces. The other FX (crush, stutter, delay and reverb) and the mixer's level, pan and pan spread take one value per block: the highest level the envelope reached in it, so a short hit is never missed. When an LFO and an envelope drive the same knob, their amounts add.
 
     ## The envelope's shape
 

@@ -1,6 +1,6 @@
 # Mixer in the main window -- Design
 
-Status: design, approved 2026-12-24 (issue #12). Builder check done; the two open points (room at narrow widths, fader touches and the editor) and the window minimum were settled with the user on 2026-12-24.
+Status: built on loop/batch-2026-12-24, 2026-12-24 (issue #12); see the plan `2026-12-24-mixer-in-main-window-plan.md`.
 
 ## Why
 

@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Peak meter bar. Mono variant renders one 6 pt bar; stereo renders two
-/// 3 pt bars with a 2 pt gap. Values are dB (-60 floor, 0 ceiling). A
+/// Peak meter bar. Stereo renders two upright 3 pt bars with a 2 pt gap
+/// (the control bar); horizontal fills left to right across its frame (the
+/// main window's mixer column). Values are dB (-60 floor, 0 ceiling). A
 /// peak-hold line sits at the held peak.
 struct MeterView: View {
     enum Style {
-        case mono(currentDb: Float, peakHoldDb: Float)
+        case horizontal(currentDb: Float, peakHoldDb: Float)
         case stereo(leftCurrentDb: Float, leftPeakHoldDb: Float,
                     rightCurrentDb: Float, rightPeakHoldDb: Float)
     }
@@ -15,8 +16,8 @@ struct MeterView: View {
     var body: some View {
         Group {
             switch style {
-            case .mono(let current, let hold):
-                bar(currentDb: current, peakHoldDb: hold, width: 6)
+            case .horizontal(let current, let hold):
+                horizontalBar(currentDb: current, peakHoldDb: hold)
             case .stereo(let lCur, let lHold, let rCur, let rHold):
                 HStack(spacing: 2) {
                     bar(currentDb: lCur, peakHoldDb: lHold, width: 3)
@@ -24,8 +25,7 @@ struct MeterView: View {
                 }
             }
         }
-        // Meter is decorative; the dB readout on the strip carries the
-        // same info for VoiceOver users.
+        // Meter is decorative; VoiceOver users get the fader's dB value.
         .accessibilityHidden(true)
     }
 
@@ -62,6 +62,40 @@ struct MeterView: View {
             }
         }
         .frame(width: width)
+    }
+
+    /// The level bar on its side: fills from the leading edge, the
+    /// peak-hold line is vertical.
+    @ViewBuilder
+    private func horizontalBar(currentDb: Float, peakHoldDb: Float) -> some View {
+        GeometryReader { geom in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color.secondary.opacity(0.08))
+
+                if currentDb > Self.floor {
+                    LinearGradient(
+                        colors: [Color.green, Color.green, Color.yellow, Color.red],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                    .mask(
+                        Rectangle()
+                            .frame(width: heightForDb(currentDb, totalHeight: geom.size.width))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
+                }
+
+                if peakHoldDb > Self.floor && peakHoldDb > currentDb + 0.5 {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.7))
+                        .frame(width: 1)
+                        .offset(x: heightForDb(peakHoldDb, totalHeight: geom.size.width) - 0.5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
     }
 
     private func heightForDb(_ db: Float, totalHeight: CGFloat) -> CGFloat {

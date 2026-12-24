@@ -8,7 +8,7 @@ extension ManualPage {
 
     The window has three parts:
 
-    - **The toolbar** at the top, under the window title: files on the left; record, play, tempo and the pattern pads in the middle; modulation, the Mixer and the volume on the right.
+    - **The toolbar** at the top, under the window title: files on the left; record, play, tempo and the pattern pads in the middle; modulation, the mixer button and the volume on the right.
     - **The step grid**: one row per track, sixteen steps wide. See [The step grid](manual:grid).
     - **The editor**: opens under the grid when you click a track name. It holds every setting of the selected track.
 
@@ -36,8 +36,8 @@ extension ManualPage {
     On the right:
 
     - **MOD** opens the LFO Routing window, where LFOs move knobs over time (Cmd+Shift+L). See [LFO routing](manual:lfo-routing).
-    - **Mixer** opens the Mixer window, with a level, pan, mute and solo per track (Cmd+Shift+M). See [The Mixer](manual:mixer).
-    - **Master volume and output meter**: the slider sets the overall volume; the two bars beside it show the left and right output level, with a short peak hold.
+    - **Mixer** shows or hides the mixer column on the track rows (Cmd+Shift+M). See [Mixer](manual:mixer).
+    - **Master volume and output meter**: the slider sets the overall volume; the two bars beside it show the left and right output level, with a short peak hold. The volume does not change audio exports, but live recordings (File > Record) follow it. It is not saved with the pattern; Polytope starts at the volume set in [Preferences](manual:preferences).
 
     Export and recording status show as a small icon right after Export: a ring while an export runs, a checkmark when it is done. Click it to see the message, Cancel the export or Reveal it in Finder. In a very wide window the full message shows in the toolbar instead.
 

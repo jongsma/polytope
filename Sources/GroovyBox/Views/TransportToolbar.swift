@@ -25,6 +25,8 @@ struct TransportToolbar: ToolbarContent {
     var layoutMode: ControlBarMode = .full
     /// The export whose status the bar shows; tests pass their own.
     var exportController: ExportController = .shared
+    /// The mixer column on the grid rows (`Preferences.showsMixerColumn`).
+    var mixerShown: Binding<Bool> = .constant(true)
 
     @Environment(\.theme) private var theme
     @Environment(\.openWindow) private var openWindow
@@ -35,6 +37,11 @@ struct TransportToolbar: ToolbarContent {
     /// File > Record uses. The buttons stay clickable.
     static func playShortcut(isForwarding: Bool) -> KeyboardShortcut? {
         isForwarding ? nil : KeyboardShortcut(.space, modifiers: [])
+    }
+
+    /// The Mixer toggle's tooltip: what a click does, and the shortcut.
+    static func mixerTooltip(shown: Bool) -> String {
+        shown ? "Hide mixer (Cmd+Shift+M)" : "Show mixer (Cmd+Shift+M)"
     }
 
     static func tapShortcut(isForwarding: Bool) -> KeyboardShortcut? {
@@ -132,11 +139,13 @@ struct TransportToolbar: ToolbarContent {
             .accessibilityLabel("Modulation")
             .tooltip("Modulation routing (Cmd+Shift+L)")
 
-            Button { openWindow(id: "mixer") } label: {
+            // Shows and hides the mixer column; reads as selected while shown.
+            Toggle(isOn: mixerShown) {
                 Label("Mixer", systemImage: "slider.vertical.3")
             }
-            .accessibilityLabel("Open mixer")
-            .tooltip("Open mixer window")
+            // The Toggle announces on / off itself; the tooltip says what a click does.
+            .accessibilityLabel("Mixer")
+            .tooltip(Self.mixerTooltip(shown: mixerShown.wrappedValue))
 
             MasterVolumeControl(volume: $masterVolume, meterUiState: engine.meterUiState,
                                 collapsed: !layoutMode.showsVolumeSlider)

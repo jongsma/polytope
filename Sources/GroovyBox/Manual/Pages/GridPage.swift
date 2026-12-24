@@ -56,7 +56,8 @@ extension ManualPage {
 
     - **The choke chip**: a small numbered circle when the track is in a choke group (1, 2 or 3). Tracks in the same group cut each other off. The group is set on the TRACK tab; the chip only shows it.
     - **The track name**: click it to select the track and open the editor. Under the name, a generated track shows its rhythm generator. Stripes on the name mean the track's effects are bypassed (see [FX](manual:fx)).
-    - **M** mutes the track and **S** solos it. A track that is muted, or silent because another track is soloed, shows its steps dimmed. The same buttons are in the [Mixer](manual:mixer).
+    - **M** mutes the track and **S** solos it. A track that is muted, or silent because another track is soloed, shows its steps dimmed.
+    - **The mixer column** at the right end of the row holds the track's meter, fader and pan. Show or hide it with Cmd+Shift+M. See [Mixer](manual:mixer).
 
     ### Renaming a track and changing its colour
 

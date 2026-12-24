@@ -248,7 +248,7 @@ The FX panel's BYPASS button acts on the current view (`FXPanel.bypassScope`):
 lane in `PatternView.fxBypassedTracks` or `masterFXBypassed` and re-pushes
 the lane. Bypass never writes `TrackFXUIState`, so un-bypass restores every
 setting exactly, and every push path goes through the same gate
-(`isLaneBypassed`): FX panel knobs, Mixer pills, LFO-assign auto-enable, BPM
+(`isLaneBypassed`): FX panel knobs, FX switches, LFO-assign auto-enable, BPM
 re-sync and loads cannot make a bypassed lane audible.
 
 - **FILTER, CRUSH, STUTTER:** the setter publishes `FXState.bypassed()`:
@@ -273,13 +273,8 @@ re-sync and loads cannot make a bypassed lane audible.
 
 **Bypass look.** A bypassed lane shows light diagonal stripes and a small
 balloon (`Views/BypassedLook.swift`): over the FX panel's bypassable group,
-on the track's grid row, on its Mixer channel strip, and for the master on
-the Mixer master strip and the MASTER button.
-
-**Mixer pills.** The channel strip's FLT / CRSH / STUT / DLY / RVB badges
-(`Views/Mixer/ChannelStrip.swift`) are a separate, per-effect switch: FLT,
-CRSH and STUT toggle the section's on flag, DLY and RVB set the type to off
-and remember the last one. Unlike BYPASS these change the saved settings.
+on the track's grid row (name pill and mixer column), and for the master on
+the MASTER button.
 
 ---
 

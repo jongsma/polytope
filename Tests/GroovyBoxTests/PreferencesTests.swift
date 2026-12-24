@@ -88,6 +88,19 @@ struct PreferencesExtendedTests {
         }
     }
 
+    @Test("The mixer column is shown by default and the choice survives a reload")
+    func showsMixerColumnRoundTrips() {
+        let suite = "test.prefs.mixerColumn"
+        let prefs = Preferences.makeForTesting(suiteName: suite)
+        #expect(prefs.showsMixerColumn)
+        prefs.showsMixerColumn = false
+        let reloaded = Preferences.makeForTesting(seededDefaults: UserDefaults(suiteName: suite)!)
+        #expect(!reloaded.showsMixerColumn)
+        let raw = UserDefaults(suiteName: suite)!
+            .object(forKey: "com.tonefreak.groovybox.preferences.showsMixerColumn")
+        #expect(raw as? Bool == false)
+    }
+
     @Test("A stored default length outside 16/32/64 snaps to the nearest")
     func defaultLengthSnaps() {
         let expected: [Int: Int] = [1: 16, 20: 16, 24: 16, 25: 32, 40: 32, 48: 32, 50: 64, 128: 64, 32: 32]

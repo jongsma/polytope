@@ -36,7 +36,7 @@ extension ManualPage {
 
     When an engine has more knobs than fit, the row scrolls sideways: swipe on a trackpad, use a sideways scroll wheel, or hover over the row and click the arrow at its edge.
 
-    The **LEVEL** knob at the far right is the track's volume, from 0 to 1.5. It is the same level as the track's level in [the Mixer](manual:mixer).
+    The **LEVEL** knob at the far right is the track's volume, from 0 to 1.5. It is the same level as the track's level in [the mixer](manual:mixer).
 
     Most knobs can also be moved over time by an LFO; see [LFO routing](manual:lfo-routing). The menus, and a few knobs that set the layout of a hit (such as the number of clap layers), cannot.
 

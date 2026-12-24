@@ -9,7 +9,7 @@ extension View {
     /// fits the transport-bar pills cleanly). Pass `Rectangle()` or a
     /// `RoundedRectangle` for panel-sized chrome -- without an explicit
     /// shape the capsule's rounded ends bleed through on wide rectangular
-    /// surfaces (e.g. the mixer window).
+    /// surfaces.
     @ViewBuilder
     func liquidGlassBackground<S: Shape>(in shape: S) -> some View {
         if #available(macOS 26.0, *) {

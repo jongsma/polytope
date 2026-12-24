@@ -480,7 +480,7 @@ struct NewSessionTests {
             main.orderOut(nil)
         }
         #expect(main.attachedSheet === sheet)
-        // The Mixer is key while the Export sheet sits on the main window.
+        // Another window is key while the Export sheet sits on the main window.
         #expect(FileCommands.newSessionBlocks(keyWindow: other, mainWindow: main,
                                               modalSessionRunning: false))
         // The sheet itself is key.

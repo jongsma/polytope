@@ -47,6 +47,8 @@ struct TrackRow: View {
     var assignEnvelope: Int = 0
     /// VoiceOver activate on a trigger cell: show the track's SOUND tab.
     var onTriggerClick: (Int) -> Void = { _ in }
+    /// The track's mixer controls after the cells; nil hides the column.
+    var mixerColumn: MixerColumn? = nil
 
     /// Header controls are off limits while picking hits or assigning.
     private var headerLocked: Bool { hitPicking != nil || assignTriggers != nil }
@@ -60,7 +62,7 @@ struct TrackRow: View {
     @Environment(\.theme) private var theme
     @State private var showIdentity = false
 
-    @ScaledMetric private var pillWidth: CGFloat = 68
+    @ScaledMetric private var pillWidth: CGFloat = MainWindowLayout.namePillWidth
 
     private var trackColor: Color {
         theme.trackColor(track, custom: patternView.customColor(for: track))
@@ -89,7 +91,23 @@ struct TrackRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: MainWindowLayout.rowSpacing) {
+            lane
+            if let mixerColumn {
+                mixerColumn
+                    .disabled(hitPicking != nil)
+                    .opacity(hitPicking != nil ? 0.35 : 1)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .probeFrame(LayoutProbe.row(track))
+        .padding(.horizontal, MainWindowLayout.gridHorizontalPadding)
+    }
+
+    /// Everything left of the mixer column (choke chip to cells): off
+    /// limits in LFO assign mode; envelope assign mode dims it itself.
+    private var lane: some View {
+        HStack(spacing: MainWindowLayout.rowSpacing) {
             // Choke group chip (or an empty slot of the same width).
             ChokeChip(group: patternView.chokeGroup(for: track))
                 .disabled(headerLocked)
@@ -136,6 +154,7 @@ struct TrackRow: View {
             }
             .disabled(headerLocked)
             .opacity(assignDim(keepsTrigger: true))
+            .probeFrame(LayoutProbe.namePill(track))
 
             // Trigger tag (0.9.1 addendum): in its own column next to the
             // name pill, inside this row, the same for selected and
@@ -147,9 +166,7 @@ struct TrackRow: View {
                     .opacity(assignDim(keepsTrigger: true))
             }
 
-            // Mute / Solo chips. Same recipe as the mixer's ChannelStrip,
-            // so the M/S state is visible and toggleable from the grid
-            // too. Stacked vertically to keep the column narrow.
+            // Mute / Solo chips. Stacked vertically to keep the column narrow.
             VStack(spacing: 2) {
                 muteSoloChip(label: "M",
                              active: patternView.isMuted(track: track),
@@ -167,7 +184,7 @@ struct TrackRow: View {
             .disabled(headerLocked)
             .opacity(assignDim())
 
-            HStack(spacing: 4) {
+            HStack(spacing: MainWindowLayout.cellSpacing) {
                 let length = patternView.length(for: track)
                 let held = patternView.heldSteps
                 let heldHere = held?.track == track ? held?.steps ?? [] : []
@@ -264,8 +281,9 @@ struct TrackRow: View {
             )
             // Trigger cells stay at full strength in envelope assign mode.
             .opacity(isSilenced && assignTriggers == nil ? 0.4 : 1)
+            .probeFrame(LayoutProbe.cells(track))
         }
-        .padding(.horizontal, 24)
+        .notMappable(exempt: assignTriggers != nil)
     }
 
     private func muteSoloChip(
@@ -279,7 +297,7 @@ struct TrackRow: View {
             Text(label)
                 .font(.mono(.footnote, weight: .bold))
                 .foregroundStyle(active ? .black : Color.secondary)
-                .frame(width: 22, height: 18)
+                .frame(width: MainWindowLayout.muteSoloWidth, height: 18)
                 .background(
                     RoundedRectangle(cornerRadius: 4)
                         .fill(active ? activeFill : Color.primary.opacity(0.08))

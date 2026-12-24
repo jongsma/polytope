@@ -205,7 +205,7 @@ polytope/
 │       └── Views/              SwiftUI: toolbar, grid, track rows, editor panel, sound and pitch editors
 │           ├── AlgorithmControls/   one control view per rhythm generator, plus Manual
 │           ├── FX/                  track and master FX panel sections
-│           ├── Mixer/               standalone Mixer window (Cmd+Shift+M)
+│           ├── Mixer/               the mixer column on the grid rows (Cmd+Shift+M shows or hides it)
 │           ├── Routing/             LFO Routing window: LFOs, envelopes, bindings (Cmd+Shift+L)
 │           └── Manual/              manual window and the "?" help buttons
 ├── Tests/

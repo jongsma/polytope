@@ -6,7 +6,7 @@ extension ManualPage {
 
     ## What is here
 
-    **Using Polytope** covers the whole app, briefly: the step grid, track settings, pitch, the rhythm generators, every synthesis engine, the effects, the Mixer, LFO routing, the master bus, export, presets and sessions, Preferences and the keyboard shortcuts. Each page says what a control does and when to reach for it.
+    **Using Polytope** covers the whole app, briefly: the step grid, track settings, pitch, the rhythm generators, every synthesis engine, the effects, the mixer, LFO routing, the master bus, export, presets and sessions, Preferences and the keyboard shortcuts. Each page says what a control does and when to reach for it.
 
     **In depth** is for the curious: it explains how things work inside. It covers the synthesis engines by family (drums, physical models, oscillators), the rhythm algorithms, the filter models, the delays, the reverbs and the master-bus chain, with where each idea comes from and how to get the most out of it. Each engine and rhythm mode in Part 1 links to its In depth section with **How it works**.
 
@@ -14,7 +14,7 @@ extension ManualPage {
 
     - The sidebar lists every page. Open a chapter with its arrow to see its sections, and click a section to jump to it. Type in the search field to find a page by any word in its title or text; pages whose title matches come first.
     - Links in the text, like [Getting started](manual:getting-started), jump to another page.
-    - The small **?** buttons in the editor, the Mixer, the LFO Routing window, the Export sheet and Preferences open this manual at the matching page.
+    - The small **?** buttons in the editor, the LFO Routing window, the Export sheet and Preferences open this manual at the matching page.
     - Help > Polytope Manual (Option+Cmd+?) reopens the manual at the page you last read; after a restart it opens on this page.
 
     ## What's New

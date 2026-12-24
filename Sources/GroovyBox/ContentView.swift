@@ -5,8 +5,11 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Bindable var engine: SequencerEngine
     let recorder: LiveRecorder
-    @State private var selectedTrack = "kick"
-    @State private var showEditor = false
+    /// The selected track and whether the editor is open (`TrackSelection`).
+    @State private var selection: TrackSelection
+    /// False only in the hosted main-window tests: skips the bridge start
+    /// and the What's New launch check, which touch process-wide state.
+    private let runsLaunchWork: Bool
     @State private var showExport = false
     @State private var fileFailure: (title: String, failure: ExportFailure)?
     /// The open Save as Preset / Rename sheet; its mode is fixed on open.
@@ -27,6 +30,14 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.preferences) private var preferences
 
+    init(engine: SequencerEngine, recorder: LiveRecorder,
+         selection: TrackSelection = TrackSelection(), runsLaunchWork: Bool = true) {
+        self.engine = engine
+        self.recorder = recorder
+        _selection = State(initialValue: selection)
+        self.runsLaunchWork = runsLaunchWork
+    }
+
     /// The grid's keyboard shortcuts act only while no text field is being
     /// edited (see `KeyboardNavigation.gridHandlesKeys`) and not while the
     /// hit-picking overlay or assign mode is up (they edit no steps).
@@ -34,6 +45,34 @@ struct ContentView: View {
         !engine.modAssign.isPickingHits && !engine.modAssign.isAssigning
             && KeyboardNavigation.gridHandlesKeys(firstResponder: NSApp.keyWindow?.firstResponder,
                                                   songListFocused: songListFocused)
+    }
+
+    /// The window's minimum width: grown while the mixer column and the
+    /// song panel are both open (`MainWindowLayout`).
+    private var minimumWidth: CGFloat {
+        MainWindowLayout.minimumWidth(mixerShown: preferences.showsMixerColumn,
+                                      songPanelShown: engine.patternView.songMode)
+    }
+
+    /// Widens a window narrower than `minimumWidth` (on screen, see
+    /// `MainWindowLayout.widenedFrame`). With `pullBack` (at launch, or
+    /// when the minimum grew) it also pulls a window past the screen's
+    /// right edge back left, never narrower: SwiftUI may already have grown
+    /// it to the new minimum, to the right. A shrinking minimum never
+    /// changes the frame, so a window the user parked partly off screen
+    /// stays put. A full-screen window is left alone.
+    private func widenToMinimum(pullBack: Bool) {
+        guard let window = mainWindow.window,
+              !window.styleMask.contains(.fullScreen),
+              let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+        else { return }
+        var frame = MainWindowLayout.widenedFrame(window.frame, minimumWidth: minimumWidth,
+                                                  visibleFrame: visible) ?? window.frame
+        if pullBack, frame.maxX > visible.maxX {
+            frame.origin.x = max(visible.minX, visible.maxX - frame.width)
+        }
+        guard frame != window.frame else { return }
+        window.setFrame(frame, display: true, animate: false)
     }
 
     /// Bring the main window in front (assign mode and hit picking start
@@ -59,33 +98,41 @@ struct ContentView: View {
                         SequencerGrid(
                             patternView: engine.patternView,
                             engine: engine,
-                            selectedTrack: selectedTrack,
+                            selectedTrack: selection.selectedTrack,
                             // A grid click takes the keys back from the
                             // song panel (cells are buttons; a click does
                             // not move SwiftUI focus by itself).
                             onSelectTrack: { track in
-                                selectedTrack = track
+                                selection.selectAndOpen(track)
                                 gridFocused = true
-                                showEditor = true
                             },
                             cursorStep: cursorStep,
                             cursorVisible: gridFocused,
                             onCellClick: { track, step in
-                                selectedTrack = track
+                                selection.select(track)
                                 cursorStep = step
                                 gridFocused = true
                             },
                             // Shift-click (or VoiceOver "Hold for velocity")
                             // opens the editor; EditorPanel turns to TRACK.
                             onHoldSteps: { track in
-                                selectedTrack = track
+                                selection.selectAndOpen(track)
                                 gridFocused = true
-                                showEditor = true
+                            },
+                            mixerShown: preferences.showsMixerColumn,
+                            // `TrackSelection` refuses both in assign mode
+                            // and while picking hits.
+                            onMixerTouch: { track in
+                                if selection.mixerTouched(track, modAssign: engine.modAssign) {
+                                    gridFocused = true
+                                }
+                            },
+                            onMixerOpen: { track in
+                                if selection.mixerOpened(track, modAssign: engine.modAssign) {
+                                    gridFocused = true
+                                }
                             }
                         )
-                        // Envelope assign mode: the grid dims itself, all but
-                        // the envelope's trigger cells (0.9.1 addendum 3).
-                        .notMappable(exempt: engine.modAssign.isAssigningEnvelope)
                         .focusable(true)
                         .focusEffectDisabled()
                         .focused($gridFocused)
@@ -94,16 +141,16 @@ struct ContentView: View {
                             guard gridOwnsKeys,
                                   KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
                             else { return .ignored }
-                            selectedTrack = KeyboardNavigation.wrappedTrack(
-                                current: selectedTrack, delta: -1, tracks: Const.tracks)
+                            selection.select(KeyboardNavigation.wrappedTrack(
+                                current: selection.selectedTrack, delta: -1, tracks: Const.tracks))
                             return .handled
                         }
                         .onKeyPress(.downArrow, phases: [.down, .repeat]) { press in
                             guard gridOwnsKeys,
                                   KeyboardNavigation.gridTakesKey(modifiers: press.modifiers)
                             else { return .ignored }
-                            selectedTrack = KeyboardNavigation.wrappedTrack(
-                                current: selectedTrack, delta: 1, tracks: Const.tracks)
+                            selection.select(KeyboardNavigation.wrappedTrack(
+                                current: selection.selectedTrack, delta: 1, tracks: Const.tracks))
                             return .handled
                         }
                         // The cursor is a column on the visible page (R15):
@@ -132,13 +179,14 @@ struct ContentView: View {
                             let paging = engine.paging.clamped(masterLength: length)
                             let column = paging.clampedColumn(cursorStep, masterLength: length)
                             engine.patternView.toggleCell(
-                                track: selectedTrack, step: paging.absoluteStep(column: column))
+                                track: selection.selectedTrack, step: paging.absoluteStep(column: column))
                             return .handled
                         }
 
                         if engine.patternView.songMode {
                             SongPanel(engine: engine, listFocused: $songListFocused)
                                 .notMappable()
+                                .probeFrame(LayoutProbe.songPanel)
                                 .padding(.trailing, 24)
                                 .padding(.bottom, 8)
                                 .transition(.move(edge: .trailing))
@@ -154,11 +202,11 @@ struct ContentView: View {
                         if !on { gridFocused = true }
                     }
 
-                    if showEditor {
+                    if selection.showEditor {
                         EditorPanel(
                             patternView: engine.patternView,
                             engine: engine,
-                            selectedTrack: $selectedTrack,
+                            selectedTrack: $selection.selectedTrack,
                             onParamsChanged: { track, params in
                                 engine.updateSynthParams(track: track, params: params)
                             },
@@ -184,7 +232,7 @@ struct ContentView: View {
                                 engine.setAnalogParams(params)
                             },
                             masterBusChain: engine.masterBusChain,
-                            onClose: { showEditor = false }
+                            onClose: { selection.showEditor = false }
                         )
                         // Hit picking: the editor is off limits (the
                         // `.notMappable()` look).
@@ -208,7 +256,11 @@ struct ContentView: View {
                         onSave: { savePreset() },
                         onOpen: { openPreset() },
                         onExport: { showExport = true },
-                        layoutMode: barMode
+                        layoutMode: barMode,
+                        mixerShown: Binding(
+                            get: { preferences.showsMixerColumn },
+                            set: { preferences.showsMixerColumn = $0 }
+                        )
                     )
                 }
             } else {
@@ -226,7 +278,7 @@ struct ContentView: View {
         } action: { barMode = $0 }
         .environment(\.assignFocus, engine.modAssign.isAssigning)
         // The Edit menu's track commands act on this track.
-        .focusedSceneValue(\.selectedTrack, selectedTrack)
+        .focusedSceneValue(\.selectedTrack, selection.selectedTrack)
         .alert(fileFailure?.title ?? "",
                isPresented: Binding(get: { fileFailure != nil },
                                     set: { if !$0 { fileFailure = nil } })) {
@@ -274,12 +326,20 @@ struct ContentView: View {
                                value: engine.modAssign.pickingHits)
             }
         }
-        .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: showEditor)
+        .animation(reduceMotion ? .none : .easeInOut(duration: 0.25), value: selection.showEditor)
         .navigationTitle(engine.patternView.windowTitle)
+        .frame(minWidth: minimumWidth, minHeight: MainWindowLayout.minimumHeight)
         .background(WindowAccessor { window in
             mainWindow.window = window
             if let window { WeakWindowRef.main.window = window }
+            // The `initial` run below comes before the window is known: a
+            // session that opens with both panels on is widened here.
+            widenToMinimum(pullBack: true)
         })
+        // `old == new` only on the initial run.
+        .onChange(of: minimumWidth, initial: true) { old, new in
+            widenToMinimum(pullBack: new >= old)
+        }
         // "+ Add binding" in the LFO Routing window enters assign-mode,
         // but the targets (Sound and FX knobs) live here. Open the editor
         // (EditorPanel keeps its tab, leaving only the pitch / algorithm
@@ -289,15 +349,14 @@ struct ContentView: View {
         // (after the user closed it) reacts to the already-set state.
         .onChange(of: engine.modAssign.assigning, initial: true) { _, new in
             guard new != nil else { return }
-            showEditor = true
+            selection.showEditor = true
             bringMainWindowForward()
         }
         // A click on a trigger cell in envelope assign mode: show that
         // track's SOUND tab (EditorPanel turns to it); assign mode stays.
         .onChange(of: engine.modAssign.soundTabRequest) { _, request in
             guard let request else { return }
-            selectedTrack = request.track
-            showEditor = true
+            selection.selectAndOpen(request.track)
         }
         // "Selected hits..." in the TRIGGER menu: the overlay lives on this
         // window's grid. `initial: true` for a window it opened.
@@ -307,11 +366,11 @@ struct ContentView: View {
         }
         // Every way the editor closes (X, Esc, menu) goes through
         // `showEditor`; closing it ends assign mode (A15).
-        .onChange(of: showEditor) { _, open in
+        .onChange(of: selection.showEditor) { _, open in
             if !open { engine.modAssign.editorClosed() }
         }
         .onAppear {
-            engine.initBridge()
+            if runsLaunchWork { engine.initBridge() }
         }
         // The choke same-step rule is app-wide: launch seeds it
         // (`applyPreferences`); a change in Preferences reaches the pattern here
@@ -325,12 +384,12 @@ struct ContentView: View {
             engine.patternView.setDefaultTrackLength(length)
         }
         .onChange(of: engine.isReady, initial: true) { _, ready in
-            guard ready, WhatsNewPresenter.shared.launchCheck() else { return }
+            guard ready, runsLaunchWork, WhatsNewPresenter.shared.launchCheck() else { return }
             openWindow(id: WhatsNewWindow.sceneID)
         }
         // The held set belongs to the selected track: selecting another
         // track lets it go.
-        .onChange(of: selectedTrack) { _, new in
+        .onChange(of: selection.selectedTrack) { _, new in
             if engine.patternView.heldSteps?.track != new {
                 engine.patternView.clearHeldSteps()
             }
@@ -354,8 +413,8 @@ struct ContentView: View {
                 showExport = false
                 gridFocused = true
                 return .handled
-            } else if showEditor {
-                showEditor = false
+            } else if selection.showEditor {
+                selection.showEditor = false
                 gridFocused = true
                 return .handled
             }

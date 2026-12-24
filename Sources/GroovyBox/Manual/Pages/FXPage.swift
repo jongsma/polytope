@@ -24,7 +24,7 @@ extension ManualPage {
     - In TRACK view it bypasses every effect of the selected track: filter, crush, stutter, delay and reverb.
     - In MASTER view it bypasses the master FILTER, CRUSH and STUTTER. The dynamics and the analog stages keep working.
 
-    A bypassed set of effects is marked with red diagonal stripes and a small red balloon: a "no entry" sign for a track, an **M** for the master. The track's name in the grid and its strip in the Mixer get the same marks, and the MASTER button carries the M balloon whenever the master is bypassed. The controls stay usable while bypassed; your changes are kept and are heard once you click BYPASS again.
+    A bypassed set of effects is marked with red diagonal stripes and a small red balloon: a "no entry" sign for a track, an **M** for the master. The track's name in the grid and its mixer column get the same marks, and the MASTER button carries the M balloon whenever the master is bypassed. The controls stay usable while bypassed; your changes are kept and are heard once you click BYPASS again.
 
     Bypass is for listening only. It is not saved with the pattern: opening a pattern, starting a new one or restoring the last session at launch clears it. Loading a sound or using undo keeps it.
 
@@ -88,10 +88,6 @@ extension ManualPage {
     Every type has **MIX**, for how much reverb you hear, and **DECAY**, for how long it lasts. Where they appear, **DAMP** darkens the tail and **LOCUT** and **HICUT** trim its low and high end.
 
     [How it works](manual:depth-reverbs)
-
-    ## Effects in the Mixer
-
-    Each strip in the Mixer has five small buttons, **FLT**, **CRSH**, **STUT**, **DLY** and **RVB**, that switch the track's effects on and off without opening the FX tab. See [Mixer](manual:mixer).
 
     ## Moving effects with an LFO
 

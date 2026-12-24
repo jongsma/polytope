@@ -392,11 +392,11 @@ Lives in `Sources/GroovyBox/Views/FX/FXControls.swift`.
 
 One shared look marks a bypassed FX lane everywhere it appears: `View.bypassedLook(_:mark:accessibilityLabel:dims:cornerRadius:)` in `Sources/GroovyBox/Views/BypassedLook.swift`. Do not draw a second style.
 
-- **Stripes.** `BypassStripes`: 45 degree lines, 1.5 pt wide every 6 pt, `theme.destructive` at 0.22 opacity, clipped to the host's corner radius, `allowsHitTesting(false)`. Low opacity so knob labels stay readable. The Mixer strips use the `.light` weight (`BypassStripeWeight`: 1 pt every 8 pt at 0.12), because the standard stripes overpower a whole strip.
+- **Stripes.** `BypassStripes`: 45 degree lines, 1.5 pt wide every 6 pt, `theme.destructive` at 0.22 opacity, clipped to the host's corner radius, `allowsHitTesting(false)`. Low opacity so knob labels stay readable. The mixer column uses the `.light` weight (`BypassStripeWeight`: 1 pt every 8 pt at 0.12), because the standard stripes overpower its controls.
 - **Balloon.** `BypassedBalloon`: a 16 pt circle in `theme.destructive`, offset (+6, -6) from the host's top-right corner, holding "M" (`BypassedMark.master`, for the master) or the SF Symbol `nosign` (`BypassedMark.track`), both `.mono(.caption2, weight: .bold)` in hard-coded `.black` (the destructive fill is bright; see "Foreground contrast on themed fills"). It carries an accessibility label from `FXBypassText.balloonLabel` ("Master FX bypassed", "\(name) FX bypassed", using `patternView.displayName(for:)`); hidden from accessibility while not bypassed. The offset reaches outside the host, so leave padding for it and do not put the host inside a clipping ancestor or scroll view.
-- **Dimming only in the FX panel.** `dims: true` (content at 0.45 opacity) is used only on the FX panel's sections. The grid name cell and the Mixer strips pass no dimming, so a bypassed track never reads as muted. Dimmed is not disabled: every knob and pill stays usable, and edits change only the stored setting.
+- **Dimming only in the FX panel.** `dims: true` (content at 0.45 opacity) is used only on the FX panel's sections. The grid name cell and the mixer column pass no dimming, so a bypassed track never reads as muted. Dimmed is not disabled: every knob and pill stays usable, and edits change only the stored setting.
 - **Stable identity.** The stripes and balloon are always present and only their opacity switches, so toggling bypass never rebuilds the knobs underneath.
-- **Where.** FX panel: FILTER, CRUSH and STUTTER (plus DELAY and REVERB in TRACK view) as one group, "M" for the master, `nosign` for a track; the master's Dynamics and analog sections get no look because they keep processing. The MASTER button carries an "M" balloon whenever the master is bypassed, in both views. Grid: the track name pill in `TrackRow`. Mixer: the whole `ChannelStrip` (apply the modifier after the `.frame`, so it spans the whole strip) and the whole `MasterStrip`.
+- **Where.** FX panel: FILTER, CRUSH and STUTTER (plus DELAY and REVERB in TRACK view) as one group, "M" for the master, `nosign` for a track; the master's Dynamics and analog sections get no look because they keep processing. The MASTER button carries an "M" balloon whenever the master is bypassed, in both views. Grid: the track name pill in `TrackRow`. Mixer: the whole `MixerColumn` (apply the modifier after the `.frame`, so it spans the column), light stripes; there is no master strip.
 - **Copy.** `FXBypassText.buttonTooltip`: "Bypass the master FILTER, CRUSH and STUTTER" / "Enable ..." for the master, "Bypass all \(name) FX" / "Enable all \(name) FX" for a track.
 
 ### LabeledMenu
@@ -493,7 +493,7 @@ Accessibility: each pad is a `Button` labelled "Pattern 3, queued, selected" (`P
 
 The grid draws no playhead while the selected pattern is not the playing one (R10): `SequencerGrid` reads `engine.displayedStep` / `displayedStepsElapsed`, which are -1 unless `engine.showsPlayhead`; the pads show what plays. Page Follow follows the same rule, and so does the grid's arrow-key cursor: Follow pins it to the page only while the grid shows the playing pattern (`SequencerEngine.moveCursor`).
 
-Known limitation: the Mixer's Pan / Spread control is kit (one per track, shared by all patterns), but whether it shows Pan or Spread follows the selected pattern's stems: a track with two stems (Polyrhythm, Phase) in the selected pattern shows Spread, even while another pattern without stems plays, and the other way round.
+Known limitation: the mixer column's Pan / Spread control is kit (one per track, shared by all patterns), but whether it shows Pan or Spread follows the selected pattern's stems: a track with two stems (Polyrhythm, Phase) in the selected pattern shows Spread, even while another pattern without stems plays, and the other way round.
 
 ### Side panels (SONG panel)
 
@@ -625,7 +625,7 @@ Binding rows read, left to right: a mini `.switch` on/off toggle, the track pick
 
 **Assign-mode focus:**
 
-- While an LFO is assigning, `ContentView` and `MixerWindow` set `\.assignFocus`. Every control is either a modulation target (`ModKnobView` or `.assignableTarget`) or wrapped in `.notMappable()`, which dims it to 0.35 opacity and disables it (clicks, drags and keyboard focus). Reduce Motion removes the fade.
+- While an LFO is assigning, only `ContentView` sets `\.assignFocus`; the grid's dimming lives in the rows, so the mixer column's targets stay live. Every control is either a modulation target (`ModKnobView` or `.assignableTarget`) or wrapped in `.notMappable()`, which dims it to 0.35 opacity and disables it (clicks, drags and keyboard focus). Reduce Motion removes the fade.
 - Envelope assign mode (0.9.1 addendum 3): the step grid is `.notMappable(exempt: true)` and dims itself. `TrackRow.assignTriggers` keeps the cells that fire the envelope (`AssignTriggerCells`) at full strength with an accent ring (the hit picker's ring in `Color.accentColor`), and a trigger track's name pill and tag stay readable; everything else in the grid is at 0.35 and the header controls are disabled. A press and release on a trigger cell (`ModulationAssignState.clickTriggerCell`) selects its track and opens the editor on SOUND without toggling the step; assign mode stays on.
 - Navigation controls stay live: track selection, SOUND / FX tabs, editor close, FX section pills, type chips and the transport.
 - An off DELAY / REVERB section shows a green "Turn on to map" hint while assigning in TRACK view.
@@ -682,7 +682,7 @@ Each page of the editor answers one question about the selected track. A new con
 | SOUND | What does one hit sound like? | the engine and its parameters, the track LEVEL |
 | FX | What happens to the track's audio after the voices? | FILTER, CRUSH, STUTTER, DELAY, REVERB, BYPASS; MASTER shows the master bus |
 
-The Mixer window holds the mix (level, pan, mute, solo); the LFO Routing window holds modulation. TRACK, PITCH and RHYTHM hold no LFO targets.
+The grid's mixer column holds the mix (level, pan; M and S sit at the row's left); the LFO Routing window holds modulation. TRACK, PITCH and RHYTHM hold no LFO targets.
 
 ### TRACK tab
 
@@ -698,17 +698,26 @@ VELOCITY (1-127, 127 detents, double-click resets to 100, the default velocity o
 
 - Sequencer grid (fixed pitch, track list on the left).
 - Editor panel (inspector vs sheet vs inline).
-- Mixer panel (global, moves out of editor into the transport area).
 - FX panel (collapsible effect groups -- extends the section-row pattern; see "FX panel layout convention" in the Per-track vs master state section for the Views/FX/ file layout and pure-state-editor rules).
 - Preferences window (standard sections).
 
-The **Mixer window** (`Sources/GroovyBox/Views/Mixer/MixerWindow.swift`) is the reference example for the broader v0.7 visual language: a standalone `Window` scene with `.regularMaterial` chrome, `@Environment(\.theme)` for accent / track colours, and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals. Mixer meters deliberately use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. New panel designs should follow its pattern unless there's a concrete reason to diverge.
+**Mixer column** (`Sources/GroovyBox/Views/Mixer/MixerColumn.swift`), right of each grid row's step cells; the mixer has no window of its own and no master row (the master volume is in the control bar).
+
+- **Order:** meter, gain fader, pan dial or pan spread bar (multi-stem tracks). M and S stay at the row's left and are not repeated. No FX bypass badges: the FX tab has those switches.
+- **Widths** come from `MainWindowLayout` (`meterWidth`, `faderWidth`, `panWidth`, `mixerColumnWidth`), 8 pt apart; the column is no taller than the M / S stack. `MainWindowLayout.minimumWidth` is the one place the window minimum is computed: 1080 pt, more only while the mixer column and the SONG panel are both open, and the window then widens itself. Never hard-code a second copy.
+- **Readout:** the dB value floats over the fader only while it is hovered or dragged, so it takes no width; it is always in the tooltip and the VoiceOver value. The fader snaps to 0 dB when a drag lands within 0.02 of unity; double-click resets when the preference allows.
+- **Selection** has two callbacks: `onTouch` (fader or pan) selects the track and leaves a closed editor closed; `onOpen` (the meter and the column background, one plain button) selects and opens the editor. In assign mode the controls are assign targets and selection stays.
+- **Meters** are horizontal, post-fader, with peak hold, and use stock `Color.green` / `.yellow` / `.red` rather than theme tokens so "red means clip" regardless of theme variant. Each reads `MeterUiState` in its own leaf view (`TrackMeter`), never in the row or the grid.
+- **Silenced** tracks dim the meter and the fader. **Bypassed** tracks get the light stripes (see "Bypassed look").
+- **Show / hide:** the toolbar Mixer toggle, View > Show Mixer / Hide Mixer, Cmd+Shift+M (`Preferences.showsMixerColumn`). It slides in from the trailing edge; no animation under Reduce Motion.
+
+The mixer column also shows the v0.7 visual language new panels should follow: `@Environment(\.theme)` for accent / track colours and semantic system colours (`Color.primary` / `Color.secondary`) for neutrals.
 
 **Informational windows** (the What's New window is the example) are a standalone `Window` scene opened with `openWindow(id:)`, never modal, with `.regularMaterial` chrome and a trailing Close button bound to `.defaultAction` (Return closes it). Secondary actions (What's New's "Show all of 0.9") sit at the leading end of the same bottom bar. Help-menu items use `CommandGroup(replacing: .help)`.
 
 The **manual window** (`Views/Manual/ManualWindow.swift`, Help > Polytope Manual, Option-Cmd-?) is the reference for a reading window: a `Window` scene with a `NavigationSplitView` (chapter list with a sidebar search field, page on the right). The sidebar is a disclosure list: a chapter with level-2 headings is a `DisclosureGroup` (tagged with the page id, as is its label row) listing them as subchapters; chapters start collapsed except the one showing, and selecting or opening a page expands it without collapsing others. A subchapter opens its page scrolled to that heading (a heading without `{#anchor}` gets the id `<pageID>--<n>`). Search results stay a flat list of pages, prose in `Font.mono` capped at 680 pt wide. It has no Close button, unlike What's New: a Return-bound Close button would fight the search field. Pages are drawn block by block by `ManualBlockView`.
 
-**Context help.** One `ManualHelpButton` per surface, framed like an inactive editor tab so it is easy to find: `questionmark` in `.mono(.subheadline, weight: .bold)` (the tab buttons' font, so it matches their height), secondary, 12/8 pt padding on a `RoundedRectangle(cornerRadius: 8)` filled `Color.primary.opacity(0.08)`, which is also its hit shape. In a window toolbar it is `framed: false`: a plain `questionmark` in the toolbar's own button bezel, because a frame inside that bezel reads as a double bezel. Never a second one on the same screen. The editor's sits at the end of its tab row and follows the open panel (TRACK, PITCH, RHYTHM, SOUND, FX, or the master bus when FX shows MASTER); the Mixer and LFO Routing windows put theirs in the window toolbar, the Export sheet beside its title, Preferences in the bottom-trailing corner. It is not `.notMappable()`, so help stays usable during LFO assign.
+**Context help.** One `ManualHelpButton` per surface, framed like an inactive editor tab so it is easy to find: `questionmark` in `.mono(.subheadline, weight: .bold)` (the tab buttons' font, so it matches their height), secondary, 12/8 pt padding on a `RoundedRectangle(cornerRadius: 8)` filled `Color.primary.opacity(0.08)`, which is also its hit shape. In a window toolbar it is `framed: false`: a plain `questionmark` in the toolbar's own button bezel, because a frame inside that bezel reads as a double bezel. Never a second one on the same screen. The editor's sits at the end of its tab row and follows the open panel (TRACK, PITCH, RHYTHM, SOUND, FX, or the master bus when FX shows MASTER); the mixer column has none (its page is reached from the manual, like the song panel's), the LFO Routing window puts its button in the window toolbar, the Export sheet beside its title, Preferences in the bottom-trailing corner. It is not `.notMappable()`, so help stays usable during LFO assign.
 
 ---
 
@@ -728,7 +737,7 @@ Window-level shortcuts that sit on `Button`s in the primary UI:
 
 - `Space` (no modifier) -- primary transport action (play/stop). Attached via `.keyboardShortcut(.space, modifiers: [])` on the play `Button`. Text fields retain spacebar for text input when focused; the shortcut only fires when focus is not in a text field.
 - `Cmd+S`, `Cmd+O`, `Cmd+E` -- file actions on their respective buttons. Cmd-modified shortcuts fire even from text fields (standard macOS behaviour).
-- `Cmd+N` -- File > New Session. It is a File-menu command (`FileCommands`, replacing the system New Window item), not a toolbar button. It is disabled while a modal session runs or the Export sheet or an app-modal Save / Open panel is open, but stays enabled while a panel such as the track-rename popover is up. From the Mixer or LFO window it brings the main window forward first.
+- `Cmd+N` -- File > New Session. It is a File-menu command (`FileCommands`, replacing the system New Window item), not a toolbar button. It is disabled while a modal session runs or the Export sheet or an app-modal Save / Open panel is open, but stays enabled while a panel such as the track-rename popover is up. From the LFO window it brings the main window forward first.
 - `Option+Cmd+S` -- File > Save as Preset (also in the PRESETS pulldown, which shows no key equivalent so one item owns the shortcut). Disabled like New Session, and also while a text field is edited or a panel is key (`ForwardingWatch.isForwarding`), so it never opens a second name sheet. It brings the main window forward and sets `PresetBrowser.shared.saveRequested`.
 - `Cmd+R` -- File > Record / Stop Recording (`FileCommands`, after Save as Preset). Disabled until the engine is ready and while a text field is edited or a sheet, modal or panel is key (`ForwardingWatch.isForwarding`, `FileCommands.recordEnabled`), so Cmd+R never fires from the track-rename or Settings prefix field. The toolbar Record button carries no shortcut: one menu item owns it.
 - `Cmd+Z`, `Shift+Cmd+Z`, `Cmd+C`, `Cmd+V`, `Cmd+Delete` -- Edit menu (`PatternCommands`): Undo / Redo of pattern edits, Copy Track, Paste Track, Clear Track. They forward to the responder chain (the field's own undo, copy and paste) while a text field is edited or a sheet, modal or panel is key (`ForwardingWatch.editMenuForwarding`, `PatternCommands.forwardsToResponderChain`). A key popover (the track identity popover) forwards only while its name field is edited, so Undo reaches the pattern after a colour swatch click. Space, T, Cmd+R and Save as Preset keep the stricter gate, where a key popover always counts as a panel (`ForwardingWatch.isForwarding`, `PatternCommands.shortcutsForwardToResponderChain`).
@@ -791,7 +800,7 @@ FX panel views live under `Sources/GroovyBox/Views/FX/`. The directory contains:
 | File | Contents |
 |---|---|
 | `FXPanel.swift` | Shell: mode buttons, scroll layout, three equality-gated `onChange` handlers, four `push*State()` functions. The BYPASS button follows the view (TRACK: selected track, MASTER: master) through `engine.toggleFXBypass`; the master gate lives in the engine (`setMasterFX`), not in `pushMasterState`. The FX sections get the bypassed look; the MASTER button carries the "M" balloon |
-| `../BypassedLook.swift` | The shared bypassed look (`bypassedLook`, `BypassStripes`, `BypassedBalloon`, `FXBypassText`); also used by `TrackRow` and the Mixer strips |
+| `../BypassedLook.swift` | The shared bypassed look (`bypassedLook`, `BypassStripes`, `BypassedBalloon`, `FXBypassText`); also used by `TrackRow` and the mixer column |
 | `FXControls.swift` | `FXPillButton`, `LabeledMenu`, `PatternView.fxBinding(_:_:)`, `PatternView.filterModelBinding(_:)` / `filterVoiceBinding(_:)`, `SequencerEngine.modulationLookup(trackIndex:kind:)` (takes a `ModTarget`), `ModKnobView` |
 | `TrackFXSections.swift` | `FilterSection`, `CrushSection`, `StutterSection` |
 | `DelaySection.swift` | `DelaySection` -- type chip, per-type knob banks, sync controls |
@@ -885,8 +894,7 @@ Don't pipe it through any DSP path.
 
 ## Always-visible meters
 
-Three meters live outside the standalone Mixer window so users can keep
-glance-state without opening it:
+Three meters stay in view even with the mixer column hidden:
 
 - **Toolbar master meter.** Stereo `MeterView` in `MasterVolumeControl`
   (right of the volume slider; in the collapsed form, `.compact`, the
@@ -901,8 +909,8 @@ glance-state without opening it:
   end of the LIM knob row, reading `chain.limiterGainReductionDb`.
   12 dB scale. Lights yellow at ~5 dB GR, red at ~9 dB.
 
-Per-channel meters live in the standalone Mixer window. Pre/post-FX
-meters and per-track meters in the main grid are not currently shipped.
+Per-track meters are in the main grid, in the mixer column (post-fader).
+Pre/post-FX meters are not currently shipped.
 
 ---
 
@@ -938,7 +946,8 @@ needs to show it.
   `HStack`, so the system keeps it together and centred; it never
   collapses): Record, Play, the display, the pads.
 - **Right, windows and output** (`.primaryAction`): MOD, Mixer,
-  `MasterVolumeControl` (speaker, slider, meter).
+  `MasterVolumeControl` (speaker, slider, meter). Mixer is a toggle that
+  reads as selected while the mixer column is shown.
 
 **High-rate state gets its own small view.** Never read state that
 changes many times a second (the 30 Hz meters, the playhead, the song
@@ -1046,7 +1055,7 @@ The status items shrink first. Below that, the volume slider would fold
 into the meter, a safety net that the current thresholds never reach (`MasterVolumeControl(collapsed: true)`: the meter is a borderless
 button whose popover holds the 80 pt slider and the percent; it keeps the
 label "Master volume", the percent as its value and a +/- 5 % adjustable
-action, and the Mixer's master fader still sets the volume). The centre
+action). The centre
 group never collapses. The window's minimum width is
 `ControlBarLayout.minimumWindowWidth` (1080 pt): every control shows
 there, none in the ">>" overflow menu. Since 1020 is below it, the

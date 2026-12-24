@@ -1,4 +1,5 @@
 import Foundation
+import GroovyDSP
 
 /// The small static tag on a trigger track's row header ("E1", "E1 E3",
 /// "E2•"): which envelopes the track's hits start, and what each one
@@ -22,6 +23,13 @@ struct EnvelopeTriggerTag: Equatable {
 
     /// The marker after a custom-hits envelope's number ("E1•").
     static let customMarker = "\u{2022}"
+
+    /// The widest label a row can show: every envelope, on custom hits.
+    static var widestPossibleLabel: String {
+        EnvelopeTriggerTag(entries: (0..<Int(GDSP_ENVELOPES)).map {
+            Entry(envelope: $0, targets: [], custom: true)
+        }).label
+    }
 
     /// The envelopes this track triggers, lowest first.
     let entries: [Entry]

@@ -51,7 +51,7 @@ struct ModBindingList: View {
                     // so say where to click instead of a button
                     // that appears to do nothing.
                     HStack(spacing: 8) {
-                        Text("Click a knob with a green ring in the main window or the mixer")
+                        Text("Click a knob or a mixer control with a green ring in the main window")
                             .font(.mono(.footnote))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

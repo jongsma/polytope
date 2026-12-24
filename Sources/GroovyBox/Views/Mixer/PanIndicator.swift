@@ -4,12 +4,18 @@ import SwiftUI
 /// for centre and rotates +/-135 degrees for full L / full R, so small
 /// pan values are easy to dial in. Vertical drag adjusts pan (up = right,
 /// down = left, matching KnobView). Double-click recentres. Used on
-/// single-stem track strips; multi-stem (Phase / Polyrhythm) tracks show
+/// single-stem track rows; multi-stem (Phase / Polyrhythm) tracks show
 /// `PanSpreadIndicator` in the same slot instead.
 struct PanIndicator: View {
     @Binding var pan: Float
     let trackColor: Color
     let trackName: String
+    /// Called once per press, at its start (the mixer column selects the
+    /// track); the dial's own gestures are unchanged.
+    var onTouch: () -> Void = {}
+    /// False hides the L / R readout under the dial; it becomes the
+    /// tooltip instead (the mixer column, which has no room for it).
+    var showsLabel = true
 
     /// Maximum visual rotation off centre at full pan, in degrees. 135 is
     /// the standard knob convention -- leaves a 90-degree dead arc at the
@@ -17,6 +23,8 @@ struct PanIndicator: View {
     private let maxAngle: Double = 135
 
     @State private var dragStartPan: Float?
+    @State private var touched = false
+    @GestureState private var pressed = false
 
     var body: some View {
         VStack(spacing: 2) {
@@ -62,13 +70,29 @@ struct PanIndicator: View {
                     TapGesture(count: 2).onEnded { pan = 0 }
                 )
             )
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($pressed) { _, state, _ in state = true }
+                    .onChanged { _ in
+                        if !touched {
+                            touched = true
+                            onTouch()
+                        }
+                    }
+            )
+            .onChange(of: pressed) { _, isPressed in
+                if !isPressed { touched = false }
+            }
 
-            Text(panLabel)
-                .font(.mono(.callout))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-                .lineLimit(1)
+            if showsLabel {
+                Text(panLabel)
+                    .font(.mono(.callout))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
         }
+        .tooltip(showsLabel ? nil : panLabel)
         .accessibilityElement()
         .accessibilityLabel("\(trackName) pan")
         .accessibilityValue(panLabel)

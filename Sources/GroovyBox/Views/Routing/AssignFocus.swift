@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// True while an LFO is in assign-mode. Set at the root of the main
-/// window and the mixer window; read by `.notMappable()`.
+/// window; read by `.notMappable()`.
 private struct AssignFocusKey: EnvironmentKey {
     static let defaultValue = false
 }

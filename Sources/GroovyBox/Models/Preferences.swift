@@ -25,6 +25,8 @@ final class Preferences {
     static let respectReduceMotionKey = prefix + "respectReduceMotion"
     static let tooltipsEnabledKey = prefix + "tooltipsEnabled"
 
+    static let showsMixerColumnKey = prefix + "showsMixerColumn"
+
     static let startupModeKey = prefix + "startupMode"
     static let defaultPresetBookmarkKey = prefix + "defaultPresetBookmark"
     static let accentOverrideKey = prefix + "accentOverride"
@@ -92,6 +94,11 @@ final class Preferences {
     /// `.tooltip(...)` calls are no-ops.
     var tooltipsEnabled: Bool {
         didSet { defaults.set(tooltipsEnabled, forKey: Self.tooltipsEnabledKey) }
+    }
+
+    /// When true (default), the main window shows the mixer column.
+    var showsMixerColumn: Bool {
+        didSet { defaults.set(showsMixerColumn, forKey: Self.showsMixerColumnKey) }
     }
 
     /// Startup behaviour: which pattern/preset to load on launch.
@@ -279,6 +286,14 @@ final class Preferences {
             defaults.set(true, forKey: Self.tooltipsEnabledKey)
         } else {
             tooltipsEnabled = defaults.bool(forKey: Self.tooltipsEnabledKey)
+        }
+
+        // Bool defaults to false on first read; we want true.
+        if defaults.object(forKey: Self.showsMixerColumnKey) == nil {
+            showsMixerColumn = true
+            defaults.set(true, forKey: Self.showsMixerColumnKey)
+        } else {
+            showsMixerColumn = defaults.bool(forKey: Self.showsMixerColumnKey)
         }
 
         // New fields

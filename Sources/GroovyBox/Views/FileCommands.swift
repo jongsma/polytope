@@ -26,8 +26,8 @@ struct FileCommands: Commands {
     /// True when New Session must wait: a modal session runs (the Save /
     /// Open panels and an app-modal alert all use `runModal`), the key
     /// window is a sheet (the Export sheet, the alert sheet), or the main
-    /// window has a sheet attached (the Export sheet while the Mixer is
-    /// key). Unlike `PatternCommands.keyWindowKind`'s panel and popover
+    /// window has a sheet attached (the Export sheet while another window
+    /// is key). Unlike `PatternCommands.keyWindowKind`'s panel and popover
     /// cases, which make the Edit menu or the shortcuts forward, a key panel
     /// does not block it: the track-rename popover's window is a panel.
     @MainActor
@@ -144,7 +144,7 @@ enum DiscardConfirmation {
             // Belt and braces: newSessionBlocks already covers this.
             guard window.attachedSheet == nil else { finish(.cancel); return }
             // Bring the main window forward so the sheet takes the keys
-            // when the Mixer or LFO Routing window was key.
+            // when the LFO Routing window was key.
             window.makeKeyAndOrderFront(nil)
             alert.beginSheetModal(for: window) { response in
                 MainActor.assumeIsolated { finish(response) }
