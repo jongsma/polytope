@@ -14,3 +14,4 @@ The loop never contacts GitHub. An item that finishes its issue carries `Closes 
 
 ## Loop queue
 
+- [ ] Groove engine (#14). Spec: `docs/plans/2026-12-24-groove-engine-design.md`. Done when: hits land on the exact expected samples with early steps and different per-track GROOVE amounts, once per pass, with zero audio-thread allocations; sessions with each of the four old styles trigger on the same samples as before; test MIDI, plain `.agr` and gzip `.agr` files import to the expected tables, and binary, truncated and empty files fail with a message and no crash; a session with an imported groove plays the same without its My Grooves file; MIDI export's grooved ticks and velocities match the played hits, and the straight case is byte-identical to before. Check: hand
