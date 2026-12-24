@@ -151,19 +151,6 @@ Tester B asked for each lane to carry its own settings. Length and velocity are 
   - Automation: LFO modulation exists (all track FX, level, pan and pan spread); per-lane automation does not.
   - Design question: group these as per-lane settings next to the track row rather than as separate global editors.
 
-### #12 Mixer in the main window
-
-https://github.com/jongsma/polytope/issues/12 · enhancement, needs spec
-
-Tester B prefers one window, and the mixer should move into the main window first. Selecting a mixer channel should also select that track, so the sound editor follows it. Revisits the v0.7 decision to keep a separate Mixer window.
-
-##### Notes from TODO.md
-
-- [ ] Single-window app (beta feedback, 2026-10-09, tester B). Tester prefers one-window apps; today the Mixer (Cmd+Shift+M) and LFO routing (Cmd+Shift+L) are separate windows, and the planned P-lock editor would add another. Two testers have now hit window friction (the "Add binding" issue is a symptom). Revisit the v0.7 "keep the standalone Mixer window" decision -- e.g. collapsible panels in the main window. Asked the tester which windows bother them most.
-  - Tester B's answer (2026-10-12): the **mixer** must move into the main window first.
-  - [ ] Armed mixer channel drives the editor (tester B, 2026-10-12): arming (selecting) a mixer channel makes that track the selected track, so its sound controls (engine knobs, FX) can be tweaked right away without clicking the grid first. Mixer, lane and sound editor all follow one selected track.
-  - [ ] Lane of the selected mix channel (tester B, 2026-10-12, needs clarifying): "a track lane of the selected mix channel" next to the mixer. Most likely the selected track's step lane shown beside the mixer; possibly a strip with that channel's settings. Asked the tester which one he means.
-
 ### #13 Parameter locks
 
 https://github.com/jongsma/polytope/issues/13 · enhancement, needs spec
@@ -379,4 +366,14 @@ GitHub has no built-in push mirror, and a GitHub Action pushing to Codeberg woul
 - [ ] Codeberg repo settings: pull requests off, description says it is a mirror.
 
 Until the mirror is checked, keep pushing as now.
+
+### #32 Step cells get too narrow at larger text sizes
+
+https://github.com/jongsma/polytope/issues/32 · accessibility
+
+The main window's minimum width is computed for the default text size. At a larger system text size the name pill in each track row grows, so in a 1080 pt wide window the step cells can drop below their 16 pt floor before anything clips.
+
+This was already true of the name pill before the mixer moved into the main window (#12); it was noticed while building that.
+
+Possible directions: compute the minimum from the actual text size, or cap how far the pill grows.
 
